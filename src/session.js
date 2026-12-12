@@ -8,6 +8,8 @@
 //   c = rôle Caisse (DG | RAF | TECH | OPS | CAISSE | SUP)
 //   t = support technique (accès complet, absent des listes du personnel)
 // =============================================================
+import { definirConfigSites } from "../functions/shared/sites.js";
+import { fusionnerConfigParametres } from "../functions/shared/parametres.js";
 import { oublierVues } from "./vuePersistante";
 import {
   onIdTokenChanged, signInWithEmailAndPassword, signOut,
@@ -220,8 +222,12 @@ export function suivreEtatMotDePasseCaisse(callback) {
 /** Sites ajoutés par l'administrateur (config/sites) : liste de noms ([] si aucun) */
 export function suivreSitesAjoutes(callback) {
   return onSnapshot(doc(db, "config", "sites"),
-    (snap) => callback(snap.exists() && Array.isArray(snap.data().ajouts) ? snap.data().ajouts : []),
+    (snap) => { definirConfigSites(snap.exists() ? snap.data() : {}); callback(snap.exists() && Array.isArray(snap.data().ajouts) ? [...snap.data().ajouts] : []); },
     () => callback([]));
+}
+/** Module Paramètres : responsable désigné par la Direction */
+export function suivreConfigParametres(callback) {
+  return onSnapshot(doc(db, "parametres_config", "config"), (snap) => callback(fusionnerConfigParametres(snap.exists() ? snap.data() : null)), () => callback(fusionnerConfigParametres(null)));
 }
 
 export const LIBELLES_ROLE_MAINTENANCE = {

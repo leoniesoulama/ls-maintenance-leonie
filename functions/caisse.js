@@ -13,6 +13,7 @@
 // Photos : Storage photos/caisse/… (envoyées par l'application avant l'action).
 // Rations : la liste `beneficiaires` est nettoyée par shared/caisse/transitions.js (v31).
 // =============================================================
+import { propagerNom } from "./parametres.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import personnelInitial from "./shared/personnel-initial.json" with { type: "json" };
 import { verifierCodePersonnel, definirCodePersonnel } from "./code-personnel.js";
@@ -600,15 +601,19 @@ async function modifierPersonneCaisse(request) {
   const u = { ...utilisateurCaisse(request), support: request.auth.token.t === true };
   if (!u.roles.includes("DG") && !u.support) throw new ErreurCaisse("permission-denied", "Réservé à la Direction générale.");
   const ref = db().doc("caisse_config/personnel");
-  return db().runTransaction(async (tx) => {
+  const p = request.data?.personne || null;
+  const res = await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const liste = s.exists && Array.isArray(s.data().personnel) ? s.data().personnel : [];
-    const p = request.data?.personne || null;
     const { personnel, erreurs } = modifierPersonneListe(liste, request.data?.nomAvant, p);
     if (erreurs.length) throw new ErreurCaisse("invalid-argument", erreurs.slice(0, 3).join(" "));
     tx.set(ref, { personnel, source: "Modifiée dans les Paramètres", modifieLe: FieldValue.serverTimestamp(), modifiePar: { uid: u.uid, nom: u.nom } }, { merge: true });
     return { nombre: personnel.length };
   });
+  const avant = String(request.data?.nomAvant || "").replace(/\s+/g, " ").trim().toUpperCase();
+  const apres = String(p?.nom || "").replace(/\s+/g, " ").trim().toUpperCase();
+  const suite = p && apres && apres !== avant ? await propagerNom(avant, apres, u) : {};
+  return { ...res, suite };
 }
 
 /** Ajout d'une personne à la liste : Direction, RAF, support ; superviseurs : chauffeurs seulement ; le reste de la liste n'est pas touché */

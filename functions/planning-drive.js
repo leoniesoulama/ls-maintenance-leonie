@@ -17,7 +17,7 @@ import { clePlanning, rubriqueDe, POSTES_PLANNING } from "./shared/planning/inde
 import { joursDesLignes, lignesParMois } from "./shared/planning/grille.js";
 import { ficheDe } from "./shared/planning/depuis-pointage.js";
 import { clePersonneOps, cleVehiculeOps, immatSousTraitant, HORS_SITE } from "./shared/operations/index.js";
-import { tousLesSites, siteActuel } from "./shared/sites.js";
+import { tousLesSites, siteActuel, definirConfigSites } from "./shared/sites.js";
 
 const db = () => getFirestore();
 class ErreurDrive extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -47,6 +47,7 @@ export async function repriseDrive(donnees, u, { ecrire = false, maintenant = Da
   const connus = [...personnel.map((p) => p.nom), ...comptes.map((c) => c.nom)].filter(Boolean);
 
   // ---- Sites : ramenés au nom actuel ; ceux qui manquent sont ajoutés
+  definirConfigSites(sitesSnap.data() || {});
   const ajouts = sitesSnap.data()?.ajouts || [];
   const liste = tousLesSites(ajouts);
   const parCle = new Map(liste.map((s) => [cleSite(s), s]));

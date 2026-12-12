@@ -47,13 +47,14 @@ const PAR_CLE = new Map([
  * Un ajout identique (accents, majuscules, « / ») à un site existant est ignoré.
  */
 export function tousLesSites(ajouts = []) {
+  const base = SITES.filter((s) => !MASQUES.has(cle(s)));
   const vus = new Set(SITES.map(cle));
   const plus = [];
   for (const a of Array.isArray(ajouts) ? ajouts : []) {
     const n = String(a || "").replace(/\s+/g, " ").trim();
     if (n && !vus.has(cle(n))) { vus.add(cle(n)); plus.push(n); }
   }
-  return [...SITES, ...plus];
+  return [...base, ...plus];
 }
 
 /** Nom de site saisi par l'administrateur : nettoyé, ou erreur (texte) */
@@ -64,5 +65,49 @@ export function verifierNouveauSite(nom, ajouts = []) {
   return { nom: n };
 }
 
+// ---------------------------------------------------------------- Sites renommés dans les Paramètres (12/12/2026)
+// config/sites { ajouts, masques, renommes } : un site de base renommé est masqué de la liste et son nouveau nom ajouté ;
+// `renommes` ramène à la lecture les anciennes écritures au nouveau nom. Tenu à jour par definirConfigSites (application :
+// à chaque lecture de config/sites ; serveur : lireSitesConfig).
+let MASQUES = new Set();
+let RENOMMES = new Map();
+export function definirConfigSites(d = {}) {
+  MASQUES = new Set((Array.isArray(d?.masques) ? d.masques : []).map(cle));
+  RENOMMES = new Map(Object.entries(d?.renommes && typeof d.renommes === "object" ? d.renommes : {}).map(([a, n]) => [cle(a), n]));
+}
+
 /** Nom actuel d'un site (« Kasseré » → « Tengréla », « TONGON » → « Tongon ») ; inconnu : inchangé */
-export const siteActuel = (s) => (s && typeof s === "string" ? PAR_CLE.get(cle(s)) || s : s);
+export const siteActuel = (s) => {
+  if (!s || typeof s !== "string") return s;
+  const r = PAR_CLE.get(cle(s)) || s;
+  return RENOMMES.get(cle(r)) || RENOMMES.get(cle(s)) || r;
+};
+export const cleSite = cle;
+
+/**
+ * Configuration des sites après le renommage « ancien → nouveau » : un site de base est masqué, un site ajouté est retiré
+ * de la liste ; le nouveau nom est ajouté s'il n'existe pas (ou démasqué) ; les anciens renommages qui menaient à
+ * l'ancien nom mènent désormais au nouveau. { config } ou { erreur }.
+ */
+export function renommerDansConfigSites(config = {}, ancien, nouveau) {
+  const a = String(ancien || "").replace(/\s+/g, " ").trim();
+  const n = String(nouveau || "").replace(/\s+/g, " ").trim();
+  if (n.length < 2 || n.length > 40) return { erreur: "Nouveau nom : 2 à 40 caractères." };
+  if (cle(a) === cle(n)) return { erreur: "Le nouveau nom est identique à l'ancien." };
+  if (cle(a) === cle("Hors site")) return { erreur: "« Hors site » ne se renomme pas." };
+  definirConfigSites(config);
+  const ajouts = Array.isArray(config.ajouts) ? [...config.ajouts] : [];
+  const liste = tousLesSites(ajouts);
+  if (!liste.some((s) => cle(s) === cle(a))) return { erreur: `Le site « ${a} » n'est pas dans la liste.` };
+  const masques = new Set((config.masques || []).filter(Boolean));
+  const renommes = { ...(config.renommes || {}) };
+  const baseA = SITES.find((s) => cle(s) === cle(a));
+  if (baseA) masques.add(baseA);
+  const autres = ajouts.filter((x) => cle(x) !== cle(a));
+  const baseN = SITES.find((s) => cle(s) === cle(n));
+  if (baseN) [...masques].forEach((m) => { if (cle(m) === cle(n)) masques.delete(m); });
+  else if (!autres.some((x) => cle(x) === cle(n))) autres.push(n);
+  for (const k of Object.keys(renommes)) if (cle(renommes[k]) === cle(a)) renommes[k] = baseN || n;
+  renommes[a] = baseN || n;
+  return { config: { ajouts: autres, masques: [...masques], renommes }, nouveau: baseN || n };
+}

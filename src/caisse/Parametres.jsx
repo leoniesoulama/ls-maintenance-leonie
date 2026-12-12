@@ -8,7 +8,8 @@ import { ROLES, ROLE_COURT, validerConfig, norm, trierPersonnel, nomsProches, cl
 import { messageErreur } from "../session";
 import { commandeCaisse } from "./caisse-service";
 import { Carte, Champ, Fenetre, classeChamp } from "./ui";
-import Tableau, { Pastille } from "../Tableau";
+import Tableau, { Pastille } from "../Tableau";
+
 import { confirmer } from "../Dialogues";
 
 const ROLES_VALIDATEURS = Object.keys(ROLES).filter((r) => !["SUP", "CAISSE", "COURSIER", "N1", "HSE"].includes(r));
@@ -250,7 +251,7 @@ function codeType(nom, types) {
 }
 
 /** Liste du personnel proposée dans les demandes (bénéficiaire, rations) : tableau rangé, recherche, modification ligne par ligne */
-function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutPersonne }) {
+export function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutPersonne, commandes = { modifier: "modifierPersonne", ajouter: "ajouterPersonne" } }) {
   const [nouveau, setNouveau] = useState({ nom: "", poste: "CHAUFFEUR POIDS LOURD", categorie: "CONDUITE POIDS LOURDS", site: "" });
   const [ajout, setAjout] = useState(false);
   const [q, setQ] = useState("");
@@ -286,7 +287,7 @@ function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutPersonne
   const ajouter = async () => {
     setEnCours(true);
     try {
-      const r = await commandeCaisse("ajouterPersonne", { personne: nouveau, confirmeProche: confirme });
+      const r = await commandeCaisse(commandes.ajouter, { personne: nouveau, confirmeProche: confirme });
       onToast(`${r.nom} ajouté(e) : ${r.nombre} personne(s)`);
       setNouveau((x) => ({ ...x, nom: "" }));
       setAjout(false);
@@ -298,7 +299,7 @@ function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutPersonne
   };
   const retirer = async (p) => {
     if (!(await confirmer(`Retirer ${p.nom} de la liste du personnel ? Il ne sera plus proposé dans les demandes ni attendu au pointage.`, { titre: "Retirer une personne", ok: "Retirer" }))) return;
-    try { const r = await commandeCaisse("modifierPersonne", { nomAvant: p.nom, personne: null }); onToast(`${p.nom} retiré(e) : ${r.nombre} personne(s)`); }
+    try { const r = await commandeCaisse(commandes.modifier, { nomAvant: p.nom, personne: null }); onToast(`${p.nom} retiré(e) : ${r.nombre} personne(s)`); }
     catch (e) { onToast("❌ " + messageErreur(e), "err"); }
   };
 
@@ -392,20 +393,20 @@ function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutPersonne
           </div>
         </div>
       )}
-      {edition && <FenetrePersonne p={edition} categories={toutesCategories} sites={sites} onToast={onToast} onClose={() => setEdition(null)} />}
+      {edition && <FenetrePersonne p={edition} categories={toutesCategories} sites={sites} onToast={onToast} onClose={() => setEdition(null)} commande={commandes.modifier} />}
     </Carte>
   );
 }
 
 /** Modification d'une personne (Direction) : nom, poste, catégorie, site */
-function FenetrePersonne({ p, categories, sites, onToast, onClose }) {
+function FenetrePersonne({ p, categories, sites, onToast, onClose, commande = "modifierPersonne" }) {
   const [v, setV] = useState({ nom: p.nom, poste: p.poste || "", categorie: p.categorie || "", site: siteDuPersonnel(p.site) });
   const [envoi, setEnvoi] = useState(false);
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
   const listeSites = [...new Set([v.site, ...(sites || [])].filter(Boolean))];
   const enregistrer = async () => {
     setEnvoi(true);
-    try { await commandeCaisse("modifierPersonne", { nomAvant: p.nom, personne: v }); onToast(`✅ ${v.nom.trim().toUpperCase()} modifié(e)`); onClose(); }
+    try { await commandeCaisse(commande, { nomAvant: p.nom, personne: v }); onToast(`✅ ${v.nom.trim().toUpperCase()} modifié(e)`); onClose(); }
     catch (e) { onToast("❌ " + messageErreur(e), "err"); setEnvoi(false); }
   };
   return (

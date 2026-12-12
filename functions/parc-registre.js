@@ -6,6 +6,8 @@
 //   mnt_parc/{cle}    état du matériel : créé « à confirmer » à l'ajout, `retire` et sans site au retrait
 // Rien n'est jamais effacé : un matériel retiré garde ses saisies, ses tickets et son historique.
 // =============================================================
+import { lireConfigParametres } from "./parametres.js";
+import { estGestionnaireParametres } from "./shared/parametres.js";
 import { getFirestore } from "firebase-admin/firestore";
 import { fusionnerConfigOps, cleVehiculeOps } from "./shared/operations/index.js";
 import { cleMateriel } from "./shared/maintenance/etats.js";
@@ -27,7 +29,7 @@ async function gestionnaire(request) {
   if (t.actif !== true) refus("Compte inactif.", "permission-denied");
   const u = { uid: request.auth.uid, nom: request.auth.nom || "", roleCaisse: t.c || null, roleMaintenance: t.m || null, support: t.t === true };
   const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
-  if (!peutGererParc(u, cfg)) refus("Réservé aux superviseurs, aux responsables des opérations, au responsable Maintenance et à la Direction.", "permission-denied");
+  if (!peutGererParc(u, cfg) && !estGestionnaireParametres(u, await lireConfigParametres())) refus("Réservé aux superviseurs, aux responsables des opérations, au responsable Maintenance et à la Direction.", "permission-denied");
   return u;
 }
 const ligneJournal = (u, action, materiel, details = [], motif = "") => ({ at: Date.now(), par: { uid: u.uid, nom: u.nom }, action, materiel, details, ...(motif ? { motif } : {}) });

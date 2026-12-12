@@ -37,6 +37,7 @@ import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { enCongeLe } from "./shared/rh/tracabilite.js";
 import { cleNom } from "./shared/rh/dossiers.js";
 import { tousLesSites } from "./shared/sites.js";
+import { lireSitesConfig } from "./parametres.js";
 import { clePersonneOps, rapprochementPointage } from "./shared/operations/index.js";
 import { exigerDeverrouillage } from "./code-personnel.js";
 import { exigerMotDePasse } from "./mot-de-passe.js";
@@ -134,7 +135,7 @@ async function declarerSituation(request) {
   await bloquerSiSanction([{ nom: membre.nom, date }]);
   // Décision de David du 08/11/2026 : le planning ne bloque plus le pointage (personne non planifiée ou en repos : pointable) ;
   // l'écart avec une case du planning reste signalé dans la journée (ecartPlanning)
-  const ajouts = (await db().doc("config/sites").get()).data()?.ajouts || [];
+  const ajouts = await lireSitesConfig();
   const site = texte(v.site, 80);
   if (site && !tousLesSites(ajouts).includes(site)) refus("Site inconnu.", "invalid-argument");
   if (assiste && !estResponsable(u, config)) {
@@ -447,7 +448,7 @@ async function corrigerPointage(request) {
   const id = texte(v.id, 160);
   const motif = texte(v.motif, 300);
   if (motif.length < 4) refus("Indiquez le motif de la modification.", "invalid-argument");
-  const ajouts = (await db().doc("config/sites").get()).data()?.ajouts || [];
+  const ajouts = await lireSitesConfig();
   const ref = db().doc(`pointage_jours/${id}`);
   const now = Date.now();
   const auteur = { uid: u.uid, nom: u.nom };

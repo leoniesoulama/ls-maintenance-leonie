@@ -21,7 +21,7 @@ import { suivreParc, commandeMnt } from "./maintenance-service";
 const familleDe = (id) => FAMILLES.find((f) => f.id === id)?.label || id || "—";
 const VIDE = { id: "", famille: "", marque: "", compteur: "km", alias: "", attelage: "" };
 
-export function FlotteParc({ session, cfgOps, onBack, onToast, onDossier = null }) {
+export function FlotteParc({ session, cfgOps, onBack, onToast, onDossier = null, gereForce = false, libelleRetour }) {
   const [, setVersion] = useState(0);
   useEffect(() => surChangementParc(() => setVersion((v) => v + 1)), []);
   const [journal, setJournal] = useState([]);
@@ -29,7 +29,7 @@ export function FlotteParc({ session, cfgOps, onBack, onToast, onDossier = null 
   const [etats, setEtats] = useState([]);
   useEffect(() => suivreParc(setEtats), []);
   const etatDe = useMemo(() => new Map(etats.map((m) => [m.cle, m])), [etats]);
-  const gere = peutGererParc(session, cfgOps);
+  const gere = gereForce || peutGererParc(session, cfgOps);
   const sortSite = peutSortirDuSite(session, cfgOps);
 
   const [recherche, setRecherche] = useState("");
@@ -69,7 +69,7 @@ export function FlotteParc({ session, cfgOps, onBack, onToast, onDossier = null 
 
   return (
     <div className="p-4 space-y-3 max-w-5xl mx-auto">
-      <BoutonRetour onClick={onBack}>Accueil</BoutonRetour>
+      <BoutonRetour onClick={onBack}>{libelleRetour || "Accueil"}</BoutonRetour>
       <EnTetePage Icone={Truck} titre="Flotte : camions et engins" sousTitre={gere ? "Ajouter, modifier, retirer un matériel" : "Consultation du registre du parc"} />
       <Bandeau>
         <div className="grid grid-cols-3 gap-2">

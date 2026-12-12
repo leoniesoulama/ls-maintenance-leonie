@@ -10,6 +10,7 @@ import { personnesOps } from "./shared/operations/index.js";
 import { fusionnerConfigRH } from "./shared/rh/index.js";
 import { cleNom } from "./shared/rh/dossiers.js";
 import { tousLesSites } from "./shared/sites.js";
+import { lireSitesConfig } from "./parametres.js";
 
 const db = () => getFirestore();
 class ErreurHse extends Error {
@@ -34,7 +35,7 @@ async function gestionnaire(request) {
 /** Saisie contrôlée + participants complétés depuis la liste du personnel (nom, poste, matricule RH unique) */
 async function formationPropre(data) {
   const f = nettoyerFormation(data || {});
-  const sites = tousLesSites((await db().doc("config/sites").get()).data()?.ajouts || []);
+  const sites = tousLesSites(await lireSitesConfig());
   const erreur = controlerFormation(f, { aujourdhui: aujourdhui(), sites });
   if (erreur) refus(erreur, "invalid-argument");
   const [personnel, comptes, salaries] = await Promise.all([

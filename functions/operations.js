@@ -30,6 +30,7 @@ import {
   serieService, SEUIL_CAMION, panneDepasse, cleAlerte, uniteCourte,
 } from "./shared/operations/index.js";
 import { tousLesSites } from "./shared/sites.js";
+import { lireSitesConfig } from "./parametres.js";
 import { bloquerSiSanction } from "./sanctions-blocage.js";
 import { couperAuMot } from "./shared/texte.js";
 
@@ -49,7 +50,7 @@ function utilisateur(request) {
 }
 const signature = (u) => ({ uid: u.uid, nom: u.nom });
 const lireConfig = async () => fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
-const lireContextes = async () => contextesOps(tousLesSites((await db().doc("config/sites").get()).data()?.ajouts || []));
+const lireContextes = async () => contextesOps(tousLesSites(await lireSitesConfig()));
 async function lirePersonnes() {
   const [personnel, comptes] = await Promise.all([db().doc("caisse_config/personnel").get(), db().collection("utilisateurs").get()]);
   return personnesOps(personnel.data()?.personnel || [], comptes.docs.map((d) => ({ uid: d.id, ...d.data() })));

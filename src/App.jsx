@@ -65,10 +65,13 @@ import { statutPhotos, LIBELLES_PHOTO, TYPES_ACCIDENT, GRAVITES, diagnosticCompl
 const OperationsApp = lazy(() => import("./operations/OperationsApp"));
 // Module Flotte (12/12/2026) : dossier complet de chaque engin
 const FlotteApp = lazy(() => import("./flotte/FlotteApp"));
+const ParametresApp = lazy(() => import("./parametres/ParametresApp"));
+import { estGestionnaireParametres } from "../functions/shared/parametres.js";
 import { accesFlotte } from "../functions/shared/flotte/dossier.js";
 import { peutAjouterDocument } from "../functions/shared/flotte/documents.js";
 import { accesOps } from "../functions/shared/operations/index.js";
 import { suivreConfigOps } from "./operations/operations-service";
+import { suivreConfigParametres } from "./session";
 import { suivreConfigRH } from "./rh/rh-service";
 import VignetteArticle from "./IconeArticle";
 import {
@@ -667,6 +670,7 @@ export default function App() {
   const [configRH, setConfigRH] = useState(null);
   // Opérations : Direction, RAF, support et rôles Opérations (ops_config/config)
   const [configOps, setConfigOps] = useState(null);
+  const [configParametres, setConfigParametres] = useState(null);
   const [menuOuvert, setMenuOuvert] = useState(false);
   // Synthèse des notifications (demande de Mme SOULAMA du 21/10/2026)
   const [notifsOuvert, setNotifsOuvert] = useState(false);
@@ -711,6 +715,7 @@ export default function App() {
   useEffect(() => (uidSession && nomSession ? suivreMonPlanning(nomSession, setMonPlanning) : undefined), [uidSession, nomSession]);
   useEffect(() => (uidSession ? suivreConfigRH(setConfigRH) : undefined), [uidSession]);
   useEffect(() => (uidSession ? suivreConfigOps(setConfigOps) : undefined), [uidSession]);
+  useEffect(() => (uidSession ? suivreConfigParametres(setConfigParametres) : undefined), [uidSession]);
   // Registre modifiable du parc (v184) : appliqué partout dès qu'il change
   useEffect(() => (uidSession ? suivreRegistreParc() : undefined), [uidSession]);
   // v374 : listes de camions déjà affichées mises à jour quand le registre change
@@ -1268,7 +1273,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 398 — 12/12/2026`;
+  const VERSION = `VERSION 399 — 12/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1301,6 +1306,8 @@ export default function App() {
       accesHse(session, configRH) && "hse",
       // Flotte : dossier de chaque engin (Direction, finances, Maintenance, Opérations)
       accesFlotte(session, configOps) && "flotte",
+      // Paramètres (12/12/2026) : le responsable désigné par la Direction, la Direction, le support
+      estGestionnaireParametres(session, configParametres) && "parametres",
       // Planning du personnel (dossier RH du 31/10/2026) : les gestionnaires le tiennent, tout compte le consulte et voit « Mon planning »
       "planning",
       // Mon dossier RH : le salarié avec un mot de passe personnel (les gestionnaires RH passent par le module RH)
@@ -1332,7 +1339,7 @@ export default function App() {
       {notifsOuvert && <SyntheseNotifications session={session} onToast={showToast} onClose={() => setNotifsOuvert(false)} />}
     </>);
   }
-  if (moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte") {
+  if (moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1345,6 +1352,7 @@ export default function App() {
           : moduleActif === "planning" ? <PlanningApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "dossier" ? <MonDossier session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "operations" ? <OperationsApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "parametres" ? <ParametresApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "flotte" ? <FlotteApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} entries={entries} pneus={pneus} journalPneus={journalPneus}
               rendreFiche={(e, fermer) => (
                 <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer}
@@ -1692,6 +1700,7 @@ const FAMILLES_PORTAIL = [
   { cle: "terrain", titre: "Terrain", modules: ["operations", "maintenance", "flotte", "hse"] },
   { cle: "finances", titre: "Finances", modules: ["caisse", "financier"] },
   { cle: "personnel", titre: "Personnel", modules: ["rh", "planning", "pointage", "dossier"] },
+  { cle: "administration", titre: "Administration", modules: ["parametres"] },
 ];
 
 function Portail({ session, modules, onChoisir, onDeconnexion, version, onNotifications }) {
@@ -1705,6 +1714,7 @@ function Portail({ session, modules, onChoisir, onDeconnexion, version, onNotifi
     flotte: { titre: "Flotte", sous: "Dossier de chaque engin : papiers, conducteurs, pannes, entretien", icon: TruckIcon, couleur: "from-sky-600 to-sky-700" },
     hse: { titre: "HSE", sous: "Demandes de paiement HSE (EPI, visites médicales, formation…)", icon: ShieldCheck, couleur: "from-amber-500 to-amber-600" },
     planning: { titre: "Planning", sous: "Tableau de bord, planning par site, Mon planning", icon: CalendarCheck, couleur: "from-teal-600 to-teal-700" },
+    parametres: { titre: "Paramètres", sous: "Camions et engins, noms du personnel, sites", icon: IconeRouage, couleur: "from-slate-600 to-slate-700" },
     dossier: { titre: "Mon dossier RH", sous: "Mes pièces (identité, permis, diplômes…) et leurs échéances", icon: Users, couleur: "from-indigo-500 to-indigo-600" },
   };
   return (

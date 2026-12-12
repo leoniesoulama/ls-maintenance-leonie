@@ -15,6 +15,7 @@ import { personnesOps } from "./shared/operations/index.js";
 import { fusionnerConfigRH } from "./shared/rh/index.js";
 import { cleNom } from "./shared/rh/dossiers.js";
 import { tousLesSites } from "./shared/sites.js";
+import { lireSitesConfig } from "./parametres.js";
 
 const db = () => getFirestore();
 class ErreurHse extends Error {
@@ -36,7 +37,7 @@ async function gestionnaire(request) {
   if (!gereStocksHse(u, configRH)) refus("Réservé au service HSE et aux collaboratrices RH habilitées.", "permission-denied");
   return u;
 }
-const lireSites = async () => tousLesSites((await db().doc("config/sites").get()).data()?.ajouts || []);
+const lireSites = async () => tousLesSites(await lireSitesConfig());
 
 /** Bénéficiaire choisi dans la liste du personnel (matricule RH s'il est unique) */
 async function personneDe(cle) {
