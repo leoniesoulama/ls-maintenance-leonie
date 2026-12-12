@@ -6,7 +6,7 @@
 // =============================================================
 import React, { useMemo, useState } from "react";
 import {
-  CircleDot, Cog, Zap, Droplets, Wrench, Hammer, Boxes, Truck, ArrowLeftRight, HardHat, MapPin, PackageX, Inbox,
+  CircleDot, Cog, Zap, Droplets, Wrench, Hammer, Boxes, Truck, ArrowLeftRight, HardHat, MapPin, PackageX, Inbox, Warehouse, List,
 } from "lucide-react";
 import Select from "../Select";
 import { EnTetePage, BoutonRetour } from "../habillage";
@@ -31,13 +31,22 @@ export const dansRayon = (it, rayon) => !rayon || rayonDe(it.category) === rayon
 
 const nombre = (n) => new Intl.NumberFormat("fr-FR").format(n || 0);
 
-export function StockGeneral({ stock = [], entries = [], pneus = {}, onRayon, onPneus, onMouvements, onHse, onBack }) {
+export function StockGeneral({ stock = [], entries = [], pneus = {}, onRayon, onSite, onTout, onPneus, onMouvements, onHse, onBack }) {
   const [site, setSite] = useState("");
   const [engin, setEngin] = useState(null);
-  const sites = useMemo(() => [...new Set(stock.map((it) => it.site).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [stock]);
+  const sites = useMemo(() => [...new Set([...stock.map((it) => it.site), ...Object.values(pneus || {}).filter((p) => p.location !== "CAMION").map((p) => p.lieu)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [stock, pneus]);
   const articles = stock.filter((it) => !site || it.site === site);
   const listePneus = Object.values(pneus || {});
-  const pneusStock = listePneus.filter((p) => ["STOCK", "REPARATION", "RECHAPAGE"].includes(p.location) && (!site || p.lieu === site)).length;
+  const enStockPneu = (p) => ["STOCK", "REPARATION", "RECHAPAGE"].includes(p.location);
+  // Par site (magasin) : articles, unités, ruptures et pneus en stock de chaque magasin
+  const parSite = useMemo(() => {
+    const m = {};
+    const de = (s) => (m[s] ||= { site: s, articles: 0, unites: 0, ruptures: 0, pneus: 0 });
+    stock.forEach((it) => { if (!it.site) return; const x = de(it.site); x.articles++; x.unites += Number(it.quantity) || 0; if (!(Number(it.quantity) > 0)) x.ruptures++; });
+    listePneus.filter((p) => enStockPneu(p) && p.lieu).forEach((p) => { de(p.lieu).pneus++; });
+    return Object.values(m).sort((a, b) => a.site.localeCompare(b.site, "fr"));
+  }, [stock, pneus]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pneusStock = listePneus.filter((p) => enStockPneu(p) && (!site || p.lieu === site)).length;
   const pneusMontes = listePneus.filter((p) => p.location === "CAMION").length;
   const parRayon = (k) => {
     const l = articles.filter((it) => dansRayon(it, k));
@@ -67,7 +76,7 @@ export function StockGeneral({ stock = [], entries = [], pneus = {}, onRayon, on
   return (
     <div className="p-4 space-y-3 max-w-5xl mx-auto">
       <BoutonRetour onClick={onBack}>Pièces et pneus</BoutonRetour>
-      <EnTetePage Icone={Boxes} titre="Stock général" sousTitre="Toute la flotte, tous les magasins : par rayon ou par engin" />
+      <EnTetePage Icone={Boxes} titre="Stock général" sousTitre="Toute la flotte, tous les magasins : par rayon, par site ou par engin" />
       <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-3">
         <Select value={site} onChange={(e) => setSite(e.target.value)} icone={MapPin} aria-label="Magasin">
           <option value="">Toute la flotte (tous les magasins)</option>
@@ -78,7 +87,7 @@ export function StockGeneral({ stock = [], entries = [], pneus = {}, onRayon, on
       <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45] px-1 pt-1"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-blue-700" />Maintenance</h2>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 auto-rows-fr">
         {tuile("pneumatique", RAYONS.pneumatique,
-          <span className="text-xs font-bold text-slate-700"><b className="font-chiffres">{nombre(pneusStock)}</b> en stock · <b className="font-chiffres">{nombre(pneusMontes)}</b> monté{pneusMontes > 1 ? "s" : ""}</span>, onPneus)}
+          <span className="text-xs font-bold text-slate-700"><b className="font-chiffres">{nombre(pneusStock)}</b> en stock · <b className="font-chiffres">{nombre(pneusMontes)}</b> monté{pneusMontes > 1 ? "s" : ""}{parRayon("pneumatique").articles > 0 && <> · <b className="font-chiffres">{parRayon("pneumatique").articles}</b> autre{parRayon("pneumatique").articles > 1 ? "s" : ""} article{parRayon("pneumatique").articles > 1 ? "s" : ""}</>}</span>, onPneus)}
         {Object.entries(RAYONS).filter(([k]) => k !== "pneumatique").map(([k, r]) => {
           const c = parRayon(k);
           if (k === "autres" && !c.articles) return null;
@@ -87,15 +96,32 @@ export function StockGeneral({ stock = [], entries = [], pneus = {}, onRayon, on
               <b className="font-chiffres">{nombre(c.articles)}</b> article{c.articles > 1 ? "s" : ""}
               {c.ruptures > 0 && <span className="ml-1 inline-flex items-center gap-0.5 text-red-600"><PackageX className="w-3 h-3" />{c.ruptures}</span>}
             </span>
-          ), () => onRayon(k));
+          ), () => onRayon(k, site || null));
         })}
       </div>
+
+      <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45] px-1 pt-1"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-emerald-500" />Par site</h2>
+      {parSite.length === 0 ? (
+        <div className="rounded-2xl border-2 border-dashed border-slate-200 p-5 text-center text-sm text-slate-500 flex flex-col items-center gap-2"><Inbox className="w-6 h-6 text-slate-400" />Aucun magasin n'a encore d'article.</div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 auto-rows-fr">
+          {parSite.map((x) => tuile(`site-${x.site}`, { Icone: Warehouse, titre: x.site, sous: x.articles ? `${nombre(x.unites)} unité${x.unites > 1 ? "s" : ""} en stock` : "Pneus seulement", teinte: "bg-emerald-50 text-emerald-700" }, (
+            <span className="text-xs font-bold text-slate-700">
+              <b className="font-chiffres">{nombre(x.articles)}</b> article{x.articles > 1 ? "s" : ""}
+              {x.pneus > 0 && <> · <b className="font-chiffres">{nombre(x.pneus)}</b> pneu{x.pneus > 1 ? "s" : ""}</>}
+              {x.ruptures > 0 && <span className="ml-1 inline-flex items-center gap-0.5 text-red-600"><PackageX className="w-3 h-3" />{x.ruptures}</span>}
+            </span>
+          ), () => onSite(x.site)))}
+        </div>
+      )}
 
       <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45] px-1 pt-1"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />Autres façons de voir</h2>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 auto-rows-fr">
         {tuile("engins", { Icone: Truck, titre: "Par engin", sous: "Ce qui a été posé sur chaque camion", teinte: "bg-ls-blue-50 text-ls-blue-700" },
           <span className="text-xs font-bold text-slate-700"><b className="font-chiffres">{engins.length}</b> engin{engins.length > 1 ? "s" : ""}</span>, () => setVoirEngins(true))}
-        {tuile("mouvements", { Icone: ArrowLeftRight, titre: "Entrées et sorties", sous: "Tout ce qui est entré ou sorti du stock", teinte: "bg-emerald-50 text-emerald-700" }, null, onMouvements)}
+        {tuile("tout", { Icone: List, titre: "Tous les articles", sous: "La liste complète, avec recherche", teinte: "bg-slate-100 text-slate-700" },
+          <span className="text-xs font-bold text-slate-700"><b className="font-chiffres">{nombre(articles.length)}</b> article{articles.length > 1 ? "s" : ""}</span>, () => onTout(site || null))}
+        {tuile("mouvements", { Icone: ArrowLeftRight, titre: "Entrées et sorties", sous: "Tout ce qui est entré ou sorti du stock", teinte: "bg-emerald-50 text-emerald-700" }, null, () => onMouvements(site || null))}
         {onHse && tuile("hse", { Icone: HardHat, titre: "HSE : ÉPI et sécurité", sous: "Stock et dotations du service HSE", teinte: "bg-amber-50 text-amber-700" }, null, onHse)}
       </div>
 
