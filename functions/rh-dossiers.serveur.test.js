@@ -41,6 +41,7 @@ const requete = (nom, filtres) => {
 const db = {
   doc: docRef,
   collection: collectionRef,
+  batch() { const w = []; return { update: (r, d) => w.push(() => ecrire(r.path, d, true)), set: (r, d, o) => w.push(() => ecrire(r.path, d, o?.merge)), commit: async () => w.forEach((f) => f()) }; },
   async runTransaction(fn) {
     for (let essai = 0; essai < 5; essai++) {
       const lus = new Map(); const ecritures = [];
@@ -165,5 +166,32 @@ describe("Historique complet du salarié (04/11/2026)", () => {
     const p = await C.historiqueSalarieRH(req("oumou", { matricule: "LS-0003" })); // YAO PAUL, superviseur du lot
     expect([p.versements.length, p.depenses.map((d) => d.montant)]).toEqual([0, [6000]]);
     expect(docs("rh_audit").filter((a) => a.action === "historique").length).toBe(2);
+  });
+});
+
+describe("Fichier RH aligné sur le planning (12/12/2026)", () => {
+  beforeEach(async () => {
+    await C.initialiserSalariesRH(req("oumou", {}));
+    const m = new Date().toISOString().slice(0, 7);
+    ecrire("planning/KOUASSI JEAN", { nom: "KOUASSI JEAN", site: "Tongon", poste: "chauffeur" });
+    ecrire("planning/BAMBA SEYDOU", { nom: "BAMBA SEYDOU", site: "Bouna", poste: "chauffeur" });
+    ecrire(`planning_lignes/${m}_KOUASSI JEAN`, { cle: "KOUASSI JEAN", nom: "KOUASSI JEAN", mois: m, j: { "01": { c: "J", s: "Gabiadji", src: "drive" } } });
+  });
+  it("aperçu sans écriture, puis site recopié dans la liste et le dossier, personne absente ajoutée avec son dossier", async () => {
+    const a = await C.alignerRhSurPlanning(req("oumou", { mode: "apercu" }));
+    expect(a.resume).toMatchObject({ personnel: 1, salaries: 1, aAjouter: 1 });
+    expect(base.get("caisse_config/personnel").data.personnel.find((p) => p.nom === "KOUASSI JEAN").site).toBeFalsy();
+    const r = await C.alignerRhSurPlanning(req("oumou", { mode: "appliquer" }));
+    expect(r.crees).toBe(1);
+    const liste = base.get("caisse_config/personnel").data.personnel;
+    expect(liste.find((p) => p.nom === "KOUASSI JEAN").site).toBe("Gabiadji");
+    expect(liste.find((p) => p.nom === "BAMBA SEYDOU")).toMatchObject({ categorie: "CONDUITE POIDS LOURDS", site: "Bouna" });
+    expect(docs("rh_salaries").find((s) => s.nom === "KOUASSI JEAN").site).toBe("Gabiadji");
+    expect(docs("rh_salaries").some((s) => s.nom === "BAMBA SEYDOU")).toBe(true);
+    await expect(C.alignerRhSurPlanning(req("paul", { mode: "apercu" }))).rejects.toMatchObject({ code: "permission-denied" });
+  });
+  it("historique : sites où le collaborateur a été, d'après le planning", async () => {
+    const h = await C.historiqueSalarieRH(req("oumou", { matricule: "LS-0001" }));
+    expect(h.sites[0]).toMatchObject({ site: "Gabiadji", jours: 1, sources: ["Planning du Drive"] });
   });
 });

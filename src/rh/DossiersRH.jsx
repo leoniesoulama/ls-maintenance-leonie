@@ -7,7 +7,7 @@
 import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
 import { IllustrationDossier } from "../IllustrationsModules";
-import { Loader2, Plus, Search, FileText, Eye, Check, X, Upload, History, Archive, ChevronLeft, AlertTriangle, User, Download, Inbox } from "lucide-react";
+import { Loader2, Plus, Search, FileText, Eye, Check, X, Upload, History, Archive, ChevronLeft, AlertTriangle, User, Download, Inbox, RefreshCw, MapPin, UserPlus } from "lucide-react";
 import {
   FileSignature, ClipboardCheck, FolderOpen, GraduationCap, ShieldCheck, Briefcase, Phone, CalendarCheck, Hourglass, CircleCheck, CircleAlert, Users,
 } from "lucide-react";
@@ -109,6 +109,7 @@ export function Dossiers({ u, dossiers, onToast, ouvert, setOuvert, personnes })
   const [importContrats, setImportContrats] = useState(false);
   // Marquage en lot des chauffeurs communautaires (filtre « Contrat non renseigné »)
   const [choix, setChoix] = useState([]);
+  const [alignement, setAlignement] = useState(false);
   const jour = aujourdhui();
   if (salaries === null) return <ChargementZone />;
   const sal = salaries.find((s) => s.matricule === ouvert);
@@ -169,6 +170,7 @@ export function Dossiers({ u, dossiers, onToast, ouvert, setOuvert, personnes })
             <button disabled={envoi} onClick={initialiser} className="font-bold text-ls-blue-700">Ajouter les nouveaux de la liste</button>
           </span>
         </div>
+        <button onClick={() => setAlignement(true)} className="w-full py-2.5 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black text-sm shadow-md flex items-center justify-center gap-2"><RefreshCw className="w-4 h-4" /> Aligner le fichier RH sur le planning</button>
         <button onClick={() => setImportContrats(true)} className="w-full py-2.5 rounded-full bg-white border-2 border-ls-blue-700 text-ls-blue-700 font-bold text-sm shadow-sm flex items-center justify-center gap-2"><Upload className="w-4 h-4" /> Importer les contrats (tableur .xlsx)</button>
         {(filtre === "contrat_absent" || filtre === "communautaires") && lignes.length > 0 && (
           <div className="rounded-2xl border border-teal-200 border-l-[5px] border-l-teal-500 bg-teal-50 p-3 space-y-2 text-sm">
@@ -203,6 +205,7 @@ export function Dossiers({ u, dossiers, onToast, ouvert, setOuvert, personnes })
           {!lignes.length && <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox aria-hidden className="w-4 h-4 text-slate-400 shrink-0" />Aucun salarié.</p>}
         </Carte>
       </>)}
+      {alignement && <FenetreAlignement onToast={onToast} onClose={() => setAlignement(false)} />}
       {importContrats && <FenetreImportContrats salaries={salaries} onToast={onToast} onClose={() => setImportContrats(false)} />}
       {creation && <FenetreSalarie titre="Nouvelle fiche" personnes={personnes} onClose={() => setCreation(false)}
         onValider={async (v) => { const r = await lancer(onToast, "creerSalarieRH", v); if (r) { onToast(`✅ Fiche ${r.matricule} créée`); setOuvert(r.matricule); } return !!r; }} />}
@@ -642,5 +645,52 @@ export function MonDossier({ session, onMenu, onToast }) {
           </>)}
       </main>
     </div>
+  );
+}
+
+/**
+ * Alignement du fichier RH sur le planning (Mme SOULAMA, 12/12/2026) : aperçu, puis application. Site actuel de chaque personne
+ * d'après le planning (Drive et pointage compris) recopié dans la liste du personnel et les dossiers RH ; personnes du planning
+ * absentes de la liste ajoutées ; orthographes proches laissées à la RH.
+ */
+function FenetreAlignement({ onToast, onClose }) {
+  const [r, setR] = useState(null);
+  const [envoi, setEnvoi] = useState(false);
+  const [fait, setFait] = useState(null);
+  useEffect(() => { lancer(onToast, "alignerRhSurPlanning", { mode: "apercu" }).then((x) => setR(x || false)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const appliquer = async () => {
+    setEnvoi(true);
+    const x = await lancer(onToast, "alignerRhSurPlanning", { mode: "appliquer" });
+    if (x) { setFait(x); onToast(`✅ Fichier RH aligné : ${x.resume.salaries} dossier(s), ${x.resume.personnel} ligne(s) de la liste, ${x.resume.aAjouter} ajout(s)`); }
+    setEnvoi(false);
+  };
+  const p = (fait || r)?.plan;
+  const Ligne = ({ nom, detail }) => (
+    <li className="flex items-start gap-2 py-1.5 border-b border-slate-100 last:border-0"><span className="font-bold mot-entier flex-1 min-w-0">{nom}</span><span className="text-xs text-slate-600 text-right">{detail}</span></li>
+  );
+  const sites = p ? [...new Map([...p.personnel, ...p.salaries].map((x) => [x.nom, x])).values()] : [];
+  return (
+    <Fenetre titre="Aligner le fichier RH sur le planning" Icone={RefreshCw} onClose={onClose}>
+      {r === null ? <ChargementZone texte="Comparaison avec le planning…" /> : r === false ? <p className="text-sm text-red-700">Comparaison impossible pour l'instant.</p> : (
+        <div className="space-y-3 text-sm">
+          <p className="text-slate-600">Le planning (relevés du Drive des sites et pointages confirmés) sert de référence pour le site actuel de chacun. Rien n'est retiré ; la RH poursuit ensuite la mise à jour.</p>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            {[[sites.length, "site(s) à mettre à jour"], [p.aAjouter.length, "personne(s) à ajouter"], [p.aVerifier.length, "nom(s) à vérifier"]].map(([n, l]) => (
+              <div key={l} className="rounded-2xl bg-slate-50 border border-slate-200 p-2"><div className="font-chiffres text-xl font-black text-[#0B1E45]">{n}</div><div className="text-[11px] text-slate-600">{l}</div></div>
+            ))}
+          </div>
+          {sites.length > 0 && <div><h4 className="font-black flex items-center gap-1.5 mb-1"><MapPin className="w-4 h-4 text-ls-blue-700" /> Site mis à jour</h4>
+            <ul className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 px-3">{sites.map((x) => <Ligne key={x.nom} nom={x.nom} detail={<>{x.avant || "—"} → <b>{x.apres}</b>{x.date ? <div className="text-slate-400">relevé du {formatJour(x.date)}</div> : null}</>} />)}</ul></div>}
+          {p.aAjouter.length > 0 && <div><h4 className="font-black flex items-center gap-1.5 mb-1"><UserPlus className="w-4 h-4 text-emerald-700" /> Ajoutées à la liste du personnel (avec leur dossier RH)</h4>
+            <ul className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 px-3">{p.aAjouter.map((x) => <Ligne key={x.nom} nom={x.nom} detail={`${x.site || "—"} · ${x.categorie}`} />)}</ul></div>}
+          {p.aVerifier.length > 0 && <div><h4 className="font-black flex items-center gap-1.5 mb-1"><AlertTriangle className="w-4 h-4 text-amber-600" /> À vérifier par la RH (rien n'est écrit)</h4>
+            <p className="text-xs text-slate-500 mb-1">Orthographe proche d'un nom déjà dans la liste : même personne ? À corriger dans le planning ou la liste.</p>
+            <ul className="max-h-40 overflow-y-auto rounded-xl border border-amber-200 bg-amber-50/40 px-3">{p.aVerifier.map((x) => <Ligne key={x.nom} nom={x.nom} detail={`proche de ${x.proches.join(", ")}`} />)}</ul></div>}
+          {fait ? <p className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-emerald-900 font-bold">C'est fait{fait.crees ? ` : ${fait.crees} dossier(s) RH créé(s)` : ""}.</p>
+            : (sites.length || p.aAjouter.length) ? <button disabled={envoi} onClick={appliquer} className="w-full py-3 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">{envoi ? "Mise à jour…" : "Appliquer"}</button>
+            : <p className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-emerald-900">Le fichier RH est déjà aligné sur le planning.</p>}
+        </div>
+      )}
+    </Fenetre>
   );
 }

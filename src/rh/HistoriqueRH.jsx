@@ -4,7 +4,7 @@
 // Lu par le serveur dans le Pointage, la Caisse et la Maintenance (historiqueSalarieRH) : aucune double saisie.
 // =============================================================
 import React, { useMemo, useState } from "react";
-import { Download, RefreshCw, ScrollText } from "lucide-react";
+import { Download, RefreshCw, ScrollText, MapPin } from "lucide-react";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import Tableau, { Pastille } from "../Tableau";
 import FicheActivite from "../FicheActivite";
@@ -66,12 +66,19 @@ export function HistoriqueSalarie({ matricule, nom, onToast }) {
   const pointages = h ? h.pointages.filter(dans) : [];
   const versements = h ? h.versements.filter(dans) : [];
   const depenses = h ? h.depenses.filter(dans) : [];
+  // Sites : périodes qui touchent le mois choisi
+  const touche = (x) => !mois || (String(x.du || "") <= `${mois}-31` && String(x.au || "9999") >= `${mois}-01`);
+  const sites = h ? (h.sites || []).filter(touche) : [];
+  const affectations = h ? (h.affectations || []).filter(touche) : [];
+  const totauxSites = Object.entries(sites.reduce((t, x) => ({ ...t, [x.site]: (t[x.site] || 0) + x.jours }), {})).sort((a, b) => b[1] - a[1]);
   const somme = (l) => l.reduce((t, x) => t + (x.montant || 0), 0);
 
   const exporter = () => {
     const titre = `Historique — ${nom} (${matricule})${mois ? ` — ${moisFr(mois)}` : ""}`;
     const lignes = [
       [titre], ["Généré le", formatDateHeure(Date.now())], [],
+      ["SITES OÙ LE COLLABORATEUR A ÉTÉ"], ["Site", "Du", "Au", "Jours", "Source"], ...sites.map((x) => [x.site, jourFr(x.du), jourFr(x.au), String(x.jours), (x.sources || []).join(", ")]), [],
+      ["AFFECTATIONS (OPÉRATIONS)"], ["Site", "Depuis", "Jusqu'au", "Motif"], ...affectations.map((a) => [a.site, jourFr(a.du), a.au ? jourFr(a.au) : "en cours", a.motif]), [],
       ["POINTAGES ET JOURNÉES"], ["Date", "Site", "Situation", "Véhicule"], ...pointages.map((p) => [jourFr(p.date), p.site, situation(p.situation), p.vehicule]), [],
       ["SOMMES REÇUES"], ["Date", "Nature", "Libellé", "N° demande", "Mode", "Payé le", "Montant (FCFA)"],
       ...versements.map((v) => [jourFr(v.date), v.nature, v.libelle, v.num, v.mode, jourFr(v.datePaiement), String(v.montant)]), ["Total reçu", "", "", "", "", "", String(somme(versements))], [],
@@ -85,8 +92,8 @@ export function HistoriqueSalarie({ matricule, nom, onToast }) {
 
   if (!h) {
     return (
-      <Carte titre="Historique complet (pointages, sommes reçues, dépenses)" Icone={ScrollText} classe={TEINTE.violet}>
-        <p className="text-xs text-slate-600 mb-2">Repris automatiquement du Pointage, de la Caisse et de la Maintenance, sur les 12 derniers mois. La consultation est inscrite au journal d'audit.</p>
+      <Carte titre="Historique complet (sites, pointages, sommes reçues, dépenses)" Icone={ScrollText} classe={TEINTE.violet}>
+        <p className="text-xs text-slate-600 mb-2">Repris automatiquement du planning (Drive compris), du Pointage, des Opérations, de la Caisse et de la Maintenance, sur les 12 derniers mois. La consultation est inscrite au journal d'audit.</p>
         <button onClick={charger} disabled={charge} className="w-full py-2.5 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm">{charge ? "Chargement…" : "Afficher l'historique"}</button>
       </Carte>
     );
@@ -102,7 +109,28 @@ export function HistoriqueSalarie({ matricule, nom, onToast }) {
         <button onClick={exporter} className="px-3 rounded-full bg-white border border-slate-200 shadow-sm text-slate-700" title="Export CSV"><Download className="w-4 h-4" /></button>
       </div>
       <div className="space-y-3">
-        <Bloc titre="1. Pointages et journées" couleur="border-ls-blue-700"
+        <Bloc titre="1. Sites où il a été" couleur="border-teal-600"
+          resume={totauxSites.length ? totauxSites.map(([site, j]) => `${site} : ${j} j`).join(" · ") : "aucun site relevé"}>
+          <p className="text-[11px] text-slate-500">D'après le planning (relevés du Drive des sites et planning RH) et les journées pointées, qui l'emportent. Site actuel au dossier : <b>{h.site || "non renseigné"}</b>.</p>
+          <Tableau lignes={sites} vide="Aucun site relevé sur la période." largeurMin={420} hauteurMax={300} colonnes={[
+            { titre: "Site", rendu: (x) => <span className="font-bold flex items-center gap-1"><MapPin className="w-3.5 h-3.5 text-teal-600 shrink-0" />{x.site}</span> },
+            { titre: "Du", rendu: (x) => jourFr(x.du) },
+            { titre: "Au", rendu: (x) => jourFr(x.au) },
+            { titre: "Jours", classe: "text-right", rendu: (x) => <b>{x.jours}</b> },
+            { titre: "Source", rendu: (x) => <span className="text-[11px] text-slate-500">{(x.sources || []).join(", ")}</span> },
+          ]} />
+          {affectations.length > 0 && <>
+            <div className="text-xs font-black text-slate-700 pt-1">Affectations enregistrées dans les Opérations</div>
+            <Tableau lignes={affectations} largeurMin={420} hauteurMax={220} colonnes={[
+              { titre: "Site", rendu: (a) => <b>{a.site}{a.transit ? " (transit)" : ""}</b> },
+              { titre: "Depuis", rendu: (a) => jourFr(a.du) },
+              { titre: "Jusqu'au", rendu: (a) => (a.au ? jourFr(a.au) : <Pastille classe="bg-emerald-50 text-emerald-800">En cours</Pastille>) },
+              { titre: "Motif", rendu: (a) => <span className="text-slate-600">{a.motif || "—"}</span> },
+            ]} />
+          </>}
+        </Bloc>
+
+        <Bloc titre="2. Pointages et journées" couleur="border-ls-blue-700"
           resume={`${pointages.length} journée(s) · ${pointages.filter((p) => p.travail).length} au travail · ${[...new Set(pointages.map((p) => p.site).filter(Boolean))].join(", ") || "aucun site"}`}>
           <Tableau lignes={pointages} vide="Aucune journée pointée sur la période." largeurMin={420} hauteurMax={320} onLigne={(x) => setVu({ sorte: "pointage", x })} colonnes={[
             { titre: "Date", rendu: (p) => jourFr(p.date) },
@@ -112,7 +140,7 @@ export function HistoriqueSalarie({ matricule, nom, onToast }) {
           ]} />
         </Bloc>
 
-        <Bloc titre="2. Sommes reçues" couleur="border-emerald-600" resume={<>{versements.length} versement(s) · total <b>{fcfa(somme(versements))}</b></>}>
+        <Bloc titre="3. Sommes reçues" couleur="border-emerald-600" resume={<>{versements.length} versement(s) · total <b>{fcfa(somme(versements))}</b></>}>
           <p className="text-[11px] text-slate-500">Demandes de la Caisse payées : rations (sa ligne du lot), primes, heures sup., avances, transport et autres sommes à son nom.</p>
           <Tableau lignes={versements} vide="Aucune somme reçue sur la période." largeurMin={560} hauteurMax={320} onLigne={(x) => setVu({ sorte: "versement", x })} colonnes={[
             { titre: "Date", rendu: (v) => jourFr(v.date) },
@@ -124,7 +152,7 @@ export function HistoriqueSalarie({ matricule, nom, onToast }) {
           ]} />
         </Bloc>
 
-        <Bloc titre="3. Dépenses créées ou rattachées" couleur="border-orange-500" resume={<>{depenses.length} dépense(s) · total <b>{fcfa(somme(depenses))}</b></>}>
+        <Bloc titre="4. Dépenses créées ou rattachées" couleur="border-orange-500" resume={<>{depenses.length} dépense(s) · total <b>{fcfa(somme(depenses))}</b></>}>
           <p className="text-[11px] text-slate-500">Ce ne sont pas des sommes versées au salarié : demandes qu'il a créées, carburant reçu comme chauffeur, pannes, incidents de pneus et demandes de pièces où il était le chauffeur présent.</p>
           <Tableau lignes={depenses} vide="Aucune dépense sur la période." largeurMin={720} hauteurMax={360} onLigne={(x) => setVu({ sorte: "depense", x })} colonnes={[
             { titre: "Date", rendu: (d) => jourFr(d.date) },

@@ -28,6 +28,10 @@ import { fusionnerConfigRH, peutParametrerRH } from "./shared/rh/index.js";
 import { nettoyerLigneContrat, controlerContrat, groupeContrat, alerteContratDue, cleAlerteContrat, joursAvantFin, TYPES_CONTRAT } from "./shared/rh/contrats.js";
 import { exigerDeverrouillage } from "./code-personnel.js";
 import { historiqueSalarie } from "./shared/rh/historique.js";
+import { casesParCle, planAlignement, personnelAligne, parcoursSites } from "./shared/rh/alignement.js";
+import { clePlanning } from "./shared/planning/index.js";
+import { clePersonneOps } from "./shared/operations/index.js";
+import { validerPersonnel } from "./shared/caisse/personnel.js";
 
 const db = () => getFirestore();
 class ErreurRH extends Error {
@@ -49,7 +53,7 @@ const lireConfig = async () => fusionnerConfigRH((await db().doc("rh_config/conf
 const lireReferentiel = async () => fusionnerReferentiel((await db().doc("rh_config/referentiel").get()).data());
 
 /** Gestionnaire RH (RAF, Direction, support, habilités) avec le module déverrouillé */
-async function gestionnaire(request) {
+export async function gestionnaire(request) {
   const u = utilisateur(request);
   const config = await lireConfig();
   if (!gereDossiers(u, config)) refus("Réservé aux gestionnaires RH.", "permission-denied");
@@ -97,6 +101,11 @@ async function uidsGestionnaires(config) {
 /** Crée les fiches manquantes depuis la liste du personnel et les comptes (une fois, puis pour les nouveaux noms) */
 async function initialiserSalariesRH(request) {
   const { u } = await gestionnaire(request);
+  return { ok: true, crees: await creerFichesManquantes(u) };
+}
+
+/** Crée les dossiers RH des personnes de la liste du personnel (et des comptes) qui n'en ont pas encore */
+export async function creerFichesManquantes(u) {
   const [personnel, comptes] = await Promise.all([db().doc("caisse_config/personnel").get(), db().collection("utilisateurs").get()]);
   const listeComptes = comptes.docs.map((d) => ({ uid: d.id, ...d.data() }));
   const crees = await db().runTransaction(async (tx) => {
@@ -117,7 +126,7 @@ async function initialiserSalariesRH(request) {
     }
     return nouveaux.length;
   });
-  return { ok: true, crees };
+  return crees;
 }
 
 const champsSalarie = (v) => ({
@@ -515,14 +524,78 @@ async function historiqueSalarieRH(request) {
     { jours, demandes, entries, mntDemandes: mntDemandes.filter((m) => !m.creeLe || m.creeLe >= Date.parse(depuis)) });
   const recent = (l) => l.filter((x) => !x.date || x.date >= depuis).slice(0, 500);
   const [pointages, versements, depenses] = [recent(h.pointages), recent(h.versements), recent(h.depenses)];
+  // Sites où le collaborateur a été (planning, Drive compris, et pointage) et affectations des Opérations (12/12/2026)
+  const cles = [...new Set([s.nom, compte?.nom, ...(s.autresNoms || [])].filter(Boolean).map(clePlanning))].slice(0, 10);
+  const moisDepuis = depuis.slice(0, 7);
+  const lignes = cles.length ? (await db().collection("planning_lignes").where("cle", "in", cles).get()).docs.map((d) => d.data()).filter((l) => String(l.mois) >= moisDepuis) : [];
+  const parCle = casesParCle(lignes);
+  const parcours = parcoursSites({ cases: cles.flatMap((k) => parCle.get(k) || []), pointages: h.pointages.filter((p) => !p.date || p.date >= depuis), aujourdhui: aujourdhui() });
+  const cleOps = clePersonneOps(s.nom);
+  const [mouvements, active] = await Promise.all([
+    db().collection("ops_mouvements").where("cle", "==", cleOps).get().then((q) => q.docs.map((d) => d.data())).catch(() => []),
+    db().doc(`ops_affectations/${cleOps}`).get().then((d) => (d.exists ? d.data() : null)).catch(() => null),
+  ]);
+  const jourDe = (v) => { const n = typeof v === "number" ? v : Date.parse(v || ""); return Number.isFinite(n) ? new Date(n).toISOString().slice(0, 10) : ""; };
+  const affectations = [...mouvements, ...(active?.statut === "actif" ? [active] : [])]
+    .map((a) => ({ site: a.contexte || "", du: jourDe(a.depuis), au: a.statut === "actif" ? "" : jourDe(a.jusqu), transit: !!a.transit, motif: a.motifCloture || a.mission || "", origine: a.origine || "" }))
+    .filter((a) => a.site && (!a.au || a.au >= depuis)).sort((a, b) => String(b.du).localeCompare(String(a.du))).slice(0, 100);
   await auditer(u, "historique", `rh_salaries/${matricule}`, { matricule });
-  return { ok: true, depuis, matricule, nom: s.nom, pointages, versements, depenses,
+  return { ok: true, depuis, matricule, nom: s.nom, site: s.site || "", pointages, versements, depenses, sites: parcours.periodes.slice(0, 200), totauxSites: parcours.totaux, affectations,
     totaux: { journees: pointages.length, travail: pointages.filter((p) => p.travail).length, sites: [...new Set(pointages.map((p) => p.site).filter(Boolean))],
       verse: versements.reduce((t, v) => t + v.montant, 0), depenses: depenses.reduce((t, x) => t + (x.montant || 0), 0) } };
 }
 
+/**
+ * Aligne le fichier RH sur le planning (Mme SOULAMA, 12/12/2026) : site actuel de chaque personne (dernière case du planning,
+ * Drive ou pointage compris) recopié dans la liste du personnel et dans les dossiers RH ; personnes du planning absentes de la
+ * liste ajoutées (avec leur dossier RH) ; orthographes proches laissées à la RH. Mode « apercu » : rien n'est écrit.
+ */
+async function alignerRhSurPlanning(request) {
+  const { u } = await gestionnaire(request);
+  const mode = request.data?.mode === "appliquer" ? "appliquer" : "apercu";
+  const jour = aujourdhui();
+  const m = jour.slice(0, 7);
+  const [y, n] = m.split("-").map(Number);
+  const precedent = n === 1 ? `${y - 1}-12` : `${y}-${String(n - 1).padStart(2, "0")}`;
+  const [fiches, lignes, perso, salaries] = await Promise.all([
+    db().collection("planning").get().then((q) => q.docs.map((d) => d.data())),
+    db().collection("planning_lignes").where("mois", "in", [precedent, m]).get().then((q) => q.docs.map((d) => d.data())),
+    db().doc("caisse_config/personnel").get(),
+    db().collection("rh_salaries").get().then((q) => q.docs.map((d) => ({ matricule: d.id, ...d.data() }))),
+  ]);
+  const personnel = Array.isArray(perso.data()?.personnel) ? perso.data().personnel : [];
+  if (!personnel.length) refus("La liste du personnel n'est pas encore chargée.");
+  const plan = planAlignement({ fiches, cases: casesParCle(lignes), personnel, salaries, aujourdhui: jour });
+  const resume = { personnel: plan.personnel.length, salaries: plan.salaries.length, aAjouter: plan.aAjouter.length, aVerifier: plan.aVerifier.length };
+  if (mode === "apercu") return { ok: true, mode, plan, resume };
+
+  const now = Date.now();
+  // 1. Liste du personnel (une transaction, relue au moment d'écrire)
+  const ref = db().doc("caisse_config/personnel");
+  await db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const liste = Array.isArray(snap.data()?.personnel) ? snap.data().personnel : [];
+    const { personnel: propre, erreurs } = validerPersonnel(personnelAligne(liste, plan));
+    if (erreurs.length) refus(erreurs.slice(0, 3).join(" "), "invalid-argument");
+    tx.set(ref, { personnel: propre, source: "Alignée sur le planning", modifieLe: FieldValue.serverTimestamp(), modifiePar: signature(u) }, { merge: true });
+  });
+  // 2. Dossiers RH : site
+  for (let i = 0; i < plan.salaries.length; i += 400) {
+    const lot = db().batch();
+    for (const x of plan.salaries.slice(i, i + 400)) {
+      lot.update(db().doc(`rh_salaries/${x.matricule}`), { site: x.apres, majLe: now,
+        histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Site aligné sur le planning : ${x.avant || "—"} → ${x.apres}${x.date ? ` (relevé du ${x.date})` : ""}` }) });
+    }
+    await lot.commit();
+  }
+  // 3. Dossiers RH des personnes ajoutées
+  const crees = plan.aAjouter.length ? await creerFichesManquantes(u) : 0;
+  await auditer(u, "alignement_planning", "rh_salaries", { ...resume, crees });
+  return { ok: true, mode, plan, resume, crees };
+}
+
 export const COMMANDES_RH_DOSSIERS = {
-  historiqueSalarieRH,
+  historiqueSalarieRH, alignerRhSurPlanning,
   initialiserSalariesRH, creerSalarieRH, modifierSalarieRH, deposerPieceRH, verifierPieceRH, archiverPieceRH, ouvrirPieceRH, voirNumeroRH,
   enregistrerReferentielRH, tracerExportRH, acquitterAlerteRH, importerContratsRH, enregistrerContratRH, marquerCommunautairesRH,
 };
