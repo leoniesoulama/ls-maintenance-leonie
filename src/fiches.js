@@ -89,7 +89,7 @@ export function ficheEntree(e, { types = [], statuts = [], checklists = {} } = {
   consommes.add("groupe_saisie");
   const liste = (k, l) => (Array.isArray(e[k]) && e[k].length ? (consommes.add(k), [l, e[k].join(", ")]) : null);
   sections.push({ titre: "Prestations", lignes: [liste("types_depannage", "Type de dépannage"), liste("prestations_jour", "Prestations du jour"), liste("groupe_engins", "Saisie groupée (engins)")].filter(Boolean) });
-  sections.push({ titre: "Lavage / document", lignes: [L("lavage_type", "Type de lavage"), L("doc_type", "Document"), L("date_expiration", "Expire le")] });
+  sections.push({ titre: "Lavage / document", lignes: [L("lavage_type", "Type de lavage"), L("doc_type", "Document", { vt: "Visite technique", assurance: "Assurance", carte_transport: "Carte de transport", carte_grise: "Carte grise" }[e.doc_type] || e.doc_type), L("date_expiration", "Expire le")] });
   if (Array.isArray(e.signalements) && e.signalements.length) sections.push({ titre: "Signalements", tableau: { head: ["Date", "Par", "Description", "Gravité"], body: e.signalements.map((s) => [dateLisible(s.at), nom(s.par?.nom), s.description, GRAVITES[s.gravite] || s.gravite]) } });
   if (e.type === "panne") sections.push({ titre: "Suivi du ticket", tableau: { head: ["Date", "Étape", "Par", "Note"], body: chronologie(e).map((c) => [dateLisible(c.at), ETAPES_CYCLE[c.etape] || c.etape, nom(c.par?.nom), c.note]) } });
   if (Array.isArray(e.modifications) && e.modifications.length) sections.push({ titre: "Modifications", tableau: { head: ["Date", "Par", "Champs modifiés"], body: e.modifications.map((m) => [dateLisible(m.at), nom(m.par), (m.champs || []).join(", ")]) } });

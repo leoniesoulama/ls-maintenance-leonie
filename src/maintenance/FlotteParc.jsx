@@ -5,7 +5,7 @@
 // =============================================================
 import React, { useEffect, useMemo, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
-import { ChevronLeft, Plus, Search, X, Truck, MapPin, Gauge, Pencil, Trash2, Undo2, LogOut } from "lucide-react";
+import { ChevronLeft, Plus, Search, X, Truck, MapPin, Gauge, Pencil, Trash2, Undo2, LogOut, FileText } from "lucide-react";
 import { EnTetePage, Bandeau, ChiffreBandeau, BoutonRetour } from "../habillage";
 import { db } from "../firebase";
 import Select from "../Select";
@@ -21,7 +21,7 @@ import { suivreParc, commandeMnt } from "./maintenance-service";
 const familleDe = (id) => FAMILLES.find((f) => f.id === id)?.label || id || "—";
 const VIDE = { id: "", famille: "", marque: "", compteur: "km", alias: "", attelage: "" };
 
-export function FlotteParc({ session, cfgOps, onBack, onToast }) {
+export function FlotteParc({ session, cfgOps, onBack, onToast, onDossier = null }) {
   const [, setVersion] = useState(0);
   useEffect(() => surChangementParc(() => setVersion((v) => v + 1)), []);
   const [journal, setJournal] = useState([]);
@@ -144,6 +144,11 @@ export function FlotteParc({ session, cfgOps, onBack, onToast }) {
                 </div>
               </div>
             </div>
+            {onDossier && (
+              <button onClick={() => onDossier(ouverte.id)} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-sky-500 text-white text-sm font-black shadow-sm inline-flex items-center justify-center gap-2">
+                <FileText className="w-4 h-4" /> Dossier complet (papiers, conducteurs, pannes, entretien…)
+              </button>
+            )}
             {ouverte.attelage && <p><b>Attelage :</b> {ouverte.attelage}</p>}
             {(ouverte.alias || []).length > 0 && <p><b>Autres écritures :</b> {ouverte.alias.join(", ")}</p>}
             <p><b>Site (affectation des Opérations) :</b> {etatDe.get(cleMateriel(ouverte.id))?.site || "—"}</p>

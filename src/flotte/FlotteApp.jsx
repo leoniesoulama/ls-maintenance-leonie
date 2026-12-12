@@ -1,0 +1,435 @@
+// =============================================================
+// Module Flotte (Mme SOULAMA, 12/12/2026) : le dossier complet de chaque camion et engin, au même endroit.
+//   Papiers (carte grise, visite technique, assurance, carte de transport, documents du Drive), conducteurs (convois,
+//   journées de production, pointages), sites (affectations, états, immobilisations), pannes, réparations, entretien
+//   (vidanges, journalières, lavages, relevés), pneus, pièces posées, dépenses.
+// Rien n'est ressaisi ici : les saisies restent faites dans la Maintenance, les Opérations, le Pointage et la Caisse.
+// Lecture : saisies, stock et pneus déjà chargés par l'application ; conduite, sites et dépenses par la commande
+// serveur `dossierEngin` (functions/dossier-engin.js). Logique : functions/shared/flotte/dossier.js.
+// =============================================================
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Truck, FileText, Users, MapPin, AlertTriangle, Wrench, Droplets, CircleDot, Package, Wallet, Gauge, CalendarDays,
+  ExternalLink, Plus, RefreshCw, Inbox, History, Clock, ChevronRight,
+} from "lucide-react";
+import { EnTeteModule, EnTetePage, BoutonRetour, ChargementZone } from "../habillage";
+import { IllustrationOperations } from "../IllustrationsModules";
+import Select from "../Select";
+import Tableau, { Pastille } from "../Tableau";
+import { Carte, classeChamp } from "../caisse/ui";
+import { GrilleOnglets, Tuile, Recherche, initiales } from "../hse/habillageHse";
+import { useVuePersistante } from "../vuePersistante";
+import { appeler, messageErreur } from "../session";
+import { REGISTRE, FAMILLES, surChangementParc } from "../data/parc";
+import fichesInitiales from "../data/fiches-engins-initial.json";
+import { suivreParc } from "../maintenance/maintenance-service";
+import { correspondRecherche } from "../../functions/shared/caisse/index.js";
+import { cleMateriel, ETATS } from "../../functions/shared/maintenance/etats.js";
+import { COMPTEURS } from "../../functions/shared/maintenance/registre.js";
+import { clesEngin, estDeLengin, saisiesEngin, conducteursEngin, resumeEngin, dernierCompteur } from "../../functions/shared/flotte/dossier.js";
+
+const FICHES = fichesInitiales.fiches || {};
+const familleDe = (id) => FAMILLES.find((f) => f.id === id)?.label || id || "—";
+const tsVal = (v) => (v == null ? 0 : typeof v === "number" ? v : v.seconds ? v.seconds * 1000 : Date.parse(v) || 0);
+const jj = (v) => { const t = tsVal(v); if (!t) return "—"; const d = new Date(t); return d.toLocaleDateString("fr-FR"); };
+const jjh = (v) => { const t = tsVal(v); if (!t) return "—"; const d = new Date(t); return `${d.toLocaleDateString("fr-FR")} ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`; };
+const iso = (s) => (s ? String(s).slice(0, 10).split("-").reverse().join("/") : "—");
+const fcfa = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR")} F`;
+const nombre = (n) => (n == null ? "—" : Math.round(Number(n)).toLocaleString("fr-FR"));
+const plaque = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+const TYPES = {
+  panne: "Panne", accident: "Accident / incident", incident_pneu: "Incident pneu", reparation: "Réparation", attente_piece: "Attente de pièces",
+  vidange: "Vidange", maintenance_journaliere: "Maintenance journalière", lavage: "Lavage", piece_changee: "Pièce posée", rebut: "Mise au rebut",
+  releve_compteur: "Relevé de compteur", document_admin: "Document",
+};
+const DOCUMENTS = [
+  { id: "carte_grise", label: "Carte grise", champ: null },
+  { id: "vt", label: "Visite technique", champ: "vt_expiration" },
+  { id: "assurance", label: "Assurance", champ: "assurance_echeance" },
+  { id: "carte_transport", label: "Carte de transport", champ: "carte_transport_echeance" },
+];
+const SECTIONS = [
+  { id: "papiers", libelle: "Identité et papiers", Icone: FileText, teinte: "indigo" },
+  { id: "conducteurs", libelle: "Qui l'a conduit", Icone: Users, teinte: "orange" },
+  { id: "sites", libelle: "Sites et états", Icone: MapPin, teinte: "vert" },
+  { id: "pannes", libelle: "Pannes", Icone: AlertTriangle, teinte: "rose" },
+  { id: "reparations", libelle: "Réparations", Icone: Wrench, teinte: "bleu" },
+  { id: "entretien", libelle: "Vidanges et entretien", Icone: Droplets, teinte: "sarcelle" },
+  { id: "pneus", libelle: "Pneus", Icone: CircleDot, teinte: "ardoise" },
+  { id: "pieces", libelle: "Pièces posées", Icone: Package, teinte: "violet" },
+  { id: "depenses", libelle: "Dépenses", Icone: Wallet, teinte: "ambre" },
+];
+
+function Vide({ children }) {
+  return <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-5 text-center text-sm text-slate-500 flex flex-col items-center gap-2"><Inbox className="w-6 h-6 text-slate-300" />{children}</div>;
+}
+function EtatPastille({ etat }) {
+  const e = ETATS[etat];
+  if (!e) return null;
+  return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold text-white whitespace-nowrap" style={{ background: e.couleur }}>{e.nom}</span>;
+}
+const statutEcheance = (date) => {
+  if (!date) return { classe: "bg-slate-100 text-slate-600", texte: "Non renseignée" };
+  const j = Math.round((Date.parse(date) - Date.now()) / 86400000);
+  if (j < 0) return { classe: "bg-red-100 text-red-700", texte: `Expirée depuis ${-j} j` };
+  if (j <= 30) return { classe: "bg-amber-100 text-amber-800", texte: `Expire dans ${j} j` };
+  return { classe: "bg-emerald-100 text-emerald-800", texte: "À jour" };
+};
+
+/** Liste de saisies de la Maintenance : une carte par saisie, qui ouvre sa fiche complète */
+function ListeSaisies({ lignes, vide, onOuvrir }) {
+  if (!lignes.length) return <Vide>{vide}</Vide>;
+  return (
+    <div className="space-y-2">
+      {lignes.map((e) => {
+        const ouverte = ["panne", "reparation", "attente_piece"].includes(e.type) && e.statut !== "termine" && !e.closed_at;
+        return (
+          <button key={e.id} onClick={() => onOuvrir(e)} className="w-full text-left rounded-2xl bg-white border border-slate-200 shadow-sm p-3 hover:border-ls-blue-200 flex gap-3">
+            <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${ouverte ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"}`}>
+              {e.type === "vidange" || e.type === "lavage" ? <Droplets className="w-5 h-5" /> : e.type === "piece_changee" || e.type === "rebut" ? <Package className="w-5 h-5" /> : e.type === "releve_compteur" ? <Gauge className="w-5 h-5" /> : ["panne", "accident", "incident_pneu"].includes(e.type) ? <AlertTriangle className="w-5 h-5" /> : <Wrench className="w-5 h-5" />}
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="flex flex-wrap items-center gap-1.5">
+                <b className="text-sm text-[#0B1E45]">{TYPES[e.type] || e.type}</b>
+                {(e.ticket_numero || e.ot_numero) && <span className="font-mono text-[11px] font-bold text-ls-blue-700">{e.ticket_numero || e.ot_numero}</span>}
+                {ouverte && <Pastille classe="bg-red-100 text-red-700">En cours</Pastille>}
+              </span>
+              {(e.description || e.piece) && <span className="block text-sm text-slate-800 mot-entier">{e.piece ? `${e.quantite ? `${e.quantite} × ` : ""}${e.piece}` : ""}{e.piece && e.description ? " — " : ""}{e.description || ""}</span>}
+              <span className="block text-[11px] text-slate-500 mt-0.5">{jjh(e.ts)} · {e.site || "—"} · {String(e.maintenancier || "").split(" (")[0]}{(e.km ?? e.heures) != null ? ` · ${nombre(e.km ?? e.heures)} ${e.km != null ? "km" : "h"}` : ""}{e.closed_at ? ` · fermée le ${jj(e.closed_at)}` : ""}</span>
+            </span>
+            <ChevronRight className="w-4 h-4 text-slate-300 self-center shrink-0" />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreFiche, onDocument, onRetour, demo = null }) {
+  const [section, setSection] = useVuePersistante("flotte-section", demo?.section || "papiers");
+  const [distant, setDistant] = useState(demo?.distant || null);
+  const [erreur, setErreur] = useState("");
+  const [charge, setCharge] = useState(0);
+  const [ficheOuverte, setFicheOuverte] = useState(null);
+  const cles = useMemo(() => clesEngin(engin), [engin]);
+  useEffect(() => {
+    if (demo) return undefined;
+    let fini = false;
+    setDistant(null); setErreur("");
+    appeler("dossierEngin", { immat: engin.id })
+      .then((r) => { if (!fini) setDistant(r); })
+      .catch((e) => { if (!fini) setErreur(messageErreur(e)); });
+    return () => { fini = true; };
+  }, [engin.id, charge]);
+
+  const saisies = useMemo(() => saisiesEngin(entries, cles), [entries, cles]);
+  const conduite = distant?.conduite || [];
+  const resume = resumeEngin({ saisies, conduite });
+  const compteur = dernierCompteur({ entries, conduite, cles });
+  const conducteurs = useMemo(() => conducteursEngin(conduite), [conduite]);
+  const fiche = FICHES[engin.id] || Object.entries(FICHES).find(([k]) => cles.has(plaque(k)))?.[1] || {};
+  const montes = Object.values(pneus || {}).filter((p) => p.location === "CAMION" && estDeLengin(p.immat, cles)).sort((a, b) => String(a.position).localeCompare(String(b.position)));
+  const journalPneusEngin = (journalPneus || []).filter((j) => estDeLengin(j.immat, cles)).sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 80);
+  const etat = distant?.etat || etatParc || null;
+  const site = etat?.site || distant?.sites?.find((s) => s.enCours)?.site || "—";
+  const unite = engin.compteur === "h" ? "h" : "km";
+  const enAttente = !distant && !erreur;
+
+  const docs = DOCUMENTS.map((d) => {
+    const saisie = saisies.documents.find((e) => e.doc_type === d.id);
+    const date = d.champ ? (saisie?.date_expiration || fiche[d.champ] || null) : null;
+    return { ...d, saisie, date, source: saisie ? `Saisie du ${jj(saisie.ts)}` : date ? "Fiche parc du 05/10/2026" : null };
+  });
+
+  const blocDistant = (contenu) => (enAttente ? <ChargementZone texte="Chargement du dossier…" />
+    : erreur ? <div className="rounded-2xl border-2 border-red-200 bg-red-50 p-3 text-sm text-red-800 flex items-start gap-2"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /><span className="flex-1">{erreur}</span>
+      <button onClick={() => setCharge((n) => n + 1)} className="px-3 py-1.5 rounded-xl bg-white border border-red-200 font-bold text-xs inline-flex items-center gap-1"><RefreshCw className="w-3.5 h-3.5" />Réessayer</button></div>
+    : contenu());
+
+  return (
+    <div className="space-y-3">
+      <BoutonRetour onClick={onRetour}>Tous les engins</BoutonRetour>
+      <div className="rounded-3xl bg-gradient-to-br from-[#0B1E45] via-ls-blue-800 to-ls-blue-600 text-white p-4 shadow-lg">
+        <div className="flex items-start gap-3">
+          <span className="w-12 h-12 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0"><Truck className="w-6 h-6" /></span>
+          <div className="min-w-0 flex-1">
+            <div className="font-mono text-xl font-black leading-tight">{engin.id}</div>
+            <div className="text-sm font-bold text-white/90 mot-entier">{engin.marque || "—"}</div>
+            <div className="flex flex-wrap gap-1.5 mt-1.5 text-[11px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-white/15">{familleDe(engin.famille)}</span>
+              <span className="px-2 py-0.5 rounded-full bg-white/15 inline-flex items-center gap-1"><MapPin className="w-3 h-3" />{site}</span>
+              {compteur && <span className="px-2 py-0.5 rounded-full bg-white/15 inline-flex items-center gap-1"><Gauge className="w-3 h-3" /><span className="font-chiffres">{nombre(compteur.valeur)}</span> {compteur.unite || unite} · {jj(compteur.at)}</span>}
+              {engin.retire && <span className="px-2 py-0.5 rounded-full bg-red-500/80">Retiré de la flotte</span>}
+              {distant?.engin?.sousTraitant && <span className="px-2 py-0.5 rounded-full bg-amber-400/90 text-amber-950">Sous-traitant : {distant.engin.sousTraitant}</span>}
+            </div>
+          </div>
+          {etat?.etat && <EtatPastille etat={etat.etat} />}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 auto-rows-fr">
+        <Tuile Icone={AlertTriangle} teinte="rose" libelle="Pannes sur 12 mois" valeur={resume.pannes12mois} sous={resume.ouvertes ? `${resume.ouvertes} en cours` : "Aucune en cours"} alerte={resume.ouvertes > 0} onClick={() => setSection("pannes")} />
+        <Tuile Icone={Droplets} teinte="sarcelle" libelle="Dernière vidange" valeur={resume.derniereVidange ? iso(resume.derniereVidange) : "—"} onClick={() => setSection("entretien")} />
+        <Tuile Icone={Users} teinte="orange" libelle="Conducteurs" valeur={enAttente ? "…" : conducteurs.length} sous={enAttente ? "" : `${resume.joursConduits} jour(s) conduits`} onClick={() => setSection("conducteurs")} />
+        <Tuile Icone={Wallet} teinte="ambre" libelle="Dépenses payées" valeur={enAttente ? "…" : fcfa(distant?.depenses?.paye)} sous={distant?.depenses?.engage ? `+ ${fcfa(distant.depenses.engage)} engagés` : ""} onClick={() => setSection("depenses")} />
+      </div>
+
+      <GrilleOnglets colonnes={3} actif={section} onChange={setSection} onglets={SECTIONS.map((s) => ({ ...s,
+        badge: s.id === "pannes" ? resume.ouvertes : 0 }))} />
+
+      {section === "papiers" && (
+        <>
+          <Carte titre="Identité de l'engin" Icone={Truck}>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+              {[["Immatriculation", engin.id], ["Anciennes écritures", (engin.alias || []).join(", ") || "—"], ["Famille", familleDe(engin.famille)], ["Marque et modèle", engin.marque || "—"],
+                ["Compteur", engin.compteur ? COMPTEURS[engin.compteur] : "Sans compteur"], ["Attelage", engin.attelage || "—"], ["N° de châssis (VIN)", fiche.vin || "—"],
+                ["Mise en circulation", iso(fiche.mise_circulation)], ["Caméra embarquée", fiche.dashcam || "—"], ["Criticité", fiche.criticite || "—"]].map(([l, v]) => (
+                <div key={l} className="flex justify-between gap-3 border-b border-slate-100 py-1"><dt className="text-slate-500">{l}</dt><dd className="font-bold text-slate-900 text-right mot-entier">{v}</dd></div>
+              ))}
+            </dl>
+          </Carte>
+          <Carte titre="Papiers du véhicule" Icone={FileText}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {docs.map((d) => {
+                const st = d.champ ? statutEcheance(d.date) : d.saisie ? { classe: "bg-emerald-100 text-emerald-800", texte: "Enregistrée" } : { classe: "bg-slate-100 text-slate-600", texte: "Non enregistrée" };
+                return (
+                  <div key={d.id} className="rounded-2xl border border-slate-200 bg-white p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2"><b className="text-sm text-[#0B1E45]">{d.label}</b><span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${st.classe}`}>{st.texte}</span></div>
+                    {d.champ && <p className="text-xs text-slate-600">Échéance : <b className="font-chiffres">{iso(d.date)}</b></p>}
+                    {d.saisie?.date_effet && <p className="text-xs text-slate-600">Date d'effet : <b>{iso(d.saisie.date_effet)}</b></p>}
+                    {d.saisie?.description && <p className="text-xs text-slate-600 mot-entier">{d.saisie.description}</p>}
+                    {d.source && <p className="text-[11px] text-slate-400">{d.source}</p>}
+                    {d.saisie?.photoURL && <a href={d.saisie.photoURL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-ls-blue-700"><ExternalLink className="w-3.5 h-3.5" />Voir le document</a>}
+                  </div>
+                );
+              })}
+            </div>
+            {onDocument && (
+              <button onClick={() => onDocument(engin.id)} className="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black text-sm shadow-md inline-flex items-center justify-center gap-2">
+                <Plus className="w-4 h-4" />Enregistrer un papier (photo de la carte grise, VT, assurance…)
+              </button>
+            )}
+          </Carte>
+          {(fiche.docs || []).length > 0 && (
+            <Carte titre="Documents du Drive" Icone={ExternalLink}>
+              <ul className="space-y-1.5">
+                {fiche.docs.map((d, i) => (
+                  <li key={i}><a href={d.lien} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm hover:border-ls-blue-200">
+                    <FileText className="w-4 h-4 text-ls-blue-600 shrink-0" /><span className="flex-1 mot-entier">{d.type}</span><ExternalLink className="w-3.5 h-3.5 text-slate-400" /></a></li>
+                ))}
+              </ul>
+            </Carte>
+          )}
+          {saisies.documents.length > 1 && (
+            <Carte titre="Historique des papiers" Icone={History}>
+              <ListeSaisies lignes={saisies.documents} onOuvrir={setFicheOuverte} vide="" />
+            </Carte>
+          )}
+        </>
+      )}
+
+      {section === "conducteurs" && blocDistant(() => (
+        <>
+          <Carte titre={`Conducteurs (${conducteurs.length})`} Icone={Users}>
+            {!conducteurs.length ? <Vide>Aucun conducteur connu sur les {Math.round((Date.now() - (distant.depuis || Date.now())) / 86400000)} derniers jours.</Vide> : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {conducteurs.map((c) => (
+                  <div key={c.nom} className="rounded-2xl border border-slate-200 bg-white p-3 flex items-center gap-3">
+                    <span className="w-10 h-10 rounded-full bg-ls-orange-100 text-ls-orange-700 font-black text-sm flex items-center justify-center shrink-0">{initiales(c.nom)}</span>
+                    <span className="min-w-0">
+                      <b className="block text-sm text-[#0B1E45] mot-entier">{c.nom}</b>
+                      <span className="block text-[11px] text-slate-500">{c.jours} jour(s) · du {iso(c.premier)} au {iso(c.dernier)}{c.confirmes < c.jours ? " · en partie à confirmer" : ""}</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Carte>
+          <Carte titre="Journal de conduite" Icone={CalendarDays}>
+            <p className="text-[11px] text-slate-500">Convois et journées de production (Opérations) et journées pointées sur cet engin (Pointage), sur les 400 derniers jours. Un pointage non confirmé par un convoi est « à confirmer ».</p>
+            <Tableau lignes={conduite} cle={(l, i) => `${l.date}-${l.nom}-${i}`} largeurMin={620} vide="Aucune conduite enregistrée."
+              colonnes={[
+                { titre: "Date", rendu: (l) => iso(l.date) },
+                { titre: "Conducteur", rendu: (l) => <span className="mot-entier">{l.nom}{l.suppleantDe ? <span className="block text-[11px] text-slate-500">suppléant de {l.suppleantDe}</span> : null}</span> },
+                { titre: "Source", rendu: (l) => <Pastille classe={l.source === "pointage" ? (l.statut === "a_confirmer" ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800") : "bg-emerald-100 text-emerald-800"}>
+                  {l.source === "convoi" ? "Convoi" : l.source === "journee" ? "Journée de production" : l.statut === "a_confirmer" ? "Pointage à confirmer" : "Pointage confirmé"}</Pastille> },
+                { titre: "Site / trajet", rendu: (l) => <span className="mot-entier">{[l.site, l.trajet].filter(Boolean).join(" · ") || "—"}{l.convoi ? <span className="block font-mono text-[11px] text-slate-500">{l.convoi}</span> : null}</span> },
+                { titre: "Distance", classe: "text-right", rendu: (l) => (l.km != null ? `${nombre(l.km)} ${unite}` : "—") },
+              ]} />
+          </Carte>
+        </>
+      ))}
+
+      {section === "sites" && (
+        <>
+          <Carte titre="État actuel (Maintenance)" Icone={Gauge}>
+            {etat?.etat ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <EtatPastille etat={etat.etat} /><span>depuis le <b>{jjh(etat.depuis)}</b></span>{etat.motif && <span className="text-slate-600 mot-entier">· {etat.motif}</span>}
+                <span className="text-slate-600">· site : <b>{etat.site || "Non affecté"}</b></span>
+              </div>
+            ) : <Vide>État non renseigné dans la Maintenance.</Vide>}
+          </Carte>
+          {blocDistant(() => (
+            <>
+              <Carte titre="Sites (affectations des Opérations)" Icone={MapPin}>
+                <Tableau lignes={distant.sites || []} cle={(s, i) => `${s.site}-${s.du}-${i}`} largeurMin={520} vide="Aucune affectation enregistrée dans les Opérations."
+                  colonnes={[
+                    { titre: "Site", rendu: (s) => <span className="font-bold mot-entier">{s.site}{s.lieu ? <span className="block text-[11px] font-normal text-slate-500">{s.lieu}</span> : null}</span> },
+                    { titre: "Du", rendu: (s) => jj(s.du) },
+                    { titre: "Au", rendu: (s) => (s.enCours ? <Pastille classe="bg-emerald-100 text-emerald-800">En cours</Pastille> : jj(s.au)) },
+                    { titre: "Mission / motif", rendu: (s) => <span className="mot-entier">{[s.mission, s.motif].filter(Boolean).join(" · ") || "—"}</span> },
+                  ]} />
+              </Carte>
+              <Carte titre="Immobilisations" Icone={Clock}>
+                <Tableau lignes={distant.immobilisations || []} cle={(x, i) => `${x.debut}-${i}`} largeurMin={460} vide="Aucune immobilisation terminée enregistrée."
+                  colonnes={[
+                    { titre: "Du", rendu: (x) => jjh(x.debut) },
+                    { titre: "Au", rendu: (x) => (x.fin ? jjh(x.fin) : "—") },
+                    { titre: "Durée", classe: "text-right", rendu: (x) => (x.debut && x.fin ? `${Math.max(1, Math.round((x.fin - x.debut) / 86400000))} j` : "—") },
+                    { titre: "Motifs", rendu: (x) => <span className="mot-entier">{x.motifs.join(" · ") || "—"}</span> },
+                  ]} />
+              </Carte>
+              <Carte titre="Changements d'état" Icone={History}>
+                <Tableau lignes={distant.historiqueEtats || []} cle={(h, i) => `${h.at}-${i}`} largeurMin={520} vide="Aucun changement d'état enregistré."
+                  colonnes={[
+                    { titre: "Date", rendu: (h) => jjh(h.at) },
+                    { titre: "Changement", rendu: (h) => <span className="inline-flex flex-wrap items-center gap-1">{h.de ? <EtatPastille etat={h.de} /> : null}<span>→</span><EtatPastille etat={h.vers} /></span> },
+                    { titre: "Motif", rendu: (h) => <span className="mot-entier">{h.motif || "—"}</span> },
+                    { titre: "Par", rendu: (h) => <span className="mot-entier">{h.par || "—"}</span> },
+                  ]} />
+              </Carte>
+            </>
+          ))}
+        </>
+      )}
+
+      {section === "pannes" && <Carte titre={`Pannes et incidents (${saisies.pannes.length})`} Icone={AlertTriangle}><ListeSaisies lignes={saisies.pannes} onOuvrir={setFicheOuverte} vide="Aucune panne ni incident enregistré." /></Carte>}
+      {section === "reparations" && <Carte titre={`Réparations (${saisies.reparations.length})`} Icone={Wrench}><ListeSaisies lignes={saisies.reparations} onOuvrir={setFicheOuverte} vide="Aucune réparation enregistrée." /></Carte>}
+      {section === "entretien" && (
+        <>
+          <Carte titre={`Vidanges, journalières et lavages (${saisies.entretien.length})`} Icone={Droplets}><ListeSaisies lignes={saisies.entretien} onOuvrir={setFicheOuverte} vide="Aucun entretien enregistré." /></Carte>
+          <Carte titre={`Relevés de compteur (${saisies.releves.length})`} Icone={Gauge}><ListeSaisies lignes={saisies.releves} onOuvrir={setFicheOuverte} vide="Aucun relevé enregistré." /></Carte>
+        </>
+      )}
+      {section === "pieces" && <Carte titre={`Pièces posées et retirées (${saisies.pieces.length})`} Icone={Package}><ListeSaisies lignes={saisies.pieces} onOuvrir={setFicheOuverte} vide="Aucune pièce posée sur cet engin." /></Carte>}
+
+      {section === "pneus" && (
+        <>
+          <Carte titre={`Pneus montés (${montes.length})`} Icone={CircleDot}>
+            <Tableau lignes={montes} cle={(p) => p.serial} largeurMin={460} vide="Aucun pneu enregistré sur cet engin."
+              colonnes={[
+                { titre: "Position", rendu: (p) => <span className="font-mono font-bold">{p.position || "—"}</span> },
+                { titre: "N° de série", rendu: (p) => <span className="font-mono">{p.serial}</span> },
+                { titre: "Marque, dimension", rendu: (p) => [p.marque, p.dimension].filter(Boolean).join(" ") || "—" },
+                { titre: "Sculpture", classe: "text-right", rendu: (p) => (p.sculpture != null ? `${p.sculpture} mm` : "—") },
+              ]} />
+          </Carte>
+          <Carte titre="Journal des pneus de l'engin" Icone={History}>
+            <Tableau lignes={journalPneusEngin} cle={(j, i) => j.id || i} largeurMin={520} vide="Aucune opération de pneu sur cet engin."
+              colonnes={[
+                { titre: "Date", rendu: (j) => iso(j.date) },
+                { titre: "Opération", rendu: (j) => <span className="mot-entier">{j.type || "—"}</span> },
+                { titre: "Position", rendu: (j) => <span className="font-mono">{j.position || j.positionDe || "—"}</span> },
+                { titre: "Pneus", rendu: (j) => <span className="font-mono text-[11px]">{[j.serieRetire && `retiré ${j.serieRetire}`, j.seriePose && `posé ${j.seriePose}`].filter(Boolean).join(" · ") || j.serie || "—"}</span> },
+                { titre: "Par", rendu: (j) => <span className="mot-entier">{j.pneumaticien || j.saisiPar || "—"}</span> },
+              ]} />
+          </Carte>
+        </>
+      )}
+
+      {section === "depenses" && blocDistant(() => (
+        <Carte titre="Dépenses de l'engin" Icone={Wallet}>
+          <div className="grid grid-cols-2 gap-2">
+            <Tuile Icone={Wallet} teinte="vert" libelle="Payé" valeur={fcfa(distant.depenses?.paye)} />
+            <Tuile Icone={Clock} teinte="ambre" libelle="Engagé, pas encore payé" valeur={fcfa(distant.depenses?.engage)} />
+          </div>
+          <Tableau lignes={distant.depenses?.lignes || []} cle={(l) => `${l.sorte}-${l.id}`} largeurMin={560} vide="Aucune dépense rattachée à cet engin."
+            colonnes={[
+              { titre: "Date", rendu: (l) => iso(l.date) },
+              { titre: "N°", rendu: (l) => <span className="font-mono text-[11px] font-bold">{l.num}</span> },
+              { titre: "Objet", rendu: (l) => <span className="mot-entier">{l.libelle}{l.sorte === "achat" ? <span className="block text-[11px] text-slate-500">Demande d'achat de la Maintenance</span> : null}</span> },
+              { titre: "Montant", classe: "text-right", rendu: (l) => <span className={`font-chiffres ${l.exclu ? "line-through text-slate-400" : ""}`}>{fcfa(l.montant)}</span> },
+              { titre: "État", rendu: (l) => <Pastille classe={l.exclu ? "bg-slate-200 text-slate-600" : l.paye ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}>{l.exclu ? "Refusée / annulée" : l.paye ? "Payée" : "En cours"}</Pastille> },
+            ]} />
+        </Carte>
+      ))}
+
+      {distant?.manques?.length > 0 && <p className="text-[11px] text-amber-700">Partie du dossier non lue : {distant.manques.join(", ")}.</p>}
+      {ficheOuverte && rendreFiche && rendreFiche(ficheOuverte, () => setFicheOuverte(null))}
+    </div>
+  );
+}
+
+export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, journalPneus = [], rendreFiche, onDocument }) {
+  const [, setVersion] = useState(0);
+  useEffect(() => surChangementParc(() => setVersion((v) => v + 1)), []);
+  const [etats, setEtats] = useState([]);
+  useEffect(() => suivreParc(setEtats), []);
+  const etatDe = useMemo(() => new Map(etats.map((m) => [m.cle, m])), [etats]);
+  const [enginId, setEnginId] = useVuePersistante("flotte-engin", null);
+  const [recherche, setRecherche] = useState("");
+  const [famille, setFamille] = useState("");
+  const [site, setSite] = useState("");
+  const [voir, setVoir] = useState("service");
+
+  const engin = enginId ? REGISTRE.find((e) => e.id === enginId || (e.alias || []).some((a) => plaque(a) === plaque(enginId))) : null;
+  const sites = [...new Set(etats.map((m) => m.site).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const lignes = REGISTRE.filter((e) => (voir === "retires" ? e.retire : !e.retire) && (!famille || e.famille === famille)
+    && (!site || etatDe.get(cleMateriel(e.id))?.site === site)
+    && (!recherche.trim() || correspondRecherche([e.id, e.marque, ...(e.alias || []), familleDe(e.famille)].join(" "), recherche)));
+  const enPanne = REGISTRE.filter((e) => !e.retire && ["panne", "attente_piece", "arret"].includes(etatDe.get(cleMateriel(e.id))?.etat)).length;
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-10">
+      <EnTeteModule module="Flotte" session={session} onMenu={onMenu} largeur="max-w-5xl" />
+      <main className="max-w-5xl mx-auto px-4 py-4 space-y-3">
+        {engin ? (
+          <Dossier key={engin.id} engin={engin} etatParc={etatDe.get(cleMateriel(engin.id))} entries={entries} pneus={pneus} journalPneus={journalPneus}
+            rendreFiche={rendreFiche} onDocument={onDocument} onRetour={() => setEnginId(null)} />
+        ) : (
+          <>
+            <EnTetePage Icone={Truck} decor={<IllustrationOperations />} titre="Flotte : le dossier de chaque engin" sousTitre="Papiers, conducteurs, sites, pannes, entretien, pneus et dépenses" />
+            <div className="grid grid-cols-3 gap-2 auto-rows-fr">
+              <Tuile Icone={Truck} teinte="bleu" libelle="En service" valeur={REGISTRE.filter((e) => !e.retire).length} actif={voir === "service"} onClick={() => setVoir("service")} />
+              <Tuile Icone={AlertTriangle} teinte="rose" libelle="Immobilisés" valeur={enPanne} alerte={enPanne > 0} />
+              <Tuile Icone={History} teinte="ardoise" libelle="Retirés" valeur={REGISTRE.filter((e) => e.retire).length} actif={voir === "retires"} onClick={() => setVoir("retires")} />
+            </div>
+            <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-3 space-y-2">
+              <Recherche value={recherche} onChange={setRecherche} placeholder="Immatriculation, marque…" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Select value={famille} onChange={(e) => setFamille(e.target.value)} className={classeChamp} aria-label="Famille">
+                  <option value="">Toutes les familles</option>
+                  {FAMILLES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                </Select>
+                <Select value={site} onChange={(e) => setSite(e.target.value)} className={classeChamp} aria-label="Site" icone={MapPin}>
+                  <option value="">Tous les sites</option>
+                  {sites.map((s) => <option key={s} value={s}>{s}</option>)}
+                </Select>
+              </div>
+            </div>
+            {!lignes.length ? <Vide>Aucun engin ne correspond.</Vide> : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {lignes.map((e) => {
+                  const m = etatDe.get(cleMateriel(e.id));
+                  return (
+                    <button key={e.cle} onClick={() => setEnginId(e.id)} className="text-left rounded-2xl bg-white border border-slate-200 shadow-sm p-3 hover:border-ls-blue-200 flex items-center gap-3">
+                      <span className="w-11 h-11 rounded-xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center shrink-0"><Truck className="w-5 h-5" /></span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block font-mono font-black text-[#0B1E45]">{e.id}</span>
+                        <span className="block text-xs text-slate-600 mot-entier">{e.marque || "—"} · {familleDe(e.famille)}</span>
+                        <span className="flex flex-wrap items-center gap-1 mt-1 text-[11px] text-slate-500"><MapPin className="w-3 h-3" />{m?.site || "Non affecté"}{m?.etat && <EtatPastille etat={m.etat} />}</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

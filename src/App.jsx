@@ -63,6 +63,9 @@ import { PNEU_CONFIGS, pneuConfigs, schemaPneus, TIRE_W, TIRE_H } from "../funct
 import { RapportsMaintenance } from "./maintenance/RapportsMaintenance";
 import { statutPhotos, LIBELLES_PHOTO, TYPES_ACCIDENT, GRAVITES, diagnosticComplet } from "../functions/shared/maintenance/etats.js";
 const OperationsApp = lazy(() => import("./operations/OperationsApp"));
+// Module Flotte (12/12/2026) : dossier complet de chaque engin
+const FlotteApp = lazy(() => import("./flotte/FlotteApp"));
+import { accesFlotte } from "../functions/shared/flotte/dossier.js";
 import { accesOps } from "../functions/shared/operations/index.js";
 import { suivreConfigOps } from "./operations/operations-service";
 import { suivreConfigRH } from "./rh/rh-service";
@@ -1264,7 +1267,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 395 — 12/12/2026`;
+  const VERSION = `VERSION 396 — 12/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1295,6 +1298,8 @@ export default function App() {
         { inscrit: !!monPlanning && !monPlanning.retire, habiliteUids: configRH?.habiliteUids || [] }) && "pointage", configRH && accesRH(session, configRH) && "rh", configOps && accesOps(session, configOps) && "operations", accesFinancier(session) && "financier",
       // Module HSE (SAF, 04/11/2026) : profil HSE, comptabilité, Direction, support ; service RH (05/11/2026)
       accesHse(session, configRH) && "hse",
+      // Flotte : dossier de chaque engin (Direction, finances, Maintenance, Opérations)
+      accesFlotte(session, configOps) && "flotte",
       // Planning du personnel (dossier RH du 31/10/2026) : les gestionnaires le tiennent, tout compte le consulte et voit « Mon planning »
       "planning",
       // Mon dossier RH : le salarié avec un mot de passe personnel (les gestionnaires RH passent par le module RH)
@@ -1326,7 +1331,7 @@ export default function App() {
       {notifsOuvert && <SyntheseNotifications session={session} onToast={showToast} onClose={() => setNotifsOuvert(false)} />}
     </>);
   }
-  if (moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse") {
+  if (moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1339,6 +1344,14 @@ export default function App() {
           : moduleActif === "planning" ? <PlanningApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "dossier" ? <MonDossier session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "operations" ? <OperationsApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "flotte" ? <FlotteApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} entries={entries} pneus={pneus} journalPneus={journalPneus}
+              rendreFiche={(e, fermer) => (
+                <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer}
+                  habillage={habillageSaisie({ e, typeObj: EVENT_TYPES.find((t) => t.id === e.type), statut: STATUSES.find((x) => x.id === e.statut), etat: etatTicket(e) })}
+                  fiche={ficheEntree(e, { types: EVENT_TYPES, statuts: STATUSES, checklists: { maintenance_journaliere: DAILY_CHECKLIST, vidange: VIDANGE_CHECKLIST } })} />
+              )}
+              onDocument={modules.includes("maintenance") && (session.support || ["responsable", "saisie"].includes(session.roleMaintenance))
+                ? (camion) => { setNewPreset({ type: "document_admin", camion, doc_type: "carte_grise" }); setView("new"); choisirModule("maintenance"); } : null} />
           : <PointageApp session={{ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }} onMenu={() => setMenuOuvert(true)} onToast={showToast} />}
         </Suspense>
         {menuOuvert && (
@@ -1518,7 +1531,8 @@ export default function App() {
         {view === "rapports" && <RapportsMaintenance session={session} sites={SITES} entries={entries} journalPneus={journalPneus} onBack={() => setView("home")} onToast={showToast} />}
         {view === "chauffeurs_pannes" && <PannesChauffeurs entries={entries} sites={SITES} onBack={() => setView("home")} onDetail={(e) => setFicheId(e.id)} onOuvrirDemande={(id) => { setPiecesOuvrir(id); setView("pieces"); }} />}
         {view === "direction_pieces" && <PiecesDirection session={session || {}} entries={entries} stock={stock} sites={SITES} onBack={() => setView("home")} onToast={showToast} />}
-        {view === "flotte" && <FlotteParc session={session || {}} cfgOps={configOps} onBack={() => setView("home")} onToast={showToast} />}
+        {view === "flotte" && <FlotteParc session={session || {}} cfgOps={configOps} onBack={() => setView("home")} onToast={showToast}
+          onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "tickets" && <ListeTickets session={session || {}} entries={entries} sites={SITES} onBack={() => setView("home")} />}
         {view === "sites" && <ControleSites session={session || {}} sites={SITES} entries={entries} onBack={() => setView("home")} onToast={showToast} />}
         {view === "pieces" && <DemandesPieces key={piecesPreset ? JSON.stringify(piecesPreset) : piecesReferentiel ? "referentiel" : "liste"} session={session} cfgOps={configOps} sites={SITES} entries={entries} stock={stock} preset={piecesPreset} ouvrir={piecesOuvrir} referentielDirect={piecesReferentiel}
@@ -1675,7 +1689,7 @@ function Onboarding({ onSelect, onActiverComptes }) {
 // =====================================================================
 /** Familles du portail : Terrain, Finances, Personnel (réorganisation du 12/12/2026). Le pointage relève des RH. */
 const FAMILLES_PORTAIL = [
-  { cle: "terrain", titre: "Terrain", modules: ["operations", "maintenance", "hse"] },
+  { cle: "terrain", titre: "Terrain", modules: ["operations", "maintenance", "flotte", "hse"] },
   { cle: "finances", titre: "Finances", modules: ["caisse", "financier"] },
   { cle: "personnel", titre: "Personnel", modules: ["rh", "planning", "pointage", "dossier"] },
 ];
@@ -1688,6 +1702,7 @@ function Portail({ session, modules, onChoisir, onDeconnexion, version, onNotifi
     operations: { titre: "Opérations", sous: "Départs, arrivées, affectations par site et Hors site", icon: TruckIcon, couleur: "from-slate-700 to-slate-800" },
     rh: { titre: "RH", sous: "Dossiers du personnel, absences, congés et alertes", icon: Users, couleur: "from-indigo-600 to-indigo-700" },
     financier: { titre: "Financier", sous: "Chèques clients et fournisseurs, CNPS, impôts, solde bancaire", icon: Wallet, couleur: "from-emerald-600 to-emerald-700" },
+    flotte: { titre: "Flotte", sous: "Dossier de chaque engin : papiers, conducteurs, pannes, entretien", icon: TruckIcon, couleur: "from-sky-600 to-sky-700" },
     hse: { titre: "HSE", sous: "Demandes de paiement HSE (EPI, visites médicales, formation…)", icon: ShieldCheck, couleur: "from-amber-500 to-amber-600" },
     planning: { titre: "Planning", sous: "Tableau de bord, planning par site, Mon planning", icon: CalendarCheck, couleur: "from-teal-600 to-teal-700" },
     dossier: { titre: "Mon dossier RH", sous: "Mes pièces (identité, permis, diplômes…) et leurs échéances", icon: Users, couleur: "from-indigo-500 to-indigo-600" },
@@ -1717,7 +1732,7 @@ function Portail({ session, modules, onChoisir, onDeconnexion, version, onNotifi
           return (
             <section key={f.cle} className="bg-white rounded-3xl p-4 shadow-2xl">
               <h2 className="text-xs font-bold text-slate-500 mb-2">{f.titre}</h2>
-              <div className="grid grid-cols-3 gap-2 auto-rows-fr">
+              <div className={`grid ${liste.length === 4 ? "grid-cols-2" : "grid-cols-3"} gap-2 auto-rows-fr`}>
                 {liste.map((m) => {
                   const t = tuiles[m];
                   const I = t.icon;
@@ -2771,6 +2786,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   const pickFromStock = isRebut || (type === "piece_changee" && provenance === "stock");
   const stockItem = pickFromStock ? stock.find((s) => s.id === stockId) : null;
   const isDocAdmin = type === "document_admin";
+  const docSansEcheance = DOC_SANS_ECHEANCE.some((d) => d.id === docType);
   const isIncidentPneu = type === "incident_pneu";
   const isAccident = type === "accident";
   const isLavage = type === "lavage";
@@ -2818,7 +2834,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
     && (isDaily ? appoints.every((a) => a.liquide) : true)
     && (isVidange ? (description.trim().length > 0 && checklist.length > 0 && camion && (km || heures)) : true)
     && (isReleve ? (camion && (km || heures)) : true)
-    && (isDocAdmin ? (camion && dateExpiration) : true)
+    && (isDocAdmin ? (camion && (dateExpiration || docSansEcheance)) : true)
     && (isIncidentPneu ? (camion && incidentType && positionPneu.trim() && description.trim().length > 0 && chauffeurPneu.trim() && intervenantPneu) : true)
     && (isAccident ? (camion && accidentType && accidentGravite && description.trim().length > 0) : true)
     // SAF, 29/10/2026 : chauffeur présent sur le camion obligatoire pour déclarer une panne
@@ -2852,7 +2868,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   if (isIncidentPneu && !positionPneu.trim()) koEtapes[3].push("Indiquer la position du pneu");
   if (isIncidentPneu && !chauffeurPneu.trim()) koEtapes[3].push("Choisir le chauffeur concerné");
   if (isIncidentPneu && !intervenantPneu) koEtapes[3].push("Choisir le maintenancier intervenant");
-  if (isDocAdmin && !dateExpiration) koEtapes[3].push("Saisir la date d’expiration");
+  if (isDocAdmin && !dateExpiration && !docSansEcheance) koEtapes[3].push("Saisir la date d’expiration");
   if (pickFromStock && !stockItem) koEtapes[3].push("Choisir l’article du stock");
   else if (needsPiece && !finalPiece) koEtapes[3].push(isAttente ? "Choisir la pièce attendue" : "Choisir la pièce");
   if (qteTooHigh) koEtapes[3].push(`Quantité supérieure au stock disponible (${stockDispo})`);
@@ -2894,7 +2910,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
       { e: 3, Icone: Wrench, teinte: "orange", lib: "Maintenancier intervenant", val: nomCourt(intervenantPneu), manque: !intervenantPneu },
     ] : []),
     ...(isDocAdmin ? [
-      { e: 3, Icone: FileText, teinte: "indigo", lib: "Document", val: DOC_ADMIN_TYPES.find((d) => d.id === docType)?.label },
+      { e: 3, Icone: FileText, teinte: "indigo", lib: "Document", val: DOCS_SAISIE.find((d) => d.id === docType)?.label },
       { e: 3, Icone: CalendarClock, teinte: "rose", lib: "Expiration", val: dateExpiration ? fmtJour(dateExpiration) : "", manque: !dateExpiration },
     ] : []),
     ...(isLavage && lavageType.trim() ? [{ e: 3, Icone: Droplet, teinte: "ciel", lib: "Type de lavage", val: lavageType.trim() }] : []),
@@ -3284,8 +3300,8 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
             <section className="!border-l-4 !border-l-indigo-500 space-y-3">
               <div>
                 <SectionLabel icone={FileText} teinte="indigo">Document</SectionLabel>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {DOC_ADMIN_TYPES.map((d) => (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {DOCS_SAISIE.map((d) => (
                     <button key={d.id} type="button" onClick={() => setDocType(d.id)}
                       className={`py-2.5 rounded-xl text-xs font-bold border-2 ${
                         docType === d.id ? "bg-gradient-to-r from-indigo-600 to-indigo-500 text-white border-indigo-700" : "bg-white text-slate-600 border-slate-200"
@@ -3302,9 +3318,9 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none" />
                 </div>
                 <div>
-                  <SectionLabel icone={CalendarClock} teinte="rose">Expiration <span className="text-red-600">*</span></SectionLabel>
+                  <SectionLabel icone={CalendarClock} teinte="rose">Expiration {docSansEcheance ? <span className="text-slate-400 font-normal">(sans objet)</span> : <span className="text-red-600">*</span>}</SectionLabel>
                   <input type="date" value={dateExpiration} onChange={(e) => setDateExpiration(e.target.value)}
-                    className={`w-full px-3 py-2.5 rounded-xl border bg-white ${!dateExpiration ? "border-red-300" : "border-slate-200"} text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none`} />
+                    className={`w-full px-3 py-2.5 rounded-xl border bg-white ${!dateExpiration && !docSansEcheance ? "border-red-300" : "border-slate-200"} text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none`} />
                 </div>
               </div>
               {camion && (() => {
@@ -5585,6 +5601,9 @@ const DOC_ADMIN_TYPES = [
   { id: "assurance", label: "Assurance", champ: "assurance_echeance" },
   { id: "carte_transport", label: "Carte de transport", champ: "carte_transport_echeance" },
 ];
+// Papiers sans échéance (12/12/2026, module Flotte) : enregistrés avec leur photo, sans date d'expiration
+const DOC_SANS_ECHEANCE = [{ id: "carte_grise", label: "Carte grise" }];
+const DOCS_SAISIE = [...DOC_ADMIN_TYPES, ...DOC_SANS_ECHEANCE];
 const ECHEANCE_ALERTE_JOURS = 30;
 const FAMILLES_TRANSPORT = ["SEMI-REMORQUES", "BENNES", "CITERNES", "PLATEAUX", "PORTE-CHAR", "TRACTEURS"];
 
@@ -5817,7 +5836,7 @@ function FicheEnginModal({ engin, entries, pneus, onMaj, onClose }) {
               <div className="text-xs font-black text-ls-blue-700 mb-1">Historique des mises à jour</div>
               {historique.map((e) => (
                 <div key={e.id} className="py-1.5 border-b border-slate-100 text-xs text-slate-700">
-                  {DOC_ADMIN_TYPES.find((d) => d.id === e.doc_type)?.label} → {fmtJour(e.date_expiration)}
+                  {DOCS_SAISIE.find((d) => d.id === e.doc_type)?.label} → {fmtJour(e.date_expiration)}
                   <span className="text-slate-400"> · saisi le {fmtDateShort(e.ts)} par {(e.maintenancier || "").split(" (")[0]}</span>
                 </div>
               ))}
