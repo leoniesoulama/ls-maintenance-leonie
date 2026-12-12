@@ -49,3 +49,16 @@ describe("Facturation des convois (18/10/2026)", () => {
     expect(syntheseAccueil({ du: "2026-10-18", au: "2026-10-18", convois, tarifs: { Tongon: 5000 } }).caIncomplet).toBe(true);
   });
 });
+
+describe("bons au voyage et au mois (12/12/2026, tableau de bord de Mme TANO)", () => {
+  it("quantité, libellé et CA estimé selon le tarif du site", async () => {
+    const { nettoyerLigneConvoi, libelleFacturation, libelleQuantite } = await import("./index.js");
+    const v = nettoyerLigneConvoi({ immat: "AA-1", facturation: "voyage", duree: "3", bl: "B1" });
+    const m = nettoyerLigneConvoi({ immat: "AA-2", facturation: "mois", duree: "1", bl: "B2" });
+    expect([v.facturation, v.duree, libelleFacturation(v), libelleQuantite("voyage")]).toEqual(["voyage", 3, "3 voyage(s)", "Nombre de voyages"]);
+    expect(libelleFacturation(m)).toBe("1 mois location");
+    const convois = [{ contexte: "PFO Grand-Béréby", statut: "arrive", depart: { at: Date.UTC(2026, 11, 10, 8) }, date: "2026-12-10", vehicules: [v, m] }];
+    const s = syntheseAccueil({ du: "2026-12-10", au: "2026-12-10", convois, tarifsVoyage: { "PFO Grand-Béréby": 400000 }, tarifsMois: { "PFO Grand-Béréby": 9000000 } });
+    expect(s.sites.find((x) => x.site === "PFO Grand-Béréby").ca).toBe(3 * 400000 + 9000000);
+  });
+});

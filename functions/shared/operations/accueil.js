@@ -4,7 +4,7 @@
 // affectations des Opérations (site), état technique de la Maintenance (mnt_parc), convois (production, tonnage, BL),
 // synthèse du Pointage (malades par site), alertes et anomalies. Aucune dépendance Firebase.
 // =============================================================
-import { HORS_SITE, cleVehiculeOps, estChauffeur, conducteurDe, jourLocal, joursLocation, heuresLocation } from "./index.js";
+import { HORS_SITE, cleVehiculeOps, estChauffeur, conducteurDe, jourLocal, joursLocation, heuresLocation, voyagesDe, moisDe } from "./index.js";
 import { estIndisponible, cleMateriel } from "../maintenance/etats.js";
 
 // Formation du 19/10/2026 (point 9) : consulter les tableaux de bord des jours précédents (hier, ou un jour choisi)
@@ -32,7 +32,7 @@ export const tarifSite = (tarifs, site) => (Number(tarifs?.[site]) > 0 ? Number(
  *   (véhicule parti sans n° de BL).
  * - Malades = journées « Malade » du Pointage du jour (synthèse par site, sans nom).
  */
-export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = [], convois = [], personnes = [], pointage = null, alertes = [], anomalies = [], tarifs = {}, tarifsJour = {}, tarifsHeure = {} }) {
+export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = [], convois = [], personnes = [], pointage = null, alertes = [], anomalies = [], tarifs = {}, tarifsJour = {}, tarifsHeure = {}, tarifsVoyage = {}, tarifsMois = {} }) {
   const duSite = (c) => !contexte || c === contexte;
   const etatParc = new Map(parc.map((m) => [m.cle || cleMateriel(m.immat), m]));
   const cv = convois.filter((c) => c.date >= du && c.date <= au && ["en_route", "arrive"].includes(c.statut));
@@ -67,7 +67,13 @@ export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = []
     const th = tarifSite(tarifsHeure, c.contexte);
     for (const v of c.vehicules || []) {
       const jours = joursLocation(v);
-      if (v.facturation === "heure") {
+      if (v.facturation === "voyage" || v.facturation === "mois") {
+        // Au voyage, au mois (12/12/2026) : CA = quantité × tarif du site
+        const q = v.facturation === "voyage" ? voyagesDe(v) : moisDe(v);
+        const tq = tarifSite(v.facturation === "voyage" ? tarifsVoyage : tarifsMois, c.contexte);
+        if (v.facturation === "voyage") l.voyages = (l.voyages || 0) + q; else l.mois = (l.mois || 0) + q;
+        if (q) { if (tq) l.ca += q * tq; else l.caInconnu = true; }
+      } else if (v.facturation === "heure") {
         const h = heuresLocation(v);
         l.heures += h;
         if (h) { if (th) l.ca += h * th; else l.caInconnu = true; }

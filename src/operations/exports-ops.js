@@ -2,7 +2,7 @@
 // [du, au] et le site ; la même table sert au CSV et au PDF. Aucune dépendance Firebase (testé dans exports-ops.test.js).
 import {
   HORS_SITE, ETATS_PRE, STATUTS_CONVOI, ETATS_CAMION, SERVICES_EQUIPE, PRESENCES, REGLES, STATUTS_TICKET,
-  etatLecture, LIBELLES_LECTURE, formatDuree, FACTURATIONS,
+  etatLecture, LIBELLES_LECTURE, formatDuree, FACTURATIONS, uniteCourte,
 } from "../../functions/shared/operations/index.js";
 
 const JOUR_MS = 86400000;
@@ -54,7 +54,7 @@ export function tableExport(sujet, donnees, { du, au, contexte = "", maintenant 
         c.id, jourFr(c.date), c.contexte, STATUTS_CONVOI[c.statut] || c.statut, c.mission || "", c.destination || "", dh(c.departAt), dh(c.arriveeAt),
         c.duree != null ? formatDuree(c.duree) : "", l.immat || "", l.chauffeurNom || "", l.suppleant ? `${l.suppleantNom || ""}${l.motifSuppleant ? ` (${l.motifSuppleant})` : ""}` : "",
         nombre(l.kmDepart), nombre(l.kmArrivee), nombre(l.distance), FACTURATIONS[l.facturation || "tonnage"] || "", nombre(l.tonnage),
-        l.duree != null ? `${l.duree} ${l.facturation === "demi_journee" ? "demi-j." : "j"}` : "", l.bl || "", l.blPhoto?.url ? "oui" : "",
+        l.duree != null ? `${l.duree} ${uniteCourte(l.facturation)}` : "", l.bl || "", l.blPhoto?.url ? "oui" : "",
       ]));
     });
   } else if (sujet === "preenregistrements") {

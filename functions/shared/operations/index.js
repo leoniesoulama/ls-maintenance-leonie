@@ -66,6 +66,11 @@ export function fusionnerConfigOps(c) {
     // (suivi des convois de nuit), destinataires des alertes « tonnage non renseigné » et « BL manquant »
     tarifsHeure: Object.fromEntries(Object.entries(c?.tarifsHeure && typeof c.tarifsHeure === "object" ? c.tarifsHeure : {})
       .map(([k, v]) => [texte(k, 60), Math.round(Number(v))]).filter(([k, v]) => k && Number.isFinite(v) && v > 0).slice(0, 100)),
+    // Tarifs au voyage et au mois (12/12/2026), comme le tableau de bord de Mme TANO
+    tarifsVoyage: Object.fromEntries(Object.entries(c?.tarifsVoyage && typeof c.tarifsVoyage === "object" ? c.tarifsVoyage : {})
+      .map(([k, v]) => [texte(k, 60), Math.round(Number(v))]).filter(([k, v]) => k && Number.isFinite(v) && v > 0).slice(0, 100)),
+    tarifsMois: Object.fromEntries(Object.entries(c?.tarifsMois && typeof c.tarifsMois === "object" ? c.tarifsMois : {})
+      .map(([k, v]) => [texte(k, 60), Math.round(Number(v))]).filter(([k, v]) => k && Number.isFinite(v) && v > 0).slice(0, 100)),
     unites: Object.fromEntries(Object.entries(c?.unites && typeof c.unites === "object" ? c.unites : {})
       .map(([k, v]) => [texte(k, 60), String(v)]).filter(([k, v]) => k && FACTURATIONS[v]).slice(0, 100)),
     sitesConvoi: Array.isArray(c?.sitesConvoi) ? [...new Set(c.sitesConvoi.map((s) => texte(s, 60)).filter(Boolean))] : [...SITES_CONVOI_DEFAUT],
@@ -204,7 +209,19 @@ export const uniteDuSite = (cfg, site) => cfg?.unites?.[site] || "tonnage";
  * Mode de facturation d'un véhicule du convoi (demande du 18/10/2026) : au tonnage transporté, ou en location à la
  * journée ou à la demi-journée (durée = nombre de journées ou de demi-journées).
  */
-export const FACTURATIONS = { tonnage: "Au tonnage", jour: "Location à la journée", demi_journee: "Location à la demi-journée", heure: "Location à l'heure" };
+export const FACTURATIONS = { tonnage: "Au tonnage", jour: "Location à la journée", demi_journee: "Location à la demi-journée", heure: "Location à l'heure",
+  // Réorganisation du 12/12/2026 : modes du tableau de bord de Mme TANO (Grand-Béréby, Ghana-Odienné au voyage ; engins au mois)
+  voyage: "Au voyage", mois: "Location au mois" };
+/** Libellé de la quantité à saisir pour un mode de facturation, et son unité courte */
+export const QUANTITES_FACTURATION = {
+  tonnage: ["Tonnage (t)", "t"], jour: ["Nombre de journées", "j"], demi_journee: ["Nombre de demi-journées", "demi-j."],
+  heure: ["Heures travaillées", "h"], voyage: ["Nombre de voyages", "voyage(s)"], mois: ["Nombre de mois", "mois"],
+};
+export const libelleQuantite = (f) => (QUANTITES_FACTURATION[f] || QUANTITES_FACTURATION.tonnage)[0];
+export const uniteCourte = (f) => (QUANTITES_FACTURATION[f] || QUANTITES_FACTURATION.tonnage)[1];
+/** Voyages d'une ligne facturée au voyage ; mois d'une ligne facturée au mois */
+export const voyagesDe = (l) => (l?.facturation === "voyage" ? Number(l.duree) || 0 : 0);
+export const moisDe = (l) => (l?.facturation === "mois" ? Number(l.duree) || 0 : 0);
 /** Heures travaillées d'une ligne facturée à l'heure */
 export const heuresLocation = (l) => (l?.facturation === "heure" ? Number(l.duree) || 0 : 0);
 /** Jours de location d'une ligne (une demi-journée = 0,5 jour) */
@@ -214,6 +231,8 @@ export function libelleFacturation(l) {
   if (l?.facturation === "jour") return l.duree != null ? `${l.duree} j location` : "location (jours à saisir)";
   if (l?.facturation === "demi_journee") return l.duree != null ? `${l.duree} demi-j. location` : "location (demi-journées à saisir)";
   if (l?.facturation === "heure") return l.duree != null ? `${l.duree} h` : "heures à saisir";
+  if (l?.facturation === "voyage") return l.duree != null ? `${l.duree} voyage(s)` : "voyages à saisir";
+  if (l?.facturation === "mois") return l.duree != null ? `${l.duree} mois location` : "location (mois à saisir)";
   return l?.tonnage != null ? `${l.tonnage} t` : "";
 }
 /** Photo du BL : seulement une image envoyée dans photos/bl/ */

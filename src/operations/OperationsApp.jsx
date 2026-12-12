@@ -751,7 +751,7 @@ function Reglages({ cfg, contextes, utilisateurs, onToast }) {
       </Carte>
       {liste("destinatairesProduction", "Alertes tonnage non renseigné et BL manquant", "Reçoivent les alertes « production non renseignée 3 jours après » et « BL manquant » (tous les 7 jours). Vide : Mme TANO et Mme KONE.")}
       <Carte titre="Unité de production par site">
-        <p className="text-xs text-slate-500">Unité proposée par défaut dans les convois et le Camion journalier : tonnage, journée, demi-journée ou heure.</p>
+        <p className="text-xs text-slate-500">Unité proposée par défaut dans les convois et le Camion journalier : tonnage, journée, demi-journée, heure, voyage ou mois (comme le tableau de bord de Mme TANO).</p>
         <div className="grid grid-cols-[1fr_9rem] gap-x-2 gap-y-1 max-h-60 overflow-y-auto text-xs items-center">
           {contextes.filter((x) => x !== HORS_SITE).map((site) => (
             <React.Fragment key={site}>
@@ -764,9 +764,9 @@ function Reglages({ cfg, contextes, utilisateurs, onToast }) {
         </div>
       </Carte>
       <Carte titre="Tarifs par site (CA estimé)">
-        <p className="text-xs text-slate-500">Au tonnage : FCFA par tonne. En location : FCFA par journée (une demi-journée = la moitié). CA estimé = tonnage × tarif par tonne, ou jours × tarif par jour, du site de départ. Laisser vide si inconnu.</p>
-        <div className="grid grid-cols-[1fr_6rem_6rem] gap-x-2 gap-y-1 max-h-72 overflow-y-auto text-xs items-center">
-          <span className="font-bold text-slate-500">Site</span><span className="font-bold text-slate-500 text-right">F / tonne</span><span className="font-bold text-slate-500 text-right">F / jour · F / h</span>
+        <p className="text-xs text-slate-500">Au tonnage : FCFA par tonne. En location : FCFA par journée (une demi-journée = la moitié), par heure ou par mois. Au voyage : FCFA par voyage. CA estimé = quantité × tarif du site de départ. Laisser vide si inconnu.</p>
+        <div className="grid grid-cols-[1fr_5rem_minmax(0,2.4fr)] gap-x-2 gap-y-1 max-h-72 overflow-y-auto text-xs items-center">
+          <span className="font-bold text-slate-500">Site</span><span className="font-bold text-slate-500 text-right">F / tonne</span><span className="font-bold text-slate-500 text-right">F / jour · heure · voyage · mois</span>
           {contextes.filter((x) => x !== HORS_SITE).map((site) => (
             <React.Fragment key={site}>
               <span className="truncate">{site}</span>
@@ -777,6 +777,10 @@ function Reglages({ cfg, contextes, utilisateurs, onToast }) {
                   className="w-full border rounded px-2 py-1 text-right" placeholder="F / jour" />
                 <input inputMode="numeric" aria-label={`Tarif par heure ${site}`} value={c.tarifsHeure?.[site] ?? ""} onChange={(e) => setC((v) => ({ ...v, tarifsHeure: { ...(v.tarifsHeure || {}), [site]: e.target.value.replace(/[^0-9]/g, "") } }))}
                   className="w-full border rounded px-2 py-1 text-right" placeholder="F / h" />
+                <input inputMode="numeric" aria-label={`Tarif par voyage ${site}`} value={c.tarifsVoyage?.[site] ?? ""} onChange={(e) => setC((v) => ({ ...v, tarifsVoyage: { ...(v.tarifsVoyage || {}), [site]: e.target.value.replace(/[^0-9]/g, "") } }))}
+                  className="w-full border rounded px-2 py-1 text-right" placeholder="F / voyage" />
+                <input inputMode="numeric" aria-label={`Tarif par mois ${site}`} value={c.tarifsMois?.[site] ?? ""} onChange={(e) => setC((v) => ({ ...v, tarifsMois: { ...(v.tarifsMois || {}), [site]: e.target.value.replace(/[^0-9]/g, "") } }))}
+                  className="w-full border rounded px-2 py-1 text-right" placeholder="F / mois" />
               </span>
             </React.Fragment>
           ))}

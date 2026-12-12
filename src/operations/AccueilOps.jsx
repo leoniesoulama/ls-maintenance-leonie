@@ -19,7 +19,7 @@ import { db } from "../firebase";
 import { Fenetre, classeChamp } from "../caisse/ui";
 import { Champ, ChoixBoutons, Tuile, Recherche } from "../hse/habillageHse";
 import { EnTetePage, BoutonRetour } from "../habillage";
-import { HORS_SITE, conducteurDe , productionRenseignee, FACTURATIONS } from "../../functions/shared/operations/index.js";
+import { HORS_SITE, conducteurDe , productionRenseignee, FACTURATIONS, libelleQuantite } from "../../functions/shared/operations/index.js";
 import { syntheseAccueil, bornesAccueil, tarifSite } from "../../functions/shared/operations/accueil.js";
 import { ETATS, estIndisponible, cleMateriel } from "../../functions/shared/maintenance/etats.js";
 import { etatTicket } from "../../functions/shared/maintenance/cycle.js";
@@ -47,7 +47,7 @@ export function AccueilOps({ ctx, filtre, donnees, onVue, onPanne }) {
   const { actives, convois, personnes, alertes, journal, cfg } = ctx;
   const { du, au } = bornesAccueil(filtre.periode, Date.now(), filtre.date);
   const s = useMemo(() => syntheseAccueil({ contexte: filtre.site, du, au, actives, parc: donnees.parc || [], convois, personnes,
-    pointage: donnees.pointage, alertes, anomalies: donnees.anomalies, tarifs: cfg.tarifs, tarifsJour: cfg.tarifsJour }), [filtre.site, du, au, actives, donnees, convois, personnes, alertes, cfg.tarifs, cfg.tarifsJour]);
+    pointage: donnees.pointage, alertes, anomalies: donnees.anomalies, tarifs: cfg.tarifs, tarifsJour: cfg.tarifsJour, tarifsHeure: cfg.tarifsHeure, tarifsVoyage: cfg.tarifsVoyage, tarifsMois: cfg.tarifsMois }), [filtre.site, du, au, actives, donnees, convois, personnes, alertes, cfg]);
   const libPeriode = { jour: "Aujourd'hui", semaine: "7 derniers jours", mois: "Ce mois" }[filtre.periode];
   const kpis = [
     [Truck, "bg-blue-600", "bg-blue-50", "text-blue-700", nf(s.camions), "Camions affectés", s.sousTraitants || s.engins ? [s.sousTraitants && `dont ${s.sousTraitants} sous-traitant(s)`, s.engins && `${s.engins} engin(s)`].filter(Boolean).join(" · ") : "En service sur sites", () => onVue("suivi")],
@@ -323,7 +323,7 @@ export function BLDocuments({ ctx, filtre, onRetour }) {
           {saisie.prod && (
             <div className="grid grid-cols-2 gap-2 mb-3">
               <Champ label="Unité"><Select recherche={false} value={saisie.prod.facturation} onChange={(e) => setSaisie({ ...saisie, prod: { ...saisie.prod, facturation: e.target.value } })} className={classeChamp}>{Object.entries(FACTURATIONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Champ>
-              <Champ label={saisie.prod.facturation === "tonnage" ? "Tonnage (t)" : saisie.prod.facturation === "heure" ? "Heures" : saisie.prod.facturation === "jour" ? "Journées" : "Demi-journées"} requis>
+              <Champ label={libelleQuantite(saisie.prod.facturation)} requis>
                 <input inputMode="decimal" value={saisie.prod.facturation === "tonnage" ? saisie.prod.tonnage : saisie.prod.duree}
                   onChange={(e) => setSaisie({ ...saisie, prod: { ...saisie.prod, [saisie.prod.facturation === "tonnage" ? "tonnage" : "duree"]: e.target.value } })} className={classeChamp} /></Champ>
             </div>
@@ -510,7 +510,7 @@ export function ProductionOps({ ctx, filtre, donnees, onRetour, onExports }) {
   const { cfg } = ctx;
   const [periode, setPeriode] = useState(filtre.periode === "jour" ? "mois" : filtre.periode);
   const { du, au } = bornesAccueil(periode);
-  const s = syntheseAccueil({ contexte: filtre.site, du, au, actives: ctx.actives, parc: donnees.parc || [], convois: ctx.convois, personnes: ctx.personnes, tarifs: cfg.tarifs, tarifsJour: cfg.tarifsJour });
+  const s = syntheseAccueil({ contexte: filtre.site, du, au, actives: ctx.actives, parc: donnees.parc || [], convois: ctx.convois, personnes: ctx.personnes, tarifs: cfg.tarifs, tarifsJour: cfg.tarifsJour, tarifsHeure: cfg.tarifsHeure, tarifsVoyage: cfg.tarifsVoyage, tarifsMois: cfg.tarifsMois });
   return (
     <div className="space-y-3">
       <Retour onRetour={onRetour} titre="Production & rentabilité" Icone={LineChart} sousTitre="Convois, tonnage et chiffre d'affaires estimé" />

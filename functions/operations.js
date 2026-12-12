@@ -27,7 +27,7 @@ import {
   idConvoi, nettoyerLigneConvoi, controlerConvoi, conducteurDe, controlerArriveeConvoi, dureeConvoi, chevauche,
   ETATS_CAMION, controlerEtatCamion, conflitEtat, indisponibiliteA, SERVICES_EQUIPE, controlerEquipe, servicesManquants,
   jourLocal, jsonStable, contenuRapport, estResponsableOps, peutTraiterTicket, STATUTS_TICKET, joursDeSejour, niveauSejour,
-  serieService, SEUIL_CAMION, panneDepasse, cleAlerte,
+  serieService, SEUIL_CAMION, panneDepasse, cleAlerte, uniteCourte,
 } from "./shared/operations/index.js";
 import { tousLesSites } from "./shared/sites.js";
 import { bloquerSiSanction } from "./sanctions-blocage.js";
@@ -671,7 +671,7 @@ async function completerBLConvoi(request) {
     if (!convoi.vehicules.some((l) => l.cleVehicule === cle)) refus("Véhicule absent de ce convoi.");
     const vehicules = convoi.vehicules.map((l) => (l.cleVehicule === cle ? { ...l, ...(bl.length >= 2 ? { bl } : {}), ...(blPhoto ? { blPhoto } : {}),
       ...(avecProduction ? { facturation: prod.facturation, tonnage: prod.tonnage, duree: prod.duree, productionSaisieLe: Date.now() } : {}) } : l));
-    const quoi = [bl.length >= 2 && `BL ${bl}`, avecProduction && (prod.facturation === "tonnage" ? `${prod.tonnage} t` : `${prod.duree} ${prod.facturation === "heure" ? "h" : prod.facturation === "jour" ? "j" : "demi-j."}`)].filter(Boolean).join(" · ");
+    const quoi = [bl.length >= 2 && `BL ${bl}`, avecProduction && (prod.facturation === "tonnage" ? `${prod.tonnage} t` : `${prod.duree} ${uniteCourte(prod.facturation)}`)].filter(Boolean).join(" · ");
     tx.update(ref, { vehicules, histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `${quoi} : ${String(v.immat || "").toUpperCase()}` }) });
     journal(tx, u, "BL complété", { convoi: convoi.id, contexte: convoi.contexte });
   });
