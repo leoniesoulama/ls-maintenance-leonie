@@ -42,6 +42,7 @@ import { clePersonneOps, rapprochementPointage } from "./shared/operations/index
 import { exigerDeverrouillage } from "./code-personnel.js";
 import { exigerMotDePasse } from "./mot-de-passe.js";
 import { planningSiBlocage, casesDesMois } from "./planning.js";
+import { verifierEntree } from "./planning-entrees.js";
 import { bloquerSiSanction, lireSanctions } from "./sanctions-blocage.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
 import { periodeListe, nonPointes, messageListe } from "./shared/pointage/non-pointes.js";
@@ -138,6 +139,10 @@ async function declarerSituation(request) {
   const ajouts = await lireSitesConfig();
   const site = texte(v.site, 80);
   if (site && !tousLesSites(ajouts).includes(site)) refus("Site inconnu.", "invalid-argument");
+  // Entrées de site par la RH (12/12/2026) : pas de pointage sur un site où la RH ne l'a pas fait entrer ; la demande part
+  // à la RH et au coordinateur
+  const sansEntree = await verifierEntree({ nom: membre.nom, site, situation: texte(v.situation, 40), u, origine: assiste ? "pointage assisté" : "pointage" });
+  if (sansEntree) refus(sansEntree);
   if (assiste && !estResponsable(u, config)) {
     refus("Seul un responsable peut pointer pour une autre personne.", "permission-denied");
   }

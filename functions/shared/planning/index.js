@@ -39,7 +39,11 @@ const jourValide = (j) => /^\d{4}-\d{2}-\d{2}$/.test(String(j || ""));
  * de la Direction n'existe plus ; une ancienne valeur `false` enregistrée est ignorée.
  */
 export function fusionnerConfigPlanning(c) {
-  return { gestionnaires: Array.isArray(c?.gestionnaires) ? c.gestionnaires.filter((g) => g?.uid).map((g) => ({ uid: String(g.uid), nom: texte(g.nom) })) : [], blocage: true };
+  return {
+    gestionnaires: Array.isArray(c?.gestionnaires) ? c.gestionnaires.filter((g) => g?.uid).map((g) => ({ uid: String(g.uid), nom: texte(g.nom) })) : [], blocage: true,
+    // Entrées de site par la RH (12/12/2026) : règle active à partir de l'alignement initial (shared/planning/entrees.js)
+    entreesRH: Number(c?.entreesRH?.depuis) > 0 ? { depuis: Number(c.entreesRH.depuis), par: c.entreesRH.par || null } : null,
+  };
 }
 /** Seules les gestionnaires renseignent le planning (les trois noms ci-dessus, celle désignée par la Direction, et le support pour les essais) */
 export function estGestionnairePlanning(u, cfg) {

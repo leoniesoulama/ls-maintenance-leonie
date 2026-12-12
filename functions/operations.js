@@ -18,6 +18,7 @@ import { getMessaging } from "firebase-admin/messaging";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { createHash } from "node:crypto";
+import { verifierEntree } from "./planning-entrees.js";
 import { msDe } from "./shared/caisse/index.js";
 import {
   HORS_SITE, contextesOps, fusionnerConfigOps, personnesOps, clePersonneOps, cleVehiculeOps, estChauffeur,
@@ -372,6 +373,9 @@ async function confirmerArrivee(request) {
   const ressource = pre ? { type: "personne", cle: pre.cle, nom: pre.nom, poste: pre.poste, uid: pre.uid || null } : await ressourceDe({ type: "personne", cle: texte(v.cle, 90) });
   // Formation du 19/10/2026 (point 8) : l'arrivée sans pré-enregistrement est ouverte à tout le personnel (chauffeurs
   // compris), confirmée visuellement sur place par le superviseur du site d'accueil ; pour un chauffeur, motif tracé
+  // Entrées de site par la RH (12/12/2026) : l'arrivée attend l'entrée de la RH sur ce site (demande envoyée sinon)
+  const sansEntree = await verifierEntree({ nom: ressource.nom, site, u, origine: "arrivée (Opérations)" });
+  if (sansEntree) refus(sansEntree);
   const exception = !pre && ressource.chauffeur;
   if (exception && texte(v.motif).length < 4) refus("Chauffeur arrivé sans pré-enregistrement : indiquer le motif (ex. monté plus tôt, présence constatée sur le site).");
   await activer(u, cfg, ressource, { contexte: site, preenregistrementId: refPre?.id || null, depuis: Date.parse(at) }, { motif: texte(v.motif) });
@@ -409,6 +413,10 @@ async function affecterRessource(request) {
   if (erreur) refus(erreur);
   const retro = controlerRetroactif(u, texte(v.at, 30));
   const ressource = await ressourceDe(v);
+  if (ressource.type === "personne" && contexte !== HORS_SITE) {
+    const sansEntree = await verifierEntree({ nom: ressource.nom, site: contexte, u, origine: "affectation (Opérations)" });
+    if (sansEntree) refus(sansEntree);
+  }
   // Demande du 18/10/2026 : un chauffeur déjà présent sur un site peut y être affecté directement, avec un motif tracé ;
   // un déplacement vers un site passe toujours par le pré-enregistrement puis la confirmation d'arrivée
   const motifChauffeur = texte(v.motifChauffeur, 200);

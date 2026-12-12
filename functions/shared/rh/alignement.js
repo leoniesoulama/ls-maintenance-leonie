@@ -56,8 +56,9 @@ export function categorieDepuisPoste(poste, fonction = "") {
  * @param cases      Map clé → cases (casesParCle)
  * @param personnel  liste du personnel (caisse_config/personnel)
  * @param salaries   dossiers RH (rh_salaries)
+ * @param entrees    entrées RH actives : site de l'entrée (fiche du planning), jamais une case ni « Hors site »
  */
-export function planAlignement({ fiches = [], cases = new Map(), personnel = [], salaries = [], aujourdhui } = {}) {
+export function planAlignement({ fiches = [], cases = new Map(), personnel = [], salaries = [], aujourdhui, entrees = false } = {}) {
   const parMots = new Map(personnel.map((p) => [cleSansOrdre(p.nom), p]));
   const dossiers = new Map();
   for (const s of salaries) if (s?.statut !== "sorti" && s?.nom) dossiers.set(cleSansOrdre(s.nom), s);
@@ -68,8 +69,11 @@ export function planAlignement({ fiches = [], cases = new Map(), personnel = [],
     const k = cleSansOrdre(f.nom);
     if (!k || vus.has(k)) continue;
     vus.add(k);
-    const d = dernierSite(cases.get(clePlanning(f.nom)) || [], aujourdhui);
-    const site = texte(d?.site || f.site, 60);
+    // Entrées RH actives (12/12/2026) : le site est celui où la RH a fait entrer la personne (vide après une sortie)
+    const d = entrees ? (f.entree?.site ? { site: f.site, date: f.entree.at ? new Date(f.entree.at).toISOString().slice(0, 10) : "", source: "entree" } : null)
+      : dernierSite(cases.get(clePlanning(f.nom)) || [], aujourdhui);
+    const brut = texte(entrees ? f.site : d?.site || f.site, 60);
+    const site = /^hors site$/i.test(brut) ? "" : brut;
     const p = parMots.get(k);
     if (!p) {
       const proches = nomsProches(f.nom, personnel);

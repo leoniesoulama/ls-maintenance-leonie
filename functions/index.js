@@ -35,7 +35,7 @@ export { rappelsTachesActivite } from "./activites.js";
 // Planning : rempli avec le pointage, personnes pointées inscrites d'office (toutes les 30 minutes, 08/11/2026)
 export { planningDepuisPointage } from "./planning.js";
 // Module RH V2 : échéances des pièces des dossiers salariés (tous les jours à 6 h)
-export { alertesRH } from "./rh-dossiers.js";
+export { alertesRH, alignementRhQuotidien } from "./rh-dossiers.js";
 // Module RH V2, lot RH2 : traçabilité des conducteurs et signaux rouges trimestriels (toutes les 6 heures)
 export { tracabiliteRH } from "./rh-tracabilite.js";
 // Maintenance V5, lot M1 : état du parc (source unique), journal, remise en service, preuves photo

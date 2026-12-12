@@ -9,7 +9,7 @@
 import { useVuePersistante } from "../vuePersistante";
 import React, { useEffect, useMemo, useState } from "react";
 import { IllustrationPlanning } from "../IllustrationsModules";
-import { User, Plus, Settings, Lock, ChevronLeft, ChevronRight, LayoutDashboard, CalendarRange, MapPin, CalendarCheck, UserCircle, Users, HardHat, Briefcase, Check, Coffee, CalendarDays, Trash2, FileUp } from "lucide-react";
+import { User, Plus, Settings, Lock, DoorOpen, ChevronLeft, ChevronRight, LayoutDashboard, CalendarRange, MapPin, CalendarCheck, UserCircle, Users, HardHat, Briefcase, Check, Coffee, CalendarDays, Trash2, FileUp } from "lucide-react";
 import { EnTetePage, EnTeteModule, BarreBas, BoutonRetour } from "../habillage";
 import Select from "../Select";
 import ListeCoches from "../ListeCoches";
@@ -32,6 +32,7 @@ import GrilleMois, { ChoixPersonne, FenetreCase, FenetreReprise, FenetreSaisie, 
 import TableauBordPlanning, { FicheCamion, FicheChauffeur, Tuile, FenetreListeTuile } from "./TableauBordPlanning";
 import { ChoixMonNom, EffectifSites, FenetrePartage, FichePersonne, PresenceRepos } from "./FichePersonne";
 import FenetreRepriseDrive from "./RepriseDrive";
+import { DemandesEntree, EntreeFiche, FenetreAlignementEntrees } from "./EntreesRH";
 
 const initiales = (nom) => String(nom || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join("").toUpperCase();
 const jour = (j) => (j ? j.split("-").reverse().join("/") : "—");
@@ -219,6 +220,7 @@ function OngletPersonnel({ docs, cfg, personnes, listePersonnel, comptes, sites,
   const [inscrire, setInscrire] = useState(false);
   const [reglages, setReglages] = useState(false);
   const [repriseDrive, setRepriseDrive] = useState(false);
+  const [alignement, setAlignement] = useState(false);
   const actifs = docs.filter((d) => !d.retire);
   const lignes = actifs
     .filter((d) => (d.rubrique || (d.poste === "administratif" ? "administratif" : "terrain")) === rubrique)
@@ -244,17 +246,20 @@ function OngletPersonnel({ docs, cfg, personnes, listePersonnel, comptes, sites,
       <div className="rounded-2xl border-2 p-3 text-sm flex items-start gap-3 border-red-200 bg-red-50 text-red-900 shadow-sm">
         <span className="w-9 h-9 rounded-xl bg-red-500 text-white flex items-center justify-center shrink-0"><Lock className="w-5 h-5" /></span>
         <div className="flex-1">
-          <b>Le planning commande</b> : seule une personne planifiée ici est attendue au pointage ; seule une personne pointée et confirmée par
-          son superviseur peut recevoir une ration ou un plat. Un jour de repos, de congé ou d'absence au calendrier, elle n'est pas pointée au travail.
+          <b>La RH fait les entrées et les sorties de site</b> : {cfg.entreesRH
+            ? "un superviseur ne peut ni pointer ni affecter quelqu'un sur un site où la RH ne l'a pas fait entrer ; sa demande arrive ici et le coordinateur est prévenu."
+            : "la règle s'appliquera après l'alignement initial (Réglages de la Direction)."} Seule une personne pointée et confirmée par son superviseur peut recevoir une ration ou un plat.
           <div className="text-xs mt-1">Planning tenu par <b>{gestionnaire}</b>{gere ? "" : " ; consultation seulement"}.</div>
         </div>
         {regle && (
           <div className="flex flex-col gap-1.5 shrink-0">
             <button onClick={() => setReglages(true)} className="px-2.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold flex items-center gap-1"><Settings className="w-3.5 h-3.5" /> Réglages</button>
             <button onClick={() => setRepriseDrive(true)} className="px-2.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold flex items-center gap-1"><FileUp className="w-3.5 h-3.5" /> Reprise du Drive</button>
+            <button onClick={() => setAlignement(true)} className="px-2.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold flex items-center gap-1"><DoorOpen className="w-3.5 h-3.5" /> Entrées RH</button>
           </div>
         )}
       </div>
+      {gere && cfg.entreesRH && <DemandesEntree onToast={onToast} />}
       <div className="grid grid-cols-2 gap-2">
         {Object.entries(RUBRIQUES_PLANNING).map(([k, r]) => (
           <button key={k} onClick={() => setRubrique(k)} className={`relative rounded-2xl border-2 p-3 text-left bg-white shadow-sm ${rubrique === k ? "border-ls-orange-500 ring-2 ring-ls-orange-100" : "border-slate-200"}`}>
@@ -291,6 +296,7 @@ function OngletPersonnel({ docs, cfg, personnes, listePersonnel, comptes, sites,
       {ouverte && <FichePlanning d={ouverte} gere={gere} sites={sites} onToast={onToast} onClose={() => setFiche(null)} />}
       {reglages && <FenetreReglages cfg={cfg} comptes={comptes} onToast={onToast} onClose={() => setReglages(false)} />}
       {repriseDrive && <FenetreRepriseDrive onToast={onToast} onClose={() => setRepriseDrive(false)} />}
+      {alignement && <FenetreAlignementEntrees cfg={cfg} onToast={onToast} onClose={() => setAlignement(false)} />}
     </div>
   );
 }
@@ -372,6 +378,7 @@ function FichePlanning({ d, gere, sites, onToast, onClose }) {
           {d.note && <div className="text-xs text-white/80 mt-1">{d.note}</div>}
         </div>
       </div>
+      <EntreeFiche d={d} gere={gere} onToast={onToast} onFini={onClose} />
       {gere && (<>
         {d.situation === "activite"
           ? <button disabled={envoi} onClick={() => lancer("modifierPlanning", { ...v, ...basculer }, `${d.nom} passé(e) en repos`)} className="w-full mb-2 py-2.5 rounded-xl bg-gradient-to-r from-slate-600 to-slate-500 text-white font-bold text-sm flex items-center justify-center gap-1.5 shadow-sm"><Coffee className="w-4 h-4" /> Passer « en repos »</button>

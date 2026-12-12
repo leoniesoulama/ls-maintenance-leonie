@@ -60,6 +60,7 @@ import { COMMANDES_PARC } from "./parc-registre.js";
 import { COMMANDES_FLOTTE } from "./dossier-engin.js";
 import { COMMANDES_PLANNING } from "./planning.js";
 import { COMMANDES_PLANNING_DRIVE } from "./planning-drive.js";
+import { COMMANDES_ENTREES } from "./planning-entrees.js";
 import { COMMANDES_PARAMETRES } from "./parametres.js";
 import { COMMANDES_TERRAIN } from "./terrain.js";
 import { COMMANDES_RELANCES } from "./maintenance-relances.js";
@@ -467,6 +468,7 @@ const COMMANDES = {
   ...COMMANDES_FLOTTE,
   ...COMMANDES_PLANNING,
   ...COMMANDES_PLANNING_DRIVE,
+  ...COMMANDES_ENTREES,
   ...COMMANDES_PARAMETRES,
   ...COMMANDES_TERRAIN,
   ...COMMANDES_RELANCES,

@@ -7,6 +7,8 @@ import { usePlanning, useCasesPlanning } from "../planning/planning-service";
 import { ecartPlanning, localisationManquante, MESSAGE_LOCALISATION_ECART } from "../../functions/shared/pointage/compteur.js";
 import { droitDuJour } from "../../functions/shared/planning/grille.js";
 import { ficheIndex } from "../../functions/shared/planning/index.js";
+import { controleEntree } from "../../functions/shared/planning/entrees.js";
+import DemandeEntree from "../planning/DemandeEntree";
 import Select from "../Select";
 import BoutonsPhoto from "./BoutonsPhoto";
 import { suivreConfigRH } from "../rh/rh-service";
@@ -557,6 +559,9 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   // Écart avec le planning de la RH (09/11/2026) : localisation obligatoire
   const casesPlanning = useCasesPlanning();
   const ecart = ecartPlanning(casesPlanning, nomPersonne || nomPlanning, horloge().date, v.situation, v.site);
+  // Entrées de site par la RH (12/12/2026) : pas de pointage sur un site où la RH n'a pas fait entrer la personne
+  const planningEntree = usePlanning();
+  const sansEntree = planningEntree.pret ? controleEntree({ cfg: planningEntree.cfg, index: planningEntree.index, nom: nomPersonne || nomPlanning, site: v.site, situation: v.situation }) : null;
   // Réorganisation du 12/12/2026 : localisation obligatoire pour tous, pointage assisté compris
   const sansLocalisation = gps !== undefined && !gps;
   const relocaliser = () => { setGps(undefined); positionPonctuelle(15000).then(setGps); };
@@ -597,6 +602,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
             className={`${classeChamp} ${v.precisionSite.trim().length >= 3 ? "" : "!border-red-400 !bg-red-50"}`} aria-label="Précisez où vous êtes" />
         )}
         <span className="block text-[11px] font-normal text-slate-500">Obligatoire pour tous, même au siège (« Siège LS »). Hors site : précisez où vous êtes.</span>
+        <DemandeEntree refus={sansEntree} origine={assiste ? "pointage assisté" : "pointage"} onToast={onToast} />
         {siteAffecte && <span className="block text-[11px] font-normal text-slate-500">Site d'affectation (Opérations) : {siteAffecte}</span>}
         {siteAffecte && v.site && v.site !== siteAffecte && (
           <span className="block text-xs font-bold text-amber-800">Différent de votre affectation : l'écart sera signalé à votre responsable.</span>
@@ -692,7 +698,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
         <button type="button" onClick={relocaliser} className="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md flex items-center justify-center gap-2"><MapPin className="w-4 h-4" /> Activer / réessayer la localisation</button>
       )}
       {s && erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
-      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || sansLocalisation}
+      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || sansLocalisation || !!sansEntree}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
         {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />} {envoi || "Enregistrer"}
       </button>

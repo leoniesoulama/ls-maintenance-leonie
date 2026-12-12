@@ -8,6 +8,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { lignesSynthese, peutArreter, moisPrecedent, arretPaie, periodePaie } from "./shared/planning/paie.js";
 import { lireSanctions } from "./sanctions-blocage.js";
+import { fermerDemandesEntree } from "./planning-entrees.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
 import { journeeReprise, appliquerPointage, inscriptionDepuisPointage, ficheDe, JOURS_REPRISE } from "./shared/planning/depuis-pointage.js";
 import {
@@ -51,8 +52,11 @@ async function inscrirePlanning(request) {
     const s = await tx.get(ref);
     if (s.exists && !s.data().retire) refus(`${p.nom} est déjà inscrit(e) au planning : modifiez sa fiche.`);
     const histo = [...(s.exists ? s.data().histo || [] : []), { at: now, par: signature(u), action: `Inscription : ${resume(p)}`, note: p.note }];
-    tx.set(ref, { ...p, rubrique: rubriqueDe(p.poste), retire: false, inscritLe: now, inscritPar: signature(u), majLe: now, majPar: signature(u), histo });
+    tx.set(ref, { ...p, rubrique: rubriqueDe(p.poste), retire: false, inscritLe: now, inscritPar: signature(u), majLe: now, majPar: signature(u), histo,
+      ...(p.site ? { entree: { site: p.site, at: now, par: signature(u) } } : {}) });
   });
+  // L'inscription sur un site vaut entrée RH (12/12/2026) : les demandes d'entrée ouvertes sont closes
+  if (p.site) await fermerDemandesEntree(p.nom, p.site, u).catch((e) => console.error("Demandes d'entrée :", e));
   return { ok: true, id: ref.id };
 }
 
@@ -77,10 +81,14 @@ async function inscrirePlanningGroupe(request) {
     fiches.forEach((p, i) => {
       if (lus[i].exists && !lus[i].data().retire) { deja.push(p.nom); return; }
       const histo = [...(lus[i].exists ? lus[i].data().histo || [] : []), { at: now, par: signature(u), action: `Inscription : ${resume(p)}`, note: p.note }];
-      tx.set(refs[i], { ...p, rubrique: rubriqueDe(p.poste), retire: false, inscritLe: now, inscritPar: signature(u), majLe: now, majPar: signature(u), histo });
+      tx.set(refs[i], { ...p, rubrique: rubriqueDe(p.poste), retire: false, inscritLe: now, inscritPar: signature(u), majLe: now, majPar: signature(u), histo,
+        ...(p.site ? { entree: { site: p.site, at: now, par: signature(u) } } : {}) });
       inscrits++;
     });
     return { inscrits, deja };
+  }).then(async (r) => {
+    for (const p of fiches.filter((x) => x.site && !r.deja.includes(x.nom))) await fermerDemandesEntree(p.nom, p.site, u).catch(() => {});
+    return r;
   });
 }
 
@@ -90,6 +98,7 @@ async function modifierPlanning(request) {
   const id = texte(request.data?.id, 120);
   const ref = db().doc(`planning/${id}`);
   const now = Date.now();
+  let nouveauSite = null;
   await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists || s.data().retire) refus("Personne non inscrite au planning.", "not-found");
@@ -101,9 +110,13 @@ async function modifierPlanning(request) {
     const vue = (k, v) => (k === "poste" ? POSTES_PLANNING[v] : k === "situation" ? SITUATIONS_PLANNING[v] : v || "—");
     const changements = Object.keys(libelles).filter((k) => (avant[k] || "") !== (p[k] || "")).map((k) => `${libelles[k]} : ${vue(k, avant[k])} → ${vue(k, p[k])}`);
     if (!changements.length && p.note === (avant.note || "")) refus("Aucun changement.");
-    tx.update(ref, { ...p, rubrique: rubriqueDe(p.poste), majLe: now, majPar: signature(u),
-      histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: changements.join(" ; ") || "Note modifiée", note: texte(request.data?.motif) }) });
+    // Changement de site par la RH = entrée sur le nouveau site (12/12/2026)
+    const entree = p.site && (avant.site || "") !== p.site ? { site: p.site, at: now, par: signature(u) } : null;
+    if (entree) nouveauSite = { nom: avant.nom, site: p.site };
+    tx.update(ref, { ...p, rubrique: rubriqueDe(p.poste), majLe: now, majPar: signature(u), ...(entree ? { entree } : {}),
+      histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `${entree ? `Entrée sur ${p.site} — ` : ""}${changements.join(" ; ") || "Note modifiée"}`, note: texte(request.data?.motif) }) });
   });
+  if (nouveauSite) await fermerDemandesEntree(nouveauSite.nom, nouveauSite.site, u).catch((e) => console.error("Demandes d'entrée :", e));
   return { ok: true };
 }
 
@@ -230,6 +243,8 @@ export async function reprendrePointageDansPlanning(maintenant = Date.now()) {
     .filter((j) => j.nom && /^\d{4}-\d{2}-\d{2}$/.test(String(j.date || "")));
   if (!jours.length) return { inscrits: 0, cases: 0 };
   const fiches = (await db().collection("planning").get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  // Entrées RH actives (12/12/2026) : seule la RH inscrit et fait entrer ; plus d'inscription d'office depuis le pointage
+  const entreesRH = !!(await lireConfigPlanning()).entreesRH;
   const parPersonne = new Map();
   for (const j of jours) { const k = j.cle || clePlanning(j.nom); parPersonne.set(k, [...(parPersonne.get(k) || []), j]); }
   const mois = [...new Set(jours.map((j) => j.date.slice(0, 7)))].sort().slice(-30);
@@ -244,6 +259,7 @@ export async function reprendrePointageDansPlanning(maintenant = Date.now()) {
   for (const journees of parPersonne.values()) {
     let fiche = ficheDe(fiches, journees[0].nom);
     if (fiche?.retire) continue;
+    if (!fiche && entreesRH) continue;
     if (!fiche) {
       const confirmees = journees.filter(journeeReprise);
       if (!confirmees.length) continue;

@@ -552,24 +552,36 @@ async function historiqueSalarieRH(request) {
  */
 async function alignerRhSurPlanning(request) {
   const { u } = await gestionnaire(request);
-  const mode = request.data?.mode === "appliquer" ? "appliquer" : "apercu";
+  return alignerFichierRh(u, request.data?.mode === "appliquer" ? "appliquer" : "apercu");
+}
+
+/**
+ * Alignement du fichier RH (liste du personnel, dossiers) : à la demande (bouton de RH > Dossiers), à l'alignement initial
+ * des entrées et chaque jour (planificateur). Une fois les entrées RH actives (12/12/2026), le site retenu est celui où la
+ * RH a fait entrer la personne ; avant, la dernière case du planning.
+ */
+export async function alignerFichierRh(u, mode = "apercu") {
   const jour = aujourdhui();
   const m = jour.slice(0, 7);
   const [y, n] = m.split("-").map(Number);
   const precedent = n === 1 ? `${y - 1}-12` : `${y}-${String(n - 1).padStart(2, "0")}`;
-  const [fiches, lignes, perso, salaries] = await Promise.all([
+  const [fiches, lignes, perso, salaries, cfgPlanning] = await Promise.all([
     db().collection("planning").get().then((q) => q.docs.map((d) => d.data())),
     db().collection("planning_lignes").where("mois", "in", [precedent, m]).get().then((q) => q.docs.map((d) => d.data())),
     db().doc("caisse_config/personnel").get(),
     db().collection("rh_salaries").get().then((q) => q.docs.map((d) => ({ matricule: d.id, ...d.data() }))),
+    db().doc("planning_config/config").get(),
   ]);
   const personnel = Array.isArray(perso.data()?.personnel) ? perso.data().personnel : [];
   if (!personnel.length) refus("La liste du personnel n'est pas encore chargée.");
-  const plan = planAlignement({ fiches, cases: casesParCle(lignes), personnel, salaries, aujourdhui: jour });
+  const entrees = Number(cfgPlanning.data()?.entreesRH?.depuis) > 0;
+  const plan = planAlignement({ fiches, cases: casesParCle(lignes), personnel, salaries, aujourdhui: jour, entrees });
   const resume = { personnel: plan.personnel.length, salaries: plan.salaries.length, aAjouter: plan.aAjouter.length, aVerifier: plan.aVerifier.length };
   if (mode === "apercu") return { ok: true, mode, plan, resume };
+  if (!resume.personnel && !resume.salaries && !resume.aAjouter) return { ok: true, mode, plan, resume, crees: 0 };
 
   const now = Date.now();
+  const source = entrees ? "entrée RH" : "planning";
   // 1. Liste du personnel (une transaction, relue au moment d'écrire)
   const ref = db().doc("caisse_config/personnel");
   await db().runTransaction(async (tx) => {
@@ -584,7 +596,7 @@ async function alignerRhSurPlanning(request) {
     const lot = db().batch();
     for (const x of plan.salaries.slice(i, i + 400)) {
       lot.update(db().doc(`rh_salaries/${x.matricule}`), { site: x.apres, majLe: now,
-        histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Site aligné sur le planning : ${x.avant || "—"} → ${x.apres}${x.date ? ` (relevé du ${x.date})` : ""}` }) });
+        histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Site aligné sur le ${source} : ${x.avant || "—"} → ${x.apres}${x.date ? ` (relevé du ${x.date})` : ""}` }) });
     }
     await lot.commit();
   }
@@ -593,6 +605,19 @@ async function alignerRhSurPlanning(request) {
   await auditer(u, "alignement_planning", "rh_salaries", { ...resume, crees });
   return { ok: true, mode, plan, resume, crees };
 }
+
+/**
+ * Chaque jour (12/12/2026) : « ce sont les superviseurs qui feront rentrer les données et son fichier sera aligné » ;
+ * seulement une fois les entrées RH actives.
+ */
+const ALIGNEMENT_AUTO = { uid: "systeme", nom: "Alignement automatique" };
+export async function tournerAlignementRh() {
+  const cfg = (await db().doc("planning_config/config").get()).data();
+  if (!(Number(cfg?.entreesRH?.depuis) > 0)) return { ok: true, actif: false };
+  return alignerFichierRh(ALIGNEMENT_AUTO, "appliquer");
+}
+export const alignementRhQuotidien = onSchedule({ schedule: "every day 05:30", timeZone: "Africa/Abidjan", region: "europe-west1", timeoutSeconds: 300 },
+  () => tournerAlignementRh().then((r) => console.log("Alignement RH :", JSON.stringify(r.resume || r))));
 
 export const COMMANDES_RH_DOSSIERS = {
   historiqueSalarieRH, alignerRhSurPlanning,
