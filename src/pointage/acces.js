@@ -1,6 +1,6 @@
 // Accès au module Pointage, séparé de l'écran pour que le portail le calcule sans charger tout le module (v334)
 import { metierDe, peutValiderActivites } from "../../functions/shared/activites/index.js";
-import { participantsDe, lecteurPointage, estResponsableNomme } from "../../functions/shared/pointage/index.js";
+import { estResponsableNomme } from "../../functions/shared/pointage/index.js";
 
 export const ROLES_RATIONS = ["OPS", "N1", "RAF", "CAISSE"];
 
@@ -12,7 +12,7 @@ export function accesPointage(session, config, docsEquipes, { inscrit = false, h
   if (!session) return false;
   if (session.roleCaisse === "DG" || session.support || estResponsableNomme(session.nom) || metierDe(session) || peutValiderActivites(session)) return true;
   if (!config?.actif) return false;
-  if (ROLES_RATIONS.includes(session.roleCaisse) || lecteurPointage(session, habiliteUids) || inscrit) return true;
-  return (config.superviseurUids || []).includes(session.uid) || participantsDe(docsEquipes).some((m) => m.uid === session.uid || (!m.uid && m.nom === session.nom));
+  // Réorganisation du 12/12/2026 : tout le personnel pointe (administratif compris) ; le module est ouvert à tout compte actif
+  return session.actif !== false;
 }
 

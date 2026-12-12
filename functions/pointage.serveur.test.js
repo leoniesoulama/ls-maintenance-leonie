@@ -21,13 +21,17 @@ const docRef = (chemin) => ({
   delete: async () => { base.delete(chemin); },
 });
 let auto = 0;
+const passe = (d, [champ, op, v]) => (op === "array-contains" ? (d[champ] || []).includes(v) : op === ">=" ? d[champ] >= v : op === "<=" ? d[champ] <= v : op === "==" ? d[champ] === v : v.includes(d[champ]));
+// Requête simulée, filtres enchaînables (where().where().get())
+const requete = (nom, filtres) => ({
+  where: (champ, op, v) => requete(nom, [...filtres, [champ, op, v]]),
+  get: async () => ({ docs: [...base.keys()].filter((k) => k.startsWith(`${nom}/`) && filtres.every((f) => passe(base.get(k), f)))
+    .map((k) => ({ id: k.slice(nom.length + 1), data: () => base.get(k), ref: docRef(k) })) }),
+});
 const collectionRef = (nom) => ({
   doc: (x) => docRef(`${nom}/${x || `auto${++auto}`}`),
   get: async () => ({ docs: [...base.keys()].filter((k) => k.startsWith(`${nom}/`)).map((k) => ({ id: k.slice(nom.length + 1), data: () => base.get(k), ref: docRef(k) })) }),
-  where: (champ, op, valeurs) => ({
-    get: async () => ({ docs: [...base.keys()].filter((k) => k.startsWith(`${nom}/`) && (op === "array-contains" ? (base.get(k)[champ] || []).includes(valeurs) : op === ">=" ? base.get(k)[champ] >= valeurs : op === "==" ? base.get(k)[champ] === valeurs : valeurs.includes(base.get(k)[champ])))
-      .map((k) => ({ id: k.slice(nom.length + 1), data: () => base.get(k), ref: docRef(k) })) }),
-  }),
+  where: (champ, op, valeurs) => requete(nom, [[champ, op, valeurs]]),
 });
 const db = {
   doc: docRef,
@@ -43,12 +47,15 @@ vi.mock("firebase-admin/messaging", () => ({
 }));
 vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 
-const { tournerRappels, tournerAlertesJours, COMMANDES_POINTAGE } = await import("./pointage.js");
+const { tournerRappels, tournerAlertesJours, tournerListeNonPointes, COMMANDES_POINTAGE } = await import("./pointage.js");
 
 const t = (h, m = 0) => Date.UTC(2026, 9, 14, h, m);
 const PHOTO = { id: "p", path: "photos/pointage/p.jpg", url: "https://firebasestorage.googleapis.com/p" };
 import { estResponsableNomme } from "./shared/pointage/index.js";
-const req = (uid, data, c = "SUP") => ({ auth: { uid, nom: uid.toUpperCase(), token: { actif: true, c } }, data });
+// Localisation obligatoire pour tous (12/12/2026) : position par défaut, sauf si le test en donne une (ou null)
+const GPS_TEST = { lat: 9.53, lng: -5.63, precision: 20 };
+const avecGps = (d) => (d && d.situation && !("gps" in d) ? { ...d, gps: GPS_TEST } : d);
+const req = (uid, data, c = "SUP") => ({ auth: { uid, nom: uid.toUpperCase(), token: { actif: true, c } }, data: avecGps(data) });
 
 beforeEach(() => {
   // Les déclarations prennent la date du jour : on fixe l'horloge au 14/10/2026
@@ -116,12 +123,12 @@ describe("hors connexion (TEC-03, TEC-04, REC34, REC46)", () => {
   it("planning : jamais bloquant (08/11/2026), mais localisation exigée en cas d'écart (09/11/2026) ; au travail un jour de repos au planning → écart signalé ; non planifié pointable", async () => {
     base.set("planning_lignes/2026-10_KOUASSI JEAN", { cle: "KOUASSI JEAN", mois: "2026-10", j: { 14: { c: "R" } } });
     // 09/11/2026 : écart avec le planning → localisation obligatoire
-    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 10, photo: PHOTO })))
-      .rejects.toThrow(/localisation/);
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 10, photo: PHOTO, gps: null })))
+      .rejects.toThrow(/localisation/i);
     await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 10, photo: PHOTO, gps: { lat: 9.4, lng: -5.6, precision: 20 } }));
     expect(base.get("pointage_jours/2026-10-14_u:ch1").ecartPlanning).toMatch(/planning/);
     base.delete("planning/YAO PAUL");
-    // Pointage assisté : écart avec le planning (travail prévu, déclaré en repos) accepté sans localisation
+    // Pointage assisté : écart avec le planning accepté (12/12/2026 : la localisation du téléphone reste obligatoire pour tous)
     base.set("planning_lignes/2026-10_YAO PAUL", { cle: "YAO PAUL", mois: "2026-10", j: { 14: { c: "J" } } });
     await COMMANDES_POINTAGE.declarerSituation(req("sup1", { cle: "n:yao-paul", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Sans téléphone" }));
     expect(base.get("pointage_jours/2026-10-14_n:yao-paul").situation).toBe("repos");
@@ -186,7 +193,7 @@ describe("planificateur du pointage (matin 8 h, soir 21 h)", () => {
     await tournerRappels(t(8, 0));
     await tournerRappels(t(8, 10));
     expect(envoyes).toHaveLength(2);
-    await COMMANDES_POINTAGE.declarerSituation({ ...req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }), data: { site: "Tongon", situation: "repos", photo: PHOTO } });
+    await COMMANDES_POINTAGE.declarerSituation({ ...req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }), data: { site: "Tongon", situation: "repos", photo: PHOTO, gps: GPS_TEST } });
     await tournerRappels(t(8, 30));
     expect(envoyes.some((e) => e.tokens.includes("jeton-ch1") && e.data.titre.includes("Rappel"))).toBe(false);
   });
@@ -372,5 +379,22 @@ describe("modification et suppression d'un pointage (RAF, Direction, support —
   it("une journée dans un lot de rations ne se supprime pas", async () => {
     base.set("rations_droits/2026-10-14_u:ch1", { lot: "RAT-9", libere: false });
     await expect(COMMANDES_POINTAGE.supprimerPointage(req("dg1", { id: "2026-10-14_u:ch1", motif: "Pointage en double" }, "DG"))).rejects.toThrow(/RAT-9/);
+  });
+});
+
+describe("liste des non-pointés du 18 (12/12/2026)", () => {
+  it("le 18 seulement, une fois par mois, aux RH, à la RAF, au coordinateur et à la Direction", async () => {
+    base.set("utilisateurs/raf1", { nom: "TANO AXELLE MARIE-ANDREE", roleCaisse: "RAF", actif: true });
+    base.set("utilisateurs/dg9", { nom: "SOULAMA", roleCaisse: "DG", actif: true });
+    base.set("ops_config/config", { coordinateurs: [{ uid: "coord1", nom: "TRAORE IBRAHIMA" }] });
+    base.set("rh_config/config", { habiliteUids: ["rh7"] });
+    expect((await tournerListeNonPointes(Date.UTC(2026, 11, 17, 7))).envoye).toBe(false);
+    const r = await tournerListeNonPointes(Date.UTC(2026, 11, 18, 7));
+    expect(r.envoye).toBe(true);
+    const doc = base.get("pointage_listes/2026-12");
+    expect([doc.debut, doc.fin]).toEqual(["2026-12-01", "2026-12-17"]);
+    expect(doc.destinataires).toEqual(expect.arrayContaining(["rh7", "raf1", "dg9", "coord1"]));
+    expect(doc.liste.length).toBeGreaterThan(0);
+    expect((await tournerListeNonPointes(Date.UTC(2026, 11, 18, 7))).deja).toBe(true);
   });
 });

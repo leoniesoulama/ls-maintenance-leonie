@@ -10,9 +10,9 @@ describe("Chauffeurs ajoutés au personnel → liste du pointage (04/11/2026)", 
     { nom: "TOURE ISSA", poste: "OPERATEUR PELLE", categorie: "CONDUITE D'ENGINS" },
     { nom: "KONATE LAYAMA", poste: "MENAGERE", categorie: "SERVICES GENERAUX" },
   ];
-  it("un chauffeur ou conducteur d'engins ajouté est attendu, avec la même clé qu'à la main ; les autres non", () => {
+  it("toute personne ajoutée au personnel est attendue (12/12/2026 : administratif compris), avec la même clé qu'à la main", () => {
     const r = avecChauffeursDuPersonnel(liste, personnel);
-    expect(r.map((m) => m.nom)).toEqual(["KONATE KASSOUM", "KONATE OUMAR", "TOURE ISSA"]);
+    expect(r.map((m) => m.nom)).toEqual(["KONATE KASSOUM", "KONATE OUMAR", "TOURE ISSA", "KONATE LAYAMA"]);
     expect(r[1]).toMatchObject({ uid: null, cle: clePersonne({ nom: "KONATE OUMAR" }), fonction: "CHAUFFEUR POIDS LOURD" });
   });
   it("jamais en double (casse, espaces) ; liste illisible : rien d'ajouté", () => {
@@ -35,7 +35,7 @@ describe("Chauffeurs ajoutés au personnel → liste du pointage (04/11/2026)", 
       { nom: "COMPTE Y", uid: "u1", fonction: "CHAUFFEUR POIDS LOURD", cle: "u:u1" },
     ];
     const r = avecChauffeursDuPersonnel(enregistree, [{ nom: "AUTRE PERSONNE", categorie: "SERVICES GENERAUX" }]);
-    expect(r.map((m) => m.nom)).toEqual(["SUPERVISEUR X", "COMPTE Y"]);
+    expect(r.map((m) => m.nom)).toEqual(["SUPERVISEUR X", "COMPTE Y", "AUTRE PERSONNE"]);
     // Liste du personnel illisible : rien n'est retiré
     expect(avecChauffeursDuPersonnel(enregistree, [])).toHaveLength(4);
   });
@@ -56,14 +56,14 @@ describe("Débâcheurs attendus d'office (10/11/2026, Tongon)", () => {
       { nom: "KONATE LAYAMA", poste: "MENAGERE", categorie: "SERVICES GENERAUX" },
     ];
     const r = avecChauffeursDuPersonnel([], personnel);
-    expect(r.map((m) => m.nom)).toEqual(["OUATTARA BEH", "SORO DEKATINAN"]);
+    expect(r.map((m) => m.nom)).toEqual(["OUATTARA BEH", "SORO DEKATINAN", "KONATE LAYAMA"]);
     expect(r[0]).toMatchObject({ uid: null, fonction: "DEBACHEUR", cle: clePersonne({ nom: "OUATTARA BEH" }) });
     expect(estChauffeur(r[0].fonction, "")).toBe(false);
   });
 });
 
 describe("Maintenanciers de terrain attendus d'office (10/11/2026, Tongon)", () => {
-  it("catégorie MAINTENANCE : mécaniciens, pneumaticiens, aides attendus ; encadrement et coursier non", () => {
+  it("catégorie MAINTENANCE : tous attendus, encadrement compris (12/12/2026)", () => {
     const personnel = [
       { nom: "DIANDA DAOUDA", poste: "MECANICIEN", categorie: "MAINTENANCE" },
       { nom: "COULIBALY YAYA", poste: "AIDE-PNEUMATICIEN", categorie: "MAINTENANCE" },
@@ -74,8 +74,18 @@ describe("Maintenanciers de terrain attendus d'office (10/11/2026, Tongon)", () 
       { nom: "TRAORE NAMORY", poste: "COURSIER MAINTENANCIER", categorie: "MAINTENANCE" },
     ];
     const r = avecChauffeursDuPersonnel([], personnel);
-    expect(r.map((m) => m.nom)).toEqual(["DIANDA DAOUDA", "COULIBALY YAYA", "OUATTARA ALASSANE"]);
+    expect(r).toHaveLength(7);
     expect(r[0]).toMatchObject({ uid: null, fonction: "MECANICIEN" });
     expect(estChauffeur(r[0].fonction, "")).toBe(false);
+  });
+});
+
+describe("tout le personnel pointe (12/12/2026)", () => {
+  it("l'administratif est attendu, avec sa catégorie (pas de photo)", async () => {
+    const { estAdministratif } = await import("./index.js");
+    const r = avecChauffeursDuPersonnel([{ nom: "KOUMA OUMOU", uid: "u5", fonction: "", cle: "u:u5" }],
+      [{ nom: "KOUMA OUMOU", poste: "ASSISTANTE RH", categorie: "ADMINISTRATION" }, { nom: "DIALLO A", poste: "COMPTABLE", categorie: "ADMINISTRATION" }]);
+    expect(r.map((m) => m.nom)).toEqual(["KOUMA OUMOU", "DIALLO A"]);
+    expect(r.every(estAdministratif)).toBe(true);
   });
 });

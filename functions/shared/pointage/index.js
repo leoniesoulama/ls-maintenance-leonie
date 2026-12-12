@@ -201,12 +201,20 @@ const POSTE_DEBACHEUR = /B[AÂ]CH/i;
  */
 export const CATEGORIES_POINTAGE_MAINTENANCE = ["MAINTENANCE"];
 const POSTE_ENCADREMENT = /RESPONSABLE|ASSISTANT|SUPERVISEUR|COURSIER/i;
-export const attenduDOffice = (p) => {
+/**
+ * Réorganisation du 12/12/2026 (Mme SOULAMA) : « même l'administratif doit pointer pour prétendre à un salaire ».
+ * Tout le personnel de la liste est attendu au pointage ; les anciennes règles par catégorie restent pour mémoire.
+ */
+export const attenduDOffice = (p) => !!String(p?.nom || "").trim();
+export const attenduDOfficeAvant = (p) => {
   const cat = String(p?.categorie || "").toUpperCase();
   const poste = String(p?.poste || "");
   return CATEGORIES_POINTAGE.includes(cat) || CATEGORIES_POINTAGE_AUTRES.includes(cat) || POSTE_DEBACHEUR.test(poste)
     || (CATEGORIES_POINTAGE_MAINTENANCE.includes(cat) && !POSTE_ENCADREMENT.test(poste));
 };
+/** Personnel administratif (catégorie ADMINISTRATION de la liste du personnel) : pas de photo au pointage (12/12/2026) */
+export const CATEGORIES_ADMINISTRATIVES = ["ADMINISTRATION"];
+export const estAdministratif = (m) => CATEGORIES_ADMINISTRATIVES.includes(String(m?.categorie || "").toUpperCase());
 /** Mêmes mots dans n'importe quel ordre (« KONATE OUMAR » = « OUMAR KONATE ») */
 export const cleMotsPointage = (nom) => String(nom || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()
   .replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
@@ -232,11 +240,13 @@ export function avecChauffeursDuPersonnel(participants = [], personnel = []) {
     const avant = garde.get(k);
     if (!avant || rang(m) < rang(avant)) garde.set(k, m);
   }
-  const retenus = participants.filter((m) => m?.nom && garde.get(cleMotsPointage(m.nom)) === m);
+  const categorieDe = new Map(pers.map((p) => [cleMotsPointage(p.nom), String(p.categorie || "")]));
+  const retenus = participants.filter((m) => m?.nom && garde.get(cleMotsPointage(m.nom)) === m)
+    .map((m) => (m.categorie || !categorieDe.get(cleMotsPointage(m.nom)) ? m : { ...m, categorie: categorieDe.get(cleMotsPointage(m.nom)) }));
   const vus = new Set(retenus.map((m) => cleMotsPointage(m.nom)));
   const ajouts = pers
     .filter((p) => attenduDOffice(p) && !vus.has(cleMotsPointage(p.nom)) && vus.add(cleMotsPointage(p.nom)))
-    .map((p) => ({ nom: String(p.nom).replace(/\s+/g, " ").trim().toUpperCase(), uid: null, fonction: String(p.poste || "").slice(0, 60), cle: clePersonne({ nom: p.nom }) }));
+    .map((p) => ({ nom: String(p.nom).replace(/\s+/g, " ").trim().toUpperCase(), uid: null, fonction: String(p.poste || "").slice(0, 60), categorie: String(p.categorie || ""), cle: clePersonne({ nom: p.nom }) }));
   return [...retenus, ...ajouts];
 }
 
@@ -348,11 +358,19 @@ export const dernierSite = (jours) => (jours || []).find((j) => j.site)?.site ||
  * Contrôle d'une déclaration (PNT-09, VEH-01 à VEH-03, NTF-07) ; `dernierCompteur` = dernière valeur
  * connue du véhicule (VEH-04). @returns liste d'erreurs (vide = recevable)
  */
-export function controlerDeclaration(v, { dernierCompteur = null, assiste = false } = {}) {
+/** Réorganisation du 12/12/2026 : localisation obligatoire pour tous ; « Hors site » toujours précisé */
+export const MESSAGE_GPS_OBLIGATOIRE = "Localisation obligatoire pour pointer : activez la localisation du téléphone, puis réessayez.";
+export const MESSAGE_PRECISION_HORS_SITE = "Hors site : précisez où vous êtes (ville, garage, client, trajet).";
+export const gpsValide = (g) => g != null && g.lat != null && g.lng != null && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng))
+  && Math.abs(Number(g.lat)) <= 90 && Math.abs(Number(g.lng)) <= 180;
+
+export function controlerDeclaration(v, { dernierCompteur = null, assiste = false, administratif = false } = {}) {
   const e = [];
   const s = situationDe(v?.situation);
   if (!s) return ["Choisir la situation du jour."];
-  if (!String(v.site || "").trim()) e.push("Indiquer le site où vous êtes aujourd'hui (ou « Hors site »).");
+  if (!String(v.site || "").trim()) e.push("Indiquer le site où vous êtes aujourd'hui (le siège, un site ou « Hors site »).");
+  if (String(v.site || "").trim() === "Hors site" && String(v.precisionSite || "").trim().length < 3) e.push(MESSAGE_PRECISION_HORS_SITE);
+  if (!gpsValide(v.gps)) e.push(MESSAGE_GPS_OBLIGATOIRE);
   if (s.vehicule) {
     if (!String(v.vehicule || "").trim()) e.push("Choisir le camion ou l'engin.");
     const n = Number(v.compteur);
@@ -365,7 +383,7 @@ export function controlerDeclaration(v, { dernierCompteur = null, assiste = fals
   if (s.motif && !MOTIFS_SANS_CAMION.includes(v.motif)) e.push("Indiquer ce que vous faites sans camion (travail, attente, aide…).");
   if (s.lieu && String(v.lieu || "").trim().length < 3) e.push("Indiquer le lieu ou le trajet.");
   if (s.commentaire && String(v.commentaire || "").trim().length < 4) e.push("Préciser la situation (commentaire obligatoire).");
-  if (s.photo && !v.photo) e.push(s.vehicule ? "Photo du compteur obligatoire." : "Photo obligatoire.");
+  if (s.photo && !v.photo && !(administratif && !s.vehicule)) e.push(s.vehicule ? "Photo du compteur obligatoire." : "Photo obligatoire.");
   if (assiste && String(v.motifAssistance || "").trim().length < 4) e.push("Indiquer pourquoi vous pointez à la place de la personne.");
   return e;
 }

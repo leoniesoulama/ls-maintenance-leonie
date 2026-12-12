@@ -28,7 +28,7 @@ import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { synthesePointageJour } from "./shared/operations/accueil.js";
 import {
   situationDe, controlerDeclaration, fusionnerConfigPointage, avecCoordinateurs, nettoyerEquipe, cleSite, idJour, horloge, participantsDe, ID_PARTICIPANTS, avecSuperviseurs,
-  attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService,
+  attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif,
 } from "./shared/pointage/index.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { peutCorrigerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
@@ -43,6 +43,7 @@ import { exigerMotDePasse } from "./mot-de-passe.js";
 import { planningSiBlocage, casesDesMois } from "./planning.js";
 import { bloquerSiSanction, lireSanctions } from "./sanctions-blocage.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
+import { periodeListe, nonPointes, messageListe } from "./shared/pointage/non-pointes.js";
 import { inscrit, MESSAGE_NON_INSCRIT } from "./shared/planning/index.js";
 import { droitDuJour } from "./shared/planning/grille.js";
 
@@ -174,8 +175,8 @@ async function declarerSituation(request) {
     const plusRecent = compteur?.exists && compteur.data().date > date;
     // Dernier relevé d'un autre jour (une nouvelle déclaration le même jour remplace la précédente)
     const dernier = plusRecent ? null : compteur?.exists && compteur.data().date !== date ? Number(compteur.data().valeur) : compteur?.exists ? Number(compteur.data().avant ?? NaN) : null;
-    const erreurs = controlerDeclaration({ ...v, ...details, site, photo }, {
-      dernierCompteur: Number.isFinite(dernier) ? dernier : null, assiste,
+    const erreurs = controlerDeclaration({ ...v, ...details, site, photo, gps: gpsPropre(v.gps) }, {
+      dernierCompteur: Number.isFinite(dernier) ? dernier : null, assiste, administratif: estAdministratif(membre),
     });
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
     const auteur = { uid: u.uid, nom: u.nom };
@@ -188,6 +189,7 @@ async function declarerSituation(request) {
       site, siteKey: cleSite(site), superviseurUids: config.superviseurUids,
       affectationOps: rappro ? { site: rappro.siteAffecte, transit: rappro.transit } : null, ecartSite: !!rappro?.ecart, ecartPlanning: ecart,
       etat: "declaree", situation: s.k, details, photo: photo || null, gps: gpsPropre(v.gps),
+      precisionSite: site === "Hors site" ? texte(v.precisionSite, 120) : "",
       declaration: {
         par: auteur, assiste, motifAssistance: assiste ? texte(v.motifAssistance, 200) : "",
         heureAppareil: Number(v.heureAppareil) || null, recuLe: now, horsLigne, horlogeSuspecte,
@@ -585,7 +587,9 @@ export async function tournerRappels(maintenant = Date.now()) {
       }
       if (manquants.length) {
         const quoi = soirMoment ? "fin(s) de journée" : "situation(s) du jour";
-        envois += await envoyer([...config.superviseurUids, ...(close ? config.rhUids : [])], {
+        // Réorganisation du 12/12/2026 : les RH reçoivent la liste des non-pointés dès l'heure du pointage (matin)
+        const rh = soirMoment && !close ? [] : await destinatairesRH(config);
+        envois += await envoyer([...config.superviseurUids, ...rh], {
           titre: close ? `📋 Pointage : ${manquants.length} ${quoi} non renseignée(s)` : `⚠️ Pointage : ${manquants.length} ${quoi} non pointée(s)`,
           corps: manquants.slice(0, 8).join(", ") + (manquants.length > 8 ? "…" : "") + (close ? "" : " — relancez ou pointez pour eux"),
           tag: `pointage-equipe-${date}-${moment}${close ? "-fin" : ""}`,
@@ -595,6 +599,38 @@ export async function tournerRappels(maintenant = Date.now()) {
   }
   return { personnes: participants.length, moments, envois };
 }
+
+/** RH du pointage : les comptes RH des Réglages et les habilités RH (module RH) */
+async function destinatairesRH(config) {
+  const habilites = (await db().doc("rh_config/config").get()).data()?.habiliteUids || [];
+  return [...new Set([...(config.rhUids || []), ...habilites])];
+}
+
+/**
+ * Liste mensuelle des non-pointés (12/12/2026) : le 18, veille de l'arrêt des salaires, aux RH, à Mme TANO (RAF), au
+ * coordinateur des Opérations et à la Direction. Une seule fois par mois (`pointage_listes/{AAAA-MM}`, lu par commande).
+ */
+export async function tournerListeNonPointes(maintenant = Date.now()) {
+  const config = await lireConfig();
+  const { date } = horloge(maintenant);
+  const periode = periodeListe(date);
+  if (!config.actif || !periode) return { envoye: false };
+  const ref = db().doc(`pointage_listes/${periode.mois}`);
+  if ((await ref.get()).exists) return { envoye: false, deja: true };
+  const participants = await lireParticipants();
+  const jours = (await db().collection("pointage_jours").where("date", ">=", periode.debut).where("date", "<=", periode.fin).get()).docs.map((d) => d.data());
+  const conges = new Map();
+  for (const d of periode.dates) conges.set(d, await personnesEnConge(participants, d));
+  const sanctions = await lireSanctions();
+  const liste = nonPointes(participants, jours, periode.dates, (m, d) => conges.get(d)?.has(m.cle) || !!sanctionLe(sanctions, m.nom, d));
+  const cfgOps = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  const comptes = (await db().collection("utilisateurs").where("roleCaisse", "in", ["RAF", "DG"]).get()).docs.filter((d) => d.data().actif !== false).map((d) => d.id);
+  const destinataires = [...new Set([...(await destinatairesRH(config)), ...comptes, ...cfgOps.coordinateurs.map((x) => x.uid)])];
+  await ref.set({ mois: periode.mois, debut: periode.debut, fin: periode.fin, liste, destinataires, at: maintenant });
+  const envois = await envoyer(destinataires, { ...messageListe(liste, periode), tag: `pointage-non-pointes-${periode.mois}` });
+  return { envoye: true, personnes: liste.length, envois };
+}
+export const listeNonPointes = onSchedule({ schedule: "0 7 * * *", timeZone: "Africa/Abidjan", region: "europe-west1", timeoutSeconds: 300 }, () => tournerListeNonPointes());
 
 /** ALT05 : alerte aux responsables, aux RH et aux Opérations à J20 puis J22 ; mise à jour de la même alerte, close au repos */
 export async function tournerAlertesJours(maintenant = Date.now()) {

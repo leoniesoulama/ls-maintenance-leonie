@@ -35,7 +35,7 @@ import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   SITUATIONS, MOTIFS_SANS_CAMION, ETATS_JOUR, situationDe, controlerDeclaration, horloge, clePersonne,
   cadenceRappels, resumeJour, bilanEquipe, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
-  participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs,
+  participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs,
 } from "../../functions/shared/pointage/index.js";
 import { suivreConfigOps } from "../operations/operations-service";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
@@ -76,7 +76,7 @@ function IconeFonction({ fonction }) {
   return <I className="w-3.5 h-3.5 text-slate-400 shrink-0" />;
 }
 
-import { accesPointage } from "./acces.js";
+import { accesPointage, ROLES_RATIONS } from "./acces.js";
 export { accesPointage };
 
 export default function PointageApp({ session, onMenu, onToast }) {
@@ -145,7 +145,7 @@ export default function PointageApp({ session, onMenu, onToast }) {
         {!vueActive && (
           <Carte><p className="text-sm text-slate-700">Le pointage n’est pas encore en service pour vous.</p></Carte>
         )}
-        {vueActive === "jour" && <MaJournee session={session} config={config} sites={sites} onToast={onToast} />}
+        {vueActive === "jour" && <MaJournee session={session} config={config} sites={sites} administratif={estAdministratif(moi) || estAdministratif(session)} onToast={onToast} />}
         {vueActive === "activites" && <MesActivites session={session} onToast={onToast} />}
         {verrou && !enLigne && vueActive === "equipe" && <AssisteHorsLigne session={session} participants={participants} sites={sites} onToast={onToast} />}
         {!enLigne && vueActive === "rations" && <RemiseRations session={session} enLigne={false} sites={sites} sitesPilotes={config.sitesPilotes} onToast={onToast} />}
@@ -215,13 +215,13 @@ function AssisteHorsLigne({ session, participants, sites, onToast }) {
         <option value="">Choisir la personne…</option>
         {participants.map((x) => <option key={x.cle} value={x.cle}>{x.nom}</option>)}
       </Select>
-      {m && <FormSituation key={m.cle} uid={session.uid} donnees={{ cle: m.cle }} assiste nomPersonne={m.nom} sites={sites} onToast={onToast} onFini={() => setCle("")} />}
+      {m && <FormSituation key={m.cle} uid={session.uid} donnees={{ cle: m.cle }} assiste administratif={estAdministratif(m)} nomPersonne={m.nom} sites={sites} onToast={onToast} onFini={() => setCle("")} />}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- Ma journée
-function MaJournee({ session, config, sites, onToast }) {
+function MaJournee({ session, config, sites, administratif = false, onToast }) {
   const { date } = horloge();
   const cle = clePersonne({ uid: session.uid });
   const [jours, setJours] = useState(null);
@@ -281,7 +281,7 @@ function MaJournee({ session, config, sites, onToast }) {
         {(jour?.tentatives || []).map((t) => <p key={t.id} className="text-xs font-bold text-amber-800">⚠ Pointage hors connexion non retenu : {t.motif}</p>)}
       </Carte>
       {(etat === "attendu" || etat === "non_renseignee" || etat === "retournee" || modifier) && etat !== "validee" ? (
-        <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle }} sites={sites} nomPlanning={session.nom}
+        <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle }} sites={sites} administratif={administratif} nomPlanning={session.nom}
           siteParDefaut={jour?.site || (rappro && !rappro.transit ? rappro.siteAffecte : "") || dernierSite(jours)} siteAffecte={rappro && !rappro.transit ? rappro.siteAffecte : ""} />
       ) : etat === "declaree" ? (
         <button onClick={() => setModifier(true)} className="w-full py-2.5 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm text-slate-700">
@@ -527,8 +527,8 @@ function DernierReleve({ vehicule, saisie, peutCorriger, onToast }) {
  * Déclaration de la situation du jour. `donnees.cle` = personne pointée ; `assiste` = le responsable
  * pointe pour elle (motif obligatoire). Photo obligatoire (décision du 14/10/2026), GPS facultatif.
  */
-export function FormSituation({ uid, donnees, assiste = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", onToast, onFini }) {
-  const [v, setV] = useState({ site: siteParDefaut, situation: "", vehicule: "", compteur: "", motif: "", lieu: "", commentaire: "", motifAssistance: "" });
+export function FormSituation({ uid, donnees, assiste = false, administratif = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", onToast, onFini }) {
+  const [v, setV] = useState({ site: siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", lieu: "", commentaire: "", motifAssistance: "" });
   const [photo, setPhoto] = useState(null);
   const [galerie, setGalerie] = useState(false);
   const [apercu, setApercu] = useState(null);
@@ -542,21 +542,22 @@ export function FormSituation({ uid, donnees, assiste = false, nomPersonne = "",
   // Écart avec le planning de la RH (09/11/2026) : localisation obligatoire
   const casesPlanning = useCasesPlanning();
   const ecart = ecartPlanning(casesPlanning, nomPersonne || nomPlanning, horloge().date, v.situation, v.site);
-  const sansLocalisation = !assiste && localisationManquante(ecart, gps); // pas exigée en pointage assisté (09/11/2026)
+  // Réorganisation du 12/12/2026 : localisation obligatoire pour tous, pointage assisté compris
+  const sansLocalisation = gps !== undefined && !gps;
   const relocaliser = () => { setGps(undefined); positionPonctuelle(15000).then(setGps); };
 
   const choisirPhoto = async (file, depuisGalerie = false) => {
     if (!file) return;
     try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
   };
-  const erreurs = controlerDeclaration({ ...v, unite, photo: photo ? { url: "x" } : null }, { assiste });
+  const erreurs = controlerDeclaration({ ...v, unite, photo: photo ? { url: "x" } : null, gps: gps || null }, { assiste, administratif });
 
   const envoyer = async () => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
     try {
       const declaration = {
         ...donnees, situation: v.situation, vehicule: v.vehicule, compteur: v.compteur, unite, motif: v.motif, lieu: v.lieu,
-        commentaire: v.commentaire, motifAssistance: v.motifAssistance, gps: gps || null, site: v.site, photoGalerie: galerie,
+        commentaire: v.commentaire, motifAssistance: v.motifAssistance, gps: gps || null, site: v.site, precisionSite: v.site === "Hors site" ? v.precisionSite : "", photoGalerie: galerie,
       };
       setEnvoi("Enregistrement…");
       const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, assiste, nomPersonne });
@@ -576,6 +577,11 @@ export function FormSituation({ uid, donnees, assiste = false, nomPersonne = "",
           <option value="">Choisir le site…</option>
           {sites.map((x) => <option key={x}>{x}</option>)}
         </Select>
+        {v.site === "Hors site" && (
+          <input value={v.precisionSite} onChange={(e) => set("precisionSite", e.target.value)} placeholder="Où êtes-vous ? ex. Korhogo, garage Sangaré"
+            className={`${classeChamp} ${v.precisionSite.trim().length >= 3 ? "" : "!border-red-400 !bg-red-50"}`} aria-label="Précisez où vous êtes" />
+        )}
+        <span className="block text-[11px] font-normal text-slate-500">Obligatoire pour tous, même au siège (« Siège LS »). Hors site : précisez où vous êtes.</span>
         {siteAffecte && <span className="block text-[11px] font-normal text-slate-500">Site d'affectation (Opérations) : {siteAffecte}</span>}
         {siteAffecte && v.site && v.site !== siteAffecte && (
           <span className="block text-xs font-bold text-amber-800">Différent de votre affectation : l'écart sera signalé à votre responsable.</span>
@@ -638,7 +644,7 @@ export function FormSituation({ uid, donnees, assiste = false, nomPersonne = "",
       )}
       {s?.k === "malade" && <p className="text-xs text-slate-500">Ne donnez aucun détail médical ici : le justificatif suit la procédure RH.</p>}
 
-      {s?.photo && (
+      {s?.photo && (s.vehicule || !administratif) && (
         <div className="space-y-2">
           <span className="block text-xs font-bold text-slate-600">{s.vehicule ? "Photo du compteur" : "Photo sur place"}<span className="text-red-600"> *</span></span>
           <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />
@@ -652,15 +658,18 @@ export function FormSituation({ uid, donnees, assiste = false, nomPersonne = "",
       )}
       {ecart && (
         <div className={`rounded-2xl border-2 p-3 text-sm space-y-2 ${sansLocalisation ? "border-red-300 bg-red-50 text-red-900" : "border-amber-300 bg-amber-50 text-amber-900"}`}>
-          <div className="flex items-start gap-2 font-bold"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /><span>Différent du planning de la RH : {ecart}.{assiste ? " L'écart sera signalé au responsable." : " La localisation du téléphone est obligatoire."}</span></div>
+          <div className="flex items-start gap-2 font-bold"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /><span>Différent du planning de la RH : {ecart}. L'écart sera signalé au responsable.</span></div>
           {sansLocalisation && gps !== undefined && (
             <button type="button" onClick={relocaliser} className="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none flex items-center justify-center gap-2"><MapPin className="w-4 h-4" /> Activer / réessayer la localisation</button>
           )}
         </div>
       )}
-      <p className={`text-xs flex items-center gap-1.5 rounded-xl px-3 py-2 ${gps ? "bg-emerald-50 text-emerald-800" : "bg-slate-50 text-slate-500"}`}>
-        <MapPin className="w-3.5 h-3.5 shrink-0" /> {gps === undefined ? "Position en cours…" : gps ? `Position enregistrée (± ${Math.round(gps.precision || 0)} m)` : (ecart ? "Position non disponible : obligatoire ici" : "Position non disponible (facultative)")}
+      <p className={`text-xs flex items-center gap-1.5 rounded-xl px-3 py-2 ${gps ? "bg-emerald-50 text-emerald-800" : gps === undefined ? "bg-slate-50 text-slate-500" : "bg-red-50 text-red-800 font-bold"}`}>
+        <MapPin className="w-3.5 h-3.5 shrink-0" /> {gps === undefined ? "Position en cours…" : gps ? `Position enregistrée (± ${Math.round(gps.precision || 0)} m)` : "Position non disponible : la localisation est obligatoire pour pointer"}
       </p>
+      {sansLocalisation && !ecart && (
+        <button type="button" onClick={relocaliser} className="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md flex items-center justify-center gap-2"><MapPin className="w-4 h-4" /> Activer / réessayer la localisation</button>
+      )}
       {s && erreurs.length > 0 && <p className="text-xs font-bold text-red-700">{erreurs[0]}</p>}
       <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || sansLocalisation}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
@@ -968,7 +977,7 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
       )}
       {assiste && (
         <Fenetre titre={`Pointage assisté — ${assiste.nom}`} onClose={() => setAssiste(null)}>
-          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle }} assiste nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || ""}
+          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle }} assiste administratif={estAdministratif(assiste)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || ""}
             onToast={onToast} onFini={() => setAssiste(null)} />
         </Fenetre>
       )}

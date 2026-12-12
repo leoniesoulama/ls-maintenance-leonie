@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
+import { MESSAGE_GPS_OBLIGATOIRE, MESSAGE_PRECISION_HORS_SITE,
   cadenceRappels, rangDu, fenetreClose, horloge, controlerDeclaration, nettoyerEquipe, clePersonne, cleSite, idJour,
   fusionnerConfigPointage, bilanEquipe, resumeJour, RANG_ESCALADE, controlerFinDeJournee, ecartCompteur, soirAttendu,
   participantsDe, dernierSite,
@@ -39,7 +39,8 @@ describe("rappels (section 22) : deux pointages, 8 h et 21 h ; +30 min, +1 h, pu
 });
 
 describe("déclaration de la situation du jour (PNT-09, VEH-01 à 04, photo obligatoire)", () => {
-  const err = (v, o) => controlerDeclaration(v, o);
+  const GPS = { lat: 9.5, lng: -5.6 };
+  const err = (v, o) => controlerDeclaration({ gps: GPS, ...v }, o);
   it("avec camion : véhicule, compteur et photo du compteur", () => {
     expect(err({ site: "Tongon", situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 120000, unite: "km", photo: PHOTO })).toEqual([]);
     expect(err({ site: "Tongon", situation: "en_fonction_camion", vehicule: "", compteur: 120000, photo: PHOTO })).toHaveLength(1);
@@ -125,7 +126,7 @@ describe("pointage du soir (fin de journée)", () => {
 
 describe("chauffeurs non fixes sur un site : liste unique, site déclaré chaque matin", () => {
   it("le site est obligatoire à la déclaration", () => {
-    expect(controlerDeclaration({ situation: "repos", photo: PHOTO })[0]).toMatch(/site/);
+    expect(controlerDeclaration({ situation: "repos", photo: PHOTO, gps: { lat: 1, lng: 1 } })[0]).toMatch(/site/);
   });
   it("liste unique « tous », ou union des anciennes équipes par site", () => {
     expect(participantsDe([{ id: "tous", membres: [{ cle: "a" }] }, { id: "tongon", membres: [{ cle: "b" }] }]).map((m) => m.cle)).toEqual(["a"]);
@@ -147,5 +148,22 @@ describe("service de nuit (08/11/2026)", () => {
     expect(soirOuvert({ situation: "en_fonction_camion", etat: "validee", soir: { etat: "non_renseignee" } })).toBe(true);
     expect(soirOuvert({ situation: "en_fonction_camion", etat: "validee", soir: { etat: "declaree" } })).toBe(false);
     expect(soirOuvert(null)).toBe(false);
+  });
+});
+
+describe("pointage pour tous (12/12/2026)", () => {
+  const GPS = { lat: 5.36, lng: -4.0 };
+  it("localisation obligatoire pour tous, même en pointage assisté", () => {
+    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", motif: "Attente", photo: PHOTO })).toContain(MESSAGE_GPS_OBLIGATOIRE);
+    expect(controlerDeclaration({ site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pas de téléphone" }, { assiste: true })).toContain(MESSAGE_GPS_OBLIGATOIRE);
+    expect(controlerDeclaration({ site: "Tongon", situation: "repos", photo: PHOTO, gps: GPS })).toEqual([]);
+  });
+  it("Hors site : précision obligatoire", () => {
+    expect(controlerDeclaration({ site: "Hors site", situation: "repos", photo: PHOTO, gps: GPS })).toContain(MESSAGE_PRECISION_HORS_SITE);
+    expect(controlerDeclaration({ site: "Hors site", situation: "repos", photo: PHOTO, gps: GPS, precisionSite: "Korhogo, garage" })).toEqual([]);
+  });
+  it("administratif : pas de photo, sauf le compteur d'un camion", () => {
+    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", motif: "Attente", gps: GPS }, { administratif: true })).toEqual([]);
+    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", motif: "Attente", gps: GPS })[0]).toMatch(/Photo/);
   });
 });
