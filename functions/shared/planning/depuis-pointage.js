@@ -34,7 +34,7 @@ export function caseDepuisPointage(j) {
 }
 /** Une case venue du pointage (la RH ne l'a pas saisie) */
 export const caseDuPointage = (x) => x?.src === "pointage";
-/** Une case relevée dans le planning superviseur du Drive (faits réels sur site, 12/12/2026) : le pointage ne la remplace pas */
+/** Une case relevée dans le planning superviseur du Drive (12/12/2026) : remplacée par une journée confirmée du pointage */
 export const caseDuDrive = (x) => x?.src === "drive";
 
 /** Fiche du planning de la personne : même nom, sinon mêmes mots dans un autre ordre (une seule fiche) */
@@ -90,15 +90,19 @@ export function appliquerPointage(jours, journees) {
   }
   for (const j of parDate.values()) {
     const avant = r[j.date];
-    // Décision de Mme SOULAMA du 12/12/2026 : le planning du Drive (faits réels sur site) l'emporte sur le pointage
-    if (caseDuDrive(avant)) continue;
+    // Correctif du 12/12/2026 : une journée pointée et confirmée dans l'application l'emporte sur le relevé du Drive,
+    // qui reste gardé dans `drive` (et revient si la journée n'est plus confirmée)
+    const drive = caseDuDrive(avant) ? { c: avant.c, s: avant.s || "", ...(avant.e ? { e: avant.e } : {}), ...(avant.n ? { n: avant.n } : {}) } : avant?.drive || null;
     if (journeeReprise(j)) {
       const prevu = prevuDe(avant);
-      const x = { ...caseDepuisPointage(j), ...(prevu ? { prevu } : {}) };
+      const x = { ...caseDepuisPointage(j), ...(prevu ? { prevu } : {}), ...(drive ? { drive } : {}) };
       if (avant && sansTrace(avant) === sansTrace(x)) continue;
       r[j.date] = x; ecrits.push(j.date);
+    } else if (caseDuDrive(avant)) {
+      continue;
     } else if (caseDuPointage(avant)) {
-      if (avant.prevu?.c) r[j.date] = avant.prevu; else delete r[j.date];
+      if (avant.drive?.c) r[j.date] = { ...avant.drive, src: "drive", ...(avant.prevu?.c ? { prevu: avant.prevu } : {}) };
+      else if (avant.prevu?.c) r[j.date] = avant.prevu; else delete r[j.date];
       ecrits.push(j.date);
     } else if (avant && !avant.c) {
       delete r[j.date]; ecrits.push(j.date); // reste vide d'une ancienne reprise

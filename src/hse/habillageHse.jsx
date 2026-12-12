@@ -108,8 +108,8 @@ export function ChoixBoutons({ options, value, onChange, couleur = "bleu", colon
 
 /** Case à cocher présentée en carte (confirmation) */
 export function CaseConfirmation({ checked, onChange, titre, detail, couleur = "vert" }) {
-  const on = couleur === "bleu" ? "border-ls-blue-400 bg-ls-blue-50" : "border-emerald-400 bg-emerald-50";
-  const coche = couleur === "bleu" ? "bg-ls-blue-600 border-ls-blue-600" : "bg-emerald-600 border-emerald-600";
+  const on = couleur === "bleu" ? "border-ls-blue-400 bg-ls-blue-50" : couleur === "rouge" ? "border-red-400 bg-red-50" : "border-emerald-400 bg-emerald-50";
+  const coche = couleur === "bleu" ? "bg-ls-blue-600 border-ls-blue-600" : couleur === "rouge" ? "bg-red-600 border-red-600" : "bg-emerald-600 border-emerald-600";
   return (
     <button type="button" onClick={() => onChange(!checked)} aria-pressed={checked}
       className={`w-full text-left rounded-2xl border-2 px-3 py-2.5 flex items-center gap-3 transition ${checked ? on : "border-slate-200 bg-white"}`}>

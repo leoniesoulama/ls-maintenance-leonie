@@ -52,10 +52,13 @@ export function droitJour(j, { chauffeur = false, baremes = BAREMES } = {}) {
   const b = baremeDu(j.date, baremes);
   if (!b) return aConfirmer("Aucun barème à cette date");
   switch (j.situation) {
+    // Le soir, le chauffeur confirme sa journée avec le compteur (Mme SOULAMA, 12/12/2026) ; camion tombé en panne : ration réduite
     case "en_fonction_camion":
-      return j.soir?.etat === "declaree" ? droit(b.plein, "En fonction") : aConfirmer("Fin de journée non pointée");
+      if (j.soir?.etat !== "declaree") return aConfirmer("Fin de journée non pointée");
+      return j.soir?.panne ? droit(b.reduit, "Camion en panne (déclaré le soir)") : droit(b.plein, "En fonction");
     case "sans_camion":
       if (!chauffeur) return droit(b.plein, "En fonction");
+      if (j.details?.motif === "Camion en panne") return droit(b.reduit, "Camion en panne");
       if (j.exception?.etat === "validee") return droit(b.reduit, "Sans camion : exception validée par la Direction");
       if (j.exception?.etat === "refusee") return sansDroit("Sans camion : exception refusée");
       return j.exception ? aConfirmer("Sans camion : exception en cours") : sansDroit("Sans camion : pas de ration sans justification");

@@ -19,6 +19,7 @@ import personnelInitial from "./shared/personnel-initial.json" with { type: "jso
 import { verifierCodePersonnel, definirCodePersonnel } from "./code-personnel.js";
 import { verifierNouveauSite } from "./shared/sites.js";
 import { estDemandeEntrainement, PREFIXE_ENTRAINEMENT } from "./shared/caisse/entrainement.js";
+import { avancesTropRecentes, texteAvancesRecentes } from "./shared/caisse/avances.js";
 import {
   ROLES, fusionnerConfig, validerConfig, cleCompteur, formaterNumero, moisDe, ErreurMetier,
   creerDemande as transitionCreer, valider, refuser, refuserPaiement, payerAcompte, resteAPayer, acomptesDe, montantSaisi, demanderInfos, repondreInfos, deciderSansRecu, justificatifsEnRetard, texteRetardJustificatif, payer, joindreRecuPaiement, joindreJustificatif, modifier, annuler,
@@ -113,6 +114,7 @@ export async function creerDemandeAvec(u, data) {
   // Module HSE (SAF, 04/11/2026) : le profil HSE ne crée que des demandes du service HSE
   if (demandeHorsModuleHse(u.roles, v)) throw new ErreurCaisse("failed-precondition", MESSAGE_HSE_PAR_LE_MODULE);
   await controlerPlanningNourriture(v);
+  await controlerAvances(v, now);
   // Point 15 : justificatif en retard de plus de 48 h → nouvelles demandes bloquées
   if (u.uid) {
     const miennes = (await db().collection("demandes").where("demandeur.uid", "==", u.uid).get()).docs.map((x) => ({ id: x.id, ...x.data() }));
@@ -534,14 +536,16 @@ async function controlerPlanningNourriture(v) {
 }
 
 /**
- * Journées du pointage de ces dates (nom, date, site, situation, état seulement) et journées déjà engagées dans un lot de
+ * Journées du pointage de ces dates (nom, date, site, situation, état, fin de journée, panne seulement) et journées déjà engagées dans un lot de
  * rations du Pointage dont la demande n'est ni rejetée ni annulée (clés nom + date)
  */
 async function presencesDuPointage(dates) {
   const ds = [...new Set(dates)].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 30);
   if (!ds.length) return { jours: [], engages: [] };
   const brut = (await db().collection("pointage_jours").where("date", "in", ds).get()).docs.map((x) => x.data());
-  const jours = brut.map((j) => ({ nom: j.nom, date: j.date, cle: j.cle, site: j.site || "", situation: j.situation || "", etat: j.etat || "attendu", fonction: j.fonction || "" }));
+  const jours = brut.map((j) => ({ nom: j.nom, date: j.date, cle: j.cle, site: j.site || "", situation: j.situation || "", etat: j.etat || "attendu", fonction: j.fonction || "",
+    // Fin de journée pointée le soir, camion en panne (12/12/2026) : ration exigée le soir, réduite si panne
+    soirEtat: j.soir?.etat || "", panne: !!(j.soir?.panne || j.details?.motif === "Camion en panne") }));
   const confirmes = jours.filter((j) => j.etat === "validee" && j.cle);
   const droits = await Promise.all(confirmes.map((j) => db().doc(`rations_droits/${j.date}_${j.cle}`).get()));
   const demandesLues = new Map();
@@ -564,8 +568,17 @@ async function presencesNourriture(request) {
   return presencesDuPointage(dates);
 }
 
+/** Avance ou prêt : 2 mois au moins depuis la dernière demande de la même personne (Mme SOULAMA, 12/12/2026) */
+async function controlerAvances(v, maintenant = Date.now(), id = "") {
+  if (v?.type !== "avance") return;
+  const autres = (await db().collection("demandes").where("type", "==", "avance").get()).docs.map((x) => ({ id: x.id, ...x.data() }));
+  const trop = avancesTropRecentes({ ...v, id }, autres, maintenant);
+  if (trop.length) throw new ErreurCaisse("failed-precondition", texteAvancesRecentes(trop));
+}
+
 const modifierDemande = async (request) => {
   await controlerPlanningNourriture(valeursPropres(request.data?.v, Date.now()));
+  await controlerAvances(valeursPropres(request.data?.v, Date.now()), Date.now(), String(request.data?.id || ""));
   const autres = await demandesRecentes(request.data?.v?.date);
   return agir(request, (d, u, config, now) => {
     if (demandeHorsModuleHse(u.roles, request.data?.v)) throw new ErreurCaisse("failed-precondition", MESSAGE_HSE_PAR_LE_MODULE);

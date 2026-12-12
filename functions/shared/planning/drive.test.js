@@ -30,19 +30,28 @@ describe("reprise des plannings du Drive", () => {
     expect(resoudreNom("FOUGNIGUE", { fiches })).toBeNull();
     expect(resoudreNom("DOUMBIA SOULEYMANE 2", { fiches, connus: ["DOUMBIA SOULEYMANE"] })).toEqual({ nom: "DOUMBIA SOULEYMANE 2", via: "drive" });
   });
-  it("le Drive remplace la RH (gardée en prévu) et le pointage ; le jour l'emporte sur la nuit", () => {
+  it("le Drive remplace la RH (gardée en prévu), jamais une journée confirmée du pointage ; le jour l'emporte sur la nuit", () => {
     const jours = { "2026-12-01": { c: "R", s: "Tongon", par: "RH" }, "2026-12-02": { c: "J", s: "Tongon", src: "pointage", prevu: { c: "R", s: "" } } };
     const { jours: r, ecrits } = appliquerDrive(jours, [
       { date: "2026-12-01", c: "N", s: "Tongon", e: "AA-033-CK" }, { date: "2026-12-01", c: "J", s: "Tongon" }, { date: "2026-12-02", c: "J", s: "Kasséré-Tongon" },
     ]);
     expect(ecrits).toEqual(["2026-12-01", "2026-12-02"]);
     expect(r["2026-12-01"]).toMatchObject({ c: "J", e: "AA-033-CK", src: "drive", prevu: { c: "R", par: "RH" } });
-    expect(r["2026-12-02"]).toMatchObject({ c: "J", s: "Kasséré-Tongon", src: "drive", prevu: { c: "R" } });
+    // Correctif du 12/12/2026 : la journée confirmée reste, le relevé du Drive est gardé à côté
+    expect(r["2026-12-02"]).toMatchObject({ c: "J", s: "Tongon", src: "pointage", drive: { c: "J", s: "Kasséré-Tongon" } });
     // Relancer ne change rien
     expect(appliquerDrive(r, [{ date: "2026-12-02", c: "J", s: "Kasséré-Tongon" }]).ecrits).toEqual([]);
-    // La reprise du pointage ne touche pas une case du Drive
-    const p = appliquerPointage(r, [{ nom: "A B", date: "2026-12-02", etat: "validee", situation: "repos", site: "Tongon" }]);
-    expect(p.ecrits).toEqual([]);
+    // Une journée confirmée ensuite remplace la case du Drive, qui revient si la journée n'est plus confirmée
+    const p = appliquerPointage(r, [{ nom: "A B", date: "2026-12-01", etat: "validee", situation: "repos", site: "Tongon" }]);
+    expect(p.jours["2026-12-01"]).toMatchObject({ c: "R", src: "pointage", drive: { c: "J", s: "Tongon" }, prevu: { c: "R" } });
+    const q = appliquerPointage(p.jours, [{ nom: "A B", date: "2026-12-01", etat: "retournee", situation: "repos", site: "Tongon" }]);
+    expect(q.jours["2026-12-01"]).toMatchObject({ c: "J", s: "Tongon", src: "drive", prevu: { c: "R" } });
+  });
+  it("affectation : une sortie ou une affectation faite dans l'application le jour relevé ou après l'emporte", () => {
+    const jour = (d, h = 8) => Date.parse(`${d}T${String(h).padStart(2, "0")}:00:00Z`);
+    expect(decisionAffectation({ statut: "clos", contexte: "PFO-Bouna", jusqu: jour("2026-12-12", 4) }, { contexte: "PFO-Bouna", depuis: jour("2026-12-12") }).action).toBe("ignorer");
+    expect(decisionAffectation({ statut: "clos", contexte: "PFO-Bouna", jusqu: jour("2026-12-09") }, { contexte: "PFO-Bouna", depuis: jour("2026-12-12") }).action).toBe("poser");
+    expect(decisionAffectation({ statut: "actif", contexte: "Tongon", depuis: jour("2026-12-12", 5) }, { contexte: "Bouna", depuis: jour("2026-12-12") }).action).toBe("ignorer");
   });
   it("inscription d'office au dernier site", () => {
     const p = inscriptionDepuisDrive("ZONGO RICHARD", [{ date: "2026-12-05", s: "Tongon", fonction: "CHAUFFEUR" }, { date: "2026-12-02", s: "Gabiadji", fonction: "CHAUFFEUR" }]);

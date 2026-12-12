@@ -7,7 +7,7 @@
 // =============================================================
 import { clePlanning, cleSansOrdre, POSTES_PLANNING } from "./index.js";
 import { CODES_GRILLE, estTravail } from "./grille.js";
-import { prevuDe, posteDepuisFonction, caseDuDrive } from "./depuis-pointage.js";
+import { prevuDe, posteDepuisFonction, caseDuDrive, caseDuPointage } from "./depuis-pointage.js";
 import { similariteNoms } from "../rh/contrats.js";
 
 export const SOURCE_DRIVE = { uid: "drive", nom: "Planning du Drive (reprise)" };
@@ -113,6 +113,8 @@ export function resoudreNom(nom, { fiches = [], connus = [] } = {}) {
 
 /** Case de la grille relevée dans le Drive ; ce que la RH avait prévu ce jour-là reste dans `prevu` */
 export function caseDrive(l, avant) {
+  // Journée pointée et confirmée dans l'application : elle reste (correctif du 12/12/2026), le relevé du Drive est gardé à côté
+  if (caseDuPointage(avant)) return { ...avant, drive: { c: l.c, s: l.s, ...(l.e && estTravail(l.c) ? { e: l.e } : {}) } };
   const prevu = prevuDe(avant);
   return {
     c: l.c, s: l.s, n: l.n || `Planning du Drive : ${l.s}`, ...(l.e && estTravail(l.c) ? { e: l.e } : {}), src: "drive",
@@ -160,10 +162,21 @@ export function inscriptionDepuisDrive(nom, lignes = []) {
  * information plus récente, convoi ou transit en cours) ou « poser » (ferme l'affectation actuelle s'il y en a une).
  */
 export function decisionAffectation(active, cible) {
-  if (!active || active.statut !== "actif") return { action: "poser" };
+  // Ce qu'un superviseur a enregistré dans l'application le jour relevé ou après l'emporte sur le Drive (correctif du
+  // 12/12/2026 : l'import avait remis en poste deux chauffeurs sortis en repos le jour même)
+  const jourDe = (ms) => (Number.isFinite(Number(ms)) && Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 10) : "");
+  const jourCible = jourDe(cible.depuis);
+  if (!active) return { action: "poser" };
+  if (active.statut !== "actif") {
+    const sortie = jourDe(active.jusqu);
+    if (sortie && jourCible && sortie >= jourCible) return { action: "ignorer", raison: `sorti(e) de ${active.contexte} le ${sortie.split("-").reverse().join("/")} dans l'application` };
+    return { action: "poser" };
+  }
   if (active.transit) return { action: "ignorer", raison: `en route vers ${active.contexte}` };
   if (active.contexte === cible.contexte) return { action: "garder" };
-  if (Number(active.depuis) > cible.depuis) return { action: "ignorer", raison: `déjà à ${active.contexte} depuis une date plus récente` };
+  if (Number(active.depuis) > cible.depuis || (active.origine !== "drive" && jourDe(active.depuis) && jourDe(active.depuis) >= jourCible)) {
+    return { action: "ignorer", raison: `déjà à ${active.contexte} depuis une date plus récente` };
+  }
   return { action: "poser" };
 }
 

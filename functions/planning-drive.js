@@ -183,4 +183,35 @@ async function importerPlanningsDrive(request) {
   return repriseDrive(request.data?.reprise || {}, u, { ecrire: request.data?.mode === "importer" });
 }
 
-export const COMMANDES_PLANNING_DRIVE = { importerPlanningsDrive };
+/**
+ * Correctif du 12/12/2026 : l'import avait remis en poste des personnes sorties (repos) dans l'application. Pour chaque clé
+ * donnée par la Direction : l'affectation posée par l'import est refermée à la date de la dernière sortie faite dans
+ * l'application, et le séjour ouvert par l'import est clos. Rien n'est effacé ; l'opération est tracée dans ops_journal.
+ */
+async function annulerAffectationsDrive(request) {
+  const u = compte(request);
+  const cles = (Array.isArray(request.data?.cles) ? request.data.cles : []).map((x) => String(x || "").trim()).filter((x) => /^[PV]_/.test(x)).slice(0, 50);
+  const motif = String(request.data?.motif || "").trim().slice(0, 200);
+  if (!cles.length) refus("Aucune personne ou véhicule indiqué.", "invalid-argument");
+  if (motif.length < 4) refus("Indiquez le motif.", "invalid-argument");
+  const par = { uid: u.uid, nom: u.nom };
+  const faits = []; const laisses = [];
+  for (const cle of cles) {
+    const ref = db().doc(`ops_affectations/${cle}`);
+    const a = (await ref.get()).data();
+    if (!a || a.origine !== "drive" || a.statut !== "actif") { laisses.push({ cle, raison: "pas une affectation active posée par l'import" }); continue; }
+    const mvts = (await db().collection("ops_mouvements").where("cle", "==", cle).get()).docs.map((x) => x.data())
+      .filter((m) => m.motifCloture !== MOTIF).sort((x, y) => (y.jusqu || 0) - (x.jusqu || 0));
+    const sortie = mvts[0];
+    if (!sortie) { laisses.push({ cle, raison: "aucune sortie enregistrée dans l'application" }); continue; }
+    const b = db().batch();
+    b.set(ref, { ...sortie, cle, statut: "clos", jusqu: sortie.jusqu, majLe: Date.now(), par, correction: { at: Date.now(), par, motif } });
+    if (a.sejourId) b.set(db().doc(`ops_sejours/${a.sejourId}`), { departAt: a.depuis, clos: true, closPar: par, annule: true }, { merge: true });
+    b.set(db().collection("ops_journal").doc(), { at: Date.now(), par, action: "Affectation de l'import du Drive annulée", cle, nom: a.nom, contexte: a.contexte, motif });
+    await b.commit();
+    faits.push({ cle, nom: a.nom, sortieLe: sortie.jusqu, motifSortie: sortie.motifCloture || "" });
+  }
+  return { ok: true, faits, laisses };
+}
+
+export const COMMANDES_PLANNING_DRIVE = { importerPlanningsDrive, annulerAffectationsDrive };

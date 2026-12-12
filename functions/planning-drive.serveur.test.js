@@ -22,7 +22,7 @@ vi.mock("firebase-admin/firestore", () => ({
   FieldValue: { arrayUnion: (...v) => ({ __union: v }) },
 }));
 
-const { repriseDrive } = await import("./planning-drive.js");
+const { repriseDrive, COMMANDES_PLANNING_DRIVE } = await import("./planning-drive.js");
 const u = { uid: "dg", nom: "SOULAMA LEONIE", c: "DG" };
 const NOW = Date.UTC(2026, 11, 12, 12);
 const reprise = {
@@ -67,7 +67,8 @@ describe("reprise des plannings du Drive", () => {
     const r = await repriseDrive(reprise, u, { ecrire: true, maintenant: NOW });
     const k = base.get("planning_lignes/2026-12_OUMAR KONATE").j;
     expect(k["10"]).toMatchObject({ c: "J", s: "PFO Soubré", e: "AA-034-CK", src: "drive", prevu: { c: "R", par: "RH" } });
-    expect(k["11"]).toMatchObject({ c: "J", s: "PFO Soubré", src: "drive", prevu: { c: "J", s: "Tongon" } });
+    // Journée du 11 confirmée au pointage : elle reste, le relevé du Drive est gardé à côté (correctif du 12/12/2026)
+    expect(k["11"]).toMatchObject({ c: "J", s: "Tongon", src: "pointage", drive: { c: "J", s: "PFO Soubré" } });
     expect(base.get("planning/ZONGO RICHARD")).toMatchObject({ site: "Bouna", origine: "drive", poste: "chauffeur" });
     expect(base.get("planning_lignes/2026-12_ZONGO RICHARD").j["11"]).toMatchObject({ c: "N", src: "drive" });
     expect(base.get("config/sites").ajouts).toEqual(["Bouna"]);
@@ -81,5 +82,25 @@ describe("reprise des plannings du Drive", () => {
     const r2 = await repriseDrive(reprise, u, { maintenant: NOW });
     expect(r2.cases).toBe(0);
     expect(r2.affectations.posees).toEqual([]);
+  });
+});
+
+describe("correctif : sortie faite dans l'application, remise en poste par l'import", () => {
+  const req = (data, c = "DG") => ({ auth: { uid: "dg", nom: "SOULAMA", token: { actif: true, c } }, data });
+  it("l'import ne remet plus en poste une personne sortie le jour relevé ; l'annulation referme l'affectation de l'import", async () => {
+    const sortie = Date.UTC(2026, 11, 11, 4, 58);
+    base.set("ops_affectations/P_OUMAR_KONATE", { cle: "P_OUMAR_KONATE", statut: "clos", contexte: "Tongon", jusqu: sortie, type: "personne", nom: "OUMAR KONATE" });
+    const r = await repriseDrive(reprise, u, { maintenant: NOW });
+    expect(r.affectations.ignorees.map((x) => x.nom)).toContain("OUMAR KONATE");
+    // Cas déjà produit le 12/12 : affectation posée par l'import, sortie antérieure dans l'historique
+    base.set("ops_affectations/P_OUMAR_KONATE", { cle: "P_OUMAR_KONATE", statut: "actif", origine: "drive", contexte: "Tongon", depuis: Date.UTC(2026, 11, 1, 8), sejourId: "s1", nom: "OUMAR KONATE" });
+    base.set("ops_sejours/s1", { cle: "P_OUMAR_KONATE", clos: false });
+    base.set("ops_mouvements/m1", { cle: "P_OUMAR_KONATE", statut: "clos", contexte: "Tongon", jusqu: sortie, motifCloture: "repos", nom: "OUMAR KONATE" });
+    await expect(COMMANDES_PLANNING_DRIVE.annulerAffectationsDrive(req({ cles: ["P_OUMAR_KONATE"], motif: "test" }, "RAF"))).rejects.toThrow(/Direction/);
+    const a = await COMMANDES_PLANNING_DRIVE.annulerAffectationsDrive(req({ cles: ["P_OUMAR_KONATE", "V_INCONNU"], motif: "Sortie en repos par le superviseur" }));
+    expect(a.faits.map((x) => x.nom)).toEqual(["OUMAR KONATE"]);
+    expect(a.laisses.map((x) => x.cle)).toEqual(["V_INCONNU"]);
+    expect(base.get("ops_affectations/P_OUMAR_KONATE")).toMatchObject({ statut: "clos", jusqu: sortie, motifCloture: "repos" });
+    expect(base.get("ops_sejours/s1")).toMatchObject({ clos: true, annule: true });
   });
 });

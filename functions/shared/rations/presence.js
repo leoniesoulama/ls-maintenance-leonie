@@ -7,7 +7,7 @@
 // =============================================================
 import { nourrituresDatees } from "../planning/grille.js";
 import { cleSansOrdre } from "../planning/index.js";
-import { SITE_SIEGE, HORS_SITE } from "./index.js";
+import { SITE_SIEGE, HORS_SITE, baremeDu } from "./index.js";
 
 /** Natures de la Caisse soumises au pointage confirmé : ration, plat (repas) et frais de route (David, 10/11/2026) */
 export const TYPES_PRESENCE = ["ration", "repas", "route"];
@@ -46,11 +46,22 @@ export function indexPresences(jours = []) {
  * Présence d'une journée du pointage : { ok, libelle }. Confirmée par le responsable, présente (ni congé, ni malade hors site,
  * ni au siège) et, si la demande porte des sites, pointée sur l'un d'eux.
  */
+/**
+ * Fin de journée exigée (Mme SOULAMA, 12/12/2026) : le chauffeur avec un camion ou un engin confirme sa journée le soir avec
+ * le compteur, sinon pas de ration. À partir du 13/12/2026 (les journées d'avant ne sont pas bloquées après coup).
+ */
+export const DEBUT_SOIR_EXIGE = "2026-12-13";
+const soirEtat = (j) => j?.soirEtat ?? j?.soir?.etat ?? "";
+export const soirManquant = (j) => j?.situation === "en_fonction_camion" && String(j?.date || "") >= DEBUT_SOIR_EXIGE && soirEtat(j) !== "declaree";
+/** Camion en panne ce jour-là (déclaré le soir, ou le matin « sans camion : camion en panne ») */
+export const enPanne = (j) => !!(j?.panne || j?.soir?.panne || j?.details?.motif === "Camion en panne");
+
 export function presenceNourriture(j, sitesDemande = [], route = false) {
   if (!j || !j.situation || j.etat === "attendu") return { ok: false, libelle: "pas pointé(e) ce jour" };
   if (j.etat !== "validee") return { ok: false, libelle: "pointage pas encore confirmé par le superviseur" };
   if (j.situation === "conge") return { ok: false, libelle: "en congé ou permission au pointage" };
   if (route) return j.situation === "malade" ? { ok: false, libelle: "malade au pointage" } : { ok: true, libelle: "" };
+  if (soirManquant(j)) return { ok: false, libelle: "fin de journée pas pointée le soir avec le compteur" };
   if (j.situation === "malade" && (!j.site || j.site === HORS_SITE)) return { ok: false, libelle: "malade hors site au pointage" };
   if (j.site === SITE_SIEGE) return { ok: false, libelle: "pointé(e) au siège" };
   const sites = (sitesDemande || []).filter(Boolean);
@@ -75,6 +86,18 @@ export function refusPresence(d, index = new Map(), engages = new Set()) {
     const p = presenceNourriture(index.get(k), sites, route);
     if (!p.ok) r.push({ ...x, libelle: p.libelle });
     else if (engages.has(k)) r.push({ ...x, libelle: "journée déjà dans un lot de rations du Pointage" });
+  }
+  // Camion en panne ce jour-là : la ration est réduite (2 500 F au barème) ; une ligne au-delà est refusée
+  if (d?.type === "ration") {
+    for (const l of Array.isArray(d.lignes) ? d.lignes : []) {
+      const date = l?.date || d.date;
+      if (!l?.benef || !jourValide(date)) continue;
+      const j = index.get(clePresence(l.benef, date));
+      const plafond = baremeDu(date)?.reduit;
+      if (j && enPanne(j) && plafond && Number(l.mt) > plafond) {
+        r.push({ nom: String(l.benef).toUpperCase().trim(), date, libelle: `camion en panne ce jour : ration de ${plafond.toLocaleString("fr-FR")} F au plus` });
+      }
+    }
   }
   return r;
 }
@@ -138,11 +161,13 @@ export function explicationPresence(j, date, sitesDemande = [], engage = false, 
     return { ok: false, raison: `Malade le ${le} selon le pointage.`, conseil: "Pas de frais de route un jour de maladie." };
   }
   if (!p.ok) {
+    if (soirManquant(j)) return { ok: false, raison: `Fin de journée du ${le} pas pointée le soir.`, conseil: "Le chauffeur (ou son superviseur) pointe la fin de journée avec le kilométrage du camion ou de l'engin. Sans cela, pas de ration." };
     if (j.situation === "conge") return { ok: false, raison: `En congé ou permission le ${le} selon le pointage.`, conseil: "Pas de ration ni de plat un jour de congé." };
     if (j.situation === "malade") return { ok: false, raison: `Malade hors site le ${le} selon le pointage.`, conseil: "Pas de ration ni de plat hors site." };
     if (j.site === SITE_SIEGE) return { ok: false, raison: `Pointé(e) au siège le ${le}.`, conseil: "Pas de ration ni de plat au siège." };
     return { ok: false, raison: `Pointé(e) à ${j.site} le ${le}, pas sur ${sites.join(", ")}.`, conseil: `Faites une demande séparée sur le site ${j.site} (une demande par site).` };
   }
   if (engage && !route) return { ok: false, raison: `Sa journée du ${le} est déjà dans un lot de rations du Pointage.`, conseil: "Elle est déjà payée par ce lot : pas de seconde ration." };
+  if (enPanne(j)) return { ok: true, raison: `Pointé(e) et confirmé(e) le ${le}${j.site ? ` à ${j.site}` : ""}, camion en panne : elle est proposée, ration réduite.`, conseil: `Ration de ${(baremeDu(date)?.reduit || 2500).toLocaleString("fr-FR")} F au plus ce jour-là.` };
   return { ok: true, raison: `Pointé(e) et confirmé(e) le ${le}${j.site ? ` à ${j.site}` : ""} : elle est proposée.`, conseil: "" };
 }

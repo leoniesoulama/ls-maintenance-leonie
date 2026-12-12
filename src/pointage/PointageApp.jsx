@@ -35,7 +35,7 @@ import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   SITUATIONS, MOTIFS_SANS_CAMION, ETATS_JOUR, situationDe, controlerDeclaration, horloge, clePersonne,
   cadenceRappels, resumeJour, bilanEquipe, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
-  participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs,
+  participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
 } from "../../functions/shared/pointage/index.js";
 import { suivreConfigOps } from "../operations/operations-service";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
@@ -347,7 +347,11 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
   const [gps, setGps] = useState(undefined);
   const [envoi, setEnvoi] = useState("");
   // Changement de camion pendant la journée (13/11/2026) : remise de l'ancien, prise du nouveau, fin sur le nouveau
-  const [changer, setChanger] = useState(false);
+  const [changer, setChangerBrut] = useState(false);
+  // Camion tombé en panne dans la journée (12/12/2026) : explique un compteur inchangé, ration réduite
+  const [panne, setPanneBrut] = useState(false);
+  const setChanger = (x) => { setChangerBrut(x); if (x) setPanneBrut(false); };
+  const setPanne = (x) => { setPanneBrut(x); if (x) setChangerBrut(false); };
   const [ch, setCh] = useState({ vehicule: "", compteurRemise: "", compteurPrise: "" });
   const setC = (k, x) => setCh((y) => ({ ...y, [k]: x }));
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
@@ -366,12 +370,12 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
     if (!file) return;
     try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
   };
-  const erreurs = controlerFinDeJournee({ ...v, changement, photo: photo ? { url: "x" } : null }, jour, { assiste });
-  const egal = s?.vehicule && v.compteurFin !== "" && Number(v.compteurFin) === borne && (!changer || Number(ch.compteurRemise) === Number(jour.details?.compteur));
+  const erreurs = controlerFinDeJournee({ ...v, changement, panne, photo: photo ? { url: "x" } : null }, jour, { assiste });
+  const egal = !panne && s?.vehicule && v.compteurFin !== "" && Number(v.compteurFin) === borne && (!changer || Number(ch.compteurRemise) === Number(jour.details?.compteur));
   const envoyer = async () => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
     try {
-      const donneesSoir = { ...donnees, ...v, ...(changement ? { changement } : {}), gps: gps || null, photoGalerie: galerie };
+      const donneesSoir = { ...donnees, ...v, ...(changement ? { changement } : {}), ...(panne ? { panne: true } : {}), gps: gps || null, photoGalerie: galerie };
       setEnvoi("Enregistrement…");
       // Pointage du soir assisté : la journée du matin doit être connue du serveur, le réseau reste obligatoire
       if (assiste) {
@@ -396,8 +400,18 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
             </div>
             <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-xs font-black whitespace-nowrap flex items-center gap-1"><Truck className="w-3.5 h-3.5" />{jour.details?.vehicule}</span>
           </div>
-          <CaseConfirmation checked={changer} onChange={setChanger} couleur="bleu" titre="J'ai changé de camion pendant la journée"
-            detail={`Vous avez laissé ${jour.details?.vehicule || "ce camion"} et terminé la journée sur un autre`} />
+          <CaseConfirmation checked={panne} onChange={setPanne} couleur="rouge" titre="Mon camion ou mon engin est tombé en panne"
+            detail="Cela explique pourquoi vous n'avez pas pu travailler toute la journée" />
+          {panne && (
+            <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 flex gap-2.5 text-sm text-amber-900">
+              <AlertTriangle className="w-5 h-5 shrink-0 text-amber-600" />
+              <div><b>{MESSAGE_RATION_PANNE}</b> Saisissez quand même le compteur du camion tel qu'il est ce soir. Pensez aussi à déclarer la panne (bouton « Déclarer une panne »).</div>
+            </div>
+          )}
+          {!panne && (
+            <CaseConfirmation checked={changer} onChange={setChanger} couleur="bleu" titre="J'ai changé de camion pendant la journée"
+              detail={`Vous avez laissé ${jour.details?.vehicule || "ce camion"} et terminé la journée sur un autre`} />
+          )}
           {changer ? (
             <div className="space-y-2">
               <Champ label={`${h0 ? "Horamètre" : "Kilométrage"} de ${jour.details?.vehicule} quand vous l'avez laissé (${h0 ? "h" : "km"})`} requis>
@@ -432,6 +446,7 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
           {distance !== null && (
             <p className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold"><Check className="w-3.5 h-3.5" />{h0 ? "Durée" : "Distance"} de la journée : {distance} {h0 ? "h" : "km"}{changer ? " (deux camions)" : ""}</p>
           )}
+          <p className="text-[11px] font-bold text-red-700 flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />Le soir, votre fin de journée avec le compteur est obligatoire pour avoir droit à la ration. {MESSAGE_VERITE_COMPTEUR}</p>
           {egal && (
             <Champ label="Compteur inchangé : pourquoi ?" requis>
               <input value={v.motifEcart} onChange={(e) => set("motifEcart", e.target.value)} placeholder="ex. Attente du chargement, pas de déplacement" className={classeChamp} />
@@ -454,7 +469,7 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
           <input value={v.motifAssistance} onChange={(e) => set("motifAssistance", e.target.value)} className={classeChamp} />
         </Champ>
       )}
-      {erreurs.length > 0 && <p className="text-xs font-bold text-red-700">{erreurs[0]}</p>}
+      {erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
       <p className={`text-xs flex items-center gap-1.5 rounded-xl px-3 py-2 ${gps ? "bg-emerald-50 text-emerald-800" : "bg-slate-50 text-slate-500"}`}>
         <MapPin className="w-3.5 h-3.5 shrink-0" /> {gps === undefined ? "Position en cours…" : gps ? `Position enregistrée (± ${Math.round(gps.precision || 0)} m)` : "Position non disponible (facultative)"}
       </p>
@@ -629,12 +644,18 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       {s?.vehicule && v.vehicule && (
         <DernierReleve vehicule={v.vehicule} saisie={v.compteur} peutCorriger={assiste} onToast={onToast} />
       )}
+      {s?.vehicule && (
+        <p className="text-[11px] font-bold text-red-700 flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />Saisissez le compteur exact. {MESSAGE_VERITE_COMPTEUR}</p>
+      )}
       {s?.motif && (
         <Champ label="Ce que vous faites sans camion" requis>
           <Select value={v.motif} onChange={(e) => set("motif", e.target.value)} className={classeChamp}>
             <option value="">Choisir…</option>{MOTIFS_SANS_CAMION.map((m) => <option key={m}>{m}</option>)}
           </Select>
         </Champ>
+      )}
+      {s?.motif && v.motif === MOTIF_PANNE && (
+        <p className="rounded-2xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0 text-amber-600" />{MESSAGE_RATION_PANNE} Pensez à déclarer la panne.</p>
       )}
       {s?.lieu && <Champ label="Lieu de la mission" requis><input value={v.lieu} onChange={(e) => set("lieu", e.target.value)} className={classeChamp} /></Champ>}
       {s && (s.commentaire || !s.vehicule) && (
@@ -670,7 +691,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       {sansLocalisation && !ecart && (
         <button type="button" onClick={relocaliser} className="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md flex items-center justify-center gap-2"><MapPin className="w-4 h-4" /> Activer / réessayer la localisation</button>
       )}
-      {s && erreurs.length > 0 && <p className="text-xs font-bold text-red-700">{erreurs[0]}</p>}
+      {s && erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
       <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || sansLocalisation}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
         {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />} {envoi || "Enregistrer"}

@@ -176,8 +176,10 @@ async function declarerSituation(request) {
     const plusRecent = compteur?.exists && compteur.data().date > date;
     // Dernier relevé d'un autre jour (une nouvelle déclaration le même jour remplace la précédente)
     const dernier = plusRecent ? null : compteur?.exists && compteur.data().date !== date ? Number(compteur.data().valeur) : compteur?.exists ? Number(compteur.data().avant ?? NaN) : null;
+    // Date du dernier relevé : sert au contrôle du saut de compteur (au plus 1 200 km / 24 h par jour écoulé)
+    const dateDernier = plusRecent || !compteur?.exists ? "" : compteur.data().date !== date ? compteur.data().date : compteur.data().dateAvant || "";
     const erreurs = controlerDeclaration({ ...v, ...details, site, photo, gps: gpsPropre(v.gps) }, {
-      dernierCompteur: Number.isFinite(dernier) ? dernier : null, assiste, administratif: estAdministratif(membre),
+      dernierCompteur: Number.isFinite(dernier) ? dernier : null, dateDernier, date, assiste, administratif: estAdministratif(membre),
     });
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
     const auteur = { uid: u.uid, nom: u.nom };
@@ -201,7 +203,8 @@ async function declarerSituation(request) {
     }, { merge: true });
     if (refCompteur && !plusRecent) {
       const avant = compteur?.exists ? (compteur.data().date === date ? compteur.data().avant ?? null : compteur.data().valeur) : null;
-      tx.set(refCompteur, { vehicule: details.vehicule, valeur: details.compteur, unite: details.unite, date, cle, avant, majLe: FieldValue.serverTimestamp() });
+      const dateAvant = compteur?.exists ? (compteur.data().date === date ? compteur.data().dateAvant || "" : compteur.data().date || "") : "";
+      tx.set(refCompteur, { vehicule: details.vehicule, valeur: details.compteur, unite: details.unite, date, cle, avant, dateAvant, majLe: FieldValue.serverTimestamp() });
     }
   });
   return { ok: true, date };
@@ -255,14 +258,14 @@ async function declarerFinDeJournee(request) {
     const auteur = { uid: u.uid, nom: u.nom };
     const soir = {
       etat: "declaree",
-      ...(vehicule ? { compteurFin: Number(v.compteurFin), motifEcart: texte(v.motifEcart, 200), changement } : {}),
+      ...(vehicule ? { compteurFin: Number(v.compteurFin), motifEcart: texte(v.motifEcart, 200), changement, panne: v.panne === true && !changement } : {}),
       commentaire: texte(v.commentaire, 300), photo, gps: gpsPropre(v.gps),
       declaration: { par: auteur, assiste, motifAssistance: assiste ? texte(v.motifAssistance, 200) : "", heureAppareil: Number(v.heureAppareil) || null, recuLe: now, horsLigne, horlogeSuspecte },
       rappels: j.soir?.rappels || [], escalade: j.soir?.escalade || null,
     };
     tx.update(ref, {
       soir,
-      histo: FieldValue.arrayUnion({ at: now, par: auteur, action: `${j.soir?.etat === "declaree" ? "Fin de journée corrigée" : "Fin de journée pointée"}${veille ? " le lendemain (service de nuit)" : ""}${horsLigne ? " (hors connexion)" : ""}${changement ? ` · changement de camion : ${j.details?.vehicule} → ${changement.vehicule}` : ""}`,
+      histo: FieldValue.arrayUnion({ at: now, par: auteur, action: `${j.soir?.etat === "declaree" ? "Fin de journée corrigée" : "Fin de journée pointée"}${veille ? " le lendemain (service de nuit)" : ""}${horsLigne ? " (hors connexion)" : ""}${changement ? ` · changement de camion : ${j.details?.vehicule} → ${changement.vehicule}` : ""}${v.panne === true && vehicule && !changement ? " · camion en panne" : ""}`,
         ...(assiste ? { assiste: true, motif: soir.declaration.motifAssistance } : {}) }),
       majLe: FieldValue.serverTimestamp(),
       ...(idHorsLigne ? { horsLigneIds: FieldValue.arrayUnion(idHorsLigne) } : {}),

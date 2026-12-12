@@ -34,7 +34,30 @@ export const SITUATIONS = [
 export const situationDe = (k) => SITUATIONS.find((s) => s.k === k) || null;
 
 /** Motifs « sur site sans camion » (VEH-03) */
-export const MOTIFS_SANS_CAMION = ["Travail sans camion", "Attente", "Aide", "Formation", "Entretien"];
+export const MOTIFS_SANS_CAMION = ["Travail sans camion", "Attente", "Aide", "Formation", "Entretien", "Camion en panne"];
+/** Camion en panne (Mme SOULAMA, 12/12/2026) : la ration du chauffeur est réduite (2 500 F au barème) */
+export const MOTIF_PANNE = "Camion en panne";
+export const MESSAGE_RATION_PANNE = "Camion en panne : votre ration de ce jour sera de 2 500 F.";
+/**
+ * Kilométrage cohérent (Mme SOULAMA, 12/12/2026) : un compteur qui recule ou qui avance plus qu'un camion ne peut rouler
+ * est refusé. Au plus 1 200 km (ou 24 h d'horamètre) par jour écoulé depuis le dernier relevé.
+ */
+export const MAX_PAR_JOUR = { km: 1200, h: 24 };
+export const MESSAGE_VERITE_COMPTEUR = "Un kilométrage faux fait perdre la ration du jour et expose à une sanction.";
+const joursEcoules = (de, a) => {
+  const x = Date.parse(`${de}T00:00:00Z`); const y = Date.parse(`${a}T00:00:00Z`);
+  return Number.isFinite(x) && Number.isFinite(y) ? Math.max(1, Math.round((y - x) / 86400000)) : 1;
+};
+const jjmm = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? d.slice(5).split("-").reverse().join("/") : "");
+/** Contrôle d'un saut de compteur ; `de` : relevé précédent { valeur, date } ; `a` : { valeur, date } ; @returns message ou null */
+export function sautImpossible(de, a, unite = "km") {
+  const v0 = Number(de?.valeur); const v1 = Number(a?.valeur);
+  if (!Number.isFinite(v0) || !Number.isFinite(v1)) return null;
+  const u = unite === "h" ? "h" : "km";
+  const max = MAX_PAR_JOUR[u] * joursEcoules(de.date || a.date, a.date || de.date);
+  if (v1 - v0 <= max) return null;
+  return `Ce ${u === "h" ? "compteur horaire" : "kilométrage"} n'est pas possible : ${(v1 - v0).toLocaleString("fr-FR")} ${u} de plus que le dernier relevé (${v0.toLocaleString("fr-FR")} ${u}${de.date ? ` le ${jjmm(de.date)}` : ""}). Vérifiez le compteur. ${MESSAGE_VERITE_COMPTEUR}`;
+}
 
 export const ETATS_JOUR = {
   attendu: { libelle: "Situation non déclarée", couleur: "#ED7D31" },
@@ -364,7 +387,7 @@ export const MESSAGE_PRECISION_HORS_SITE = "Hors site : précisez où vous êtes
 export const gpsValide = (g) => g != null && g.lat != null && g.lng != null && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng))
   && Math.abs(Number(g.lat)) <= 90 && Math.abs(Number(g.lng)) <= 180;
 
-export function controlerDeclaration(v, { dernierCompteur = null, assiste = false, administratif = false } = {}) {
+export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = "", date = "", assiste = false, administratif = false } = {}) {
   const e = [];
   const s = situationDe(v?.situation);
   if (!s) return ["Choisir la situation du jour."];
@@ -377,7 +400,10 @@ export function controlerDeclaration(v, { dernierCompteur = null, assiste = fals
     if (v.compteur === "" || v.compteur === null || v.compteur === undefined || !Number.isFinite(n) || n < 0) {
       e.push(v.unite === "h" ? "Saisir l'horamètre de départ." : "Saisir le kilométrage de départ.");
     } else if (dernierCompteur !== null && n < dernierCompteur) {
-      e.push(`Compteur inférieur au dernier relevé de ce véhicule (${dernierCompteur} ${v.unite === "h" ? "h" : "km"}) : vérifiez, ou déclarez un incident compteur à la maintenance.`);
+      e.push(`Ce ${v.unite === "h" ? "compteur horaire" : "kilométrage"} n'est pas possible : il est inférieur au dernier relevé de ce véhicule (${dernierCompteur} ${v.unite === "h" ? "h" : "km"}). Vérifiez le compteur, ou demandez au superviseur de corriger ce relevé. ${MESSAGE_VERITE_COMPTEUR}`);
+    } else if (dernierCompteur !== null) {
+      const saut = sautImpossible({ valeur: dernierCompteur, date: dateDernier }, { valeur: n, date }, v.unite);
+      if (saut) e.push(saut);
     }
   }
   if (s.motif && !MOTIFS_SANS_CAMION.includes(v.motif)) e.push("Indiquer ce que vous faites sans camion (travail, attente, aide…).");
@@ -424,6 +450,9 @@ export function controlerFinDeJournee(v, jour, { assiste = false, dernierNouveau
   const e = [];
   const s = situationDe(jour?.situation);
   if (!s?.soir) return ["Aucun pointage du soir pour cette situation."];
+  // Camion tombé en panne dans la journée : un compteur inchangé est expliqué par la panne
+  const panne = !!s.vehicule && v.panne === true;
+  if (panne && v.changement) e.push("Camion en panne : ne cochez pas « J'ai changé de camion » en même temps.");
   const ch = s.vehicule ? nettoyerChangement(v.changement) : null;
   if (s.vehicule && v.changement && !ch) e.push("Choisir le nouveau camion.");
   if (ch) {
@@ -447,7 +476,11 @@ export function controlerFinDeJournee(v, jour, { assiste = false, dernierNouveau
     const h = jour.details?.unite === "h";
     if (v.compteurFin === "" || v.compteurFin == null || !Number.isFinite(n) || n < 0) e.push(h ? "Saisir l'horamètre de fin." : "Saisir le kilométrage de fin.");
     else if (Number.isFinite(depart) && n < depart) e.push(`Le compteur de fin ne peut pas être inférieur au départ (${depart} ${h ? "h" : "km"}) : si vous avez changé de camion pendant la journée, cochez « J'ai changé de camion ».`);
-    else if (Number.isFinite(depart) && n === depart && String(v.motifEcart || "").trim().length < 4) e.push("Compteur inchangé : indiquez pourquoi (attente, pas de déplacement…).");
+    else if (Number.isFinite(depart) && n === depart && !panne && String(v.motifEcart || "").trim().length < 4) e.push("Compteur inchangé : indiquez pourquoi (attente, pas de déplacement, camion en panne…).");
+    else if (Number.isFinite(depart)) {
+      const saut = sautImpossible({ valeur: depart, date: jour.date }, { valeur: n, date: jour.date }, h ? "h" : "km");
+      if (saut) e.push(saut.replace("que le dernier relevé", "que le départ du matin"));
+    }
   }
   if (!v.photo) e.push(s.vehicule ? "Photo du compteur obligatoire." : "Photo obligatoire.");
   if (assiste && String(v.motifAssistance || "").trim().length < 4) e.push("Indiquer pourquoi vous pointez à la place de la personne.");

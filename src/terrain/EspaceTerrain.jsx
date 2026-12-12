@@ -46,6 +46,8 @@ export default function EspaceTerrain({ session, onMenu, onToast }) {
   const [jours, setJours] = useState([]);
   useEffect(() => suivreMesJours(session.uid, (l) => setJours(l || [])), [session.uid]);
   const dernier = jours[0] || null;
+  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const finAPointer = dernier?.date === aujourdhui && dernier?.situation === "en_fonction_camion" && dernier?.soir?.etat !== "declaree";
   const site = dernier?.site || "";
   const vehicule = dernier?.details?.vehicule || "";
   const [panne, setPanne] = useState(false);
@@ -59,6 +61,12 @@ export default function EspaceTerrain({ session, onMenu, onToast }) {
         {vue === "accueil" && (
           <>
             <EnTetePage titre={`Bonjour ${String(session.nom || "").split(/\s+/).slice(1).join(" ") || session.nom}`} sousTitre="Vos services : touchez ce dont vous avez besoin." decor={<IllustrationOperations />} />
+            {finAPointer && (
+              <button onClick={() => setVue("pointage")} className="w-full rounded-2xl border-2 border-ls-orange-300 bg-ls-orange-50 p-3 text-left flex items-center gap-3">
+                <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-ls-orange-500 to-ls-orange-600 text-white flex items-center justify-center shrink-0"><CalendarCheck className="w-5 h-5" /></span>
+                <span className="flex-1 text-sm text-ls-orange-900"><b>Ce soir, pointez votre fin de journée</b> avec le kilométrage du camion ou de l’engin. Sans elle, pas de ration.</span>
+              </button>
+            )}
             <div className="grid grid-cols-2 auto-rows-fr gap-3">
               {SERVICES.map(({ k, titre, sous, Icone, teinte }) => (
                 <button key={k} onClick={() => ouvrir(k)}
@@ -216,6 +224,7 @@ function FormAvance({ session, site, onToast, onFini }) {
       <ChampMontant value={montant} onChange={setMontant} />
       <ChampWave value={wave} onChange={setWave} />
       <p className="text-xs text-slate-500">La demande est étudiée par la RAF puis par la Direction. Vous recevez la réponse dans « Mes jours et rations ».</p>
+      <p className="text-xs font-bold text-purple-800">Une seule demande d’avance ou de prêt tous les 2 mois.</p>
       <BoutonEnvoi enCours={enCours}
         onClick={async () => {
           const r = await envoyer("demanderAvanceTerrain", { sorte, motif, montant, wave, site }, "✅ Demande envoyée");
