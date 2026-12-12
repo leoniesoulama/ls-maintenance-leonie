@@ -96,4 +96,15 @@ describe("Alignement initial des entrées", () => {
     expect(r.changer).toBe(2);
     expect(r.parSite.find((x) => x.site === "Nassian").n).toBe(2);
   });
+  it("journées pointées récentes (même à confirmer) et affectation mise à jour aujourd'hui", () => {
+    const pl = entreesInitiales({
+      fiches: [{ id: "CAMARA MAMADOU", nom: "CAMARA MAMADOU", site: "Tongon" }],
+      cases: new Map([["CAMARA MAMADOU", [{ date: "2026-12-07", s: "Siège LS", src: "pointage" }]]]),
+      affectations: [{ nom: "CAMARA MAMADOU", contexte: "Nassian", statut: "actif", depuis: Date.parse("2026-12-01T08:00:00Z"), majLe: Date.parse("2026-12-12T20:00:00Z") }],
+      pointages: [{ nom: "KOUASSI JEAN", date: "2026-12-12", site: "Tongon", etat: "declaree" }, { nom: "KOUASSI JEAN", date: "2026-12-11", site: "Nassian", etat: "validee" }],
+      personnel, sites, aujourdhui: "2026-12-12",
+    });
+    expect(pl.entrees.find((e) => e.nom === "CAMARA MAMADOU")).toMatchObject({ site: "Nassian", source: "Opérations" });
+    expect(pl.entrees.find((e) => e.nom === "KOUASSI JEAN")).toMatchObject({ site: "Tongon", source: "Pointage (à confirmer)" });
+  });
 });

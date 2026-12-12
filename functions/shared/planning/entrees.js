@@ -56,12 +56,19 @@ const jourValide = (j) => /^\d{4}-\d{2}-\d{2}$/.test(String(j || ""));
  * inconnus ne comptent pas. Une fiche retirée par la RH n'est jamais réinscrite.
  * @returns { entrees: [{ cle, nom, site, source, date, action: inscrire | changer | confirmer, avant, poste }], sansSite: [nom], retires: [nom] }
  */
-export function entreesInitiales({ fiches = [], cases = new Map(), personnel = [], affectations = [], sites = [], aujourdhui = "" } = {}) {
+export function entreesInitiales({ fiches = [], cases = new Map(), personnel = [], affectations = [], pointages = [], sites = [], aujourdhui = "" } = {}) {
   const connus = new Map(sites.filter((s) => !memeSite(s, HORS_SITE)).map((s) => [cleSite(nomSite(s)), nomSite(s)]));
   const valide = (s) => connus.get(cleSite(nomSite(s))) || "";
   const affParMots = new Map();
   for (const a of affectations) {
     if (a?.statut === "actif" && !a.transit && a.nom && valide(a.contexte)) affParMots.set(cleSansOrdre(a.nom), a);
+  }
+  // Journées pointées (déclarées ou confirmées, même pas encore reprises dans le planning) : dernière par personne
+  const pointeParMots = new Map();
+  for (const j of pointages) {
+    if (!j?.nom || !["declaree", "validee"].includes(j.etat) || !jourValide(j.date) || (aujourdhui && j.date > aujourdhui) || !valide(j.site)) continue;
+    const k = cleSansOrdre(j.nom); const d = pointeParMots.get(k);
+    if (!d || j.date > d.date || (j.date === d.date && j.etat === "validee")) pointeParMots.set(k, j);
   }
   const persoParMots = new Map(personnel.filter((p) => p?.nom).map((p) => [cleSansOrdre(p.nom), p]));
   const retires = new Set(); const vus = new Set(); const personnes = [];
@@ -87,8 +94,14 @@ export function entreesInitiales({ fiches = [], cases = new Map(), personnel = [
       if (!cas || x.date >= cas.date) cas = { site: valide(x.s), date: x.date, source: x.src === "drive" ? "Planning du Drive" : x.src === "pointage" ? "Pointage" : "Planning RH" };
     }
     const a = affParMots.get(k);
-    const ops = a ? { site: valide(a.contexte), date: jourDe(a.depuis), source: "Opérations" } : null;
-    const datees = [cas, ops].filter(Boolean).sort((x, y) => (y.date || "").localeCompare(x.date || ""));
+    // Une affectation active vaut à la date de sa dernière mise à jour (elle décrit la situation actuelle)
+    const ops = a ? { site: valide(a.contexte), date: jourDe(a.majLe || a.depuis), source: "Opérations" } : null;
+    const p = pointeParMots.get(k);
+    const pointe = p ? { site: valide(p.site), date: p.date, source: p.etat === "validee" ? "Pointage" : "Pointage (à confirmer)" } : null;
+    // À date égale : le pointage, puis le planning, puis les Opérations
+    const rang = { pointe: 0, cas: 1, ops: 2 };
+    const datees = [pointe && { ...pointe, r: rang.pointe }, cas && { ...cas, r: rang.cas }, ops && { ...ops, r: rang.ops }].filter(Boolean)
+      .sort((x, y) => (y.date || "").localeCompare(x.date || "") || x.r - y.r);
     const choix = datees[0]
       || (valide(fiche?.site) ? { site: valide(fiche.site), date: "", source: "Fiche du planning" } : null)
       || (valide(perso?.site) ? { site: valide(perso.site), date: "", source: "Liste du personnel" } : null);

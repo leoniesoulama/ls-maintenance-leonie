@@ -251,14 +251,16 @@ async function initialiserEntreesRH(request) {
   const jour = aujourdhui();
   const [a, m] = jour.slice(0, 7).split("-").map(Number);
   const precedent = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, "0")}`;
-  const [fiches, lignes, perso, affectations, ajouts] = await Promise.all([
+  const depuis = new Date(Date.parse(`${jour}T12:00:00Z`) - 14 * 86400000).toISOString().slice(0, 10);
+  const [fiches, lignes, perso, affectations, ajouts, pointages] = await Promise.all([
     lireFiches(), db().collection("planning_lignes").where("mois", "in", [precedent, jour.slice(0, 7)]).get().then((q) => q.docs.map((d) => d.data())),
     db().doc("caisse_config/personnel").get(), db().collection("ops_affectations").where("type", "==", "personne").get().then((q) => q.docs.map((d) => d.data())),
     lireSitesConfig(),
+    db().collection("pointage_jours").where("date", ">=", depuis).get().then((q) => q.docs.map((d) => d.data())),
   ]);
   const personnel = perso.data()?.personnel || [];
   if (!personnel.length) refus("La liste du personnel n'est pas encore chargée.");
-  const plan = entreesInitiales({ fiches, cases: casesParCle(lignes), personnel, affectations, sites: tousLesSites(ajouts), aujourdhui: jour });
+  const plan = entreesInitiales({ fiches, cases: casesParCle(lignes), personnel, affectations, pointages, sites: tousLesSites(ajouts), aujourdhui: jour });
   const resume = resumeEntrees(plan);
   if (mode === "apercu") return { ok: true, mode, plan, resume };
 
