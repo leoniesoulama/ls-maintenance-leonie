@@ -199,3 +199,5 @@ export const onPanneWhatsApp = onDocumentCreated(
 export { purgeEntrainement } from "./entrainement.js";
 // Liste du personnel complétée automatiquement par les comptes de l'application (v378)
 export { onCompteVersPersonnel, comptesPersonnelHoraire } from "./personnel-comptes.js";
+// Arrivée d'une nouvelle personne : rappels ÉPI au HSE, ordinateur / téléphone aux RH (12/12/2026)
+export { onArriveePersonnel } from "./arrivees.js";
