@@ -66,6 +66,7 @@ const OperationsApp = lazy(() => import("./operations/OperationsApp"));
 // Module Flotte (12/12/2026) : dossier complet de chaque engin
 const FlotteApp = lazy(() => import("./flotte/FlotteApp"));
 import { accesFlotte } from "../functions/shared/flotte/dossier.js";
+import { peutAjouterDocument } from "../functions/shared/flotte/documents.js";
 import { accesOps } from "../functions/shared/operations/index.js";
 import { suivreConfigOps } from "./operations/operations-service";
 import { suivreConfigRH } from "./rh/rh-service";
@@ -1267,7 +1268,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 396 — 12/12/2026`;
+  const VERSION = `VERSION 397 — 12/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1350,8 +1351,7 @@ export default function App() {
                   habillage={habillageSaisie({ e, typeObj: EVENT_TYPES.find((t) => t.id === e.type), statut: STATUSES.find((x) => x.id === e.statut), etat: etatTicket(e) })}
                   fiche={ficheEntree(e, { types: EVENT_TYPES, statuts: STATUSES, checklists: { maintenance_journaliere: DAILY_CHECKLIST, vidange: VIDANGE_CHECKLIST } })} />
               )}
-              onDocument={modules.includes("maintenance") && (session.support || ["responsable", "saisie"].includes(session.roleMaintenance))
-                ? (camion) => { setNewPreset({ type: "document_admin", camion, doc_type: "carte_grise" }); setView("new"); choisirModule("maintenance"); } : null} />
+              peutAjouter={peutAjouterDocument(session, configOps)} />
           : <PointageApp session={{ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }} onMenu={() => setMenuOuvert(true)} onToast={showToast} />}
         </Suspense>
         {menuOuvert && (

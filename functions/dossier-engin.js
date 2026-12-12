@@ -7,12 +7,13 @@
 // Les saisies de la Maintenance, le stock et les pneus sont déjà chargés par l'application et lus sur le téléphone.
 // Logique : shared/flotte/dossier.js.
 // =============================================================
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { fusionnerConfigOps, cleVehiculeOps } from "./shared/operations/index.js";
 import { cleMateriel } from "./shared/maintenance/etats.js";
 import { plateKey } from "./shared/maintenance/parc-base.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { accesFlotte, ecrituresEngin, clesEngin, conduiteEngin, sitesEngin, depensesEngin } from "./shared/flotte/dossier.js";
+import { nettoyerDocument, controlerDocument, peutAjouterDocument, peutRetirerDocument, dossierDocument, DOSSIERS_SAISIE } from "./shared/flotte/documents.js";
 
 const db = () => getFirestore();
 class ErreurFlotte extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -35,25 +36,35 @@ async function requetesIn(collection, champ, valeurs, op = "in", taille = 30) {
   return [...res.values()];
 }
 
-async function dossierEngin(request) {
+/** Compte, accès au module Flotte et configuration des Opérations */
+async function contexte(request) {
   if (!request.auth) refus("Connexion requise.", "unauthenticated");
   const t = request.auth.token || {};
   if (t.actif !== true) refus("Compte inactif.", "permission-denied");
-  const u = { uid: request.auth.uid, roleCaisse: t.c || null, roleMaintenance: t.m || null, support: t.t === true };
+  const u = { uid: request.auth.uid, nom: request.auth.nom || t.name || "", roleCaisse: t.c || null, roleMaintenance: t.m || null, support: t.t === true };
   const cfgOps = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
   if (!accesFlotte(u, cfgOps)) refus("Module Flotte réservé à la Direction, aux finances, à la Maintenance et aux Opérations.", "permission-denied");
+  return { u, cfgOps };
+}
 
-  const demande = plateKey(request.data?.immat);
+/** Engin du registre (avec ses anciennes écritures) à partir d'une immatriculation */
+async function enginDuRegistre(immat) {
+  const demande = plateKey(immat);
   if (!demande) refus("Engin non précisé.");
   const registre = fusionnerRegistre((await db().doc("mnt_config/parc").get()).data()?.fiches || {});
-  const engin = registre.find((e) => [e.id, ...(e.alias || [])].some((x) => plateKey(x) === demande)) || { id: String(request.data.immat).toUpperCase(), alias: [] };
+  return registre.find((e) => [e.id, ...(e.alias || [])].some((x) => plateKey(x) === demande)) || { id: String(immat).toUpperCase(), alias: [] };
+}
+
+async function dossierEngin(request) {
+  await contexte(request);
+  const engin = await enginDuRegistre(request.data?.immat);
   const ecritures = ecrituresEngin(engin);
   const cles = clesEngin(engin);
   const variantes = [...new Set([...ecritures, ...[...cles]])].slice(0, 30);
   const manques = [];
   const depuis = Date.now() - JOURS_CONDUITE * 86400000;
 
-  const [convois, joursMatin, joursChangement, mouvements, affectations, etat, historique, episodes, demandesCaisse, demandesCamion, achats, achatsMulti] = await Promise.all([
+  const [convois, joursMatin, joursChangement, mouvements, affectations, etat, historique, episodes, demandesCaisse, demandesCamion, achats, achatsMulti, documents] = await Promise.all([
     lire("convois", async () => docs(await db().collection("ops_convois").where("departAt", ">=", depuis).get()), manques),
     lire("pointage", () => requetesIn("pointage_jours", "details.vehicule", variantes), manques),
     lire("pointage (changement de camion)", () => requetesIn("pointage_jours", "soir.changement.vehicule", variantes), manques),
@@ -67,6 +78,7 @@ async function dossierEngin(request) {
     lire("demandes de la Caisse (anciennes)", () => requetesIn("demandes", "camion", variantes), manques),
     lire("demandes d'achat", () => requetesIn("mnt_demandes", "immat", variantes), manques),
     lire("demandes d'achat (plusieurs matériels)", () => requetesIn("mnt_demandes", "immats", ecritures.slice(0, 10), "array-contains-any", 10), manques),
+    lire("documents", () => requetesIn("flotte_documents", "cle", [...cles]), manques),
   ]);
 
   const jours = [...new Map([...joursMatin, ...joursChangement].map((j) => [j.id, j])).values()];
@@ -87,9 +99,56 @@ async function dossierEngin(request) {
     immobilisations: episodes.map((x) => ({ debut: x.debut || null, fin: x.fin || null, motifs: (x.motifs || []).map((m) => m.motif).filter(Boolean), site: x.site || "" }))
       .sort((a, b) => (b.debut || 0) - (a.debut || 0)).slice(0, 100),
     depenses: { ...depenses, lignes: depenses.lignes.slice(0, 300) },
+    documents: documents.filter((d) => !d.retire).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300),
     manques,
     depuis,
   };
 }
 
-export const COMMANDES_FLOTTE = { dossierEngin };
+/**
+ * Ajout d'un document dans un dossier de l'engin (onglet Documents). Le fichier est déjà déposé par le téléphone dans
+ * Storage flotte/documents/{clé de l'engin}/… Carte grise, visite technique, assurance, carte de transport : aussi
+ * recopiés en saisie « document » de la Maintenance, pour que les échéances et alertes restent au même endroit.
+ */
+async function ajouterDocumentFlotte(request) {
+  const { u, cfgOps } = await contexte(request);
+  if (!peutAjouterDocument(u, cfgOps)) refus("Ajout de documents réservé à la Direction, aux finances, à la Maintenance et aux responsables des sites.", "permission-denied");
+  const engin = await enginDuRegistre(request.data?.immat);
+  const cle = plateKey(engin.id);
+  const d = nettoyerDocument(request.data || {});
+  const ko = controlerDocument(d, cle);
+  if (ko.length) refus(ko.join(" "));
+  const now = Date.now();
+  const ref = db().collection("flotte_documents").doc();
+  const fiche = { ...d, engin: engin.id, cle, par: { uid: u.uid, nom: u.nom }, at: now, retire: null };
+  const batch = db().batch();
+  if (DOSSIERS_SAISIE.includes(d.dossier)) {
+    const parc = await db().doc(`mnt_parc/${cleMateriel(engin.id)}`).get();
+    const saisie = db().collection("entries").doc();
+    batch.set(saisie, { ts: Timestamp.fromMillis(now), type: "document_admin", doc_type: d.dossier, camion: engin.id, site: parc.data()?.site || "",
+      maintenancier: u.nom, statut: "termine", photoURL: d.url, description: d.note || (d.titre !== dossierDocument(d.dossier)?.label ? d.titre : ""),
+      ...(d.echeance ? { date_expiration: d.echeance } : {}), ...(d.dateDocument ? { date_effet: d.dateDocument } : {}), origine: "flotte", flotte_doc: ref.id });
+    fiche.saisie = saisie.id;
+  }
+  batch.set(ref, fiche);
+  await batch.commit();
+  return { id: ref.id };
+}
+
+/** Retrait d'un document (motif obligatoire) : la fiche reste, marquée retirée ; la saisie recopiée n'est pas touchée */
+async function retirerDocumentFlotte(request) {
+  const { u } = await contexte(request);
+  const id = String(request.data?.id || "");
+  const motif = String(request.data?.motif || "").trim().slice(0, 300);
+  if (!id) refus("Document non précisé.");
+  if (motif.length < 3) refus("Indiquez le motif du retrait.");
+  const ref = db().doc(`flotte_documents/${id}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Document introuvable.", "not-found");
+  if (!peutRetirerDocument(u, s.data())) refus("Seuls la personne qui l'a déposé, la Direction, la RAF et le support retirent un document.", "permission-denied");
+  if (s.data().retire) return { ok: true };
+  await ref.update({ retire: { at: Date.now(), par: { uid: u.uid, nom: u.nom }, motif } });
+  return { ok: true };
+}
+
+export const COMMANDES_FLOTTE = { dossierEngin, ajouterDocumentFlotte, retirerDocumentFlotte };

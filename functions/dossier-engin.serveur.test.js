@@ -10,11 +10,16 @@ const requete = (col, conds = []) => ({
   get: async () => ({ docs: Object.entries(donnees[col] || {}).filter(([, d]) => conds.every(([c, op, v]) => filtre(op, v, champ(d, c))))
     .map(([id, d]) => ({ id, data: () => d })) }),
 });
+let n = 0;
+const refDoc = (c, id) => ({ id, _c: c,
+  get: async () => ({ exists: !!donnees[c]?.[id], id, data: () => donnees[c]?.[id] }),
+  update: async (v) => { donnees[c][id] = { ...donnees[c][id], ...v }; } });
 const base = {
-  collection: (c) => requete(c),
-  doc: (chemin) => { const [c, id] = chemin.split("/"); return { get: async () => ({ exists: !!donnees[c]?.[id], id, data: () => donnees[c]?.[id] }) }; },
+  collection: (c) => ({ ...requete(c), doc: (id) => refDoc(c, id || `auto${++n}`) }),
+  doc: (chemin) => { const [c, id] = chemin.split("/"); return refDoc(c, id); },
+  batch: () => { const ops = []; return { set: (r, v) => ops.push([r, v]), commit: async () => ops.forEach(([r, v]) => { donnees[r._c] = { ...(donnees[r._c] || {}), [r.id]: v }; }) }; },
 };
-vi.mock("firebase-admin/firestore", () => ({ getFirestore: () => base, FieldValue: {} }));
+vi.mock("firebase-admin/firestore", () => ({ getFirestore: () => base, FieldValue: {}, Timestamp: { fromMillis: (ms) => ({ ms }) } }));
 const { COMMANDES_FLOTTE } = await import("./dossier-engin.js");
 
 Object.assign(donnees, {
@@ -46,5 +51,36 @@ describe("dossierEngin", () => {
     expect(r.depenses.paye).toBe(5000);
     expect(r.depenses.lignes).toHaveLength(1);
     expect(r.manques).toEqual([]);
+  });
+});
+
+describe("documents de l'engin", () => {
+  const ajout = (auth, data) => COMMANDES_FLOTTE.ajouterDocumentFlotte({ auth, data });
+  const fichier = { path: "flotte/documents/AA721FZ01/1.pdf", url: "https://x/1.pdf", pdf: true };
+  it("refuse sans fichier, ou un fichier déposé ailleurs", async () => {
+    await expect(ajout({ uid: "coord", token: { actif: true } }, { immat: "AA-721-FZ01", dossier: "facture_achat" })).rejects.toThrow(/Joignez/);
+    await expect(ajout({ uid: "coord", token: { actif: true } }, { immat: "AA-721-FZ01", dossier: "facture_achat", ...fichier, path: "flotte/documents/ZZ/1.pdf" })).rejects.toThrow(/mauvais endroit/);
+  });
+  it("range une facture d'achat dans son dossier, sans saisie de la Maintenance", async () => {
+    const { id } = await ajout({ uid: "coord", nom: "TRAORE", token: { actif: true } }, { immat: "AA721FZ01", dossier: "facture_achat", montant: "45 000 000", ...fichier });
+    expect(donnees.flotte_documents[id]).toMatchObject({ dossier: "facture_achat", cle: "AA721FZ01", montant: 45000000, par: { uid: "coord", nom: "TRAORE" } });
+    expect(donnees.flotte_documents[id].saisie).toBeUndefined();
+    const r = await appel({ uid: "coord", token: { actif: true } }, { immat: "AA-721-FZ01" });
+    expect(r.documents.map((d) => d.id)).toContain(id);
+  });
+  it("une visite technique est aussi recopiée en saisie « document » avec son échéance", async () => {
+    const { id } = await ajout({ uid: "coord", nom: "TRAORE", token: { actif: true } }, { immat: "AA-721-FZ01", dossier: "vt", echeance: "2027-06-30", ...fichier });
+    const saisie = donnees.entries[donnees.flotte_documents[id].saisie];
+    expect(saisie).toMatchObject({ type: "document_admin", doc_type: "vt", camion: "AA-721-FZ01", date_expiration: "2027-06-30", site: "Tongon", flotte_doc: id });
+  });
+  it("seul l'auteur, la Direction, la RAF ou le support retire un document, avec un motif", async () => {
+    const { id } = await ajout({ uid: "coord", nom: "TRAORE", token: { actif: true } }, { immat: "AA-721-FZ01", dossier: "autre", titre: "Contrat", ...fichier });
+    const retrait = (auth, data) => COMMANDES_FLOTTE.retirerDocumentFlotte({ auth, data });
+    await expect(retrait({ uid: "autre", token: { actif: true, m: "saisie" } }, { id, motif: "doublon" })).rejects.toThrow(/Seuls/);
+    await expect(retrait({ uid: "coord", token: { actif: true } }, { id, motif: "" })).rejects.toThrow(/motif/);
+    await retrait({ uid: "x", token: { actif: true, c: "RAF" } }, { id, motif: "doublon" });
+    expect(donnees.flotte_documents[id].retire.motif).toBe("doublon");
+    const r = await appel({ uid: "coord", token: { actif: true } }, { immat: "AA-721-FZ01" });
+    expect(r.documents.map((d) => d.id)).not.toContain(id);
   });
 });

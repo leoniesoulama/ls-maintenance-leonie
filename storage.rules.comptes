@@ -45,6 +45,15 @@ service firebase.storage {
                     && (request.resource.contentType.matches('image/(jpeg|png)') || request.resource.contentType == 'application/pdf');
     }
 
+    // Module Flotte : documents de chaque engin (carte grise, facture d'achat, visite technique, assurance…).
+    // Lecture et dépôt par les comptes actifs ; images ou PDF, 10 Mo au plus ; un fichier déposé ne se remplace pas.
+    match /flotte/documents/{engin}/{fichier} {
+      allow read: if request.auth != null && request.auth.token.get('actif', false) == true;
+      allow create: if request.auth != null && request.auth.token.get('actif', false) == true
+                    && request.resource.size < 10 * 1024 * 1024
+                    && (request.resource.contentType.matches('image/(jpeg|png)') || request.resource.contentType == 'application/pdf');
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

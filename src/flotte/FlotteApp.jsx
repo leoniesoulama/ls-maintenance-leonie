@@ -1,6 +1,6 @@
 // =============================================================
 // Module Flotte (Mme SOULAMA, 12/12/2026) : le dossier complet de chaque camion et engin, au même endroit.
-//   Papiers (carte grise, visite technique, assurance, carte de transport, documents du Drive), conducteurs (convois,
+//   Documents (dossiers carte grise, facture d'achat, VT, assurance, carte de transport, autres : DocumentsEngin.jsx), conducteurs (convois,
 //   journées de production, pointages), sites (affectations, états, immobilisations), pannes, réparations, entretien
 //   (vidanges, journalières, lavages, relevés), pneus, pièces posées, dépenses.
 // Rien n'est ressaisi ici : les saisies restent faites dans la Maintenance, les Opérations, le Pointage et la Caisse.
@@ -10,7 +10,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Truck, FileText, Users, MapPin, AlertTriangle, Wrench, Droplets, CircleDot, Package, Wallet, Gauge, CalendarDays,
-  ExternalLink, Plus, RefreshCw, Inbox, History, Clock, ChevronRight,
+  RefreshCw, Inbox, History, Clock, ChevronRight,
 } from "lucide-react";
 import { EnTeteModule, EnTetePage, BoutonRetour, ChargementZone } from "../habillage";
 import { IllustrationOperations } from "../IllustrationsModules";
@@ -18,6 +18,7 @@ import Select from "../Select";
 import Tableau, { Pastille } from "../Tableau";
 import { Carte, classeChamp } from "../caisse/ui";
 import { GrilleOnglets, Tuile, Recherche, initiales } from "../hse/habillageHse";
+import DocumentsEngin from "./DocumentsEngin";
 import { useVuePersistante } from "../vuePersistante";
 import { appeler, messageErreur } from "../session";
 import { REGISTRE, FAMILLES, surChangementParc } from "../data/parc";
@@ -43,14 +44,8 @@ const TYPES = {
   vidange: "Vidange", maintenance_journaliere: "Maintenance journalière", lavage: "Lavage", piece_changee: "Pièce posée", rebut: "Mise au rebut",
   releve_compteur: "Relevé de compteur", document_admin: "Document",
 };
-const DOCUMENTS = [
-  { id: "carte_grise", label: "Carte grise", champ: null },
-  { id: "vt", label: "Visite technique", champ: "vt_expiration" },
-  { id: "assurance", label: "Assurance", champ: "assurance_echeance" },
-  { id: "carte_transport", label: "Carte de transport", champ: "carte_transport_echeance" },
-];
 const SECTIONS = [
-  { id: "papiers", libelle: "Identité et papiers", Icone: FileText, teinte: "indigo" },
+  { id: "documents", libelle: "Documents", Icone: FileText, teinte: "indigo" },
   { id: "conducteurs", libelle: "Qui l'a conduit", Icone: Users, teinte: "orange" },
   { id: "sites", libelle: "Sites et états", Icone: MapPin, teinte: "vert" },
   { id: "pannes", libelle: "Pannes", Icone: AlertTriangle, teinte: "rose" },
@@ -69,13 +64,6 @@ function EtatPastille({ etat }) {
   if (!e) return null;
   return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold text-white whitespace-nowrap" style={{ background: e.couleur }}>{e.nom}</span>;
 }
-const statutEcheance = (date) => {
-  if (!date) return { classe: "bg-slate-100 text-slate-600", texte: "Non renseignée" };
-  const j = Math.round((Date.parse(date) - Date.now()) / 86400000);
-  if (j < 0) return { classe: "bg-red-100 text-red-700", texte: `Expirée depuis ${-j} j` };
-  if (j <= 30) return { classe: "bg-amber-100 text-amber-800", texte: `Expire dans ${j} j` };
-  return { classe: "bg-emerald-100 text-emerald-800", texte: "À jour" };
-};
 
 /** Liste de saisies de la Maintenance : une carte par saisie, qui ouvre sa fiche complète */
 function ListeSaisies({ lignes, vide, onOuvrir }) {
@@ -106,8 +94,9 @@ function ListeSaisies({ lignes, vide, onOuvrir }) {
   );
 }
 
-export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreFiche, onDocument, onRetour, demo = null }) {
-  const [section, setSection] = useVuePersistante("flotte-section", demo?.section || "papiers");
+export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreFiche, session, peutAjouter, onToast, onRetour, demo = null }) {
+  const [sectionGardee, setSection] = useVuePersistante("flotte-section", demo?.section || "documents");
+  const section = sectionGardee === "papiers" ? "documents" : sectionGardee;
   const [distant, setDistant] = useState(demo?.distant || null);
   const [erreur, setErreur] = useState("");
   const [charge, setCharge] = useState(0);
@@ -136,11 +125,7 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
   const unite = engin.compteur === "h" ? "h" : "km";
   const enAttente = !distant && !erreur;
 
-  const docs = DOCUMENTS.map((d) => {
-    const saisie = saisies.documents.find((e) => e.doc_type === d.id);
-    const date = d.champ ? (saisie?.date_expiration || fiche[d.champ] || null) : null;
-    return { ...d, saisie, date, source: saisie ? `Saisie du ${jj(saisie.ts)}` : date ? "Fiche parc du 05/10/2026" : null };
-  });
+
 
   const blocDistant = (contenu) => (enAttente ? <ChargementZone texte="Chargement du dossier…" />
     : erreur ? <div className="rounded-2xl border-2 border-red-200 bg-red-50 p-3 text-sm text-red-800 flex items-start gap-2"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /><span className="flex-1">{erreur}</span>
@@ -178,55 +163,20 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
       <GrilleOnglets colonnes={3} actif={section} onChange={setSection} onglets={SECTIONS.map((s) => ({ ...s,
         badge: s.id === "pannes" ? resume.ouvertes : 0 }))} />
 
-      {section === "papiers" && (
-        <>
-          <Carte titre="Identité de l'engin" Icone={Truck}>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-              {[["Immatriculation", engin.id], ["Anciennes écritures", (engin.alias || []).join(", ") || "—"], ["Famille", familleDe(engin.famille)], ["Marque et modèle", engin.marque || "—"],
-                ["Compteur", engin.compteur ? COMPTEURS[engin.compteur] : "Sans compteur"], ["Attelage", engin.attelage || "—"], ["N° de châssis (VIN)", fiche.vin || "—"],
-                ["Mise en circulation", iso(fiche.mise_circulation)], ["Caméra embarquée", fiche.dashcam || "—"], ["Criticité", fiche.criticite || "—"]].map(([l, v]) => (
-                <div key={l} className="flex justify-between gap-3 border-b border-slate-100 py-1"><dt className="text-slate-500">{l}</dt><dd className="font-bold text-slate-900 text-right mot-entier">{v}</dd></div>
-              ))}
-            </dl>
-          </Carte>
-          <Carte titre="Papiers du véhicule" Icone={FileText}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {docs.map((d) => {
-                const st = d.champ ? statutEcheance(d.date) : d.saisie ? { classe: "bg-emerald-100 text-emerald-800", texte: "Enregistrée" } : { classe: "bg-slate-100 text-slate-600", texte: "Non enregistrée" };
-                return (
-                  <div key={d.id} className="rounded-2xl border border-slate-200 bg-white p-3 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2"><b className="text-sm text-[#0B1E45]">{d.label}</b><span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${st.classe}`}>{st.texte}</span></div>
-                    {d.champ && <p className="text-xs text-slate-600">Échéance : <b className="font-chiffres">{iso(d.date)}</b></p>}
-                    {d.saisie?.date_effet && <p className="text-xs text-slate-600">Date d'effet : <b>{iso(d.saisie.date_effet)}</b></p>}
-                    {d.saisie?.description && <p className="text-xs text-slate-600 mot-entier">{d.saisie.description}</p>}
-                    {d.source && <p className="text-[11px] text-slate-400">{d.source}</p>}
-                    {d.saisie?.photoURL && <a href={d.saisie.photoURL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-ls-blue-700"><ExternalLink className="w-3.5 h-3.5" />Voir le document</a>}
-                  </div>
-                );
-              })}
-            </div>
-            {onDocument && (
-              <button onClick={() => onDocument(engin.id)} className="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black text-sm shadow-md inline-flex items-center justify-center gap-2">
-                <Plus className="w-4 h-4" />Enregistrer un papier (photo de la carte grise, VT, assurance…)
-              </button>
-            )}
-          </Carte>
-          {(fiche.docs || []).length > 0 && (
-            <Carte titre="Documents du Drive" Icone={ExternalLink}>
-              <ul className="space-y-1.5">
-                {fiche.docs.map((d, i) => (
-                  <li key={i}><a href={d.lien} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm hover:border-ls-blue-200">
-                    <FileText className="w-4 h-4 text-ls-blue-600 shrink-0" /><span className="flex-1 mot-entier">{d.type}</span><ExternalLink className="w-3.5 h-3.5 text-slate-400" /></a></li>
+      {section === "documents" && (
+        <DocumentsEngin engin={engin} session={session} peutAjouter={peutAjouter} deposes={distant?.documents || []} chargement={enAttente}
+          saisies={saisies.documents} fiche={fiche} cles={cles} onRecharger={() => setCharge((n) => n + 1)} onToast={onToast}
+          identite={(
+            <Carte titre="Identité de l'engin" Icone={Truck}>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+                {[["Immatriculation", engin.id], ["Anciennes écritures", (engin.alias || []).join(", ") || "—"], ["Famille", familleDe(engin.famille)], ["Marque et modèle", engin.marque || "—"],
+                  ["Compteur", engin.compteur ? COMPTEURS[engin.compteur] : "Sans compteur"], ["Attelage", engin.attelage || "—"], ["N° de châssis (VIN)", fiche.vin || "—"],
+                  ["Mise en circulation", iso(fiche.mise_circulation)], ["Caméra embarquée", fiche.dashcam || "—"], ["Criticité", fiche.criticite || "—"]].map(([l, v]) => (
+                  <div key={l} className="flex justify-between gap-3 border-b border-slate-100 py-1"><dt className="text-slate-500">{l}</dt><dd className="font-bold text-slate-900 text-right mot-entier">{v}</dd></div>
                 ))}
-              </ul>
+              </dl>
             </Carte>
-          )}
-          {saisies.documents.length > 1 && (
-            <Carte titre="Historique des papiers" Icone={History}>
-              <ListeSaisies lignes={saisies.documents} onOuvrir={setFicheOuverte} vide="" />
-            </Carte>
-          )}
-        </>
+          )} />
       )}
 
       {section === "conducteurs" && blocDistant(() => (
@@ -362,7 +312,7 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
   );
 }
 
-export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, journalPneus = [], rendreFiche, onDocument }) {
+export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, journalPneus = [], rendreFiche, peutAjouter = false, onToast }) {
   const [, setVersion] = useState(0);
   useEffect(() => surChangementParc(() => setVersion((v) => v + 1)), []);
   const [etats, setEtats] = useState([]);
@@ -387,7 +337,7 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
       <main className="max-w-5xl mx-auto px-4 py-4 space-y-3">
         {engin ? (
           <Dossier key={engin.id} engin={engin} etatParc={etatDe.get(cleMateriel(engin.id))} entries={entries} pneus={pneus} journalPneus={journalPneus}
-            rendreFiche={rendreFiche} onDocument={onDocument} onRetour={() => setEnginId(null)} />
+            rendreFiche={rendreFiche} session={session} peutAjouter={peutAjouter} onToast={onToast} onRetour={() => setEnginId(null)} />
         ) : (
           <>
             <EnTetePage Icone={Truck} decor={<IllustrationOperations />} titre="Flotte : le dossier de chaque engin" sousTitre="Papiers, conducteurs, sites, pannes, entretien, pneus et dépenses" />
