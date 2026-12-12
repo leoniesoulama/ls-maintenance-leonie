@@ -9,7 +9,7 @@ import Tableau from "../Tableau";
 import { Champ, Fenetre, classeChamp } from "../caisse/ui";
 import { CODES_GRILLE, MAX_JOURS_AFFILEE, csvPresence, estTravail, syntheseMois, joursDuMois } from "../../functions/shared/planning/grille.js";
 import { abregeSite, bilanPersonne, dateCourte, dateLongue, effectifsParSite, jourSemaine, lienWhatsApp, periodes, plusLongueSerie, siteDeCase } from "../../functions/shared/planning/tableau.js";
-import { BadgeCode, styleCase, estEcart } from "./GrilleMois";
+import { BadgeCode, styleCase, signeCase } from "./GrilleMois";
 import { Tuile, FenetreListeTuile } from "./TableauBordPlanning";
 import { commandePlanning, suivreSynthesePaie } from "./planning-service";
 import { messageErreur } from "../session";
@@ -54,7 +54,7 @@ export function FichePersonne({ e, plan, mois, gere, onRetour, onPasMoi, onCase,
             <button key={j} onClick={() => onCase(e, j)} style={{ ...(x ? styleCase(x) : { background: "#fff", color: "#15213A" }), ...(j === aujourdhui ? { boxShadow: [`0 0 0 2px ${OR}`, x && styleCase(x).boxShadow].filter(Boolean).join(", ") } : {}) }}
               className="flex min-h-[56px] flex-col items-center justify-center gap-px rounded-xl border border-slate-200 p-0.5 text-[11px] shadow-sm">
               <span className="font-bold opacity-80">{Number(j.slice(8))}</span>
-              <span className="text-[15px] font-black">{x?.c || ""}{x?.src === "pointage" && <sup className="ml-px text-[9px]">{estEcart(x) ? "≠" : "✓"}</sup>}</span>
+              <span className="text-[15px] font-black">{x?.c || ""}{signeCase(x) && <sup className="ml-px text-[9px]">{signeCase(x)}</sup>}</span>
               {x && s && estTravail(x.c) && <span className="max-w-full truncate text-[9px] font-bold">{abregeSite(s)}</span>}
             </button>
           );

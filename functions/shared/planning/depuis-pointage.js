@@ -34,6 +34,8 @@ export function caseDepuisPointage(j) {
 }
 /** Une case venue du pointage (la RH ne l'a pas saisie) */
 export const caseDuPointage = (x) => x?.src === "pointage";
+/** Une case relevée dans le planning superviseur du Drive (faits réels sur site, 12/12/2026) : le pointage ne la remplace pas */
+export const caseDuDrive = (x) => x?.src === "drive";
 
 /** Fiche du planning de la personne : même nom, sinon mêmes mots dans un autre ordre (une seule fiche) */
 export function ficheDe(fiches, nom) {
@@ -66,9 +68,9 @@ export function inscriptionDepuisPointage(journees) {
 
 const sansTrace = (x) => JSON.stringify({ ...x, par: undefined, at: undefined });
 /** Ce que la RH avait prévu ce jour-là (sans trace d'auteur) */
-const prevuDe = (avant) => {
+export const prevuDe = (avant) => {
   if (!avant) return null;
-  if (caseDuPointage(avant)) return avant.prevu?.c ? avant.prevu : null;
+  if (caseDuPointage(avant) || caseDuDrive(avant)) return avant.prevu?.c ? avant.prevu : null;
   if (!avant.c) return null; // reste vide (trace seule) : rien de prévu
   const { c, s = "", n = "", e } = avant;
   return { c, s, n, ...(e ? { e } : {}), ...(avant.par ? { par: avant.par } : {}) };
@@ -88,6 +90,8 @@ export function appliquerPointage(jours, journees) {
   }
   for (const j of parDate.values()) {
     const avant = r[j.date];
+    // Décision de Mme SOULAMA du 12/12/2026 : le planning du Drive (faits réels sur site) l'emporte sur le pointage
+    if (caseDuDrive(avant)) continue;
     if (journeeReprise(j)) {
       const prevu = prevuDe(avant);
       const x = { ...caseDepuisPointage(j), ...(prevu ? { prevu } : {}) };

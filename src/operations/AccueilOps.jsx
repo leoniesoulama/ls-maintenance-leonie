@@ -43,7 +43,7 @@ const msDe = (t) => (typeof t === "number" ? t : typeof t === "string" ? Date.pa
 export const ouvrirModule = (module, vue) => window.location.assign(`/?module=${module}${vue ? `&vue=${vue}` : ""}`);
 
 // ---------------------------------------------------------------- Accueil
-export function AccueilOps({ ctx, filtre, donnees, onVue, onPanne }) {
+export function AccueilOps({ ctx, filtre, donnees, onVue, onPanne, sansTuiles = false }) {
   const { actives, convois, personnes, alertes, journal, cfg } = ctx;
   const { du, au } = bornesAccueil(filtre.periode, Date.now(), filtre.date);
   const s = useMemo(() => syntheseAccueil({ contexte: filtre.site, du, au, actives, parc: donnees.parc || [], convois, personnes,
@@ -93,7 +93,7 @@ export function AccueilOps({ ctx, filtre, donnees, onVue, onPanne }) {
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+      {!sansTuiles && <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
         {tuiles.map(([n, t, sous, I, fond, clic]) => (
           <button key={n} onClick={clic} className={`relative rounded-2xl bg-gradient-to-br ${fond} text-white p-3 pt-3.5 text-left min-h-[112px] shadow-sm hover:shadow-lg active:scale-[0.98] transition`}>
             <span className="absolute top-2.5 right-3 text-[12px] font-bold opacity-80">{n}</span>
@@ -103,7 +103,7 @@ export function AccueilOps({ ctx, filtre, donnees, onVue, onPanne }) {
             <ChevronRight className="absolute right-2 bottom-3 w-4 h-4 opacity-90" />
           </button>
         ))}
-      </div>
+      </div>}
       <div className="grid md:grid-cols-[1.1fr_1fr] gap-3">
         <ActiviteSites s={s} libPeriode={libPeriode} onVoir={() => onVue("tableau")} />
         <Transactions ctx={ctx} donnees={donnees} site={filtre.site} />

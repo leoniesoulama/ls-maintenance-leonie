@@ -9,7 +9,7 @@
 import { useVuePersistante } from "../vuePersistante";
 import React, { useEffect, useMemo, useState } from "react";
 import { IllustrationPlanning } from "../IllustrationsModules";
-import { User, Plus, Settings, Lock, ChevronLeft, ChevronRight, LayoutDashboard, CalendarRange, MapPin, CalendarCheck, UserCircle, Users, HardHat, Briefcase, Check, Coffee, CalendarDays, Trash2 } from "lucide-react";
+import { User, Plus, Settings, Lock, ChevronLeft, ChevronRight, LayoutDashboard, CalendarRange, MapPin, CalendarCheck, UserCircle, Users, HardHat, Briefcase, Check, Coffee, CalendarDays, Trash2, FileUp } from "lucide-react";
 import { EnTetePage, EnTeteModule, BarreBas, BoutonRetour } from "../habillage";
 import Select from "../Select";
 import ListeCoches from "../ListeCoches";
@@ -31,6 +31,7 @@ import { sanctionLe } from "../../functions/shared/rh/sanctions.js";
 import GrilleMois, { ChoixPersonne, FenetreCase, FenetreReprise, FenetreSaisie, Filtres } from "./GrilleMois";
 import TableauBordPlanning, { FicheCamion, FicheChauffeur, Tuile, FenetreListeTuile } from "./TableauBordPlanning";
 import { ChoixMonNom, EffectifSites, FenetrePartage, FichePersonne, PresenceRepos } from "./FichePersonne";
+import FenetreRepriseDrive from "./RepriseDrive";
 
 const initiales = (nom) => String(nom || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join("").toUpperCase();
 const jour = (j) => (j ? j.split("-").reverse().join("/") : "—");
@@ -217,6 +218,7 @@ function OngletPersonnel({ docs, cfg, personnes, listePersonnel, comptes, sites,
   const [fiche, setFiche] = useState(null);
   const [inscrire, setInscrire] = useState(false);
   const [reglages, setReglages] = useState(false);
+  const [repriseDrive, setRepriseDrive] = useState(false);
   const actifs = docs.filter((d) => !d.retire);
   const lignes = actifs
     .filter((d) => (d.rubrique || (d.poste === "administratif" ? "administratif" : "terrain")) === rubrique)
@@ -246,7 +248,12 @@ function OngletPersonnel({ docs, cfg, personnes, listePersonnel, comptes, sites,
           son superviseur peut recevoir une ration ou un plat. Un jour de repos, de congé ou d'absence au calendrier, elle n'est pas pointée au travail.
           <div className="text-xs mt-1">Planning tenu par <b>{gestionnaire}</b>{gere ? "" : " ; consultation seulement"}.</div>
         </div>
-        {regle && <button onClick={() => setReglages(true)} className="px-2.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold flex items-center gap-1 shrink-0"><Settings className="w-3.5 h-3.5" /> Réglages</button>}
+        {regle && (
+          <div className="flex flex-col gap-1.5 shrink-0">
+            <button onClick={() => setReglages(true)} className="px-2.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold flex items-center gap-1"><Settings className="w-3.5 h-3.5" /> Réglages</button>
+            <button onClick={() => setRepriseDrive(true)} className="px-2.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-sm text-xs font-bold flex items-center gap-1"><FileUp className="w-3.5 h-3.5" /> Reprise du Drive</button>
+          </div>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-2">
         {Object.entries(RUBRIQUES_PLANNING).map(([k, r]) => (
@@ -283,6 +290,7 @@ function OngletPersonnel({ docs, cfg, personnes, listePersonnel, comptes, sites,
       {inscrire && <FenetreInscription personnes={listePersonnel} docs={docs} sites={sites} onToast={onToast} onClose={() => setInscrire(false)} />}
       {ouverte && <FichePlanning d={ouverte} gere={gere} sites={sites} onToast={onToast} onClose={() => setFiche(null)} />}
       {reglages && <FenetreReglages cfg={cfg} comptes={comptes} onToast={onToast} onClose={() => setReglages(false)} />}
+      {repriseDrive && <FenetreRepriseDrive onToast={onToast} onClose={() => setRepriseDrive(false)} />}
     </div>
   );
 }

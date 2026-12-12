@@ -21,17 +21,21 @@ export const couleurCode = (c) => ({ background: CODES_GRILLE[c]?.fond, color: C
  *  Pointée et confirmée = couleur pleine ; écart avec le prévu de la RH = contour rouge ;
  *  planifiée par la RH (pas encore pointée) = couleur atténuée, bordure en pointillés. */
 export const ROUGE_ECART = "#C8322B";
-export const estEcart = (x) => x?.src === "pointage" && !!x.prevu && x.prevu.c !== x.c;
+/** Case d'un fait constaté : pointage confirmé, ou planning superviseur du Drive (12/12/2026) */
+export const estConstate = (x) => x?.src === "pointage" || x?.src === "drive";
+export const estEcart = (x) => estConstate(x) && !!x.prevu && x.prevu.c !== x.c;
+/** Petit signe dans la case : ✓ pointé, D relevé dans le Drive, ≠ écart avec le prévu de la RH */
+export const signeCase = (x) => (estEcart(x) ? "≠" : x?.src === "drive" ? "D" : x?.src === "pointage" ? "✓" : "");
 export function styleCase(x) {
   const c = CODES_GRILLE[x?.c];
   if (!c) return {};
-  if (x.src === "pointage") return { ...couleurCode(x.c), ...(estEcart(x) ? { outline: `2.5px solid ${ROUGE_ECART}`, outlineOffset: "-2.5px", boxShadow: "inset 0 0 0 4px #fff" } : {}) };
+  if (estConstate(x)) return { ...couleurCode(x.c), ...(estEcart(x) ? { outline: `2.5px solid ${ROUGE_ECART}`, outlineOffset: "-2.5px", boxShadow: "inset 0 0 0 4px #fff" } : {}) };
   const fort = c.encre.toLowerCase() === "#fff" ? c.fond : c.encre;
   return { background: `${c.fond}38`, color: fort, outline: `1.5px dashed ${fort}`, outlineOffset: "-3px" };
 }
 const Exemple = ({ x, children }) => (
   <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pl-0.5 pr-2.5 text-xs font-bold">
-    <i className="inline-grid h-6 min-w-[26px] place-items-center rounded-md text-[11px] font-black not-italic" style={styleCase(x)}>{x.c}{x.src === "pointage" ? <sup className="ml-px text-[8px]">{estEcart(x) ? "≠" : "✓"}</sup> : null}</i>{children}
+    <i className="inline-grid h-6 min-w-[26px] place-items-center rounded-md text-[11px] font-black not-italic" style={styleCase(x)}>{x.c}{signeCase(x) ? <sup className="ml-px text-[8px]">{signeCase(x)}</sup> : null}</i>{children}
   </span>
 );
 export const BadgeCode = ({ c, petit }) => <i className={`inline-grid place-items-center rounded-md font-black not-italic ${petit ? "h-5 min-w-[22px] text-[10px]" : "h-6 min-w-[26px] text-[11px]"}`} style={couleurCode(c)}>{c}</i>;
@@ -69,8 +73,9 @@ function Legende() {
         <Exemple x={{ c: "J" }}>Planifié par la RH (pas encore pointé)</Exemple>
         <Exemple x={{ c: "J", src: "pointage", prevu: { c: "J" } }}>Pointé et confirmé</Exemple>
         <Exemple x={{ c: "MA", src: "pointage", prevu: { c: "J" } }}>Pointé, différent du prévu</Exemple>
+        <Exemple x={{ c: "J", src: "drive" }}>Relevé dans le planning superviseur (Drive)</Exemple>
       </div>
-      <p className="mt-2 text-xs text-slate-600"><b>Couleur atténuée et pointillés</b> : ce que la RH a planifié. <b>Couleur pleine</b> : ce que le superviseur a pointé et confirmé (✓). <b>Contour rouge</b> et ≠ : le pointage diffère de ce que la RH avait prévu.</p>
+      <p className="mt-2 text-xs text-slate-600"><b>Couleur atténuée et pointillés</b> : ce que la RH a planifié. <b>Couleur pleine</b> : ce que le superviseur a pointé et confirmé (✓). <b>D</b> : relevé dans le planning superviseur du Drive (ce qui s'est passé sur site). <b>Contour rouge</b> et ≠ : le pointage ou le Drive diffère de ce que la RH avait prévu.</p>
       <p className="mt-2 text-xs text-slate-500">Sous le code : le site quand la personne n'est pas sur son site d'affectation. Case cerclée de rouge sans ≠ : même engin attribué deux fois le même jour. ⛔ : plus de {MAX_JOURS_AFFILEE} jours de travail d'affilée.</p>
     </details>
   );
@@ -113,12 +118,12 @@ export default function GrilleMois({ affichees, plan, jours, semaineAffichee, si
           else if (!ailleurs) { if (estTravail(x.c)) pied.travail[i]++; else if (x.c === "AB") pied.absents[i]++; else pied.conges[i]++; }
           const contour = doubles.has(`${e.cle}|${j}`) ? "inset 0 0 0 3px #C8322B" : j === aujourdhui ? `inset 0 0 0 2px ${OR}` : undefined;
           const sanction = sanctionsJour[i];
-          const titre = (sanction ? `⛔ ${sanction.libelle} (validée par la Direction) — ` : "") + (code ? `${dateLongue(j)} — ${code.libelle}${s ? ` · ${s}` : ""}${x.e ? ` · ${x.e}` : ""}${x.n ? ` · ${x.n}` : ""}${x.src === "pointage" ? ` · prévu par la RH : ${x.prevu ? CODES_GRILLE[x.prevu.c]?.libelle || x.prevu.c : "rien"}` : ""}` : `${dateLongue(j)} — non planifié`);
+          const titre = (sanction ? `⛔ ${sanction.libelle} (validée par la Direction) — ` : "") + (code ? `${dateLongue(j)} — ${code.libelle}${s ? ` · ${s}` : ""}${x.e ? ` · ${x.e}` : ""}${x.n ? ` · ${x.n}` : ""}${estConstate(x) ? ` · ${x.src === "drive" ? "planning du Drive" : "pointé"} · prévu par la RH : ${x.prevu ? CODES_GRILLE[x.prevu.c]?.libelle || x.prevu.c : "rien"}` : ""}` : `${dateLongue(j)} — non planifié`);
           return (
             <td key={j} className="border-b border-slate-200 p-0">
               <button title={titre} onClick={() => onCase(e, j)} style={{ ...(code ? styleCase(x) : {}), ...(sanction ? { background: "#C00000", color: "#FFFFFF" } : {}), opacity: ailleurs ? 0.38 : 1, boxShadow: contour || (code ? styleCase(x).boxShadow : undefined) }}
                 className={`flex h-[34px] w-full flex-col items-center justify-center border-l border-slate-200 text-xs font-black leading-none ${jours.length > 7 ? "min-w-[30px]" : "min-w-[36px]"} ${code || sanction ? "" : "text-slate-300"}`}>
-                <span>{x?.c || (sanction ? (sanction.type === "mise_a_pied" ? "MP" : "LIC") : "·")}{x?.src === "pointage" && <sup className="ml-px text-[8px]">{x.prevu && x.prevu.c !== x.c ? "≠" : "✓"}</sup>}</span>{code && s && (s !== e.site || ailleurs) && <small className="text-[8.5px] font-bold">{abregeSite(s)}</small>}
+                <span>{x?.c || (sanction ? (sanction.type === "mise_a_pied" ? "MP" : "LIC") : "·")}{signeCase(x) && <sup className="ml-px text-[8px]">{signeCase(x)}</sup>}</span>{code && s && (s !== e.site || ailleurs) && <small className="text-[8.5px] font-bold">{abregeSite(s)}</small>}
               </button>
             </td>
           );
@@ -310,7 +315,8 @@ export function FenetreCase({ e, jour, x, onClose, sanction }) {
           <div>Camion / engin : <b>{x.e || "—"}</b></div>
           <div>Note : {x.n || "—"}</div>
           {x.src === "pointage" && <div className="text-xs font-bold text-ls-blue-700">Pointage confirmé par le superviseur.</div>}
-          {x.src === "pointage" && <div className="text-xs text-slate-600">Prévu par la RH : {x.prevu ? `${CODES_GRILLE[x.prevu.c]?.libelle || x.prevu.c}${x.prevu.s ? ` · ${x.prevu.s}` : ""}` : "rien"}</div>}
+          {x.src === "drive" && <div className="text-xs font-bold text-ls-blue-700">Relevé dans le planning superviseur du Drive.</div>}
+          {estConstate(x) && <div className="text-xs text-slate-600">Prévu par la RH : {x.prevu ? `${CODES_GRILLE[x.prevu.c]?.libelle || x.prevu.c}${x.prevu.s ? ` · ${x.prevu.s}` : ""}` : "rien"}</div>}
         </div>
       ) : <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox aria-hidden className="w-4 h-4 text-slate-400 shrink-0" />Rien de planifié ce jour.</p>}
     </Fenetre>

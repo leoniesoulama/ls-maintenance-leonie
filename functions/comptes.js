@@ -59,6 +59,7 @@ import { COMMANDES_SUPPRESSION } from "./suppressions.js";
 import { COMMANDES_PARC } from "./parc-registre.js";
 import { COMMANDES_FLOTTE } from "./dossier-engin.js";
 import { COMMANDES_PLANNING } from "./planning.js";
+import { COMMANDES_PLANNING_DRIVE } from "./planning-drive.js";
 import { COMMANDES_RELANCES } from "./maintenance-relances.js";
 import { COMMANDES_CODE } from "./code-personnel.js";
 import { COMMANDES_RH_SIGNALEMENTS } from "./rh-signalements.js";
@@ -461,6 +462,7 @@ const COMMANDES = {
   ...COMMANDES_PARC,
   ...COMMANDES_FLOTTE,
   ...COMMANDES_PLANNING,
+  ...COMMANDES_PLANNING_DRIVE,
   ...COMMANDES_RELANCES,
   ...COMMANDES_CODE,
   ...COMMANDES_RH_SIGNALEMENTS,

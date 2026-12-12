@@ -34,6 +34,7 @@ import { Rapports, Alertes, nonLues } from "./ControleOps";
 import { maintenantLocal, versIso, fmt, lancer, Bouton, FenetreMotif, ChoixContexte, CarteOps as Carte } from "./ui-ops";
 import { Convois, Camions, Equipes, FenetreAnomalie } from "./ExploitationOps";
 import { TableauBord } from "./TableauBordOps";
+import { AccueilPortesOps, PagePorteOps, PORTES_OPS } from "./PortesOps";
 import { AccueilOps, SuiviCamions, BLDocuments, MaintenanceOps, HseOps, StockOps, DepensesCaisse, ProductionOps } from "./AccueilOps";
 import { TableauDispo } from "../maintenance/ParcMaintenance";
 import { FenetrePanne } from "../maintenance/DeclarerPanne";
@@ -43,6 +44,7 @@ export { accesOps };
 
 // En-tête des vues ouvertes depuis la barre du bas (l'accueil garde son habillage ; les autres vues ont le leur)
 const ENTETES_OPS = {
+  synthese: [LayoutDashboard, "Synthèse de la période", "Les chiffres de la période, l'activité de chaque site et les dernières opérations"],
   plus: [Ellipsis, "Plus", "Toutes les autres vues du module"],
   personnel: [Users, "Affectation", "Départs, arrivées et affectations du personnel et des camions"],
   exploitation: [Route, "Exploitation", "Convois, camion journalier, états des camions et équipes"],
@@ -109,6 +111,8 @@ export default function OperationsApp({ session, onMenu, onToast }) {
   const [vue, setVue] = useVuePersistante("ops", "accueil");
   const [sousVue, setSousVue] = useVuePersistante("ops-personnel", "departs");
   const [sousExpl, setSousExpl] = useVuePersistante("ops-exploitation", "convois");
+  // Porte ouverte sur l'accueil (12/12/2026) : le retour d'un écran ramène à la porte ; « Accueil » de la barre du bas aux 4 portes
+  const [porte, setPorte] = useVuePersistante("ops-porte", "");
   if (!cfg) return <Chargement />;
   const ecriture = contextesEcriture(u, cfg, contextes);
   // Navigation (maquette du 17/10/2026) : Accueil, Sites, Convois, Chauffeurs, Maintenance, Stock, Dépenses, Rapports, Plus ;
@@ -122,12 +126,12 @@ export default function OperationsApp({ session, onMenu, onToast }) {
     else if (v === "camions" || v === "equipes") { setVue("exploitation"); setSousExpl(v); }
     else if (v === "chauffeurs") { setVue("personnel"); setSousVue("departs"); }
     else if (v === "sites") { setVue("personnel"); setSousVue("affectations"); }
+    else if (v === "arrivees") { setVue("personnel"); setSousVue("arrivees"); }
     else setVue(v);
     window.scrollTo(0, 0);
   };
-  const navActive = { exploitation: ["convois", "journalier"].includes(sousExpl) ? "convois" : "plus", personnel: sousVue === "affectations" ? "sites" : "chauffeurs" }[vue] || vue;
-  const NAV = [["accueil", Home, "Accueil"], ["sites", MapPin, "Sites"], ["convois", Route, "Convois"], ["chauffeurs", Users, "Affectation"], ["maintenance", Wrench, "Maintenance"],
-    ["stock", Boxes, "Stock"], ["depenses", Wallet, "Dépenses"], ["rapports", BarChart3, "Rapports"], ["plus", Ellipsis, "Plus"]];
+  const navActive = vue === "accueil" ? "accueil" : ({ exploitation: ["convois", "journalier"].includes(sousExpl) ? "convois" : sousExpl === "camions" ? "suivi" : "", personnel: "sites" }[vue] ?? vue);
+  const NAV = [["accueil", Home, "Accueil"], ["convois", Route, "Convois"], ["sites", Users, "Affectation"], ["suivi", Truck, "Camions"], ["alertes", Bell, "Alertes"]];
   const retour = () => aller("accueil");
   return (
     <div className="min-h-screen bg-slate-50 pb-24">
@@ -138,7 +142,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
         </button>
       </EnTeteModule>
       <main className={`${vue === "accueil" || vue === "tableau" ? "max-w-6xl" : "max-w-3xl"} mx-auto px-4 py-4 space-y-4`}>
-        {vue === "accueil" && <EnTetePage Icone={Route} decor={<IllustrationOperations />} titre="Exploitation du jour" sousTitre="Camions, convois, chauffeurs et production sur les sites" />}
+        {vue === "accueil" && !porte && <EnTetePage Icone={Route} decor={<IllustrationOperations />} titre="Exploitation du jour" sousTitre="Camions, convois, chauffeurs et production sur les sites" />}
         {/* Filtres hors de l'en-tête, comme le Pointage (demande de David du 13/11/2026) : carte bleue de la période, carte blanche du site */}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="relative z-20 rounded-3xl bg-gradient-to-br from-ls-blue-900 via-ls-blue-800 to-ls-blue-600 text-white px-4 py-3 shadow-lg flex flex-wrap items-center gap-3">
@@ -171,8 +175,11 @@ export default function OperationsApp({ session, onMenu, onToast }) {
             <EnTetePage Icone={ENTETES_OPS[vue][0]} titre={ENTETES_OPS[vue][1]} sousTitre={ENTETES_OPS[vue][2]} />
           </div>
         )}
-        {vue === "accueil" && <AccueilOps ctx={ctx} filtre={filtre} donnees={donnees} onVue={aller} onPanne={() => setPanne(true)} />}
-        {vue === "accueil" && <Accueil {...ctx} />}
+        {vue === "accueil" && !PORTES_OPS[porte] && <AccueilPortesOps ctx={ctx} filtre={filtre} donnees={donnees} onVue={aller} onPorte={(k) => { setPorte(k); window.scrollTo(0, 0); }} />}
+        {vue === "accueil" && PORTES_OPS[porte] && <PagePorteOps porte={porte} onRetour={() => setPorte("")} onVue={aller} onPanne={() => setPanne(true)}
+          peutRH={peutSignalerRH(u, cfg)} peutRegler={peutParametrerOps(u)} ctx={ctx} filtre={filtre} donnees={donnees} />}
+        {vue === "synthese" && <AccueilOps ctx={ctx} filtre={filtre} donnees={donnees} onVue={aller} onPanne={() => setPanne(true)} sansTuiles />}
+        {vue === "synthese" && <Accueil {...ctx} />}
         {vue === "tableau" && (<>
           {/* 01 — même tableau de bord que la Maintenance : disponibilité du parc par site (état technique unique) */}
           <div className="-mx-4"><TableauDispo session={u} cfgOps={cfg} sites={contextes.filter((c) => c !== HORS_SITE)} entries={pannes} onBack={retour} onToast={onToast} /></div>
@@ -238,7 +245,8 @@ export default function OperationsApp({ session, onMenu, onToast }) {
         {vue === "alertes" && <Alertes {...ctx} />}
         {vue === "reglages" && (peutParametrerOps(u) ? <Reglages {...ctx} /> : <Carte titre="Paramètres"><p className="text-sm text-slate-600">Les paramètres (rôles, superviseurs, tarifs) sont réglés par la Direction.</p></Carte>)}
       </main>
-      <BarreBas large items={NAV.map(([v, I, l]) => ({ id: v, Icone: I, libelle: l, actif: navActive === v, onClick: () => aller(v) }))} />
+      <BarreBas items={NAV.map(([v, I, l]) => ({ id: v, Icone: I, libelle: l, actif: navActive === v, badge: v === "alertes" ? aLire : 0,
+        onClick: () => { if (v === "accueil") setPorte(""); aller(v); } }))} />
     </div>
   );
 }
