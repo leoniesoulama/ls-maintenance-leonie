@@ -16,13 +16,16 @@ const CHOIX = [
   { k: "agent", Icone: BriefcaseBusiness, teinte: "from-emerald-600 to-emerald-500" },
 ];
 
-/** Fond commun : la photo en plein écran, assombrie vers le bas pour que le texte reste lisible */
+/** Fond commun : la photo en haut de l'écran, entière, pour que le dos des t-shirts se voie bien ;
+ *  le contenu se place dessous, sur le bleu de LS (v402). */
 export function FondPhoto({ children }) {
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#0B1E45]">
-      <img src={PHOTO_ACCUEIL} alt="" aria-hidden className="absolute inset-0 w-full h-full object-cover object-top" />
-      <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-[#0B1E45]/30 via-[#0B1E45]/45 to-[#0B1E45]/95" />
-      <div className="relative min-h-screen flex flex-col items-center justify-end sm:justify-center p-4 pb-8">{children}</div>
+    <div className="min-h-screen bg-[#0B1E45] flex flex-col">
+      <div className="relative w-full max-w-3xl mx-auto shrink-0">
+        <img src={PHOTO_ACCUEIL} alt="Les Lions de LS" className="block w-full h-auto max-h-[62vh] sm:max-h-[50vh] object-cover object-[50%_80%] sm:rounded-b-3xl" />
+        <div aria-hidden className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-b from-transparent to-[#0B1E45] sm:rounded-b-3xl" />
+      </div>
+      <div className="flex-1 flex flex-col items-center p-4 pb-8 -mt-2">{children}</div>
     </div>
   );
 }
