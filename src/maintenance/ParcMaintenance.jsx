@@ -11,7 +11,7 @@ import {
   LayoutDashboard, ClipboardCheck, AlertTriangle, ShieldAlert, CircleDot, Droplets, ShoppingCart, ClipboardList, PackageCheck, Bell, History,
   ChevronLeft, Loader2, Check, X, Plus, Camera, Gauge, FileText, UserX, Truck,
   Clock, MessageSquare, Stethoscope, RefreshCw, BadgeCheck, LogOut, Hourglass, UserCheck, Wrench,
-  Filter, Layers, Building2, Activity, BarChart3 as BarChart3Icone, Users, ListChecks, PenLine, History as Releve, CalendarDays, MapPin, Siren, Inbox } from "lucide-react";
+  Filter, Layers, Building2, Activity, BarChart3 as BarChart3Icone, Users, ListChecks, PenLine, History as Releve, CalendarDays, MapPin, Siren, Inbox, CalendarCheck } from "lucide-react";
 import { EnTetePage, Bandeau, ChiffreBandeau, BoutonRetour, ChargementZone } from "../habillage";
 import { Champ as ChampI, Banniere, Bloc, ChoixBoutons, CaseConfirmation, initiales } from "../hse/habillageHse";
 import { messageErreur } from "../session";
@@ -129,6 +129,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   const aller = (v) => () => onVue(v);
 
   if (porte === "declarer" && !lectureSeule) return <PagePorte porte="declarer" onRetour={() => setPorte(null)} haut={journee} entrees={[
+    ["mon_pointage", "Mon pointage", CalendarCheck, aller("mon_pointage"), "Pointer le matin et la fin de journée (plus besoin d'aller dans le module Pointage)"],
     ["panne", "Une panne", AlertTriangle, () => onNouveau("panne"), "Le camion ou l'engin ne roule plus ou fonctionne mal"],
     ["accident", "Un accident ou un incident", ShieldAlert, () => onNouveau("accident"), "Choc, sortie de route, blessé, dégât matériel"],
     ["entretien", "Un entretien ou un lavage", Droplets, () => onNouveau("maintenance_journaliere"), "Maintenance du jour, niveaux, graissage, lavage"],
@@ -190,6 +191,14 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
         {chiffre(pannes, "Pannes ouvertes", pannes ? "text-red-700" : "text-slate-500", aller("tickets"))}
         {chiffre(aApprouver + achats, "Achats à viser", aApprouver + achats ? "text-ls-orange-700" : "text-slate-500", aller(aApprouver ? "pieces" : "control"))}
       </div>
+      {/* v400 : le pointage se greffe dans la Maintenance (Mme SOULAMA, 12/12/2026) */}
+      {session && !session.support && session.roleCaisse !== "DG" && (
+        <button onClick={aller("mon_pointage")} className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm px-3 py-2.5 flex items-center gap-2.5 text-left text-sm font-bold text-[#0B1E45]">
+          <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-ls-blue-700 to-ls-blue-500 text-white flex items-center justify-center shrink-0"><CalendarCheck className="w-4 h-4" /></span>
+          <span className="flex-1">Mon pointage du jour</span>
+          <span className="text-lg font-black text-slate-300">›</span>
+        </button>
+      )}
       {aFaire.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
       ) : (

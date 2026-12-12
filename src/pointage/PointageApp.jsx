@@ -221,7 +221,7 @@ function AssisteHorsLigne({ session, participants, sites, onToast }) {
 }
 
 // ---------------------------------------------------------------- Ma journée
-function MaJournee({ session, config, sites, administratif = false, onToast }) {
+export function MaJournee({ session, config, sites, administratif = false, onToast }) {
   const { date } = horloge();
   const cle = clePersonne({ uid: session.uid });
   const [jours, setJours] = useState(null);

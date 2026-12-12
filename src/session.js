@@ -8,6 +8,7 @@
 //   c = rôle Caisse (DG | RAF | TECH | OPS | CAISSE | SUP)
 //   t = support technique (accès complet, absent des listes du personnel)
 // =============================================================
+import { oublierVisite } from "./profilAccueil";
 import { definirConfigSites } from "../functions/shared/sites.js";
 import { fusionnerConfigParametres } from "../functions/shared/parametres.js";
 import { oublierVues } from "./vuePersistante";
@@ -88,6 +89,8 @@ async function profil(user, rafraichir = navigator.onLine) {
     roleMaintenance: t.m || null,
     roleCaisse: t.c || null,
     support: t.t === true,
+    // Compte terrain (chauffeur, opérateur, débâcheur : v400) : espace chauffeur, sans rôle Maintenance ni Caisse
+    terrain: t.tr === true,
     actif: t.actif !== false,
   };
 }
@@ -175,6 +178,7 @@ export async function connexionSupport(identifiant, motDePasse, onEtape = () => 
 }
 export const seDeconnecter = () => {
   oublierVues();
+  oublierVisite();
   try { localStorage.removeItem(CLE_PROFIL); } catch {}
   return signOut(auth);
 };

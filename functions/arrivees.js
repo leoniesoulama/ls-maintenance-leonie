@@ -10,7 +10,7 @@ import { RESPONSABLES_POINTAGE } from "./shared/pointage/index.js";
 const db = () => getFirestore();
 const JETON_INVALIDE = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token", "messaging/invalid-argument"]);
 
-async function prevenir(uids, message, module) {
+export async function prevenir(uids, message, module) {
   const liste = [...new Set(uids.filter(Boolean))];
   if (!liste.length) return 0;
   const url = `/?module=${module}`;
@@ -27,7 +27,7 @@ async function prevenir(uids, message, module) {
 }
 
 /** HSE : comptes de rôle HSE et responsables HSE des Opérations ; RH : habilités RH et responsable RH nommée */
-async function destinataires() {
+export async function destinataires() {
   const actifs = (q) => q.docs.filter((d) => d.data().actif !== false);
   const hseComptes = actifs(await db().collection("utilisateurs").where("roleCaisse", "==", "HSE").get()).map((d) => d.id);
   const cfgOps = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());

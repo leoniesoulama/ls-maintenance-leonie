@@ -97,11 +97,18 @@ async function demandesRecentes(date) {
 
 /** Nouvelle demande : numéro LS-AAMM-NNN attribué dans la même transaction que l'écriture */
 async function creerDemande(request) {
-  const u = utilisateurCaisse(request);
+  return creerDemandeAvec(utilisateurCaisse(request), request.data);
+}
+
+/**
+ * Création d'une demande pour un utilisateur déjà identifié : la Caisse (rôle lu dans le jeton) ou l'espace chauffeur
+ * (v400 : transport, prêt / avance demandés par le chauffeur lui-même, comme un demandeur SUP).
+ */
+export async function creerDemandeAvec(u, data) {
   const now = Date.now();
-  const v = valeursPropres(request.data?.v, now);
+  const v = valeursPropres(data?.v, now);
   const config = await lireConfig();
-  const photos = photosPropres(request.data?.photos, now);
+  const photos = photosPropres(data?.photos, now);
   if (achatMaintenanceHorsCouloir(v)) throw new ErreurCaisse("failed-precondition", MESSAGE_ACHAT_PAR_LA_MAINTENANCE);
   // Module HSE (SAF, 04/11/2026) : le profil HSE ne crée que des demandes du service HSE
   if (demandeHorsModuleHse(u.roles, v)) throw new ErreurCaisse("failed-precondition", MESSAGE_HSE_PAR_LE_MODULE);

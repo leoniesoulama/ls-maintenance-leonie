@@ -17,6 +17,10 @@ import { tousLesSites } from "../functions/shared/sites.js";
 import Logo from "./Logo";
 import { Bandeau, ChiffreBandeau, BarreBas, EnTetePage, ValeurAjustee, EnTeteModule, PASTILLE_ENTETE, PASTILLE_CLAIRE, Chargement, BoutonRetour, Toast } from "./habillage";
 import Connexion from "./Connexion";
+import AccueilProfils from "./AccueilProfils";
+import { profilDeLaVisite, choisirProfil, dernierProfil, arriveeFaite, marquerArrivee, pointageConfirme } from "./profilAccueil";
+import { doitConfirmerPointage, profilDe } from "../functions/shared/terrain.js";
+import { horloge as horlogePointage } from "../functions/shared/pointage/index.js";
 import Comptes from "./Comptes";
 const CaisseApp = lazy(() => import("./caisse/CaisseApp"));
 const PointageApp = lazy(() => import("./pointage/PointageApp"));
@@ -66,6 +70,10 @@ const OperationsApp = lazy(() => import("./operations/OperationsApp"));
 // Module Flotte (12/12/2026) : dossier complet de chaque engin
 const FlotteApp = lazy(() => import("./flotte/FlotteApp"));
 const ParametresApp = lazy(() => import("./parametres/ParametresApp"));
+// Accueil par profil et espace chauffeur (v400, Mme SOULAMA, 12/12/2026)
+const EspaceTerrain = lazy(() => import("./terrain/EspaceTerrain"));
+const ConfirmationPointage = lazy(() => import("./pointage/ConfirmationPointage"));
+const MonPointage = lazy(() => import("./pointage/MonPointage"));
 import { estGestionnaireParametres } from "../functions/shared/parametres.js";
 import { accesFlotte } from "../functions/shared/flotte/dossier.js";
 import { peutAjouterDocument } from "../functions/shared/flotte/documents.js";
@@ -94,7 +102,7 @@ import {
   CircleDot, ArrowLeftRight, Lightbulb, Sparkles, Flag, UserCheck, Activity,
   Store, Hash, CalendarClock, Banknote, ShieldAlert, Recycle, Repeat, ChevronDown, Stethoscope,
 } from "lucide-react";
-import { Settings as IconeRouage, Coins as IconePieces } from "lucide-react";
+import { Settings as IconeRouage, Coins as IconePieces, CalendarCheck2 } from "lucide-react";
 import { BarreEtapes, PointsEtape, Recapitulatif, TEINTES_ETAPES, DEGRADES_ETAPES } from "./EtapesSaisie";
 import {
   subscribeEntries,
@@ -690,6 +698,10 @@ export default function App() {
   const me = modeComptes ? (session ? nomActuel(session.nom) : null) : meChoisi;
   const isAdmin = modeComptes ? session?.roleMaintenance === "responsable" : adminPin;
   const [siteChoisi, setSiteChoisi] = useState(() => siteDejaChoisi());
+  // Accueil par profil (v400) : photo des Lions de LS et « Je suis… » avant la connexion
+  const [profilVisite, setProfilVisite] = useState(() => profilDeLaVisite());
+  const [, setPointageTic] = useState(0);
+  useEffect(() => { if (session === null) setProfilVisite(profilDeLaVisite()); }, [session]);
   // Formation du 19/10/2026 (point 3) : service financier sans rôle Maintenance (ou rôle « consultation ») = consultation seule
   const lectureSeule = modeComptes && !!session && (!session.roleMaintenance || session.roleMaintenance === "consultation");
   const choisirModule = (m) => {
@@ -1273,16 +1285,22 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 399 — 12/12/2026`;
+  const VERSION = `VERSION 400 — 12/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
   if (activation && !modeComptes) return <Connexion annuaire={[]} version={VERSION} />;
   if (annuaire === undefined || (modeComptes && session === undefined)) return chargement;
-  if (modeComptes && !session) return <Connexion annuaire={annuaire} version={VERSION} />;
+  if (modeComptes && !session && !profilVisite) {
+    return <AccueilProfils version={VERSION} onChoisir={(p) => { choisirProfil(p); setProfilVisite(p); }} />;
+  }
+  if (modeComptes && !session) {
+    return <Connexion annuaire={annuaire} version={VERSION} profil={profilVisite}
+      onChangerProfil={() => { choisirProfil(null); setProfilVisite(null); }} />;
+  }
   // Compte désactivé, ou connecté sans aucun rôle (ex. accès support pas encore activé) :
   // jamais l'ancien écran de choix du nom, toujours une sortie possible
-  const sansRole = modeComptes && session && !session.roleMaintenance && !session.roleCaisse;
+  const sansRole = modeComptes && session && !session.roleMaintenance && !session.roleCaisse && !session.terrain;
   if (modeComptes && session && (!session.actif || sansRole)) {
     return (
       <div className="min-h-screen bg-ls-blue-700 flex items-center justify-center p-4">
@@ -1297,8 +1315,22 @@ export default function App() {
   }
   if (!me) return <Onboarding onSelect={saveMe} onActiverComptes={() => setActivation(true)} />;
 
+  // « Ai-je pointé aujourd'hui ? » (v400) : tout le personnel sauf la Direction, une fois par jour sur ce téléphone
+  if (modeComptes && session && configPointage === null) return chargement;
+  if (modeComptes && session && doitConfirmerPointage(session, configPointage) && !pointageConfirme(session.uid, horlogePointage().date)) {
+    return (
+      <Suspense fallback={<Chargement />}>
+        <ConfirmationPointage session={session} categorie={monCompte?.categorie || ""} onToast={showToast}
+          onFini={() => setPointageTic((n) => n + 1)} onDeconnexion={() => { choisirModule(null); seDeconnecter(); }} />
+        {refus !== null && <AvisRefus message={refus} onClose={() => setRefus(null)} />}
+        <Toast toast={toast} />
+      </Suspense>
+    );
+  }
+  // Compte terrain (chauffeur, opérateur, débâcheur) : son espace seulement, le pointage y est intégré
+  const terrainSeul = modeComptes && !!session?.terrain && !session.roleMaintenance && !session.roleCaisse;
   // Portail : choix du module (Maintenance, Caisse, Pointage) selon les accès de la personne
-  const modules = modeComptes
+  const modules = terrainSeul ? ["terrain"] : modeComptes
     ? [(session.roleMaintenance || ["CAISSE", "RAF"].includes(session.roleCaisse)) && "maintenance", session.roleCaisse && "caisse",
       accesPointage({ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }, configPointage && avecCoordinateurs(configPointage, configOps), equipesPointage,
         { inscrit: !!monPlanning && !monPlanning.retire, habiliteUids: configRH?.habiliteUids || [] }) && "pointage", configRH && accesRH(session, configRH) && "rh", configOps && accesOps(session, configOps) && "operations", accesFinancier(session) && "financier",
@@ -1313,9 +1345,15 @@ export default function App() {
       // Mon dossier RH : le salarié avec un mot de passe personnel (les gestionnaires RH passent par le module RH)
       configRH && !accesRH(session, configRH) && annuaire?.find?.((p) => p.uid === session?.uid)?.motDePasse === "personnel" && "dossier"].filter(Boolean)
     : ["maintenance"];
+  // Écran d'arrivée selon le profil choisi à l'accueil (v400) : maintenancier → Maintenance ; agent → services ; une fois par connexion
+  if (modeComptes && session && !arriveeFaite()) {
+    marquerArrivee();
+    const profil = profilVisite || dernierProfil() || profilDe(monCompte || {});
+    if (!module && profil === "maintenancier" && modules.includes("maintenance")) { choisirModule("maintenance"); return chargement; }
+  }
   const moduleActif = modules.includes(module) ? module : modules.length === 1 ? modules[0] : null;
   // Formation du 19/10/2026 (point 4) : choix du site en premier, à chaque connexion (vue générale possible)
-  if (modeComptes && session && !siteChoisi) {
+  if (modeComptes && session && !siteChoisi && !terrainSeul) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-ls-blue-700 to-[#14294F] flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl w-full max-w-md p-5 space-y-3">
@@ -1339,12 +1377,14 @@ export default function App() {
       {notifsOuvert && <SyntheseNotifications session={session} onToast={showToast} onClose={() => setNotifsOuvert(false)} />}
     </>);
   }
-  if (moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres") {
+  if (moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
         <Suspense fallback={<Chargement />}>
-        {moduleActif === "caisse"
+        {moduleActif === "terrain"
+          ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "caisse"
           ? <CaisseApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "rh" ? <RhApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "financier" ? <FinancierApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
@@ -1531,6 +1571,13 @@ export default function App() {
             onToggleControlled={handleToggleControlled} />
         )}
         {view === "stats" && <Stats entries={entries} />}
+        {view === "mon_pointage" && session && (
+          <div className="p-4 space-y-3 max-w-3xl mx-auto">
+            <BoutonRetour onClick={() => setView("home")}>Accueil</BoutonRetour>
+            <EnTetePage Icone={CalendarCheck2} titre="Mon pointage" sousTitre="Matin et fin de journée : votre journée compte pour le salaire et la ration." />
+            <Suspense fallback={<Chargement />}><MonPointage session={session} categorie={monCompte?.categorie || ""} onToast={showToast} /></Suspense>
+          </div>
+        )}
         {view === "depenses" && <Suspense fallback={<Chargement />}><DepensesMaintenance onBack={() => setView("synthese")} /></Suspense>}
         {view === "dispo" && <TableauDispo session={session} cfgOps={configOps} sites={SITES} entries={entries} onBack={() => setView("home")} onToast={showToast}
           onOuvrirEntree={(e) => setFicheDiagId(e.id)} />}

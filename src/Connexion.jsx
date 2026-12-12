@@ -10,8 +10,9 @@ import { ChevronRight, ArrowLeft, Loader2, Lock, Search, ShieldCheck, Eye, EyeOf
 import Logo from "./Logo";
 import { seConnecter, connexionSansMotDePasse, definirPremierMotDePasse, connexionSupport, appeler, messageErreur, LONGUEUR_MIN_MDP } from "./session";
 import { BoutonRetour, ChargementZone } from "./habillage";
+import { profilDe, PROFILS_ACCUEIL } from "../functions/shared/terrain.js";
 
-const ORDRE_CATEGORIES = ["ADMINISTRATION", "DIRECTION DE SITE", "MAINTENANCE"];
+const ORDRE_CATEGORIES = ["CONDUITE POIDS LOURDS", "CONDUITE D'ENGINS", "MANUTENTION", "ADMINISTRATION", "DIRECTION DE SITE", "MAINTENANCE"];
 
 // Habillage du 09/11/2026 : fond à motifs, carte du logo, initiales (apparence seulement)
 const initiales = (nom) => String(nom || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join("").toUpperCase();
@@ -85,8 +86,10 @@ function NouveauMotDePasse({ onValider, enCours, libelle }) {
   );
 }
 
-export default function Connexion({ annuaire, version }) {
+export default function Connexion({ annuaire, version, profil = "", onChangerProfil = null }) {
   const [choisi, setChoisi] = useState(null);
+  // Accueil par profil (v400) : seuls les noms du profil choisi ; « Je ne trouve pas mon nom » montre tout le monde
+  const [tous, setTous] = useState(false);
   const [mdp, setMdp] = useState("");
   const [erreur, setErreur] = useState("");
   const [enCours, setEnCours] = useState(false);
@@ -104,13 +107,13 @@ export default function Connexion({ annuaire, version }) {
   const groupes = useMemo(() => {
     const q = recherche.trim().toLowerCase();
     const g = {};
-    (annuaire || []).filter((p) => p.actif !== false && (!q || correspondRecherche({ libelle: p.nom }, q)))
+    (annuaire || []).filter((p) => p.actif !== false && (!profil || tous || profilDe(p) === profil) && (!q || correspondRecherche({ libelle: p.nom }, q)))
       .forEach((p) => { (g[p.categorie || "AUTRES"] ||= []).push(p); });
     return Object.entries(g).sort(([a], [b]) => {
       const ia = ORDRE_CATEGORIES.indexOf(a); const ib = ORDRE_CATEGORIES.indexOf(b);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
     });
-  }, [annuaire, recherche]);
+  }, [annuaire, recherche, profil, tous]);
 
   if (support) return <AccesSupport version={version} onRetour={() => setSupport(false)} />;
   if (annuaire === undefined) {
@@ -197,10 +200,11 @@ export default function Connexion({ annuaire, version }) {
 
   return (
     <Cadre version={version} onLogo={appuiLogo}>
+      {onChangerProfil && <BoutonRetour onClick={onChangerProfil} className="mb-4">Changer de profil</BoutonRetour>}
       <div className="flex items-center gap-3 mb-4">
         <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-ls-blue-700 to-ls-blue-500 text-white flex items-center justify-center shadow-md shrink-0"><UserRound className="w-5 h-5" /></span>
         <div>
-          <h2 className="text-slate-900 font-black text-xl leading-tight">Carnet de bord</h2>
+          <h2 className="text-slate-900 font-black text-xl leading-tight">{profil && !tous ? PROFILS_ACCUEIL[profil]?.court || "Carnet de bord" : "Carnet de bord"}</h2>
           <p className="text-slate-500 text-sm">Touchez votre nom pour vous connecter</p>
         </div>
       </div>
@@ -231,6 +235,11 @@ export default function Connexion({ annuaire, version }) {
           </div>
         ))}
         {groupes.length === 0 && <p className="text-sm text-slate-500 rounded-2xl bg-slate-50 px-3 py-4 text-center">Aucun nom ne correspond.</p>}
+        {profil && (
+          <button onClick={() => setTous((t) => !t)} className="w-full py-2.5 rounded-xl border-2 border-dashed border-slate-300 text-sm font-bold text-slate-600 hover:border-ls-orange-400">
+            {tous ? `Revenir aux noms « ${PROFILS_ACCUEIL[profil]?.court} »` : "Je ne trouve pas mon nom : voir tout le personnel"}
+          </button>
+        )}
       </div>
     </Cadre>
   );

@@ -61,6 +61,7 @@ import { COMMANDES_FLOTTE } from "./dossier-engin.js";
 import { COMMANDES_PLANNING } from "./planning.js";
 import { COMMANDES_PLANNING_DRIVE } from "./planning-drive.js";
 import { COMMANDES_PARAMETRES } from "./parametres.js";
+import { COMMANDES_TERRAIN } from "./terrain.js";
 import { COMMANDES_RELANCES } from "./maintenance-relances.js";
 import { COMMANDES_CODE } from "./code-personnel.js";
 import { COMMANDES_RH_SIGNALEMENTS } from "./rh-signalements.js";
@@ -121,15 +122,17 @@ function exigerGestionComptes(request) {
 }
 const MESSAGE_COMPTE_DIRECTION = "Les comptes de la Direction se gèrent par la Direction générale.";
 
-function rolesValides(roleMaintenance, roleCaisse) {
+function rolesValides(roleMaintenance, roleCaisse, terrain = false) {
   if (roleMaintenance && !ROLES_M.includes(roleMaintenance)) throw new HttpsError("invalid-argument", "Rôle Maintenance inconnu.");
   if (roleCaisse && !ROLES_C.includes(roleCaisse)) throw new HttpsError("invalid-argument", "Rôle Caisse inconnu.");
-  if (!roleMaintenance && !roleCaisse) throw new HttpsError("invalid-argument", "Au moins un rôle (Maintenance ou Caisse).");
+  // Compte terrain (chauffeur, opérateur, débâcheur : v400) : peut n'avoir aucun rôle Maintenance ni Caisse
+  if (!roleMaintenance && !roleCaisse && !terrain) throw new HttpsError("invalid-argument", "Au moins un rôle (Maintenance ou Caisse).");
 }
 
 const claims = (p) => ({
   ...(p.roleMaintenance ? { m: p.roleMaintenance } : {}),
   ...(p.roleCaisse ? { c: p.roleCaisse } : {}),
+  ...(p.terrain ? { tr: true } : {}),
   actif: p.actif !== false,
 });
 
@@ -246,10 +249,10 @@ async function modifierCompte(request) {
   if (uid === request.auth.uid && (roleCaisse !== "DG" || actif === false)) {
     throw new HttpsError("failed-precondition", "Vous ne pouvez pas retirer vos propres droits de Direction.");
   }
-  rolesValides(roleMaintenance, roleCaisse);
   const avant = await db().doc(`utilisateurs/${uid}`).get();
   const ancien = avant.exists ? avant.data() : {};
-  const profil = { roleMaintenance, roleCaisse, actif: actif !== false };
+  rolesValides(roleMaintenance, roleCaisse, ancien.terrain === true);
+  const profil = { roleMaintenance, roleCaisse, actif: actif !== false, ...(ancien.terrain === true ? { terrain: true } : {}) };
   const nouveau = { ...ancien, roleCaisse };
   // Changement de sorte de mot de passe (ex. un maintenancier qui rejoint la caisse)
   if (sorteMotDePasse(nouveau) !== sorteMotDePasse(ancien)) await appliquerMotDePasse(uid, nouveau);
@@ -465,6 +468,7 @@ const COMMANDES = {
   ...COMMANDES_PLANNING,
   ...COMMANDES_PLANNING_DRIVE,
   ...COMMANDES_PARAMETRES,
+  ...COMMANDES_TERRAIN,
   ...COMMANDES_RELANCES,
   ...COMMANDES_CODE,
   ...COMMANDES_RH_SIGNALEMENTS,
