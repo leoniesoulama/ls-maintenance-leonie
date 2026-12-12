@@ -144,7 +144,7 @@ function useReferentiel(nom, champ) {
 /** Teinte claire opaque d'une couleur (mélange avec du blanc), pour les dégradés posés sur fond bleu */
 const teinteClaire = (hex, p) => { const n = parseInt(String(hex).slice(1), 16); const m = (v) => Math.round(255 - (255 - v) * p); return `rgb(${m(n >> 16)}, ${m((n >> 8) & 255)}, ${m(n & 255)})`; };
 const ICONES_CATEGORIES = { a_valider: Check, a_corriger: SquarePen, a_payer: CreditCard, en_cours: Clock, terminees: CheckCircle2, refusees: XCircle };
-export function DemandesPieces({ session, cfgOps, sites, entries, stock = [], preset, ouvrir, onBack, onToast }) {
+export function DemandesPieces({ session, cfgOps, sites, entries, stock = [], preset, ouvrir, referentielDirect, onBack, onToast }) {
   const demandes = useDemandesPieces();
   const articles = useArticles();
   const { gabarits } = useGabarits();
@@ -157,7 +157,7 @@ export function DemandesPieces({ session, cfgOps, sites, entries, stock = [], pr
   const [form, setForm] = useState(preset ? { ...preset } : null);
   // Lien direct vers une demande (« /?module=maintenance&vue=pieces&pdr=PDR-… », depuis la fiche Caisse)
   const [ouverte, setOuverte] = useState(() => ouvrir || LIEN_ENTRANT.get("pdr"));
-  const [referentiel, setReferentiel] = useState(false);
+  const [referentiel, setReferentiel] = useState(!!referentielDirect);
   if (demandes === null) return <ChargementZone />;
   const tous = demandes;
   const duType = (t) => tous.filter((d) => (estPrestation(d) ? "prestation" : "pieces") === t);
@@ -173,7 +173,7 @@ export function DemandesPieces({ session, cfgOps, sites, entries, stock = [], pr
     // SAF, 23/10/2026 : la plus récente d'abord (date de création) ; à valider par moi : urgences d'abord
     .sort((a, b) => (onglet === "moi" ? rangUrgence(a) - rangUrgence(b) : 0) || (b.creeLe || b.soumiseLe || b.at || 0) - (a.creeLe || a.soumiseLe || a.at || 0));
   const fiche = ouverte && demandes.find((d) => d.id === ouverte);
-  if (referentiel) return <Referentiel session={session} cfgOps={cfgOps} stock={stock} demandes={demandes} onToast={onToast} onBack={() => setReferentiel(false)} />;
+  if (referentiel) return <Referentiel session={session} cfgOps={cfgOps} stock={stock} demandes={demandes} onToast={onToast} onBack={() => (referentielDirect ? onBack() : setReferentiel(false))} />;
   if (form) return <FormulairePieces initial={form} session={session} cfgOps={cfgOps} sites={sites} entries={entries} stock={stock} demandes={demandes} articles={articles || []} gabarits={gabarits} fichesTech={materiels} onToast={onToast} onClose={(id) => { setForm(null); if (id) setOuverte(id); }} />;
   return (
     <div className="p-4 space-y-3 max-w-3xl mx-auto">

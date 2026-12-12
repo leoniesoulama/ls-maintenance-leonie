@@ -613,6 +613,7 @@ export default function App() {
   // Maintenance V5, lot M2 : demande de pièces ouverte depuis une panne (préremplie)
   const [piecesPreset, setPiecesPreset] = useState(null);
   const [piecesOuvrir, setPiecesOuvrir] = useState(null);
+  const [piecesReferentiel, setPiecesReferentiel] = useState(false);
   const [entries, setEntries] = useState([]);
   const [stock, setStock] = useState([]);
   const [meChoisi, setMe] = useState(null);
@@ -1252,7 +1253,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 391 — ${new Date().toISOString().slice(0, 10)}`;
+  const VERSION = `VERSION 392 — ${new Date().toISOString().slice(0, 10)}`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1401,8 +1402,13 @@ export default function App() {
             tuiles={modeComptes && session ? <>
               {/* Avenant V94c : la journée du site (ajouter une information ou confirmer RAS) */}
               <CarteJournee session={session} sites={SITES} onAjouter={() => { setNewPreset(null); setView("new"); }} onToast={showToast} />
-              <AccueilTuiles session={session} cfgOps={configOps} entries={entries} sites={SITES} isAdmin={isAdmin}
-                onVue={(v) => setView(v)} onNouveau={(t) => { setNewPreset({ type: t }); setView("new"); }} />
+              {/* Réorganisation du 12/12/2026 : accueil en rubriques (maquette validée par Mme SOULAMA) */}
+              <AccueilTuiles session={session} cfgOps={configOps} entries={entries} sites={SITES} isAdmin={isAdmin} me={me} lectureSeule={lectureSeule} estOuverte={isOpen}
+                onVue={(v) => { setPiecesReferentiel(false); if (v === "stock") { try { sessionStorage.setItem("ls-vue-mnt-stock", JSON.stringify("articles")); } catch { /* rien */ } } setView(v); }}
+                onNouveau={(t) => { setNewPreset({ type: t }); setView("new"); }}
+                onStockPneus={() => { try { sessionStorage.setItem("ls-vue-mnt-stock", JSON.stringify("pneus")); } catch { /* rien */ } setView("stock"); }}
+                onReferentiel={() => { setPiecesPreset(null); setPiecesOuvrir(null); setPiecesReferentiel(true); setView("pieces"); }}
+                onSynthese={() => setView("synthese")} />
             </> : null}
             onNew={() => { setNewPreset(null); setView("new"); }}
             onSeeAll={() => setView("history")}
@@ -1471,8 +1477,8 @@ export default function App() {
         {view === "flotte" && <FlotteParc session={session || {}} cfgOps={configOps} onBack={() => setView("home")} onToast={showToast} />}
         {view === "tickets" && <ListeTickets session={session || {}} entries={entries} sites={SITES} onBack={() => setView("home")} />}
         {view === "sites" && <ControleSites session={session || {}} sites={SITES} entries={entries} onBack={() => setView("home")} onToast={showToast} />}
-        {view === "pieces" && <DemandesPieces key={piecesPreset ? JSON.stringify(piecesPreset) : "liste"} session={session} cfgOps={configOps} sites={SITES} entries={entries} stock={stock} preset={piecesPreset} ouvrir={piecesOuvrir}
-          onBack={() => { setPiecesPreset(null); setPiecesOuvrir(null); setView("home"); }} onToast={showToast} />}
+        {view === "pieces" && <DemandesPieces key={piecesPreset ? JSON.stringify(piecesPreset) : piecesReferentiel ? "referentiel" : "liste"} session={session} cfgOps={configOps} sites={SITES} entries={entries} stock={stock} preset={piecesPreset} ouvrir={piecesOuvrir} referentielDirect={piecesReferentiel}
+          onBack={() => { setPiecesPreset(null); setPiecesOuvrir(null); setPiecesReferentiel(false); setView("home"); }} onToast={showToast} />}
         {ficheDiagId && entries.find((e) => e.id === ficheDiagId) && (
           <FicheDiagnostic entree={entries.find((e) => e.id === ficheDiagId)} onClose={() => setFicheDiagId(null)}
             onEnregistrer={async (e) => { const ok = await handleUpdateEntry(e); if (ok) showToast("✅ Fiche panne enregistrée"); return ok; }}
@@ -1522,7 +1528,8 @@ export default function App() {
           onCancel={() => setEditTarget(null)} />
       )}
 
-      <BottomNav view={view} setView={setView}
+      <BottomNav view={view} setView={(v) => { if (v === "new") setNewPreset(null); setView(v); }} saisie={!lectureSeule}
+        tachesCount={entries.filter((e) => isOpen(e) && e.maintenancier === me).length}
         pendingCount={entries.filter((e) => isPendingValidation(e) || isAchatEnAttente(e)).length} />
 
       {/* PIN modal */}
@@ -1877,6 +1884,14 @@ function Home({ entries, me, tuiles, onNew, onSeeAll, onOpenTasks, onCloseTask, 
   const openSorted = [...openTasks].sort((a, b) => (a.ts || "").localeCompare(b.ts || ""));
 
   const dateDuJour = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  // Réorganisation du 12/12/2026 : avec les comptes, l'accueil est celui de la maquette (rubriques) ;
+  // la saisie passe par « + Saisir » de la barre du bas, l'activité récente par « Historique »
+  if (tuiles) return (
+    <div className="p-4 space-y-3">
+      <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Maintenance de la flotte" sousTitre="Déclarer, suivre et commander, au même endroit" />
+      {tuiles}
+    </div>
+  );
   return (
     <div className="p-4 space-y-4">
       <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Maintenance de la flotte" sousTitre="Pannes, entretiens, pièces et état des engins, jour après jour" />
@@ -7814,19 +7829,20 @@ function ControlView({ entries, me, isAdmin, onUnlock, onValidate, onReject, onT
 // =====================================================================
 // BOTTOM NAV
 // =====================================================================
-function BottomNav({ view, setView, pendingCount = 0 }) {
+function BottomNav({ view, setView, pendingCount = 0, tachesCount = 0, saisie = true }) {
+  // Réorganisation du 12/12/2026 (maquette) : Accueil, Mes tâches, + Saisir, Contrôle, Historique ;
+  // Tableau, Stock et Stats sont rangés dans les rubriques de l'accueil
   const tabs = [
     { id: "home", label: "Accueil", icon: ListChecks },
-    { id: "dispo", label: "Tableau", icon: Gauge },
-    { id: "stock", label: "Stock", icon: Warehouse },
+    { id: "open", label: "Tâches", icon: Timer, badge: tachesCount },
+    ...(saisie ? [{ id: "new", label: "Saisir", icon: Plus, central: true }] : []),
     { id: "control", label: "Contrôle", icon: ClipboardCheck, badge: pendingCount },
     { id: "history", label: "Historique", icon: HistoryIcon },
-    { id: "stats", label: "Stats", icon: BarChart3 },
   ];
   return (
     <BarreBas large z="z-40" items={tabs.map((t) => ({
-      id: t.id, Icone: t.icon, libelle: t.label, badge: t.badge, onClick: () => setView(t.id),
-      actif: view === t.id || (t.id === "home" && (view === "new" || view === "open")),
+      id: t.id, Icone: t.icon, libelle: t.label, badge: t.badge, central: t.central, onClick: () => setView(t.id),
+      actif: view === t.id || (t.id === "home" && !["open", "new", "control", "history"].includes(view)),
     }))} />
   );
 }
