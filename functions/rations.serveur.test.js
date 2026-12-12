@@ -37,6 +37,15 @@ beforeEach(() => {
 });
 
 describe("lot de rations", () => {
+  it("oui / non (12/12/2026) : une journée à « Non » ne part pas et reste disponible", async () => {
+    const a = await C.apercuRations(req("sup", "SUP", periode));
+    const non = a.droits[0];
+    const r = await C.soumettreLotRations(req("sup", "SUP", { ...periode, exclus: [non.id] }));
+    expect(r.lignes).toBe(a.droits.length - 1);
+    expect(docsDe("rations_droits")).toHaveLength(a.droits.length - 1);
+    const b = await C.apercuRations(req("sup", "SUP", periode));
+    expect(b.droits.map((l) => l.id)).toEqual([non.id]);
+  });
   it("calcule sans écrire, puis crée le lot et une seule demande ; un second envoi ne double rien", async () => {
     const a = await C.apercuRations(req("sup", "SUP", periode));
     expect(a).toMatchObject({ total: 7500, peutEnvoyer: true });

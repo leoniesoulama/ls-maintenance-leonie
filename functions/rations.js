@@ -14,7 +14,7 @@
 // ration qui suit son circuit (N1, RAF, validation finale) ; rien n'est payé ici. Une journée non remise est libérée à la clôture du lot.
 // =============================================================
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
-import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme } from "./shared/rations/index.js";
+import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot } from "./shared/rations/index.js";
 import { fusionnerConfig, avecEtat, estMobileMoney, cleCompteur, formaterNumero, modesPermis, MESSAGE_RATION_WAVE } from "./shared/caisse/index.js";
 import { fusionnerConfigPointage, estResponsableNomme, horloge } from "./shared/pointage/index.js";
 import { indexPlanning, clePlanning } from "./shared/planning/index.js";
@@ -120,8 +120,12 @@ async function soumettreLotRations(request) {
   if (!(await droitsDe(u)).preparer) refus("Réservé aux responsables du pointage.", "permission-denied");
   await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const v = request.data || {};
-  const { site, du, au, r } = await calcul(v);
-  if (!r.droits.length) refus("Aucun droit à envoyer sur cette période.");
+  const { site, du, au, r: brut } = await calcul(v);
+  // Rations du jour par oui / non (12/12/2026) : les journées dites « non » ne partent pas et ne sont pas engagées
+  const { droits, exclus, total } = retirerDuLot(brut, v.exclus);
+  const r = { ...brut, droits, total };
+  if (!brut.droits.length) refus("Aucun droit à envoyer sur cette période.");
+  if (!r.droits.length) refus("Aucune ration à envoyer : toutes les personnes sont à « Non ».");
   if (r.droits.length > MAX_LIGNES_LOT) refus(`${MAX_LIGNES_LOT} lignes au plus par lot : réduisez la période.`);
   const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
   const mode = String(v.mode || "");
@@ -146,7 +150,7 @@ async function soumettreLotRations(request) {
     const n = ((c.exists && c.data().n) || 0) + 1;
     const num = formaterNumero("LS", mois, n);
     const lignes = r.droits.map(({ date, cle, nom, poste, engin, situation, montant, raison, corrige }) => ({ date, cle, nom, poste, engin, situation, montant, raison, ...(corrige ? { corrige } : {}) }));
-    const lot = { id: refLot.id, num, site, du, au, lignes, total: r.total, nbAConfirmer: r.aConfirmer.length, nbSansDroit: r.sansDroit.length, demande: refDemande.id, par: { uid: u.uid, nom: u.nom }, at: now };
+    const lot = { id: refLot.id, num, site, du, au, lignes, total: r.total, exclus, nbAConfirmer: r.aConfirmer.length, nbSansDroit: r.sansDroit.length, demande: refDemande.id, par: { uid: u.uid, nom: u.nom }, at: now };
     tx.set(refCompteur, { n, at: FieldValue.serverTimestamp() });
     tx.set(refLot, lot);
     tx.set(refDemande, avecEtat(demandeDuLot(lot, { config, now, demandeur: { uid: u.uid, nom: u.nom }, mode, wave })));

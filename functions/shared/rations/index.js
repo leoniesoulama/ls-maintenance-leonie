@@ -138,3 +138,15 @@ export function demandeDuLot(lot, { config, now, demandeur, mode, wave = "" }) {
     createdAt: now, updatedAt: now, histo: [{ at: now, by: demandeur, action: `Lot de rations ${lot.id} envoyé par le Pointage`, note: "" }],
   };
 }
+
+/**
+ * Rations du jour par oui / non (réorganisation du 12/12/2026) : le superviseur retire du lot les journées qu'il ne
+ * demande pas (ex. personne nourrie par le client). Les journées retirées ne sont pas engagées : elles restent au calcul.
+ * @returns { droits, total, exclus } — exclus = [{ id, date, cle, nom }]
+ */
+export function retirerDuLot(r, idsExclus = []) {
+  const ids = new Set((Array.isArray(idsExclus) ? idsExclus : []).map(String));
+  const droits = (r?.droits || []).filter((l) => !ids.has(String(l.id)));
+  const exclus = (r?.droits || []).filter((l) => ids.has(String(l.id))).map(({ id, date, cle, nom }) => ({ id, date, cle, nom }));
+  return { droits, exclus, total: droits.reduce((s, l) => s + (Number(l.montant) || 0), 0) };
+}
