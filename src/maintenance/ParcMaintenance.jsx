@@ -72,7 +72,7 @@ export function useParc(demo) {
 const PORTES = {
   declarer: { titre: "Déclarer", sous: "Ce qui arrive sur le terrain", Icone: AlertTriangle, degrade: "from-red-600 to-rose-500", clair: "bg-red-50 text-red-600" },
   suivre: { titre: "Suivre", sous: "Ce qui est en cours", Icone: LayoutDashboard, degrade: "from-ls-blue-700 to-ls-blue-500", clair: "bg-ls-blue-50 text-ls-blue-600" },
-  pieces: { titre: "Pièces et pneus", sous: "Commander, recevoir, poser", Icone: ShoppingCart, degrade: "from-purple-700 to-purple-500", clair: "bg-purple-50 text-purple-600" },
+  pieces: { titre: "Pièces et pneus", sous: "Commander, stocker, poser", Icone: ShoppingCart, degrade: "from-purple-700 to-purple-500", clair: "bg-purple-50 text-purple-600" },
   parc: { titre: "Parc et rapports", sous: "La flotte et son historique", Icone: Truck, degrade: "from-emerald-600 to-emerald-500", clair: "bg-emerald-50 text-emerald-600" },
 };
 const CLE_PORTE = "ls-vue-mnt-porte";
@@ -106,7 +106,7 @@ function PagePorte({ porte, entrees, haut, onRetour }) {
   );
 }
 
-export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, lectureSeule, estOuverte, entete, journee, onVue, onNouveau, onStockPneus, onReferentiel, onSynthese, demo }) {
+export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, lectureSeule, estOuverte, entete, journee, onVue, onNouveau, onReferentiel, onSynthese, demo }) {
   const { parc } = useParc(demo);
   const lues = useDemandesPieces();
   const demandes = demo?.demandes || lues || [];
@@ -143,9 +143,8 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   ]} />;
   if (porte === "pieces") return <PagePorte porte="pieces" onRetour={() => setPorte(null)} entrees={[
     ["pieces", "Demandes d'achat", ShoppingCart, aller("pieces"), "Commander une pièce, viser, suivre jusqu'à la pose", aApprouver],
-    ["stock", "Stock de pièces", PackageCheck, aller("stock"), "Ce qu'il y a dans chaque magasin, entrées et sorties"],
-    ["pneus", "Pneus : poser, changer, réparer", CircleDot, aller("pneus"), "Schéma du camion, position de chaque pneu"],
-    ["lots", "Stock et lots de pneus", Layers, onStockPneus, "Pneus reçus, numéros de série à compléter"],
+    ["stock_general", "Stock général", PackageCheck, aller("stock_general"), "Toute la flotte : pneumatique, mécanique, électricité… ou par engin"],
+    ["pneus", "Pneus", CircleDot, aller("pneus"), "Schéma de chaque camion, position de chaque pneu, historique"],
     ["referentiel", "Référentiel des pièces", FileText, onReferentiel, "Fiche de chaque pièce : référence, compatibilités"],
     pilotage && ["direction_pieces", "Vue Direction des pièces", Activity, aller("direction_pieces"), "Coûts, achats répétés, changements trop rapprochés"],
   ]} />;

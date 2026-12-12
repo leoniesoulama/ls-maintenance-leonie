@@ -47,6 +47,7 @@ const PlanningApp = lazy(() => import("./planning/PlanningApp"));
 import { suivreMonPlanning } from "./planning/planning-service";
 import { estPneu, MESSAGE_PNEU, MESSAGE_ACHAT_PAR_DEMANDE } from "../functions/shared/maintenance/pieces.js";
 import { etatTicket, chronologie, ETAPES_CYCLE, intervenantsDe, peutAgirSurTache } from "../functions/shared/maintenance/cycle.js";
+import { StockGeneral, RAYONS, dansRayon } from "./maintenance/StockGeneral";
 import { OngletPneumatiques, ReprisePneus, BoutonReceptionLot, SeparerFiche } from "./maintenance/PneusStock";
 import Tableau, { Pastille } from "./Tableau";
 import { plusieursSeries, extraireSeries, MESSAGE_UNE_SERIE } from "../functions/shared/caisse/pneus.js";
@@ -614,6 +615,8 @@ export default function App() {
   const [piecesPreset, setPiecesPreset] = useState(null);
   const [piecesOuvrir, setPiecesOuvrir] = useState(null);
   const [piecesReferentiel, setPiecesReferentiel] = useState(false);
+  const [stockRayon, setStockRayon] = useState(() => { try { return JSON.parse(sessionStorage.getItem("ls-vue-mnt-rayon") || "null"); } catch { return null; } });
+  const ouvrirRayon = (r) => { setStockRayon(r); try { sessionStorage.setItem("ls-vue-mnt-rayon", JSON.stringify(r)); sessionStorage.setItem("ls-vue-mnt-stock", JSON.stringify(r ? "articles" : "mouvements")); } catch { /* rien */ } };
   const [accueilCle, setAccueilCle] = useState(0); // « Accueil » de la barre du bas : retour aux 4 portes
   const [entries, setEntries] = useState([]);
   const [stock, setStock] = useState([]);
@@ -1254,7 +1257,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 393 — ${new Date().toISOString().slice(0, 10)}`;
+  const VERSION = `VERSION 394 — 12/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1406,9 +1409,9 @@ export default function App() {
               <AccueilTuiles key={accueilCle} session={session} cfgOps={configOps} entries={entries} sites={SITES} isAdmin={isAdmin} me={me} lectureSeule={lectureSeule} estOuverte={isOpen}
                 entete={<EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Maintenance de la flotte" sousTitre="Déclarer, suivre et commander, au même endroit" />}
                 journee={<CarteJournee session={session} sites={SITES} onAjouter={() => { setNewPreset(null); setView("new"); }} onToast={showToast} />}
-                onVue={(v) => { setPiecesReferentiel(false); if (v === "stock") { try { sessionStorage.setItem("ls-vue-mnt-stock", JSON.stringify("articles")); } catch { /* rien */ } } setView(v); }}
+                onVue={(v) => { setPiecesReferentiel(false); setView(v); }}
                 onNouveau={(t) => { setNewPreset({ type: t }); setView("new"); }}
-                onStockPneus={() => { try { sessionStorage.setItem("ls-vue-mnt-stock", JSON.stringify("pneus")); } catch { /* rien */ } setView("stock"); }}
+
                 onReferentiel={() => { setPiecesPreset(null); setPiecesOuvrir(null); setPiecesReferentiel(true); setView("pieces"); }}
                 onSynthese={() => setView("synthese")} />
             ) : null}
@@ -1451,8 +1454,29 @@ export default function App() {
             onAddJustificatif={handleAddJustificatif} onFiche={(e) => setFicheDiagId(e.id)}
             onCloseTask={(entry) => setCloseTarget(entry)} />
         )}
+        {view === "stock_general" && (
+          <StockGeneral stock={stock} entries={entries} pneus={pneus} onBack={() => setView("home")}
+            onRayon={(r) => { ouvrirRayon(r); setView("stock"); }}
+            onPneus={() => setView("stock_pneus")}
+            onMouvements={() => { ouvrirRayon(null); setView("stock"); }}
+            onHse={modeComptes && session && accesHse(session, configRH) ? () => { try { sessionStorage.setItem("ls-vue-hse", JSON.stringify("stocks")); } catch { /* rien */ } choisirModule("hse"); } : null} />
+        )}
+        {view === "stock_pneus" && (
+          <div className="p-4 space-y-3">
+            <BoutonRetour onClick={() => setView("stock_general")}>Stock général</BoutonRetour>
+            <EnTetePage Icone={CircleDot} titre="Stock · Pneumatique" sousTitre="Pneus en stock par site, lots reçus, numéros à compléter, pneus en attente de pose" />
+            <button onClick={() => { ouvrirRayon("pneumatique"); setView("stock"); }}
+              className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm p-3 flex items-center gap-3 text-left hover:border-ls-blue-200">
+              <span className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0"><Boxes className="w-5 h-5" /></span>
+              <span className="flex-1 min-w-0"><b className="block text-sm text-[#0B1E45]">Chambres, valves et autres articles</b><span className="text-xs text-slate-500">Articles du rayon pneumatique sans n° de série</span></span>
+              <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+            </button>
+            <PneusView mode="stock" entries={entries} pneus={pneus} journalPneus={journalPneus} me={me} isAdmin={isAdmin} chauffeurs={chauffeursMnt}
+              onCommit={handleCommitPneus} lots={{ session, cfgOps: configOps, sites: SITES, onToast: showToast, stock }} />
+          </div>
+        )}
         {view === "stock" && (
-          <StockView stock={stock} entries={entries} isAdmin={isAdmin} pneus={pneus} session={session} cfgOps={configOps} sites={SITES} onToast={showToast}
+          <StockView key={stockRayon || "tout"} rayon={stockRayon} onBack={() => setView("stock_general")} stock={stock} entries={entries} isAdmin={isAdmin} pneus={pneus} session={session} cfgOps={configOps} sites={SITES} onToast={showToast}
             onAdd={handleStockAdd}
             onAdjust={handleStockAdjust}
             onDelete={handleStockDelete} />
@@ -1499,8 +1523,8 @@ export default function App() {
             <div className="px-4 space-y-3">
               <BoutonRetour onClick={() => setView("home")}>Accueil</BoutonRetour>
               <EnTetePage Icone={view === "administratif" ? ShieldCheck : view === "entretien" ? Gauge : TruckIcon}
-                titre={{ entretien: "Suivi entretien", pneus: "Déclaration pneumatique", administratif: "Suivi administratif" }[view]}
-                sousTitre={{ entretien: "Compteurs et vidanges par engin", pneus: "Schéma du camion, stock et journal des pneus", administratif: "Visite technique, assurance, carte de transport" }[view]} />
+                titre={{ entretien: "Suivi entretien", pneus: "Pneus", administratif: "Suivi administratif" }[view]}
+                sousTitre={{ entretien: "Compteurs et vidanges par engin", pneus: "Schéma de chaque camion, position de chaque pneu, historique", administratif: "Visite technique, assurance, carte de transport" }[view]} />
             </div>
             {view === "administratif" ? (
               <FichesView entries={entries} pneus={pneus}
@@ -4853,26 +4877,29 @@ async function importerInventaireInitial(pneus, me, onCommit) {
 }
 
 // ---------- Écran ----------
-function PneusView({ entries, pneus, journalPneus, me, isAdmin, onCommit, lots, chauffeurs = [] }) {
-  const [tab, setTab] = useVuePersistante("mnt-pneus", "schema");
+function PneusView({ entries, pneus, journalPneus, me, isAdmin, onCommit, lots, chauffeurs = [], mode = "camion" }) {
+  // 12/12/2026 (Mme SOULAMA) : « Pneus » = schéma et position de chaque pneu (+ journal) ;
+  // le stock des pneus est dans Stock général › Pneumatique (mode « stock »)
+  const [tabGarde, setTab] = useVuePersistante("mnt-pneus", "schema");
+  const tab = mode === "stock" ? "stock" : tabGarde === "stock" ? "schema" : tabGarde;
   const [sheet, setSheet] = useState(null); // { kind, ...contexte }
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-1 bg-white border border-slate-200 shadow-sm p-1 rounded-full">
-        {[["schema", "Camion"], ["stock", "Stock pneus"], ["journal", "Journal"]].map(([id, label]) => (
+      {mode !== "stock" && <div className="grid grid-cols-2 gap-1 bg-white border border-slate-200 shadow-sm p-1 rounded-full">
+        {[["schema", "Camion"], ["journal", "Journal"]].map(([id, label]) => (
           <button key={id} onClick={() => setTab(id)}
             className={`py-2 rounded-full font-bold text-xs transition ${tab === id ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-slate-500"}`}>
             {label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {tab === "schema" && (
         <PneusSchemaTab entries={entries} pneus={pneus} journalPneus={journalPneus} openSheet={setSheet} />
       )}
       {/* Avenant V94b : plusieurs pneus reçus → réception d'un lot (une ligne par pneu : série, camion, position) */}
-      {tab === "stock" && lots?.session && <BoutonReceptionLot {...lots} pneus={pneus} />}
+      {tab === "stock" && lots?.session && <OngletPneumatiques session={lots.session} cfgOps={lots.cfgOps} sites={lots.sites || []} pneus={pneus} site="" onToast={lots.onToast} />}
       {tab === "stock" && <PneusStockTab pneus={pneus} openSheet={setSheet} admin={isAdmin} lots={lots} />}
       {isAdmin && tab === "stock" && (
         <button onClick={() => importerInventaireInitial(pneus, me, onCommit)}
@@ -6225,12 +6252,13 @@ function AjustementStock({ item, onAdjust, onClose }) {
   );
 }
 
-function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onToast, onAdd, onAdjust, onDelete }) {
+function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onToast, onAdd, onAdjust, onDelete, rayon, onBack }) {
   const tache = useContext(TachesContexte);
   const [ajuste, setAjuste] = useState(null); // id de l'article en cours d'ajustement
   const [site, setSite] = useState("__all__");
   const allSites = site === "__all__";
-  const [tab, setTab] = useVuePersistante("mnt-stock", "articles");
+  const [tabGarde, setTab] = useVuePersistante("mnt-stock", "articles");
+  const tab = tabGarde === "pneus" ? "articles" : tabGarde;
   const [search, setSearch] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [scanStock, setScanStock] = useState(false);
@@ -6273,9 +6301,10 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
     const s = search.trim().toLowerCase();
     return stock
       .filter((it) => allSites || it.site === site)
+      .filter((it) => dansRayon(it, rayon))
       .filter((it) => !s || contient([it.part, it.site, it.emplacement, it.category, it.serial].filter(Boolean).join(" "), s))
       .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-  }, [stock, site, allSites, search]);
+  }, [stock, site, allSites, search, rayon]);
 
   // Journal des mouvements : entrées (+) et sorties (−) issues des enregistrements
   const mouvements = useMemo(() => {
@@ -6395,7 +6424,9 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
 
   return (
     <div className="p-4 space-y-4">
-      <EnTetePage Icone={Warehouse} titre="Stock" sousTitre="Pièces, pneumatiques, entrées et sorties par magasin"
+      {onBack && <BoutonRetour onClick={onBack}>Stock général</BoutonRetour>}
+      <EnTetePage Icone={rayon ? RAYONS[rayon].Icone : Warehouse} titre={rayon ? `Stock · ${RAYONS[rayon].titre}` : "Stock : entrées et sorties"}
+        sousTitre={rayon ? RAYONS[rayon].sous : "Tout ce qui est entré ou sorti du stock, par magasin"}
         action={<button onClick={exportCSV} disabled={stock.length === 0}
           className="px-3 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-ls-blue-700 font-bold text-xs flex items-center gap-1.5 disabled:opacity-50 shrink-0">
           <Download className="w-4 h-4" /> Export
@@ -6426,8 +6457,8 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
       </div>
 
       {/* Onglets : articles / mouvements */}
-      <div className="grid grid-cols-3 gap-1 bg-white border border-slate-200 shadow-sm p-1 rounded-2xl">
-        {[["articles", "Pièces", Boxes], ["pneus", "Pneumatiques", CircleDot], ["mouvements", "Entrées / sorties", ArrowLeftRight]].map(([id, label, I]) => (
+      <div className="grid grid-cols-2 gap-1 bg-white border border-slate-200 shadow-sm p-1 rounded-2xl">
+        {[["articles", "Articles", Boxes], ["mouvements", "Entrées / sorties", ArrowLeftRight]].map(([id, label, I]) => (
           <button key={id} onClick={() => setTab(id)}
             className={`py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors flex flex-col sm:flex-row items-center justify-center gap-1 ${
               tab === id ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-slate-500"
@@ -6438,7 +6469,6 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
       </div>
 
       {/* Avenant V94b : même source que le registre Pneumatiques (pas de stock parallèle) */}
-      {tab === "pneus" && <OngletPneumatiques session={session} cfgOps={cfgOps} sites={sites || []} pneus={pneus} site={allSites ? "" : site} onToast={onToast} />}
       {tab === "mouvements" && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
