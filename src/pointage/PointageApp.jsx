@@ -35,7 +35,7 @@ import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   SITUATIONS, MOTIFS_SANS_CAMION, ETATS_JOUR, situationDe, controlerDeclaration, horloge, clePersonne,
   cadenceRappels, resumeJour, bilanEquipe, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
-  participantsDe, attendusTous, avecComptes, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs,
+  participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs,
 } from "../../functions/shared/pointage/index.js";
 import { suivreConfigOps } from "../operations/operations-service";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
@@ -113,6 +113,8 @@ export default function PointageApp({ session, onMenu, onToast }) {
   const responsable = admin || (config?.superviseurUids || []).includes(session.uid);
   // RH habilitée et service financier : tous les pointages, tous les sites, en lecture (04/11/2026)
   const lecteur = !admin && !nommee && !responsable && lecteurPointage(session, configRH?.habiliteUids || []);
+  // Réorganisation du 12/12/2026 : chaque service ne voit que le pointage de son site ; RH, Direction (null) : tous les sites
+  const sitesPermis = useMemo(() => sitesVisiblesPointage(session, cfgOps, { habiliteUids: configRH?.habiliteUids || [] }), [session, cfgOps, configRH]);
   // Équipe du jour : toujours visible pour la Direction / le support ; pour les superviseurs, une fois en service
   const activites = !!metierDe(session) || peutValiderActivites(session) || peutAssisterActivites(session);
   const rations = admin || nommee || (!!config?.actif && (responsable || ROLES_RATIONS.includes(session.roleCaisse)));
@@ -154,7 +156,7 @@ export default function PointageApp({ session, onMenu, onToast }) {
             {participants.length > 0 && !config.actif ? <><b>Pointage arrêté.</b> Cochez « Pointage en service » dans Réglages, puis « Enregistrer les réglages ».</> : null}
           </div>
         )}
-        {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || nommee || lecteur} lecture={lecteur} participants={participants} sites={sites} onToast={onToast} />}
+        {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} />}
         {!verrou && enLigne && vueActive === "rations" && <Rations session={session} sites={sites} sitesPilotes={config.sitesPilotes} onToast={onToast} />}
         {!verrou && vueActive === "reglages" && <Reglages config={configBrute} participants={tousLesParticipants} attendus={participants.length} onToast={onToast} />}
       </main>
@@ -673,7 +675,7 @@ export function FormSituation({ uid, donnees, assiste = false, nomPersonne = "",
 const motsDe = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
 export const nomCorrespond = (nom, texte) => { const n = motsDe(nom).join(""); return motsDe(texte).every((m) => n.includes(m)); };
 
-function EquipeDuJour({ session, admin, lecture = false, participants: tousLesParticipants, sites, onToast }) {
+function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, participants: tousLesParticipants, sites, onToast }) {
   // Calendrier (proposition d'un superviseur du 08/11/2026) : voir un autre jour, fermer le service de nuit de la veille
   const aujourdhui = horloge().date;
   const [date, setDate] = useState(aujourdhui);
@@ -685,7 +687,6 @@ function EquipeDuJour({ session, admin, lecture = false, participants: tousLesPa
   const casesPlanning = useCasesPlanning();
   const droitPlanning = (nom) => droitDuJour(planning.index, casesPlanning, nom, date, { situation: true });
   // Décision de David du 08/11/2026 : tout le personnel est proposé, planifié ou non ; le planning est seulement indiqué
-  const participants = tousLesParticipants;
   const [filtreSite, setFiltreSite] = useState("");
   const [recherche, setRecherche] = useState("");
   const [jours, setJours] = useState(null);
@@ -712,6 +713,15 @@ function EquipeDuJour({ session, admin, lecture = false, participants: tousLesPa
   const nomDe = new Map(tousLesParticipants.map((m) => [m.cle, m]));
   const aFermer = finDeVeillePossible() ? joursVeille.filter(soirOuvert).sort((a, b) => String(a.nom).localeCompare(String(b.nom))) : [];
   const parCle = new Map((jours || []).map((j) => [j.cle, j]));
+  // Réorganisation du 12/12/2026 : un superviseur ne voit que ses sites (pointés sur ses sites, ou pas encore pointés
+  // et prévus chez lui au planning, ou sans site prévu, pour pouvoir les pointer)
+  const dansMesSites = (site) => !sitesPermis || sitesPermis.includes(site);
+  const participants = sitesPermis ? tousLesParticipants.filter((m) => {
+    const j = parCle.get(m.cle);
+    if (j?.site) return dansMesSites(j.site);
+    const p = ficheIndex(planning.index, m.nom)?.site || "";
+    return !p || dansMesSites(p);
+  }) : tousLesParticipants;
   const conges = participants.filter((m) => enConge.includes(m.cle) && !parCle.get(m.cle)?.situation);
   // Filtre : site déclaré ce jour (« __aucun » = pas encore déclaré). Signalement d'un superviseur du 08/11/2026 : avec son
   // site choisi, les chauffeurs pas encore pointés (donc sans site) disparaissaient et ne pouvaient plus être pointés ; ils
@@ -730,7 +740,7 @@ function EquipeDuJour({ session, admin, lecture = false, participants: tousLesPa
   const duSite = filtreSite && filtreSite !== "__aucun" ? visibles.filter((m) => rangSite(m) < 2) : visibles;
   const b = bilanEquipe(duSite, (jours || []).filter((j) => duSite.some((m) => m.cle === j.cle)));
   const trouves = recherche.trim() ? visibles.filter((m) => nomCorrespond(m.nom, recherche)) : visibles;
-  const sitesDuJour = [...new Set((jours || []).map((j) => j.site).filter(Boolean))].sort();
+  const sitesDuJour = [...new Set((jours || []).map((j) => j.site).filter(Boolean).filter(dansMesSites))].sort();
   const [assiste, setAssiste] = useState(null);
   const [retour, setRetour] = useState(null);
   const [zoom, setZoom] = useState(null);
@@ -799,9 +809,15 @@ function EquipeDuJour({ session, admin, lecture = false, participants: tousLesPa
           <div className="flex flex-wrap gap-1">{conges.map((m) => <span key={m.cle} className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-[11px] font-bold text-emerald-800">{m.nom}</span>)}</div>
         </div>
       )}
+      {sitesPermis && !sitesPermis.length && (
+        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <b>Aucun site ne vous est attribué.</b> Vous ne voyez que le pointage de vos sites : la Direction les coche dans Opérations &gt; Paramètres.
+        </div>
+      )}
+      {sitesPermis && sitesPermis.length > 0 && <p className="text-xs text-slate-600 px-1">Vos sites : <b>{sitesPermis.join(", ")}</b>. Seuls les RH et la Direction voient tous les sites.</p>}
       <div className="relative" id="filtre-site-pointage">
       <Select value={filtreSite} onChange={(e) => setFiltreSite(e.target.value)} icone={MapPin} className={`${classeChamp} !rounded-2xl !py-3 font-bold text-slate-800 shadow-sm`} aria-label="Site">
-        <option value="">Tous les sites ({participants.length - conges.length} personnes attendues)</option>
+        <option value="">{sitesPermis ? "Tous mes sites" : "Tous les sites"} ({participants.length - conges.length} personnes attendues)</option>
         {sitesDuJour.map((s) => <option key={s} value={s}>{s} ({(jours || []).filter((j) => j.site === s).length})</option>)}
         <option value="__aucun">Pas encore déclaré</option>
       </Select>

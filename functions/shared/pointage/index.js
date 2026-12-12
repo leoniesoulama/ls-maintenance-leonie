@@ -14,7 +14,8 @@
 import { clePlanning, cleSansOrdre } from "../planning/index.js";
 
 /** Responsables du pointage par leur nom, pour tout le personnel (demandes de David du 02/11/2026) ; réglages : Direction seule */
-export const RESPONSABLES_POINTAGE = ["KONE TILOKENI", "TANO AXELLE MARIE-ANDREE", "YTE FATIMAH KPILE"];
+// Réorganisation du 12/12/2026 (Mme SOULAMA) : le pointage relève des RH ; Mme TANO et la caisse n'y ont plus accès
+export const RESPONSABLES_POINTAGE = ["YTE FATIMAH KPILE"];
 export const estResponsableNomme = (nom) => RESPONSABLES_POINTAGE.some((n) => clePlanning(n) === clePlanning(nom));
 
 /** Situations du jour (PNT-09, NTF-02) */
@@ -283,8 +284,31 @@ export function membreConnecte(participants, u, config) {
   return (config?.superviseurUids || []).includes(u.uid) ? { cle: clePersonne({ uid: u.uid }), nom: u.nom, uid: u.uid, fonction: "Superviseur" } : null;
 }
 
-/** Lecture de tous les pointages (demande du 04/11/2026) : RH habilités et service financier, sans pointer pour autrui */
-export const ROLES_LECTURE_POINTAGE = ["RAF", "CAISSE"];
+/**
+ * Lecture de tous les pointages : RH habilités seulement (réorganisation du 12/12/2026 : chaque service ne voit que son site,
+ * seuls les RH et la Direction voient tout ; le service financier reçoit la liste du 18 et la synthèse de paie)
+ */
+export const ROLES_LECTURE_POINTAGE = [];
+
+/**
+ * Sites dont une personne voit le pointage (réorganisation du 12/12/2026) : `null` = tous les sites (Direction, support, RH,
+ * responsables et coordinateurs des Opérations) ; sinon la liste de ses sites (superviseurs et dispatcheurs des Opérations,
+ * Hors site compris s'il y est habilité). Liste vide = aucun site attribué : rien à voir tant que la Direction ne coche pas.
+ */
+export function sitesVisiblesPointage(u, cfgOps, { habiliteUids = [] } = {}) {
+  if (!u) return [];
+  if (u.roleCaisse === "DG" || u.support || estResponsableNomme(u.nom) || habiliteUids.includes(u.uid)) return null;
+  const est = (l) => (Array.isArray(l) ? l : []).some((x) => x?.uid === u.uid);
+  if (est(cfgOps?.responsables) || est(cfgOps?.coordinateurs)) return null;
+  const sites = new Set();
+  for (const s of cfgOps?.superviseurs || []) {
+    if (s?.uid !== u.uid) continue;
+    (s.sites || []).forEach((x) => sites.add(x));
+    if (s.horsSite) sites.add("Hors site");
+  }
+  for (const d of cfgOps?.dispatcheurs || []) if (d?.uid === u.uid) (d.sites || []).forEach((x) => sites.add(x));
+  return [...sites].sort();
+}
 export const lecteurPointage = (u, habiliteUids = []) => !!u && (ROLES_LECTURE_POINTAGE.includes(u.roleCaisse) || habiliteUids.includes(u.uid));
 
 /**

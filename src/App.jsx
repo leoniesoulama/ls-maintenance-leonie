@@ -1252,7 +1252,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 386 — ${new Date().toISOString().slice(0, 10)}`;
+  const VERSION = `VERSION 387 — ${new Date().toISOString().slice(0, 10)}`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1622,6 +1622,13 @@ function Onboarding({ onSelect, onActiverComptes }) {
 // =====================================================================
 // PORTAIL — choix du module selon les rôles
 // =====================================================================
+/** Familles du portail : Terrain, Finances, Personnel (réorganisation du 12/12/2026). Le pointage relève des RH. */
+const FAMILLES_PORTAIL = [
+  { cle: "terrain", titre: "Terrain", modules: ["operations", "maintenance", "hse"] },
+  { cle: "finances", titre: "Finances", modules: ["caisse", "financier"] },
+  { cle: "personnel", titre: "Personnel", modules: ["rh", "planning", "pointage", "dossier"] },
+];
+
 function Portail({ session, modules, onChoisir, onDeconnexion, version, onNotifications }) {
   const tuiles = {
     maintenance: { titre: "Maintenance", sous: "Pannes, interventions, parc, pneus, stock", icon: Wrench, couleur: "from-ls-blue-700 to-ls-blue-800" },
@@ -1652,19 +1659,27 @@ function Portail({ session, modules, onChoisir, onDeconnexion, version, onNotifi
             Aucun module ne vous est encore attribué. Voyez avec la Direction générale.
           </div>
         )}
-        {modules.map((m) => {
-          const t = tuiles[m];
-          const I = t.icon;
+        {/* Portail regroupé par famille (réorganisation validée par Mme SOULAMA le 12/12/2026) */}
+        {FAMILLES_PORTAIL.map((f) => {
+          const liste = f.modules.filter((m) => modules.includes(m));
+          if (!liste.length) return null;
           return (
-            <button key={m} onClick={() => onChoisir(m)}
-              className={`w-full text-left rounded-2xl p-5 shadow-2xl text-white bg-gradient-to-br ${t.couleur} flex items-center gap-4 active:scale-[0.98] transition-transform`}>
-              <div className="w-14 h-14 rounded-xl bg-white/15 flex items-center justify-center shrink-0"><I className="w-8 h-8" /></div>
-              <div className="flex-1">
-                <div className="font-black text-xl tracking-tight">{t.titre}</div>
-                <div className="text-sm opacity-90">{t.sous}</div>
+            <section key={f.cle} className="bg-white rounded-3xl p-4 shadow-2xl">
+              <h2 className="text-xs font-bold text-slate-500 mb-2">{f.titre}</h2>
+              <div className="grid grid-cols-3 gap-2 auto-rows-fr">
+                {liste.map((m) => {
+                  const t = tuiles[m];
+                  const I = t.icon;
+                  return (
+                    <button key={m} onClick={() => onChoisir(m)} title={t.sous}
+                      className={`rounded-2xl p-3 text-white bg-gradient-to-br ${t.couleur} flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.97] transition-transform min-h-[88px]`}>
+                      <I className="w-7 h-7" />
+                      <span className="font-black text-sm leading-tight mot-entier">{t.titre}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <ChevronRight className="w-6 h-6 opacity-70" />
-            </button>
+            </section>
           );
         })}
         {onNotifications && (

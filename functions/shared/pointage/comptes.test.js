@@ -19,8 +19,8 @@ describe("comptes des personnes attendues", () => {
     expect(membreConnecte(l, { uid: "s", nom: "SUP" }, { superviseurUids: ["s"] })).toEqual({ cle: "u:s", nom: "SUP", uid: "s", fonction: "Superviseur" });
     expect(membreConnecte(l, { uid: "x", nom: "X" }, { superviseurUids: ["s"] })).toBeNull();
   });
-  it("lecture de tous les pointages : RAF, comptabilité, RH habilités", () => {
+  it("lecture de tous les pointages : RH habilités seulement (12/12/2026)", () => {
     expect([lecteurPointage({ roleCaisse: "RAF" }), lecteurPointage({ roleCaisse: "CAISSE" }), lecteurPointage({ uid: "h" }, ["h"]), lecteurPointage({ roleCaisse: "SUP", uid: "x" }, ["h"])])
-      .toEqual([true, true, true, false]);
+      .toEqual([false, false, true, false]);
   });
 });
