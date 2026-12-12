@@ -11,7 +11,7 @@ import {
   LayoutDashboard, ClipboardCheck, AlertTriangle, ShieldAlert, CircleDot, Droplets, ShoppingCart, ClipboardList, PackageCheck, Bell, History,
   ChevronLeft, Loader2, Check, X, Plus, Camera, Gauge, FileText, UserX, Truck,
   Clock, MessageSquare, Stethoscope, RefreshCw, BadgeCheck, LogOut, Hourglass, UserCheck, Wrench,
-  Filter, Layers, Building2, Activity, Users, ListChecks, PenLine, History as Releve, CalendarDays, MapPin, Siren, Inbox } from "lucide-react";
+  Filter, Layers, Building2, Activity, BarChart3 as BarChart3Icone, Users, ListChecks, PenLine, History as Releve, CalendarDays, MapPin, Siren, Inbox } from "lucide-react";
 import { EnTetePage, Bandeau, ChiffreBandeau, BoutonRetour, ChargementZone } from "../habillage";
 import { Champ as ChampI, Banniere, Bloc, ChoixBoutons, CaseConfirmation, initiales } from "../hse/habillageHse";
 import { messageErreur } from "../session";
@@ -63,42 +63,55 @@ export function useParc(demo) {
 }
 
 // ---------------------------------------------------------------- Accueil (réorganisation validée par Mme SOULAMA, 12/12/2026)
-// Maquette « Accueil Maintenance » : 3 chiffres, « À faire pour vous », puis 5 rubriques rangées par usage
-// (Déclarer, Suivre, Pneus, Pièces et achats, Parc et rapports). Chacun ne voit que ce qui le concerne :
-// pas de « Déclarer » en consultation, pilotage (rapports, coûts, contrôle des sites) pour la Direction,
-// la RAF, M. Boris et les responsables Maintenance.
-const TEINTES_RUBRIQUE = {
-  rouge: { point: "bg-red-600", tuile: "bg-red-50 hover:bg-red-100 text-red-950", icone: "text-red-600" },
-  bleu: { point: "bg-ls-blue-700", tuile: "bg-ls-blue-50 hover:bg-ls-blue-100 text-[#0B1E45]", icone: "text-ls-blue-600" },
-  ardoise: { point: "bg-slate-700", tuile: "bg-slate-100 hover:bg-slate-200 text-slate-900", icone: "text-slate-600" },
-  violet: { point: "bg-purple-700", tuile: "bg-purple-50 hover:bg-purple-100 text-purple-950", icone: "text-purple-600" },
-  vert: { point: "bg-emerald-600", tuile: "bg-emerald-50 hover:bg-emerald-100 text-emerald-950", icone: "text-emerald-600" },
+// Maquette « Accueil Maintenance », simplifiée le 12/12/2026 à la demande de Mme SOULAMA (« de prime abord,
+// on n'a pas besoin de tout ; on entre ensuite dans les sections ») : l'accueil ne montre que 3 chiffres,
+// « À faire pour vous » et 4 grandes portes (Déclarer, Suivre, Pièces et pneus, Parc et rapports). Chaque porte
+// ouvre une page avec ses entrées, chacune expliquée en une ligne. Chacun ne voit que ce qui le concerne :
+// pas de « Déclarer » en consultation, pilotage (rapports, coûts, contrôle des sites, vue Direction) pour
+// la Direction, la RAF, M. Boris et les responsables Maintenance.
+const PORTES = {
+  declarer: { titre: "Déclarer", sous: "Ce qui arrive sur le terrain", Icone: AlertTriangle, degrade: "from-red-600 to-rose-500", clair: "bg-red-50 text-red-600" },
+  suivre: { titre: "Suivre", sous: "Ce qui est en cours", Icone: LayoutDashboard, degrade: "from-ls-blue-700 to-ls-blue-500", clair: "bg-ls-blue-50 text-ls-blue-600" },
+  pieces: { titre: "Pièces et pneus", sous: "Commander, recevoir, poser", Icone: ShoppingCart, degrade: "from-purple-700 to-purple-500", clair: "bg-purple-50 text-purple-600" },
+  parc: { titre: "Parc et rapports", sous: "La flotte et son historique", Icone: Truck, degrade: "from-emerald-600 to-emerald-500", clair: "bg-emerald-50 text-emerald-600" },
 };
-function Rubrique({ titre, sous, teinte, tuiles }) {
-  const t = TEINTES_RUBRIQUE[teinte];
-  const visibles = tuiles.filter(Boolean);
-  if (!visibles.length) return null;
+const CLE_PORTE = "ls-vue-mnt-porte";
+const lirePorte = () => { try { const v = sessionStorage.getItem(CLE_PORTE); return v ? JSON.parse(v) : null; } catch { return null; } };
+const ecrirePorte = (v) => { try { if (v) sessionStorage.setItem(CLE_PORTE, JSON.stringify(v)); else sessionStorage.removeItem(CLE_PORTE); } catch { /* rien */ } };
+
+function PagePorte({ porte, entrees, haut, onRetour }) {
+  const p = PORTES[porte];
   return (
-    <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
-      <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><span aria-hidden className={`w-2.5 h-2.5 rounded-full ${t.point}`} />{titre}</h2>
-      <div className="text-[11px] text-slate-500 ml-[18px] mb-2">{sous}</div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 auto-rows-fr">
-        {visibles.map(([k, libelle, I, action, nombre]) => (
-          <button key={k} onClick={action} className={`relative rounded-xl px-2.5 py-2 text-left flex items-center gap-2 text-xs font-bold leading-tight transition-colors active:scale-[0.98] ${t.tuile}`}>
-            <I className={`w-4 h-4 shrink-0 ${t.icone}`} />
-            <span className="flex-1 min-w-0 mot-entier">{libelle}</span>
-            {nombre > 0 && <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-ls-orange-500 text-white text-[10px] font-black flex items-center justify-center font-chiffres">{nombre}</span>}
+    <div className="space-y-3">
+      <BoutonRetour onClick={onRetour}>Accueil</BoutonRetour>
+      <div className={`rounded-3xl bg-gradient-to-br ${p.degrade} text-white px-4 py-3.5 flex items-center gap-3 shadow-md`}>
+        <span className="w-11 h-11 rounded-2xl bg-white/20 flex items-center justify-center shrink-0"><p.Icone className="w-6 h-6" /></span>
+        <div className="min-w-0"><h1 className="text-xl font-black leading-tight">{p.titre}</h1><div className="text-xs text-white/85">{p.sous}</div></div>
+      </div>
+      {haut}
+      <div className="space-y-2">
+        {entrees.filter(Boolean).map(([k, libelle, I, action, explication, nombre]) => (
+          <button key={k} onClick={action} className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md hover:border-ls-blue-200 px-3 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-shadow">
+            <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${p.clair}`}><I className="w-5 h-5" /></span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-black text-[#0B1E45] mot-entier leading-tight">{libelle}</span>
+              <span className="block text-xs text-slate-500 leading-snug mt-0.5">{explication}</span>
+            </span>
+            {nombre > 0 && <span className="min-w-[24px] h-6 px-2 rounded-full bg-ls-orange-500 text-white text-xs font-black flex items-center justify-center font-chiffres">{nombre}</span>}
+            <span className="text-xl font-black text-slate-300">›</span>
           </button>
         ))}
       </div>
-    </section>
+    </div>
   );
 }
 
-export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, lectureSeule, estOuverte, onVue, onNouveau, onStockPneus, onReferentiel, onSynthese, demo }) {
+export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, lectureSeule, estOuverte, entete, journee, onVue, onNouveau, onStockPneus, onReferentiel, onSynthese, demo }) {
   const { parc } = useParc(demo);
   const lues = useDemandesPieces();
   const demandes = demo?.demandes || lues || [];
+  const [porte, setPorteBrute] = useState(() => demo?.porte ?? lirePorte());
+  const setPorte = (v) => { ecrirePorte(v); setPorteBrute(v); window.scrollTo?.(0, 0); };
   const site = sitePrefere();
   const aApprouver = demandes.filter((d) => peutDecider(d, session)).length;
   const ouverte = estOuverte || ((e) => ["panne", "reparation", "attente_piece"].includes(e.type) && e.statut !== "termine");
@@ -113,12 +126,45 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   const total = cartes.reduce((n, c) => n + c.total, 0);
   const dispo = cartes.reduce((n, c) => n + c.etats.operationnel, 0);
   const pilotage = !!session && (session.support || ["DG", "RAF", "TECH"].includes(session.roleCaisse) || estResponsableMnt(session, cfgOps));
+  const aller = (v) => () => onVue(v);
+
+  if (porte === "declarer" && !lectureSeule) return <PagePorte porte="declarer" onRetour={() => setPorte(null)} haut={journee} entrees={[
+    ["panne", "Une panne", AlertTriangle, () => onNouveau("panne"), "Le camion ou l'engin ne roule plus ou fonctionne mal"],
+    ["accident", "Un accident ou un incident", ShieldAlert, () => onNouveau("accident"), "Choc, sortie de route, blessé, dégât matériel"],
+    ["entretien", "Un entretien ou un lavage", Droplets, () => onNouveau("maintenance_journaliere"), "Maintenance du jour, niveaux, graissage, lavage"],
+    ["journal", "La journée du site", ClipboardCheck, aller("journal"), "Chaque matériel : en service ou non, ou rien à signaler"],
+  ]} />;
+  if (porte === "suivre") return <PagePorte porte="suivre" onRetour={() => setPorte(null)} entrees={[
+    ["dispo", "Tableau de bord", LayoutDashboard, aller("dispo"), "État de chaque camion et engin, site par site"],
+    ["tickets", "Tickets de panne", Siren, aller("tickets"), "Toutes les pannes, accidents et incidents, avec leurs coûts", pannes],
+    ["open", "Tâches ouvertes", ClipboardList, aller("open"), "Pannes, réparations et attentes de pièces à fermer", tachesOuvertes],
+    ["alertes", "Alertes", Bell, aller("alertes"), "Échéances, vidanges, photos manquantes, ruptures de stock"],
+    pilotage && ["sites", "Contrôle des sites", Building2, aller("sites"), "Quels sites ont saisi leur journée aujourd'hui"],
+  ]} />;
+  if (porte === "pieces") return <PagePorte porte="pieces" onRetour={() => setPorte(null)} entrees={[
+    ["pieces", "Demandes d'achat", ShoppingCart, aller("pieces"), "Commander une pièce, viser, suivre jusqu'à la pose", aApprouver],
+    ["stock", "Stock de pièces", PackageCheck, aller("stock"), "Ce qu'il y a dans chaque magasin, entrées et sorties"],
+    ["pneus", "Pneus : poser, changer, réparer", CircleDot, aller("pneus"), "Schéma du camion, position de chaque pneu"],
+    ["lots", "Stock et lots de pneus", Layers, onStockPneus, "Pneus reçus, numéros de série à compléter"],
+    ["referentiel", "Référentiel des pièces", FileText, onReferentiel, "Fiche de chaque pièce : référence, compatibilités"],
+    pilotage && ["direction_pieces", "Vue Direction des pièces", Activity, aller("direction_pieces"), "Coûts, achats répétés, changements trop rapprochés"],
+  ]} />;
+  if (porte === "parc") return <PagePorte porte="parc" onRetour={() => setPorte(null)} entrees={[
+    ["flotte", "Flotte : camions et engins", Truck, aller("flotte"), "Registre du parc : ajouter, modifier, retirer"],
+    ["entretien", "Vidanges et compteurs", Gauge, aller("entretien"), "Dernier relevé et prochaine vidange de chaque engin"],
+    ["administratif", "VT, assurance, carte de transport", FileText, aller("administratif"), "Dates d'expiration et justificatifs"],
+    voitPannesChauffeurs(session) && ["chauffeurs_pannes", "Pannes par chauffeur", UserX, aller("chauffeurs_pannes"), "Les chauffeurs les plus concernés par les pannes"],
+    pilotage && ["rapports", "Rapports et coûts", History, aller("rapports"), "Disponibilité, délais des pièces, exports"],
+    pilotage && ["synthese", "Synthèse et rapport du mois", BarChart3Icone, onSynthese, "Chiffres du mois, rapport à imprimer"],
+    pilotage && ["stats", "Statistiques", Layers, aller("stats"), "Comparaison par site et par période"],
+  ]} />;
+
   const aFaire = [
-    mesTaches > 0 && ["taches", `Vos tâches à fermer`, AlertTriangle, () => onVue("open"), mesTaches, "red"],
-    aApprouver > 0 && ["achats", "Demandes d'achat à viser", ShoppingCart, () => onVue("pieces"), aApprouver, "emerald"],
-    achats > 0 && ["controle", "Saisies à valider (Contrôle)", ClipboardCheck, () => onVue("control"), achats, "emerald"],
-    !lectureSeule && mesSites.length > 0 && ["journal", `Saisie du jour : ${mesSites.join(", ")}`, ListChecks, () => onVue("journal"), 0, "blue"],
-    photos > 0 && ["photos", "Photos à compléter", Camera, () => onVue("alertes"), photos, "amber"],
+    mesTaches > 0 && ["taches", "Vos tâches à fermer", AlertTriangle, aller("open"), mesTaches, "red"],
+    aApprouver > 0 && ["achats", "Demandes d'achat à viser", ShoppingCart, aller("pieces"), aApprouver, "emerald"],
+    achats > 0 && ["controle", "Saisies à valider (Contrôle)", ClipboardCheck, aller("control"), achats, "emerald"],
+    !lectureSeule && mesSites.length > 0 && ["journal", `Journée du site à saisir : ${mesSites.join(", ")}`, ListChecks, aller("journal"), 0, "blue"],
+    photos > 0 && ["photos", "Photos à compléter", Camera, aller("alertes"), photos, "amber"],
   ].filter(Boolean);
   const COULEURS_AFAIRE = {
     red: "border-red-200 bg-red-50 text-red-900 [&_.ic]:bg-red-600", emerald: "border-emerald-200 bg-emerald-50 text-emerald-900 [&_.ic]:bg-emerald-600",
@@ -130,19 +176,26 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
       <div className="text-[10.5px] text-slate-600 mt-1 leading-tight">{libelle}</div>
     </button>
   );
+  const portes = [
+    !lectureSeule && ["declarer", 0],
+    ["suivre", pannes],
+    ["pieces", aApprouver],
+    ["parc", 0],
+  ].filter(Boolean);
   return (
     <div className="space-y-3">
+      {entete}
       <div className="text-[11px] font-bold text-slate-500 flex items-center gap-1 px-1"><MapPin className="w-3.5 h-3.5 text-rose-500" />{site || "Tous les sites"} · aujourd'hui</div>
       <div className="grid grid-cols-3 gap-2">
-        {chiffre(parc ? `${dispo} / ${total}` : "…", "Camions dispo.", "text-ls-blue-800", () => onVue("dispo"))}
-        {chiffre(pannes, "Pannes ouvertes", pannes ? "text-red-700" : "text-slate-500", () => onVue("tickets"))}
-        {chiffre(aApprouver + achats, "Achats à viser", aApprouver + achats ? "text-ls-orange-700" : "text-slate-500", () => onVue(aApprouver ? "pieces" : "control"))}
+        {chiffre(parc ? `${dispo} / ${total}` : "…", "Camions dispo.", "text-ls-blue-800", aller("dispo"))}
+        {chiffre(pannes, "Pannes ouvertes", pannes ? "text-red-700" : "text-slate-500", aller("tickets"))}
+        {chiffre(aApprouver + achats, "Achats à viser", aApprouver + achats ? "text-ls-orange-700" : "text-slate-500", aller(aApprouver ? "pieces" : "control"))}
       </div>
-      <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
-        <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />À faire pour vous</h2>
-        {aFaire.length === 0 ? (
-          <div className="mt-2 rounded-xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
-        ) : (
+      {aFaire.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
+      ) : (
+        <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
+          <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />À faire pour vous</h2>
           <div className="mt-2 space-y-1.5">
             {aFaire.map(([k, libelle, I, action, nombre, c]) => (
               <button key={k} onClick={action} className={`w-full rounded-xl border px-2.5 py-2 flex items-center gap-2.5 text-left text-sm font-bold ${COULEURS_AFAIRE[c]}`}>
@@ -153,40 +206,21 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
               </button>
             ))}
           </div>
-        )}
-      </section>
-      {!lectureSeule && <Rubrique titre="Déclarer" sous="Ce qui arrive sur le terrain" teinte="rouge" tuiles={[
-        ["panne", "Une panne", AlertTriangle, () => onNouveau("panne")],
-        ["accident", "Un accident, un incident", ShieldAlert, () => onNouveau("accident")],
-        ["entretien", "Un entretien, un lavage", Droplets, () => onNouveau("maintenance_journaliere")],
-        ["journal", "La journée (RAS)", ClipboardCheck, () => onVue("journal")],
-      ]} />}
-      <Rubrique titre="Suivre" sous="Ce qui est en cours" teinte="bleu" tuiles={[
-        ["dispo", "Tableau de bord", LayoutDashboard, () => onVue("dispo")],
-        ["tickets", "Tickets de panne", Siren, () => onVue("tickets"), pannes],
-        ["open", "Tâches ouvertes", ClipboardList, () => onVue("open"), tachesOuvertes],
-        ["alertes", "Alertes", Bell, () => onVue("alertes")],
-        pilotage && ["sites", "Contrôle des sites", Building2, () => onVue("sites")],
-      ]} />
-      <Rubrique titre="Pneus" sous="Tout ce qui concerne les pneus, au même endroit" teinte="ardoise" tuiles={[
-        ["pneus", "Poser, changer, réparer", CircleDot, () => onVue("pneus")],
-        ["lots", "Stock et lots de pneus", PackageCheck, onStockPneus],
-      ]} />
-      <Rubrique titre="Pièces et achats" sous="Commander, recevoir, poser" teinte="violet" tuiles={[
-        ["pieces", "Demandes d'achat", ShoppingCart, () => onVue("pieces"), aApprouver],
-        ["stock", "Stock de pièces", PackageCheck, () => onVue("stock")],
-        ["referentiel", "Référentiel des pièces", FileText, onReferentiel],
-        pilotage && ["direction_pieces", "Pièces : vue Direction", LayoutDashboard, () => onVue("direction_pieces")],
-      ]} />
-      <Rubrique titre="Parc et rapports" sous="La flotte et son historique" teinte="vert" tuiles={[
-        ["flotte", "Flotte (camions, engins)", Truck, () => onVue("flotte")],
-        ["entretien", "Vidanges et compteurs", Gauge, () => onVue("entretien")],
-        ["administratif", "VT, assurance, carte", FileText, () => onVue("administratif")],
-        pilotage && ["rapports", "Rapports et coûts", History, () => onVue("rapports")],
-        voitPannesChauffeurs(session) && ["chauffeurs_pannes", "Pannes par chauffeur", UserX, () => onVue("chauffeurs_pannes")],
-        pilotage && ["synthese", "Synthèse", Activity, onSynthese],
-        pilotage && ["stats", "Statistiques", Layers, () => onVue("stats")],
-      ]} />
+        </section>
+      )}
+      <div className="grid grid-cols-2 gap-2.5 auto-rows-fr">
+        {portes.map(([k, nombre]) => {
+          const p = PORTES[k];
+          return (
+            <button key={k} onClick={() => setPorte(k)} className={`relative rounded-3xl bg-gradient-to-br ${p.degrade} text-white p-3.5 min-h-[118px] flex flex-col items-center justify-center text-center gap-2 shadow-md active:scale-[0.98]`}>
+              {nombre > 0 && <span className="absolute top-2 right-2 min-w-[22px] h-[22px] px-1.5 rounded-full bg-white text-ls-orange-600 text-xs font-black flex items-center justify-center font-chiffres">{nombre}</span>}
+              <span className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center"><p.Icone className="w-6 h-6" /></span>
+              <span className="text-[15px] font-black leading-tight">{p.titre}</span>
+              <span className="text-[11px] text-white/85 leading-tight">{p.sous}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -614,6 +614,7 @@ export default function App() {
   const [piecesPreset, setPiecesPreset] = useState(null);
   const [piecesOuvrir, setPiecesOuvrir] = useState(null);
   const [piecesReferentiel, setPiecesReferentiel] = useState(false);
+  const [accueilCle, setAccueilCle] = useState(0); // « Accueil » de la barre du bas : retour aux 4 portes
   const [entries, setEntries] = useState([]);
   const [stock, setStock] = useState([]);
   const [meChoisi, setMe] = useState(null);
@@ -1253,7 +1254,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 392 — ${new Date().toISOString().slice(0, 10)}`;
+  const VERSION = `VERSION 393 — ${new Date().toISOString().slice(0, 10)}`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1399,17 +1400,18 @@ export default function App() {
       <main className="pb-24 max-w-5xl mx-auto">
         {view === "home" && (
           <Home entries={entries} me={me}
-            tuiles={modeComptes && session ? <>
-              {/* Avenant V94c : la journée du site (ajouter une information ou confirmer RAS) */}
-              <CarteJournee session={session} sites={SITES} onAjouter={() => { setNewPreset(null); setView("new"); }} onToast={showToast} />
-              {/* Réorganisation du 12/12/2026 : accueil en rubriques (maquette validée par Mme SOULAMA) */}
-              <AccueilTuiles session={session} cfgOps={configOps} entries={entries} sites={SITES} isAdmin={isAdmin} me={me} lectureSeule={lectureSeule} estOuverte={isOpen}
+            tuiles={modeComptes && session ? (
+              /* Réorganisation du 12/12/2026 : accueil en 4 portes (maquette validée par Mme SOULAMA, simplifiée) ;
+                 « Ma journée » (Avenant V94c) est dans la porte « Déclarer » */
+              <AccueilTuiles key={accueilCle} session={session} cfgOps={configOps} entries={entries} sites={SITES} isAdmin={isAdmin} me={me} lectureSeule={lectureSeule} estOuverte={isOpen}
+                entete={<EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Maintenance de la flotte" sousTitre="Déclarer, suivre et commander, au même endroit" />}
+                journee={<CarteJournee session={session} sites={SITES} onAjouter={() => { setNewPreset(null); setView("new"); }} onToast={showToast} />}
                 onVue={(v) => { setPiecesReferentiel(false); if (v === "stock") { try { sessionStorage.setItem("ls-vue-mnt-stock", JSON.stringify("articles")); } catch { /* rien */ } } setView(v); }}
                 onNouveau={(t) => { setNewPreset({ type: t }); setView("new"); }}
                 onStockPneus={() => { try { sessionStorage.setItem("ls-vue-mnt-stock", JSON.stringify("pneus")); } catch { /* rien */ } setView("stock"); }}
                 onReferentiel={() => { setPiecesPreset(null); setPiecesOuvrir(null); setPiecesReferentiel(true); setView("pieces"); }}
                 onSynthese={() => setView("synthese")} />
-            </> : null}
+            ) : null}
             onNew={() => { setNewPreset(null); setView("new"); }}
             onSeeAll={() => setView("history")}
             onOpenTasks={() => setView("open")}
@@ -1528,7 +1530,7 @@ export default function App() {
           onCancel={() => setEditTarget(null)} />
       )}
 
-      <BottomNav view={view} setView={(v) => { if (v === "new") setNewPreset(null); setView(v); }} saisie={!lectureSeule}
+      <BottomNav view={view} setView={(v) => { if (v === "new") setNewPreset(null); if (v === "home") { try { sessionStorage.removeItem("ls-vue-mnt-porte"); } catch { /* rien */ } setAccueilCle((n) => n + 1); } setView(v); }} saisie={!lectureSeule}
         tachesCount={entries.filter((e) => isOpen(e) && e.maintenancier === me).length}
         pendingCount={entries.filter((e) => isPendingValidation(e) || isAchatEnAttente(e)).length} />
 
@@ -1886,12 +1888,7 @@ function Home({ entries, me, tuiles, onNew, onSeeAll, onOpenTasks, onCloseTask, 
   const dateDuJour = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   // Réorganisation du 12/12/2026 : avec les comptes, l'accueil est celui de la maquette (rubriques) ;
   // la saisie passe par « + Saisir » de la barre du bas, l'activité récente par « Historique »
-  if (tuiles) return (
-    <div className="p-4 space-y-3">
-      <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Maintenance de la flotte" sousTitre="Déclarer, suivre et commander, au même endroit" />
-      {tuiles}
-    </div>
-  );
+  if (tuiles) return <div className="p-4">{tuiles}</div>;
   return (
     <div className="p-4 space-y-4">
       <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Maintenance de la flotte" sousTitre="Pannes, entretiens, pièces et état des engins, jour après jour" />
