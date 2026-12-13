@@ -10,7 +10,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { IllustrationRh } from "../IllustrationsModules";
 import TableauCommun from "../Tableau";
 import {
-  User, Loader2, LayoutDashboard, CalendarX, CalendarDays, Users, Settings, AlertTriangle, Paperclip, Trash2, Check, X, ChevronLeft, FileText, FolderOpen, Flag, Wallet,
+  User, Loader2, LayoutDashboard, CalendarX, CalendarDays, Users, Settings, AlertTriangle, Paperclip, Trash2, Check, X, ChevronLeft, FileText, FolderOpen, Flag, Wallet, DoorOpen,
   ChevronRight, Plus, HeartPulse, Stethoscope, ClipboardCheck,
   Filter, ListChecks, Hourglass, CheckCircle2, BellRing, ShieldCheck, Clock, Tag, Inbox } from "lucide-react";
 import { Champ as ChampI, Bloc, ChoixBoutons, Tuile, Recherche } from "../hse/habillageHse";
@@ -32,6 +32,8 @@ import { exporterAbsences, exporterFicheAgent, libelleMoisRH } from "./pdf-rh";
 import { useDossiers, Dossiers, AlertesEcheances, ReferentielPieces } from "./DossiersRH";
 import { SignalementsRH } from "./SignalementsRH";
 import PaiementsRH from "./PaiementsRH";
+import EntreesSite from "../planning/EntreesSite";
+import { sitePrefere } from "../sitePrefere";
 import { personnesOps } from "../../functions/shared/operations/index.js";
 
 export { accesRH };
@@ -64,6 +66,7 @@ const PAGES = {
   dossiers: [FolderOpen, "Dossiers du personnel", "Pièces, contrats et échéances"],
   signalements: [Flag, "Signalements", "Signalements reçus et demandes d’explication"],
   paiements: [Wallet, "Paiements", "Demandes de paiement de la RH"],
+  arrivees: [DoorOpen, "Arrivées sur site", "Entrées sur site à faire ou à valider ; le pointage reste aux superviseurs et à la personne"],
   param: [Settings, "Paramètres RH", "Alerte d’absences et personnes habilitées"],
 };
 function TitreRH({ vue }) {
@@ -104,7 +107,8 @@ export default function RhApp({ session, onMenu, onToast }) {
   // Navigation : Tableau, Absences, Congés, Agents (administratifs), Dossiers (tout le personnel, RH V2) ;
   // Paramètres depuis le Tableau
   // Demandes de paiement de la RH (04/11/2026) : directement dans la Caisse, pour un compte qui y a un rôle
-  const vues = ["tableau", "pointage", "conges", "agents", "dossiers", "signalements", ...(session.roleCaisse ? ["paiements"] : [])];
+  // Rôle de la RH (Mme SOULAMA, 13/12/2026) : absences, congés et arrivées sur site ; le reste par les superviseurs et le pointage
+  const vues = ["tableau", "pointage", "conges", "arrivees", "agents", "dossiers", "signalements", ...(session.roleCaisse ? ["paiements"] : [])];
   const [vue, setVue] = useVuePersistante("rh", "tableau");
   const [dossierOuvert, setDossierOuvert] = useState(null);
   const [ficheAgent, setFicheAgent] = useState(null);
@@ -138,11 +142,12 @@ export default function RhApp({ session, onMenu, onToast }) {
         {vue === "param" && <Parametres {...ctx} />}
         {vue === "signalements" && <SignalementsRH personnes={personnesSignalement} onToast={onToast} session={session} />}
         {vue === "paiements" && <PaiementsRH session={session} onToast={onToast} />}
+        {vue === "arrivees" && <EntreesSite session={session} onToast={onToast} enTete={false} marge={false} siteDefaut={sitePrefere()} />}
         </>)}
       </main>
 
       {ouvert && <BarreBas items={vues.map((v) => {
-        const [I, l] = { tableau: [LayoutDashboard, "Tableau"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"] }[v];
+        const [I, l] = { tableau: [LayoutDashboard, "Tableau"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] }[v];
         return { id: v, Icone: I, libelle: l, actif: vue === v,
           onClick: () => { setVue(v); if (v === "agents") setFicheAgent(null); if (v === "dossiers") setDossierOuvert(null); } };
       })} />}

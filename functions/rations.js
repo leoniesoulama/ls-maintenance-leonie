@@ -50,7 +50,8 @@ async function droitsDe(u) {
   const direction = u.c === "DG" && !u.support;
   const nomme = estResponsableNomme(u.nom);
   return {
-    preparer: direction || u.support || nomme || pointage.superviseurUids.includes(u.uid),
+    // La RH ne prépare pas les rations (13/12/2026) : les superviseurs du site
+    preparer: direction || u.support || (!nomme && pointage.superviseurUids.includes(u.uid)),
     rh: nomme || direction || u.support,
     ops: ["OPS", "N1"].includes(u.c) || ops.responsables.some((x) => x.uid === u.uid),
     direction,

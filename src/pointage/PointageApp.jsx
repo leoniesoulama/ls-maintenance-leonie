@@ -116,18 +116,19 @@ export default function PointageApp({ session, onMenu, onToast }) {
   // Ma journée : la personne attendue (par son compte), ou le superviseur qui se pointe lui-même
   const moi = config?.actif ? membreConnecte(participants, session, config) : null;
   // Responsables : tous les superviseurs, pour tous les sites (ils changent de site)
-  const nommee = estResponsableNomme(session.nom);
-  const responsable = admin || (config?.superviseurUids || []).includes(session.uid);
-  // RH habilitée et service financier : tous les pointages, tous les sites, en lecture (04/11/2026)
-  const lecteur = !admin && !nommee && !responsable && lecteurPointage(session, configRH?.habiliteUids || []);
+  // RH (Mme SOULAMA, 13/12/2026) : lecture de tous les sites et de tout le personnel ; elle ne pointe pas et ne confirme pas
+  const rhLecture = estResponsableNomme(session.nom) || (configRH?.habiliteUids || []).includes(session.uid);
+  const responsable = admin || ((config?.superviseurUids || []).includes(session.uid) && !rhLecture);
+  // RH habilitée : tous les pointages, tous les sites, en lecture (04/11/2026)
+  const lecteur = !admin && !responsable && (rhLecture || lecteurPointage(session, configRH?.habiliteUids || []));
   // Réorganisation du 12/12/2026 : chaque service ne voit que le pointage de son site ; RH, Direction (null) : tous les sites
   const sitesPermis = useMemo(() => sitesVisiblesPointage(session, cfgOps, { habiliteUids: configRH?.habiliteUids || [] }), [session, cfgOps, configRH]);
   // Équipe du jour : toujours visible pour la Direction / le support ; pour les superviseurs, une fois en service
   const activites = !!metierDe(session) || peutValiderActivites(session) || peutAssisterActivites(session);
-  const rations = admin || nommee || (!!config?.actif && (responsable || ROLES_RATIONS.includes(session.roleCaisse)));
+  const rations = admin || (!!config?.actif && (responsable || ROLES_RATIONS.includes(session.roleCaisse)));
   // Demande de David du 09/11/2026 : l'Équipe du jour d'abord (écran d'arrivée), puis Ma journée, les Activités, les Rations
   // « Mon site » (Mme SOULAMA, 13/12/2026) : écran d'arrivée des superviseurs (sites attribués) ; RH et Direction : après l'Équipe du jour
-  const equipeVue = admin || nommee || lecteur || (responsable && config?.actif);
+  const equipeVue = admin || lecteur || (responsable && config?.actif);
   // Entrées sur site (13/12/2026) : le superviseur fait l'entrée, le coordinateur puis la RH la valident
   const entrees = !!cfgOps && (peutFaireEntree(session, { cfgOps, cfgPlanning: planning.cfg }) || estCoordinateur(session, cfgOps) || estRh(session, planning.cfg));
   const vues = (sitesPermis ? [equipeVue && "monsite", entrees && "entrees", equipeVue && "equipe"] : [equipeVue && "equipe", equipeVue && "monsite", entrees && "entrees"])
@@ -139,7 +140,7 @@ export default function PointageApp({ session, onMenu, onToast }) {
   const vueActive = vues.includes(vue) ? vue : vues[0] || null;
   // Équipe du jour et Réglages : code personnel à chaque ouverture du module (Direction et support dispensés)
   const [ouvert, setOuvert] = useState(!!session.support || session.roleCaisse === "DG");
-  const verrou = (vueActive === "equipe" || vueActive === "monsite" || vueActive === "reglages" || (vueActive === "rations" && (responsable || nommee))) && !ouvert;
+  const verrou = (vueActive === "equipe" || vueActive === "monsite" || vueActive === "reglages" || (vueActive === "rations" && responsable)) && !ouvert;
   const [enLigne, setEnLigne] = useState(navigator.onLine);
   useEffect(() => {
     const maj = () => setEnLigne(navigator.onLine);
@@ -171,8 +172,8 @@ export default function PointageApp({ session, onMenu, onToast }) {
             {participants.length > 0 && !config.actif ? <><b>Pointage arrêté.</b> Cochez « Pointage en service » dans Réglages, puis « Enregistrer les réglages ».</> : null}
           </div>
         )}
-        {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
-        {!verrou && vueActive === "monsite" && <EquipeDuJour key="monsite" monSite session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
+        {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
+        {!verrou && vueActive === "monsite" && <EquipeDuJour key="monsite" monSite session={session} admin={admin || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
         {vueActive === "entrees" && <EntreesSite session={session} onToast={onToast} enTete={false} siteDefaut={sitePrefere()} />}
         {!verrou && enLigne && vueActive === "rations" && <Rations session={session} sites={sites} sitesPilotes={config.sitesPilotes} preset={presetRation} onToast={onToast} />}
         {!verrou && vueActive === "reglages" && <Reglages config={configBrute} participants={tousLesParticipants} attendus={participants.length} onToast={onToast} />}

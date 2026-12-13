@@ -256,16 +256,20 @@ describe("code personnel des responsables", () => {
     base.set("deverrouillages/sup1", { pointage: { toMillis: () => Date.now() - 1 } });
     await expect(COMMANDES_POINTAGE.decisionPointage(req("sup1", { id: "2026-10-14_n:yao-paul", decision: "valider" }))).rejects.toThrow(/Code personnel/);
   });
-  it("Mme YTE (RH) est responsable avec son code, sans les réglages ; Mme TANO et la caisse non (12/12/2026)", async () => {
+  it("Mme YTE (RH) lit tout mais ne pointe pas et ne confirme pas, même inscrite parmi les superviseurs (13/12/2026)", async () => {
     await expect(COMMANDES_POINTAGE.declarerSituation(req("autre", { cle: "n:yao-paul", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pas de téléphone" })))
       .rejects.toThrow(/responsable/);
     base.set("deverrouillages/yte fatimah kpile", { pointage: { toMillis: () => Date.now() + 60000 } });
-    await COMMANDES_POINTAGE.declarerSituation(req("yte fatimah kpile", { cle: "n:yao-paul", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pas de téléphone" }));
-    await COMMANDES_POINTAGE.decisionPointage(req("yte fatimah kpile", { id: "2026-10-14_n:yao-paul", decision: "valider" }));
-    expect(base.get("pointage_jours/2026-10-14_n:yao-paul").etat).toBe("validee");
+    const cfg = base.get("pointage_config/config") || {};
+    base.set("pointage_config/config", { ...cfg, superviseurUids: [...(cfg.superviseurUids || []), "yte fatimah kpile"] });
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("yte fatimah kpile", { cle: "n:yao-paul", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pas de téléphone" })))
+      .rejects.toThrow(/responsable/);
+    await COMMANDES_POINTAGE.declarerSituation(req("sup1", { cle: "n:yao-paul", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pas de téléphone" }));
+    await expect(COMMANDES_POINTAGE.decisionPointage(req("yte fatimah kpile", { id: "2026-10-14_n:yao-paul", decision: "valider" }))).rejects.toThrow(/responsable/i);
     await expect(COMMANDES_POINTAGE.enregistrerConfigPointage(req("yte fatimah kpile", {}))).rejects.toThrow(/Direction/);
     expect(estResponsableNomme("TANO AXELLE MARIE-ANDREE")).toBe(false);
     expect(estResponsableNomme("KONE TILOKENI")).toBe(false);
+    base.set("pointage_config/config", cfg);
     base.delete("pointage_jours/2026-10-14_n:yao-paul");
   });
   it("la Direction n'a pas besoin du code : une connexion suffit (décision du 16/10/2026)", async () => {

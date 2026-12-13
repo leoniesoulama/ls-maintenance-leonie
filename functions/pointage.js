@@ -109,8 +109,17 @@ async function personnesEnConge(participants, date) {
   return new Set(participants.filter((m) => enConge.has(cleNom(m.nom))).map((m) => m.cle));
 }
 
-/** Un responsable (superviseur, commun à tous les sites) ou la Direction */
-const estResponsable = (u, config) => u.admin || config.superviseurUids.includes(u.uid) || estResponsableNomme(u.nom);
+/**
+ * Un responsable (superviseur, commun à tous les sites) ou la Direction.
+ * La RH (Mme SOULAMA, 13/12/2026) ne pointe pas, ne confirme pas : elle lit tous les sites et tout le personnel ;
+ * le pointage est fait par les superviseurs et par la personne elle-même.
+ */
+const estResponsable = (u, config) => u.admin || (config.superviseurUids.includes(u.uid) && !estResponsableNomme(u.nom));
+/** Lecture de tous les pointages : responsables, RH nommée, habilités RH */
+async function estLecteurPointage(u, config) {
+  if (estResponsable(u, config) || estResponsableNomme(u.nom)) return true;
+  return ((await db().doc("rh_config/config").get()).data()?.habiliteUids || []).includes(u.uid);
+}
 
 /**
  * Déclaration de la situation du jour, par la personne elle-même ou, en pointage assisté (PNT-05),
@@ -370,7 +379,7 @@ async function enregistrerConfigPointage(request) {
 /** Équipe du jour : personnes en congé aujourd'hui (clés seulement) */
 async function congesDuJourPointage(request) {
   const u = utilisateur(request);
-  if (!estResponsable(u, await lireConfig())) refus("Réservé aux responsables.", "permission-denied");
+  if (!await estLecteurPointage(u, await lireConfig())) refus("Réservé aux responsables.", "permission-denied");
   return { cles: [...await personnesEnConge(await lireParticipants(), horloge().date)] };
 }
 
