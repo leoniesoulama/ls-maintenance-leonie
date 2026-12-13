@@ -32,7 +32,8 @@ import GrilleMois, { ChoixPersonne, FenetreCase, FenetreReprise, FenetreSaisie, 
 import TableauBordPlanning, { FicheCamion, FicheChauffeur, Tuile, FenetreListeTuile } from "./TableauBordPlanning";
 import { ChoixMonNom, EffectifSites, FenetrePartage, FichePersonne, PresenceRepos } from "./FichePersonne";
 import FenetreRepriseDrive from "./RepriseDrive";
-import { DemandesEntree, EntreeFiche, FenetreAlignementEntrees } from "./EntreesRH";
+import { EntreeFiche, FenetreAlignementEntrees } from "./EntreesRH";
+import EntreesSite from "./EntreesSite";
 
 const initiales = (nom) => String(nom || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join("").toUpperCase();
 const jour = (j) => (j ? j.split("-").reverse().join("/") : "—");
@@ -57,6 +58,7 @@ const PAGES_PLANNING = {
   moi: [UserCircle, "Mon planning", "Mon planning", "Vos jours de travail et de repos"],
   personnel: [Users, "Personnel", "Personnel du planning", "Inscriptions, postes, sites et réglages"],
   fiche: [UserCircle, "Fiche", "Fiche de la personne", "Calendrier du mois et partage"],
+  entrees: [DoorOpen, "Entrées", "Entrées sur site", "Le superviseur fait l'entrée, le coordinateur puis la RH la valident"],
 };
 const ONGLETS = [["bord", "Tableau de bord"], ["general", "Général"], ["site", "Par site"], ["presence", "Présence & repos"], ["moi", "Mon planning"], ["personnel", "Personnel"]];
 const moisVoisin = (mois, n) => {
@@ -196,10 +198,11 @@ export default function PlanningApp({ session, onMenu, onToast }) {
           {v.onglet === "fiche" && (fiche
             ? <FichePersonne e={fiche} plan={plan} mois={v.mois} gere={gere} onRetour={() => maj({ onglet: v.retour })} onCase={ouvrirCase} onPartage={partagerPersonne} />
             : <BoutonRetour onClick={() => maj({ onglet: v.retour })}>Retour</BoutonRetour>)}
-          {v.onglet === "personnel" && <OngletPersonnel docs={docs} cfg={cfg} personnes={personnes} listePersonnel={listePersonnel} comptes={comptes} sites={sites} gere={gere} regle={regle} onToast={onToast} />}
+          {v.onglet === "entrees" && <EntreesSite session={session} onToast={onToast} enTete={false} onRetour={() => maj({ onglet: "personnel" })} libelleRetour="Personnel" />}
+          {v.onglet === "personnel" && <OngletPersonnel onEntrees={() => maj({ onglet: "entrees" })} docs={docs} cfg={cfg} personnes={personnes} listePersonnel={listePersonnel} comptes={comptes} sites={sites} gere={gere} regle={regle} onToast={onToast} />}
         </>}
       </main>
-      <BarreBas items={ONGLETS.map(([k]) => ({ id: k, Icone: PAGES_PLANNING[k][0], libelle: PAGES_PLANNING[k][1], actif: v.onglet === k || (v.onglet === "fiche" && v.retour === k), onClick: () => maj({ onglet: k }) }))} />
+      <BarreBas items={ONGLETS.map(([k]) => ({ id: k, Icone: PAGES_PLANNING[k][0], libelle: PAGES_PLANNING[k][1], actif: v.onglet === k || (v.onglet === "fiche" && v.retour === k) || (v.onglet === "entrees" && k === "personnel"), onClick: () => maj({ onglet: k }) }))} />
       {saisie && <FenetreSaisie depart={saisie} rangees={affichees} sites={sites} flotte={FLOTTE_PLANNING} onToast={onToast} onClose={() => setSaisie(null)} />}
       {reprise && <FenetreReprise cles={reprise.cles} lundi={reprise.lundi} onToast={onToast} onClose={() => setReprise(null)} />}
       {detail && <FenetreCase e={detail.e} jour={detail.jour} x={detail.x} sanction={sanctionLe(sanctions, detail.e.nom, detail.jour)} onClose={() => setDetail(null)} />}
@@ -211,7 +214,7 @@ export default function PlanningApp({ session, onMenu, onToast }) {
 }
 
 /** Onglet Personnel : blocage, personnes inscrites, inscription et réglages */
-function OngletPersonnel({ docs, cfg, personnes, listePersonnel, comptes, sites, gere, regle, onToast }) {
+function OngletPersonnel({ onEntrees, docs, cfg, personnes, listePersonnel, comptes, sites, gere, regle, onToast }) {
   const [rubrique, setRubrique] = useState("terrain");
   const [situation, setSituation] = useState("activite");
   const [site, setSite] = useState("");
@@ -246,9 +249,9 @@ function OngletPersonnel({ docs, cfg, personnes, listePersonnel, comptes, sites,
       <div className="rounded-2xl border-2 p-3 text-sm flex items-start gap-3 border-red-200 bg-red-50 text-red-900 shadow-sm">
         <span className="w-9 h-9 rounded-xl bg-red-500 text-white flex items-center justify-center shrink-0"><Lock className="w-5 h-5" /></span>
         <div className="flex-1">
-          <b>La RH fait les entrées et les sorties de site</b> : {cfg.entreesRH
-            ? "un superviseur ne peut ni pointer ni affecter quelqu'un sur un site où la RH ne l'a pas fait entrer ; sa demande arrive ici et le coordinateur est prévenu."
-            : "la règle s'appliquera après l'alignement initial (Réglages de la Direction)."} Seule une personne pointée et confirmée par son superviseur peut recevoir une ration ou un plat.
+          <b>Entrées sur site</b> : le superviseur fait l'entrée, le coordinateur puis la RH la valident. {cfg.entreesRH
+            ? "Personne ne peut être pointé ni affecté sur un site sans entrée."
+            : "Le blocage du pointage sans entrée s'appliquera après l'alignement initial (Réglages de la Direction)."} Seule une personne pointée et confirmée par son superviseur peut recevoir une ration ou un plat.
           <div className="text-xs mt-1">Planning tenu par <b>{gestionnaire}</b>{gere ? "" : " ; consultation seulement"}.</div>
         </div>
         {regle && (
@@ -259,7 +262,11 @@ function OngletPersonnel({ docs, cfg, personnes, listePersonnel, comptes, sites,
           </div>
         )}
       </div>
-      {gere && cfg.entreesRH && <DemandesEntree onToast={onToast} />}
+      <button onClick={onEntrees} className="w-full rounded-2xl border border-slate-200 bg-white p-3 shadow-sm flex items-center gap-3 text-left hover:shadow-md">
+        <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-ls-orange-500 to-ls-orange-600 text-white flex items-center justify-center shrink-0"><DoorOpen className="w-5 h-5" /></span>
+        <span className="flex-1 min-w-0"><span className="block text-sm font-black text-[#0B1E45]">Entrées sur site</span><span className="block text-xs text-slate-500">Faire une entrée, valider (coordinateur, RH), suivre les refus</span></span>
+        <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+      </button>
       <div className="grid grid-cols-2 gap-2">
         {Object.entries(RUBRIQUES_PLANNING).map(([k, r]) => (
           <button key={k} onClick={() => setRubrique(k)} className={`relative rounded-2xl border-2 p-3 text-left bg-white shadow-sm ${rubrique === k ? "border-ls-orange-500 ring-2 ring-ls-orange-100" : "border-slate-200"}`}>

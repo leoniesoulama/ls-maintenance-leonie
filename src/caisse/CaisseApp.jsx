@@ -29,7 +29,7 @@ import {
   suivreMesDemandes, suivreDemandesTypesDuMois, suivreDemandesTypesEnAttente, suivreDemandesParPlage,
   suivrePersonnel, suivreSoldes, suivreMouvements, commandeCaisse,
 } from "./caisse-service";
-import { IconeType, EtiquetteEtat, EtiquetteEtatDouce, FriseCompacte, couleurEtat, nomsDesRoles, classeChamp, telechargerCsv, formatDateHeure, BoutonPdf, Fenetre, Champ } from "./ui";
+import { IconeType, EtiquetteEtat, EtiquetteEtatDouce, FriseCompacte, TuileEtat, couleurEtat, nomsDesRoles, classeChamp, telechargerCsv, formatDateHeure, BoutonPdf, Fenetre, Champ } from "./ui";
 import { exporterListeDemandes } from "./pdf";
 import NouvelleDemande from "./NouvelleDemande";
 import DetailDemande from "./DetailDemande";
@@ -296,30 +296,6 @@ function IllustrationPortefeuille() {
  * jamais de couleur assombrie vers le noir (le jaune et l orange tournaient au marron, refusé).
  * Dégradé mesuré en pixels depuis le coin bas droit (v337) : mêmes nuances sur téléphone et ordinateur, quelle que soit la largeur.
  */
-function TuileEtat({ Icone, label, nombre, montant, sous, couleur, choisie, onClick, large = false }) {
-  return (
-    <button onClick={onClick} style={{ backgroundImage: `linear-gradient(315deg, ${couleur}A6 0px, ${couleur}59 72px, #ffffff 152px)`, borderColor: choisie ? couleur : "#E2E8F0" }}
-      className={`relative overflow-hidden rounded-3xl border-2 shadow-sm hover:shadow-md transition-shadow text-left px-2.5 py-2 min-w-0 flex flex-col justify-start ${large ? "col-span-2" : ""}`}>
-      <svg aria-hidden viewBox="0 0 200 60" preserveAspectRatio="none" className={`pointer-events-none absolute bottom-0 right-0 w-3/4 h-5 ${large ? "max-w-[260px]" : "max-w-[130px]"}`}>
-        <path d="M0 60 C60 55 110 30 200 8 L200 60 Z" fill={couleur} opacity="0.45" />
-        <path d="M70 60 C120 52 160 40 200 26 L200 60 Z" fill={couleur} opacity="0.85" />
-      </svg>
-      <div className="relative flex items-center gap-2">
-        <span className="w-5 h-5 rounded-full flex items-center justify-center text-white shadow-sm shrink-0" style={{ backgroundColor: couleur }}><Icone className="w-3 h-3" /></span>
-        <span className="text-xs font-black text-[#0B1E45] leading-tight">{label}</span>
-      </div>
-      <div className="relative flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="font-chiffres text-xl font-extrabold text-[#0B1E45] leading-tight">{nombre}</div>
-          <ValeurAjustee className="text-xs font-extrabold text-[#0B1E45]">{montant}</ValeurAjustee>
-          {sous && <div className="text-[11px] italic text-[#0B1E45]/80 leading-tight">{sous}</div>}
-        </div>
-        <span className="w-6 h-6 rounded-full bg-white shadow flex items-center justify-center shrink-0"><ChevronRight className="w-3.5 h-3.5 text-[#0B1E45]" /></span>
-      </div>
-    </button>
-  );
-}
-
 const ICONES_GROUPES = { 1: Clock, 2: User, 3: Truck, 4: Hourglass, 5: ListChecks };
 
 /** Sous-titre de la liste selon la personne connectée (« parlant », demande de David du 13/11/2026) */

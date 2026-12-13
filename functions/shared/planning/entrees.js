@@ -16,7 +16,7 @@ import { siteDuPersonnel } from "../caisse/personnel.js";
 export const HORS_SITE = "Hors site";
 /** Situations du pointage qui ne mettent pas la personne sur le site (pas d'entrée RH exigée) */
 export const SITUATIONS_SANS_ENTREE = ["conge"];
-export const SUITE_DEMANDE = "Une demande d'entrée est envoyée à la RH et le coordinateur est prévenu : ce sera possible dès que la RH aura fait l'entrée.";
+export const SUITE_DEMANDE = "La demande est envoyée aux superviseurs du site et au coordinateur : dès qu'un superviseur fait l'entrée (Pointage > Entrées), c'est possible ; le coordinateur et la RH la valident ensuite.";
 
 /** La règle s'applique (après l'alignement initial) */
 export const entreesActives = (cfg) => Number(cfg?.entreesRH?.depuis) > 0;
@@ -29,7 +29,7 @@ export const memeSite = (a, b) => !!nomSite(a) && cleSite(nomSite(a)) === cleSit
 export const siteEntree = (fiche) => (fiche && !fiche.retire && fiche.site ? nomSite(fiche.site) : "");
 
 export const messageSansEntree = (nom, site, actuel) =>
-  `${nom} n'a pas d'entrée RH sur ${site}${actuel ? ` (la RH l'a fait entrer sur ${actuel})` : ""}. Seule la RH fait entrer une personne sur un site.`;
+  `${nom} n'a pas d'entrée sur ${site}${actuel ? ` (il ou elle est entré(e) sur ${actuel})` : ""}. Il faut d'abord faire son entrée sur ce site.`;
 
 /**
  * Contrôle d'une mise sur site (pointage, arrivée, affectation). null si permis ; sinon { nom, site, actuel, message }.

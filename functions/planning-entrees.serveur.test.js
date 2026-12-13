@@ -97,7 +97,7 @@ const preparer = () => {
   ecrire("planning_lignes/2026-12_KONATE OUMAR", { cle: "KONATE OUMAR", nom: "KONATE OUMAR", mois: "2026-12", j: { "10": { c: "J", s: "Nassian", src: "drive" } } });
   ecrire("ops_affectations/P_KONATE_OUMAR", { cle: "P_KONATE_OUMAR", type: "personne", nom: "KONATE OUMAR", contexte: "Nassian", statut: "actif", transit: false, depuis: Date.parse("2026-12-10T08:00:00Z") });
   ecrire("utilisateurs/yte", { nom: "YTE FATIMAH KPILE", actif: true });
-  ecrire("ops_config/config", { coordinateurs: [{ uid: "coord", nom: "TRAORE IBRAHIMA" }] });
+  ecrire("ops_config/config", { coordinateurs: [{ uid: "coord", nom: "TRAORE IBRAHIMA" }], superviseurs: [{ uid: "sup", nom: "N'GUESSAN KOFFI JULES", sites: ["Tongon", "Nassian"] }] });
   ecrire("push_tokens/t1", { uid: "yte", token: "jeton-yte" });
 };
 
@@ -122,19 +122,19 @@ describe("Entrées de site par la RH (serveur)", () => {
     expect(base.get("caisse_config/personnel").data.personnel.find((p) => p.nom === "KONATE OUMAR").site).toBe("Nassian");
   });
 
-  it("sans entrée : refus, demande à la RH et au coordinateur (une seule fois)", async () => {
+  it("sans entrée : refus, demande aux superviseurs du site et au coordinateur (une seule fois)", async () => {
     await lancer("initialiserEntreesRH", DG, { mode: "appliquer" });
     expect(await E.verifierEntree({ nom: "OUMAR KONATE", site: "Nassian", u: SUP, origine: "pointage" })).toBe("");
     expect(await E.verifierEntree({ nom: "KONATE OUMAR", site: "Hors site", u: SUP })).toBe("");
     const m = await E.verifierEntree({ nom: "KONATE OUMAR", site: "Tongon", u: SUP, origine: "pointage" });
-    expect(m).toMatch(/pas d'entrée RH sur Tongon \(la RH l'a fait entrer sur Nassian\)/);
-    expect(m).toMatch(/demande d'entrée est envoyée à la RH/);
+    expect(m).toMatch(/pas d'entrée sur Tongon \(il ou elle est entré\(e\) sur Nassian\)/);
+    expect(m).toMatch(/envoyée aux superviseurs du site et au coordinateur/);
     const ids = dansCollection("rh_demandes_entree");
     expect(ids).toHaveLength(1);
-    expect(base.get(ids[0]).data).toMatchObject({ statut: "attente", site: "Tongon", actuel: "Nassian", par: { uid: "sup" } });
+    expect(base.get(ids[0]).data).toMatchObject({ statut: "demandee", site: "Tongon", actuel: "Nassian", par: { uid: "sup" } });
     const notes = dansCollection("notifications").map((k) => base.get(k).data);
-    expect(notes.some((n) => n.uids.includes("yte") && n.uids.includes("coord"))).toBe(true);
-    expect(await E.verifierEntree({ nom: "KONATE OUMAR", site: "Tongon", u: SUP })).toMatch(/déjà chez la RH/);
+    expect(notes.some((n) => n.uids.includes("sup") && n.uids.includes("coord"))).toBe(true);
+    expect(await E.verifierEntree({ nom: "KONATE OUMAR", site: "Tongon", u: SUP })).toMatch(/déjà envoyée/);
     expect(dansCollection("rh_demandes_entree")).toHaveLength(1);
   });
 
@@ -146,7 +146,7 @@ describe("Entrées de site par la RH (serveur)", () => {
     expect(attente).toHaveLength(1);
     await lancer("traiterDemandeEntreeRH", YTE, { id: attente[0].id, decision: "faire" });
     expect(base.get("planning/KONATE OUMAR").data).toMatchObject({ site: "Tongon", entree: { site: "Tongon", par: { uid: "yte" } } });
-    expect(base.get(`rh_demandes_entree/${attente[0].id}`).data.statut).toBe("faite");
+    expect(base.get(`rh_demandes_entree/${attente[0].id}`).data.statut).toBe("validee");
     expect(await E.verifierEntree({ nom: "KONATE OUMAR", site: "Tongon", u: SUP })).toBe("");
     // Refus motivé
     await E.verifierEntree({ nom: "KONATE OUMAR", site: "Nassian", u: SUP });
@@ -158,7 +158,7 @@ describe("Entrées de site par la RH (serveur)", () => {
 
   it("une personne jamais entrée : la demande traitée l'inscrit au planning", async () => {
     await lancer("initialiserEntreesRH", DG, { mode: "appliquer" });
-    expect(await E.verifierEntree({ nom: "KOUASSI JEAN", site: "Tongon", u: SUP })).toMatch(/pas d'entrée RH sur Tongon\./);
+    expect(await E.verifierEntree({ nom: "KOUASSI JEAN", site: "Tongon", u: SUP })).toMatch(/pas d'entrée sur Tongon\./);
     const { attente } = await lancer("listerDemandesEntreeRH", YTE, {});
     await lancer("traiterDemandeEntreeRH", YTE, { id: attente[0].id, decision: "faire" });
     expect(base.get("planning/KOUASSI JEAN").data).toMatchObject({ site: "Tongon", poste: "chauffeur", situation: "activite", retire: false });
@@ -169,7 +169,49 @@ describe("Entrées de site par la RH (serveur)", () => {
     await E.verifierEntree({ nom: "KONATE OUMAR", site: "Tongon", u: SUP });
     await P.COMMANDES_PLANNING.modifierPlanning(req(YTE[0], { id: "KONATE OUMAR", site: "Tongon" }, YTE[1]));
     expect(base.get("planning/KONATE OUMAR").data.entree.site).toBe("Tongon");
-    expect(base.get(dansCollection("rh_demandes_entree")[0]).data.statut).toBe("faite");
+    expect(base.get(dansCollection("rh_demandes_entree")[0]).data.statut).toBe("validee");
+  });
+
+  it("circuit : le superviseur fait l'entrée, le coordinateur puis la RH valident ; un refus remet le site d'avant", async () => {
+    await lancer("initialiserEntreesRH", DG, { mode: "appliquer" });
+    const SUPc = ["sup", { nom: SUP.nom, c: "SUP" }];
+    const COORD = ["coord", { nom: "TRAORE IBRAHIMA", c: "N1" }];
+    const CHAUF = ["chauf", { nom: "COULIBALY ZIE" }];
+    await expect(lancer("faireEntreeSite", CHAUF, { nom: "KONATE OUMAR", site: "Tongon" })).rejects.toThrow(/superviseurs/);
+    const r = await lancer("faireEntreeSite", SUPc, { nom: "KONATE OUMAR", site: "Tongon", note: "Arrivé ce matin" });
+    expect(r.statut).toBe("attente_coordinateur");
+    // L'entrée compte tout de suite : le pointage sur Tongon passe
+    expect(base.get("planning/KONATE OUMAR").data).toMatchObject({ site: "Tongon", entree: { site: "Tongon", demande: r.id, statut: "attente_coordinateur" } });
+    expect(await E.verifierEntree({ nom: "KONATE OUMAR", site: "Tongon", u: SUP })).toBe("");
+    await expect(lancer("faireEntreeSite", SUPc, { nom: "KONATE OUMAR", site: "Tongon" })).rejects.toThrow(/déjà entré/);
+    // Ni le superviseur ni la RH à cette étape
+    await expect(lancer("deciderEntreeSite", SUPc, { id: r.id, decision: "valider" })).rejects.toThrow(/que vous avez faite/);
+    await expect(lancer("deciderEntreeSite", YTE, { id: r.id, decision: "valider" })).rejects.toThrow(/coordinateur/);
+    const l = await lancer("listerEntreesSite", COORD, {});
+    expect(l.liste.find((d) => d.id === r.id)).toMatchObject({ aMoi: true, statut: "attente_coordinateur" });
+    expect((await lancer("deciderEntreeSite", COORD, { id: r.id, decision: "valider" })).statut).toBe("attente_rh");
+    expect((await lancer("deciderEntreeSite", YTE, { id: r.id, decision: "valider" })).statut).toBe("validee");
+    expect(base.get("planning/KONATE OUMAR").data.entree.statut).toBe("validee");
+    // Nouvelle entrée sur Nassian refusée par le coordinateur : retour sur Tongon
+    const r2 = await lancer("faireEntreeSite", SUPc, { nom: "KONATE OUMAR", site: "Nassian" });
+    expect(base.get("planning/KONATE OUMAR").data.site).toBe("Nassian");
+    await expect(lancer("deciderEntreeSite", COORD, { id: r2.id, decision: "refuser" })).rejects.toThrow(/motif/);
+    const ref = await lancer("deciderEntreeSite", COORD, { id: r2.id, decision: "refuser", motif: "Pas prévu sur Nassian" });
+    expect(ref.retour).toBe("Tongon");
+    expect(base.get("planning/KONATE OUMAR").data).toMatchObject({ site: "Tongon", entree: { site: "Tongon", statut: "validee" } });
+    expect(base.get(`rh_demandes_entree/${r2.id}`).data).toMatchObject({ statut: "refusee", refus: { etape: "coordinateur", motif: "Pas prévu sur Nassian" } });
+  });
+
+  it("une demande venue du pointage est reprise par le superviseur ; la RH qui fait l'entrée la valide d'office", async () => {
+    await lancer("initialiserEntreesRH", DG, { mode: "appliquer" });
+    await E.verifierEntree({ nom: "KOUASSI JEAN", site: "Tongon", u: SUP });
+    const id = dansCollection("rh_demandes_entree")[0].split("/")[1];
+    const r = await lancer("faireEntreeSite", ["sup", { nom: SUP.nom, c: "SUP" }], { nom: "KOUASSI JEAN", site: "Tongon", id });
+    expect(r.id).toBe(id);
+    expect(dansCollection("rh_demandes_entree")).toHaveLength(1);
+    expect(base.get("planning/KOUASSI JEAN").data).toMatchObject({ site: "Tongon", poste: "chauffeur" });
+    const r2 = await lancer("faireEntreeSite", YTE, { nom: "KONATE OUMAR", site: "Tongon" });
+    expect(r2.statut).toBe("validee");
   });
 
   it("sortie de site par la RH : plus de site, affectation des Opérations close", async () => {
@@ -178,6 +220,6 @@ describe("Entrées de site par la RH (serveur)", () => {
     await lancer("sortieSiteRH", YTE, { id: "KONATE OUMAR", motif: "Repos" });
     expect(base.get("planning/KONATE OUMAR").data).toMatchObject({ site: "", sortie: { site: "Nassian", motif: "Repos" } });
     expect(base.get("ops_affectations/P_KONATE_OUMAR").data.statut).toBe("clos");
-    expect(await E.verifierEntree({ nom: "KONATE OUMAR", site: "Nassian", u: SUP })).toMatch(/pas d'entrée RH sur Nassian\./);
+    expect(await E.verifierEntree({ nom: "KONATE OUMAR", site: "Nassian", u: SUP })).toMatch(/pas d'entrée sur Nassian\./);
   });
 });

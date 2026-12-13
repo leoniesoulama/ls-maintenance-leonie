@@ -22,8 +22,8 @@ describe("Entrée RH exigée pour mettre une personne sur un site", () => {
   it("refuse un autre site, en nommant le site de l'entrée", () => {
     const r = controleEntree({ cfg, index, nom: "KONATE OUMAR", site: "Fonondara/Boundiali" });
     expect(r.actuel).toBe("Tongon");
-    expect(r.message).toMatch(/pas d'entrée RH sur Fonondara/);
-    expect(r.message).toMatch(/fait entrer sur Tongon/);
+    expect(r.message).toMatch(/pas d'entrée sur Fonondara/);
+    expect(r.message).toMatch(/entré\(e\) sur Tongon/);
   });
   it("refuse sans entrée (sortie faite, fiche retirée, personne inconnue)", () => {
     expect(controleEntree({ cfg, index, nom: "BAMBA SEYDOU", site: "Tongon" })).not.toBeNull();

@@ -92,10 +92,11 @@ export function EntreeFiche({ d, gere, onToast, onFini }) {
     <div className={`mb-2 rounded-2xl border-2 p-3 text-sm flex items-start gap-2.5 ${d.site ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
       <span className={`w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0 ${d.site ? "bg-gradient-to-br from-emerald-600 to-emerald-500" : "bg-gradient-to-br from-amber-500 to-amber-400"}`}>{d.site ? <DoorOpen className="w-5 h-5" /> : <DoorClosed className="w-5 h-5" />}</span>
       <div className="flex-1 min-w-0">
-        <b className="block">{d.site ? `Entrée RH : ${d.site}` : "Aucune entrée sur un site"}</b>
+        <b className="block">{d.site ? `Entrée sur ${d.site}` : "Aucune entrée sur un site"}</b>
         <span className="text-xs">
           {d.site ? (d.entree?.at ? `Faite le ${formatDateHeure(d.entree.at)} par ${d.entree.par?.nom || "?"}.` : "Site enregistré par la RH.")
             : d.sortie ? `Sortie de ${d.sortie.site} le ${formatDateHeure(d.sortie.at)} (${d.sortie.motif}).` : "Personne ne peut la pointer sur un site."}
+          {d.entree?.statut && d.entree.statut !== "validee" ? ` En attente de validation (${d.entree.statut === "attente_rh" ? "RH" : "coordinateur"}).` : ""}
           {gere ? " Pour la faire entrer sur un autre site, changez le site ci-dessous : c'est son entrée sur ce site." : ""}
         </span>
         {gere && d.site && (
@@ -128,8 +129,8 @@ export function FenetreAlignementEntrees({ cfg, onToast, onClose }) {
         <p className="rounded-2xl border-2 border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900 flex gap-2"><Check className="w-5 h-5 shrink-0" />Les entrées RH sont actives depuis le {formatDateHeure(cfg.entreesRH.depuis)}. Le fichier RH s'aligne chaque matin.</p>
       ) : !r ? <p className="text-sm text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Préparation de l'aperçu…</p> : (<>
         <p className="text-sm text-slate-700 mb-3">
-          Chaque personne reçoit une entrée RH sur son site actuel (le relevé le plus récent : planning du Drive, pointage ou Opérations). Le fichier RH est ensuite aligné.
-          Après cela, un superviseur ne peut plus pointer ni affecter quelqu'un sur un site où la RH ne l'a pas fait entrer : la demande part à la RH et au coordinateur.
+          Chaque personne reçoit une entrée sur son site actuel (le relevé le plus récent : planning du Drive, pointage ou Opérations). Le fichier RH est ensuite aligné.
+          Après cela, personne ne peut être pointé ni affecté sur un site sans entrée : un superviseur fait l'entrée (elle compte tout de suite), puis le coordinateur et la RH la valident.
         </p>
         <div className="grid grid-cols-3 gap-2 mb-3">
           {[[Users, "Entrées", r.personnes], [UserPlus, "Inscrites", r.inscrire], [MapPin, "Site changé", r.changer]].map(([I, l, n]) => (

@@ -9,6 +9,8 @@ import { droitDuJour } from "../../functions/shared/planning/grille.js";
 import { ficheIndex } from "../../functions/shared/planning/index.js";
 import { controleEntree } from "../../functions/shared/planning/entrees.js";
 import DemandeEntree from "../planning/DemandeEntree";
+import EntreesSite from "../planning/EntreesSite";
+import { peutFaireEntree, estCoordinateur, estRh } from "../../functions/shared/planning/circuit-entrees.js";
 import Select from "../Select";
 import BoutonsPhoto from "./BoutonsPhoto";
 import { suivreConfigRH } from "../rh/rh-service";
@@ -18,7 +20,7 @@ import {
   User, Loader2, Camera, MapPin, Check, X, Users, Settings, CalendarCheck, Bell, Undo2, UserCheck, AlertTriangle, ClipboardList, Coins, Search,
   Truck, HardHat, Clock, Shuffle, Gauge, MessageSquare, ArrowRightLeft, CalendarDays, ChevronLeft, ChevronRight, ChevronDown,
   Pencil, Trash2, CheckCircle2, AlertCircle, SlidersHorizontal, Headphones, ClipboardCheck, Coffee, Thermometer, Palmtree, Plane, HelpCircle, Sun, Moon, Power, ShieldCheck, UserPlus, Save, Inbox } from "lucide-react";
-import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2 } from "lucide-react";
+import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
 import { CaseConfirmation } from "../hse/habillageHse";
 import MesActivites from "./MesActivites";
@@ -125,7 +127,9 @@ export default function PointageApp({ session, onMenu, onToast }) {
   // Demande de David du 09/11/2026 : l'Équipe du jour d'abord (écran d'arrivée), puis Ma journée, les Activités, les Rations
   // « Mon site » (Mme SOULAMA, 13/12/2026) : écran d'arrivée des superviseurs (sites attribués) ; RH et Direction : après l'Équipe du jour
   const equipeVue = admin || nommee || lecteur || (responsable && config?.actif);
-  const vues = (sitesPermis ? [equipeVue && "monsite", equipeVue && "equipe"] : [equipeVue && "equipe", equipeVue && "monsite"])
+  // Entrées sur site (13/12/2026) : le superviseur fait l'entrée, le coordinateur puis la RH la valident
+  const entrees = !!cfgOps && (peutFaireEntree(session, { cfgOps, cfgPlanning: planning.cfg }) || estCoordinateur(session, cfgOps) || estRh(session, planning.cfg));
+  const vues = (sitesPermis ? [equipeVue && "monsite", entrees && "entrees", equipeVue && "equipe"] : [equipeVue && "equipe", equipeVue && "monsite", entrees && "entrees"])
     .concat([moi && "jour", activites && "activites", rations && "rations", admin && "reglages"]).filter(Boolean);
   const [vue, setVue] = useVuePersistante("pointage", null);
   const vueActive = vues.includes(vue) ? vue : vues[0] || null;
@@ -165,13 +169,14 @@ export default function PointageApp({ session, onMenu, onToast }) {
         )}
         {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} />}
         {!verrou && vueActive === "monsite" && <EquipeDuJour key="monsite" monSite session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} />}
+        {vueActive === "entrees" && <EntreesSite session={session} onToast={onToast} enTete={false} siteDefaut={sitePrefere()} />}
         {!verrou && enLigne && vueActive === "rations" && <Rations session={session} sites={sites} sitesPilotes={config.sitesPilotes} onToast={onToast} />}
         {!verrou && vueActive === "reglages" && <Reglages config={configBrute} participants={tousLesParticipants} attendus={participants.length} onToast={onToast} />}
       </main>
 
       {vues.length > 1 && (
         <BarreBas items={vues.map((v) => {
-          const [I, l] = { monsite: [Building2, "Mon site"], jour: [CalendarCheck, "Ma journée"], activites: [ClipboardList, "Activités"], rations: [Coins, "Rations"], equipe: [Users, "Équipe du jour"], reglages: [Settings, "Réglages"] }[v];
+          const [I, l] = { monsite: [Building2, "Mon site"], entrees: [DoorOpen, "Entrées"], jour: [CalendarCheck, "Ma journée"], activites: [ClipboardList, "Activités"], rations: [Coins, "Rations"], equipe: [Users, "Équipe du jour"], reglages: [Settings, "Réglages"] }[v];
           return { id: v, Icone: I, libelle: l, actif: vueActive === v, onClick: () => setVue(v) };
         })} />
       )}
@@ -221,6 +226,7 @@ function SectionsMonSite({ vms, site, filtrer, carte }) {
 const PAGES_POINTAGE = {
   equipe: { Icone: Users, titre: "Équipe du jour", sousTitre: "Qui est là, sur quel site, qui reste à pointer ou à confirmer" },
   monsite: { Icone: Building2, titre: "Mon site", sousTitre: "Qui a pointé sur mon site, qui ne l'a pas encore fait" },
+  entrees: { Icone: DoorOpen, titre: "Entrées sur site", sousTitre: "Le superviseur fait l'entrée, le coordinateur puis la RH la valident" },
   jour: { Icone: CalendarCheck, titre: "Ma journée", sousTitre: "Pointer le matin et le soir, voir si c'est confirmé" },
   activites: { Icone: ClipboardList, titre: "Mes activités", sousTitre: "Ce que vous avez fait aujourd'hui, à faire valider" },
   rations: { Icone: Coins, titre: "Rations", sousTitre: "Droits du jour, lots à payer et remise sur site" },
