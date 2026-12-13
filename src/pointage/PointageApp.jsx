@@ -890,7 +890,7 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
   const [aSupprimer, setASupprimer] = useState(null);
 
   const decider = async (j, decision, motif = "") => {
-    try { await commandePointage("decisionPointage", { id: j.id, decision, motif }); onToast(decision === "valider" ? `${j.nom} : confirmé` : `${j.nom} : retourné`); setRetour(null); }
+    try { const r = await commandePointage("decisionPointage", { id: j.id, decision, motif }); onToast(decision === "valider" ? `${j.nom} : confirmé${r?.ration ? ` · ration de ${Number(r.ration.montant || 0).toLocaleString("fr-FR")} F ajoutée à la demande ${r.ration.num}` : ""}` : `${j.nom} : retourné`); setRetour(null); }
     catch (e) { onToast("❌ " + messageErreur(e), "err"); }
   };
   const carte = (m) => {
@@ -1183,12 +1183,13 @@ export function QuestionRation({ question, jours, session, onOui, onClose, onToa
   const confirmerTout = async () => {
     setEnCours(true);
     let ok = 0;
+    let ajoutees = 0;
     for (const j of aConfirmer) {
-      try { await commandePointage("decisionPointage", { id: j.id, decision: "valider" }); ok += 1; }
+      try { const r = await commandePointage("decisionPointage", { id: j.id, decision: "valider" }); ok += 1; if (r?.ration) ajoutees += 1; }
       catch (e) { onToast(`❌ ${j.nom} : ${messageErreur(e)}`, "err"); break; }
     }
     setEnCours(false);
-    if (ok) onToast(`✅ ${ok} journée(s) confirmée(s)`);
+    if (ok) onToast(`✅ ${ok} journée(s) confirmée(s)${ajoutees ? ` · ${ajoutees} ration(s) ajoutée(s) directement à la demande du jour` : ""}`);
   };
   return (
     <Fenetre titre={"Faire une demande de ration\u00a0?"} Icone={Coins} sous={`${site} · ${dateFr(date)}`} onClose={onClose}>

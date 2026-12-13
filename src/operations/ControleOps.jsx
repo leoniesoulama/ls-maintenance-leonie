@@ -10,7 +10,7 @@ import {
   contenuRapport, etatLecture, LIBELLES_LECTURE, contextesActifs, estResponsableOps, peutEcrireSur, ecritPartout, peutTraiterTicket,
   REGLES, STATUTS_TICKET, ETATS_CAMION, SERVICES_EQUIPE, jourLocal,
 } from "../../functions/shared/operations/index.js";
-import { aujourdhuiLocal, fmt, lancer, Bouton, FenetreMotif, ChoixContexte, CarteOps as Carte } from "./ui-ops";
+import { aujourdhuiLocal, fmt, lancer, Bouton, FenetreMotif, ChoixContexte, CarteOps as Carte, useSiteOps } from "./ui-ops";
 import { ConducteursIncidents } from "./ConducteursIncidents";
 import { corrigerTexte } from "../correction.js";
 
@@ -19,8 +19,8 @@ const Etiquette = ({ classe, children }) => <span className={`px-2 py-0.5 rounde
 const dateFr = (d) => String(d).split("-").reverse().join("/");
 
 // ---------------------------------------------------------------- Rapports
-export function Rapports({ u, cfg, contextes, ecriture, actives, convois, equipes, etats, alertes, rapports, attestations, onToast }) {
-  const [contexte, setContexte] = useState(ecriture[0] || contextes[0]);
+export function Rapports({ u, cfg, contextes, ecriture, actives, convois, equipes, etats, alertes, rapports, attestations, onToast, siteGlobal, setSiteGlobal }) {
+  const [contexte, setContexte] = useSiteOps(siteGlobal, setSiteGlobal, contextes, ecriture[0] || contextes[0]);
   const [date, setDate] = useState(aujourdhuiLocal());
   const [observations, setObservations] = useState("");
   const [neant, setNeant] = useState(false);

@@ -4,14 +4,18 @@
 // Une porte ouvre la liste de ses écrans (une ligne d'explication et un compteur chacun). Rien n'est retiré : toutes les
 // vues de l'ancien accueil (16 tuiles, 10 chiffres, activité par site) restent accessibles depuis une porte.
 // =============================================================
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Route, ListChecks, FileText, LineChart, Fuel, Wallet, Users, Send, Flag, ArrowRightLeft, ShieldCheck, MapPinned, Truck, AlertTriangle,
   Wrench, ShoppingCart, Boxes, LayoutDashboard, BarChart3, Bell, Settings, ClipboardList, Check, FolderOpen, CalendarDays, DoorOpen,
+  HardHat, Bed, Thermometer, Plane, HelpCircle, UserX, CircleCheck, MapPin,
 } from "lucide-react";
 import { BoutonRetour } from "../habillage";
 import { HORS_SITE } from "../../functions/shared/operations/index.js";
-import { syntheseAccueil, bornesAccueil } from "../../functions/shared/operations/accueil.js";
+import { syntheseAccueil, bornesAccueil, vehiculesDuPointage } from "../../functions/shared/operations/accueil.js";
+import { ETATS as ETATS_MNT } from "../../functions/shared/maintenance/etats.js";
+import { Tuile } from "../hse/habillageHse";
+import Tableau from "../Tableau";
 import { nonLues } from "./ControleOps";
 import { ouvrirModule } from "./AccueilOps";
 
@@ -102,13 +106,13 @@ export function useCompteursOps(ctx, filtre, donnees) {
   const { u, cfg, actives, convois, personnes, alertes, pres, tentatives, ecriture } = ctx;
   return useMemo(() => {
     const { du, au } = bornesAccueil(filtre.periode, Date.now(), filtre.date);
-    const s = syntheseAccueil({ contexte: filtre.site, du, au, actives, parc: donnees.parc || [], convois, personnes, pointage: donnees.pointage, alertes,
+    const s = syntheseAccueil({ contexte: filtre.site, du, au, actives, parc: donnees.parc || [], convois, personnes, pointage: donnees.pointage, vehiculesPointes: vehiculesDuPointage(ctx.joursPointage || []), alertes,
       anomalies: donnees.anomalies, tarifs: cfg.tarifs, tarifsJour: cfg.tarifsJour, tarifsHeure: cfg.tarifsHeure, tarifsVoyage: cfg.tarifsVoyage, tarifsMois: cfg.tarifsMois });
     const surSite = (site) => !filtre.site || site === filtre.site;
     const mesSites = new Set(ecriture);
-    const convoisOuverts = convois.filter((c) => ["prevu", "en_route"].includes(c.statut) && surSite(c.site)).length;
-    const aCompleter = convois.filter((c) => c.statut === "prevu" && c.aCompleter?.length && surSite(c.site)).length;
-    const enRoute = convois.filter((c) => c.statut === "en_route" && surSite(c.site) && mesSites.has(c.site)).length;
+    const convoisOuverts = convois.filter((c) => ["prevu", "en_route"].includes(c.statut) && surSite(c.contexte || c.site)).length;
+    const aCompleter = convois.filter((c) => c.statut === "prevu" && c.aCompleter?.length && surSite(c.contexte || c.site)).length;
+    const enRoute = convois.filter((c) => c.statut === "en_route" && surSite(c.contexte || c.site) && mesSites.has(c.contexte || c.site)).length;
     const departs = pres.filter((p) => p.etat === "prevu" && surSite(p.origine || p.destination)).length;
     const arrivees = pres.filter((p) => p.etat === "parti" && mesSites.has(p.destination) && surSite(p.destination)).length;
     const refusees = tentatives.filter((t) => Date.now() - t.at < 7 * 86400000).length;
@@ -147,6 +151,7 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onPrese
         {/* Pointage → Opérations (13/12/2026) : pointés du jour affiché, confirmés ou en attente de validation du superviseur */}
         {chiffre(nf(s.pointes), `Pointés ${jourPointe(ctx.datePointage)}`, `${nf(s.pointesConfirmes)} confirmé(s) · ${nf(s.pointesEnAttente)} en attente`, "text-rose-700", onPresents)}
       </div>
+      <TableauSiteOps s={s} site={filtre.site} jour={jourPointe(ctx.datePointage)} onPresents={onPresents} onSite={ctx.setSiteGlobal} onVue={onVue} />
       {!aFaire.length ? (
         <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
       ) : (
@@ -176,5 +181,80 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onPrese
       </div>
       {filtre.site === HORS_SITE && <p className="text-[11px] text-slate-500 text-center">Hors site : camions et personnes en transit ou en mission.</p>}
     </div>
+  );
+}
+
+
+// ---------------------------------------------------------------- Tableau de bord du site (Mme SOULAMA, 13/12/2026)
+// « Un tableau de bord des véhicules en panne et au travail, et du nombre de personnes sur site au travail ou autre :
+// tout ce qui concerne la gestion du site doit être visible en tableau de bord. »
+const ETATS_VEH = {
+  travail: { libelle: "Au travail", Icone: CircleCheck, teinte: "vert", puce: "bg-emerald-100 text-emerald-800" },
+  panne: { libelle: "En panne / immobilisés", Icone: Wrench, teinte: "rose", puce: "bg-red-100 text-red-800" },
+  disponible: { libelle: "Disponibles (sans travail)", Icone: Truck, teinte: "bleu", puce: "bg-ls-blue-100 text-ls-blue-800" },
+};
+export function TableauSiteOps({ s, site, jour, onPresents, onSite, onVue }) {
+  const [voir, setVoir] = useState("");
+  const vehicules = s.vehicules || [];
+  const compte = (e) => vehicules.filter((v) => v.etat === e).length;
+  const liste = voir ? vehicules.filter((v) => v.etat === voir) : [];
+  const parSite = !site && (s.sites || []).filter((l) => l.camions || l.personnel || l.pointes);
+  return (
+    <section className="rounded-3xl bg-white border border-slate-200 shadow-sm p-3 space-y-3">
+      <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]">
+        <span className="w-10 h-10 rounded-2xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center shrink-0"><LayoutDashboard className="w-5 h-5" /></span>
+        <span className="min-w-0 mot-entier">Tableau de bord · {site || "tous les sites"}<span className="block text-[11px] font-semibold text-slate-500">Véhicules et personnes {jour}</span></span>
+      </h2>
+      <div>
+        <div className="text-xs font-black text-slate-600 mb-1.5 flex items-center gap-1.5"><Truck className="w-3.5 h-3.5" />Véhicules affectés : {nf(s.camions)}</div>
+        <div className="grid grid-cols-3 gap-2 auto-rows-fr">
+          {Object.entries(ETATS_VEH).map(([k, e]) => (
+            <Tuile key={k} libelle={e.libelle} valeur={nf(compte(k))} Icone={e.Icone} teinte={e.teinte} alerte={k === "panne" && compte(k) > 0} actif={voir === k}
+              onClick={() => setVoir(voir === k ? "" : k)} />
+          ))}
+        </div>
+        {voir && (
+          <div className="mt-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-2 space-y-1.5">
+            {liste.length ? liste.map((v) => (
+              <div key={`${v.site}-${v.nom}`} className="rounded-xl bg-white border border-slate-200 px-2.5 py-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                <b className="font-mono text-slate-900">{v.nom}</b>
+                {v.sousTraitant && <span className="text-[11px] text-slate-500">({v.sousTraitant})</span>}
+                {!site && <span className="text-[11px] text-slate-500 flex items-center gap-1"><MapPin className="w-3 h-3" />{v.site}</span>}
+                <span className={`ml-auto px-2 py-0.5 rounded-full text-[11px] font-bold ${ETATS_VEH[v.etat].puce}`}>
+                  {v.etat === "panne" ? (ETATS_MNT[v.etatMaintenance]?.libelle || "Immobilisé") : v.etat === "travail" ? (v.source === "convoi" ? "En convoi" : "Déclaré au pointage") : "Sans travail"}
+                </span>
+                {v.etat === "panne" && v.motif && <span className="basis-full text-[11px] text-slate-600">{v.motif}</span>}
+              </div>
+            )) : <p className="text-center text-xs text-slate-500 py-2">Aucun véhicule.</p>}
+            {voir === "panne" && <button onClick={() => onVue("maintenance")} className="w-full text-xs font-bold text-ls-blue-700 py-1">Voir les pannes ouvertes ›</button>}
+          </div>
+        )}
+      </div>
+      <div>
+        <div className="text-xs font-black text-slate-600 mb-1.5 flex items-center gap-1.5"><Users className="w-3.5 h-3.5" />Personnes sur site : {nf(s.personnel)} affectée(s) · {nf(s.pointes)} pointée(s)</div>
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 auto-rows-fr">
+          <Tuile libelle="Au travail" valeur={nf(s.travail)} Icone={HardHat} teinte="vert" onClick={onPresents} />
+          <Tuile libelle="Repos" valeur={nf(s.repos)} Icone={Bed} teinte="bleu" onClick={onPresents} />
+          <Tuile libelle="Malades" valeur={nf(s.malades)} Icone={Thermometer} teinte="rose" alerte={s.malades > 0} onClick={onPresents} />
+          <Tuile libelle="Congé" valeur={nf(s.conges)} Icone={Plane} teinte="violet" onClick={onPresents} />
+          <Tuile libelle="Autre" valeur={nf(s.autres)} Icone={HelpCircle} teinte="ambre" onClick={onPresents} />
+          <Tuile libelle="Pas encore pointé" valeur={nf(s.nonPointes)} Icone={UserX} teinte="orange" alerte={s.nonPointes > 0} onClick={() => onVue("sites")} />
+        </div>
+      </div>
+      {parSite && parSite.length > 0 && (
+        <Tableau largeurMin={520} lignes={parSite} cle={(l) => l.site} onLigne={(l) => onSite && onSite(l.site)}
+          colonnes={[
+            { titre: "Site", rendu: (l) => <b className="mot-entier">{l.site}</b> },
+            { titre: "Au travail", classe: "text-right", rendu: (l) => <span className="text-emerald-700 font-bold">{l.production}</span> },
+            { titre: "En panne", classe: "text-right", rendu: (l) => <span className={l.immobilises ? "text-red-700 font-bold" : ""}>{l.immobilises}</span> },
+            { titre: "Dispo.", classe: "text-right", rendu: (l) => l.disponibles },
+            { titre: "Pers. au travail", classe: "text-right", rendu: (l) => l.travail },
+            { titre: "Repos / congé", classe: "text-right", rendu: (l) => l.repos + l.conges },
+            { titre: "Malades", classe: "text-right", rendu: (l) => <span className={l.malades ? "text-red-700 font-bold" : ""}>{l.malades}</span> },
+            { titre: "Non pointés", classe: "text-right", rendu: (l) => Math.max(0, l.personnel - l.pointes) },
+          ]} />
+      )}
+      {parSite && parSite.length > 0 && <p className="text-[11px] text-slate-500 text-center">Touchez un site pour n'afficher que lui.</p>}
+    </section>
   );
 }

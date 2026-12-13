@@ -21,7 +21,7 @@ const db = {
 };
 vi.mock("firebase-admin/firestore", () => ({ getFirestore: () => db, FieldValue: { arrayUnion: (...x) => ({ __union: x }), serverTimestamp: () => 1, increment: (n) => ({ __plus: n }) } }));
 vi.mock("./code-personnel.js", () => ({ exigerDeverrouillage: async () => {}, verifierCodePersonnel: async (_u, c) => { if (c !== "1234") throw new Error("Code incorrect"); } }));
-const { COMMANDES_RATIONS: C } = await import("./rations.js");
+const { COMMANDES_RATIONS: C, ajouterRationApresConfirmation } = await import("./rations.js");
 
 const req = (uid, c, data, nom = uid.toUpperCase()) => ({ auth: { uid, nom, token: { actif: true, c } }, data });
 const jour = (cle, plus = {}) => ({ date: "2026-11-03", cle, nom: cle.toUpperCase(), site: "Tongon", etat: "validee", situation: "repos", fonction: "CHAUFFEUR", ...plus });
@@ -372,5 +372,23 @@ describe("montants confirmés par le superviseur avant l'envoi (13/12/2026)", ()
     expect(lot.montantsConfirmes).toMatchObject({ modifies: 1 });
     expect(base.get(`demandes/${r.id}`).obs).toMatch(/Heures de nuit/);
     expect(docsDe("rations_droits").map((x) => x.data()).find((x) => x.cle === l.cle).montant).toBe(l.montant + 1000);
+  });
+});
+
+describe("journée confirmée après l'envoi : ajoutée directement à la demande du jour (13/12/2026)", () => {
+  it("ajoute la ration de la journée confirmée à la demande du site et du jour, une seule fois ; refuse un doublon au regroupement", async () => {
+    const a0 = await C.apercuRations(req("sup", "SUP", periode));
+    const r1 = await C.soumettreLotRations(req("sup", "SUP", { ...periode, exclus: a0.droits.filter((l) => l.cle !== "a").map((l) => l.id) }));
+    base.set("pointage_jours/3", { ...base.get("pointage_jours/3"), etat: "validee" });
+    const res = await ajouterRationApresConfirmation({ uid: "sup", nom: "SUP" }, "3");
+    expect(res).toMatchObject({ num: base.get(`demandes/${r1.id}`).num });
+    const lot = base.get(`rations_lots/${base.get(`demandes/${r1.id}`).origine.id}`);
+    expect(lot.lignes.map((l) => l.cle)).toEqual(["a", "c"]);
+    expect(lot.ajoutsAuto).toHaveLength(1);
+    expect(await ajouterRationApresConfirmation({ uid: "sup", nom: "SUP" }, "3")).toBeNull();
+    // Même personne sous une autre clé, le même jour : regroupement refusé
+    base.set("pointage_jours/5", jour("x", { nom: "A", situation: "repos" }));
+    await expect(C.soumettreLotRations(req("sup2", "SUP", { site: "Tongon", du: "2026-11-03", au: "2026-11-03", ajouterA: r1.id, montantsConfirmes: true,
+      exclus: (await C.apercuRations(req("sup", "SUP", periode))).droits.filter((l) => l.cle !== "x").map((l) => l.id) }))).rejects.toThrow(/Déjà dans cette demande/);
   });
 });

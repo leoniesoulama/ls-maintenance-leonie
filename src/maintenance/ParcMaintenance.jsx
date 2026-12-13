@@ -152,7 +152,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   if (porte === "parc") return <PagePorte porte="parc" onRetour={() => setPorte(null)} entrees={[
     ["flotte", "Flotte : camions et engins", Truck, aller("flotte"), "Registre du parc : ajouter, modifier, retirer"],
     ["entretien", "Vidanges et compteurs", Gauge, aller("entretien"), "Dernier relevé et prochaine vidange de chaque engin"],
-    ["administratif", "VT, assurance, carte de transport", FileText, aller("administratif"), "Dates d'expiration et justificatifs"],
+    ["administratif", "Documents des engins", FileText, aller("administratif"), "Touchez un engin pour voir ses papiers"],
     voitPannesChauffeurs(session) && ["chauffeurs_pannes", "Pannes par chauffeur", UserX, aller("chauffeurs_pannes"), "Les chauffeurs les plus concernés par les pannes"],
     pilotage && ["rapports", "Rapports et coûts", History, aller("rapports"), "Disponibilité, délais des pièces, exports"],
     pilotage && ["synthese", "Synthèse et rapport du mois", BarChart3Icone, onSynthese, "Chiffres du mois, rapport à imprimer"],

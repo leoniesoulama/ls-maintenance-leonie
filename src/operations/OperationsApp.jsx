@@ -31,7 +31,7 @@ import {
 import { suivreConfigOps, suivreAffectations, suivrePreenregistrements, suivreTentatives, suivreJournalOps, suivreConvois, suivreEtatsCamions, suivreEquipesOps, suivreRapports, suivreAttestations, suivreAlertesOps, suivreTickets,
   suivreParcMaintenance, suivreEvenementsMaintenance, suivreAnomaliesMateriel, suivreDemandesAchat, suivreSynthesePointage } from "./operations-service";
 import { Rapports, Alertes, nonLues } from "./ControleOps";
-import { maintenantLocal, versIso, fmt, lancer, Bouton, FenetreMotif, ChoixContexte, CarteOps as Carte } from "./ui-ops";
+import { maintenantLocal, versIso, fmt, lancer, Bouton, FenetreMotif, ChoixContexte, CarteOps as Carte, useSiteOps } from "./ui-ops";
 import { Convois, Camions, Equipes, FenetreAnomalie } from "./ExploitationOps";
 import { TableauBord } from "./TableauBordOps";
 import { AccueilPortesOps, PagePorteOps, PORTES_OPS } from "./PortesOps";
@@ -124,8 +124,10 @@ export default function OperationsApp({ session, onMenu, onToast }) {
   const ecriture = contextesEcriture(u, cfg, contextes);
   // Navigation (maquette du 17/10/2026) : Accueil, Sites, Convois, Chauffeurs, Maintenance, Stock, Dépenses, Rapports, Plus ;
   // les tuiles de l'accueil ouvrent les autres vues
-  const aLire = nonLues(alertes, u);
-  const ctx = { u, cfg, contextes, personnes, actives, pres, tentatives, journal, utilisateurs, ecriture, convois, etats, equipes, rapports, attestations, alertes, tickets, onToast, joursPointage, datePointage };
+  // Site choisi en haut (13/12/2026) : les alertes d'un autre site sont masquées (celles sans site restent visibles)
+  const alertesVues = filtre.site ? alertes.filter((a) => !a.contexte || siteActuel(a.contexte) === filtre.site || siteActuel(a.contexteOrigine || "") === filtre.site) : alertes;
+  const aLire = nonLues(alertesVues, u);
+  const ctx = { u, cfg, contextes, personnes, actives, pres, tentatives, journal, utilisateurs, ecriture, convois, etats, equipes, rapports, attestations, alertes: alertesVues, tickets, onToast, joursPointage, datePointage, siteGlobal: filtre.site, setSiteGlobal: (s) => setFiltre((f) => ({ ...f, site: s })) };
   const donnees = { parc, pannes, anomalies, demandesAchat, pointage: pointageVu };
   const aller = (v) => {
     if (v === "convois") { setVue("exploitation"); setSousExpl("convois"); }
@@ -312,7 +314,9 @@ function LigneRessource({ a, jours, actions, carte = false, pointage = null }) {
 }
 
 // ---------------------------------------------------------------- Départs (pré-enregistrement)
-function Departs({ u, cfg, contextes, personnes, pres, actives, onToast }) {
+function Departs({ u, cfg, contextes, personnes, pres: tousPres, actives, onToast, siteGlobal }) {
+  // Site choisi en haut : chauffeurs qui partent de ce site ou y vont
+  const pres = siteGlobal ? tousPres.filter((p) => p.origine === siteGlobal || p.destination === siteGlobal) : tousPres;
   const [form, setForm] = useState(false);
   const [action, setAction] = useState(null); // { sorte, p }
   const peut = peutPreenregistrer(u, cfg);
@@ -417,8 +421,8 @@ function FenetreDestination({ p, contextes, onClose, onToast }) {
 }
 
 // ---------------------------------------------------------------- Arrivées
-function Arrivees({ u, cfg, personnes, pres, ecriture, actives, onToast }) {
-  const attendus = pres.filter((p) => ecriture.includes(p.destination));
+function Arrivees({ u, cfg, personnes, pres, ecriture, actives, onToast, siteGlobal }) {
+  const attendus = pres.filter((p) => ecriture.includes(p.destination) && (!siteGlobal || p.destination === siteGlobal));
   const [action, setAction] = useState(null);
   return (
     <div className="space-y-4">
@@ -439,7 +443,7 @@ function Arrivees({ u, cfg, personnes, pres, ecriture, actives, onToast }) {
         <FenetreHeure titre={`Arrivée réelle — ${action.p.nom}`} libelle={`Date et heure d'arrivée à ${action.p.destination}`} onClose={() => setAction(null)}
           onValider={(at) => lancer(onToast, "confirmerArrivee", { id: action.p.id, at }, "Arrivée confirmée — séjour démarré")} />
       )}
-      {action?.sorte === "sans" && <ArriveeSans u={u} cfg={cfg} personnes={personnes} ecriture={ecriture} actives={actives} onToast={onToast} onClose={() => setAction(null)} />}
+      {action?.sorte === "sans" && <ArriveeSans u={u} cfg={cfg} personnes={personnes} ecriture={ecriture} actives={actives} onToast={onToast} siteGlobal={siteGlobal} onClose={() => setAction(null)} />}
     </div>
   );
 }
@@ -449,9 +453,9 @@ function Arrivees({ u, cfg, personnes, pres, ecriture, actives, onToast }) {
  * compris (monté plus tôt) ; l'arrivée est une présence constatée sur place par le superviseur du site d'accueil ;
  * pour un chauffeur, motif obligatoire (tracé, superviseurs des départs prévenus).
  */
-function ArriveeSans({ u, cfg, personnes, ecriture, onToast, onClose }) {
+function ArriveeSans({ u, cfg, personnes, ecriture, onToast, onClose, siteGlobal }) {
   const [cle, setCle] = useState("");
-  const [site, setSite] = useState(ecriture.find((c) => c !== HORS_SITE) || "");
+  const [site, setSite] = useState((siteGlobal && ecriture.includes(siteGlobal) && siteGlobal !== HORS_SITE ? siteGlobal : "") || ecriture.find((c) => c !== HORS_SITE) || "");
   const [at, setAt] = useState(maintenantLocal());
   const [motif, setMotif] = useState("");
   const p = personnes.find((x) => x.cle === cle);
@@ -472,8 +476,8 @@ function ArriveeSans({ u, cfg, personnes, ecriture, onToast, onClose }) {
 }
 
 // ---------------------------------------------------------------- Affectations (personnel, véhicules, Hors site)
-function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast, joursPointage, datePointage }) {
-  const [contexte, setContexte] = useState(ecriture[0] || contextes[0]);
+function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast, joursPointage, datePointage, siteGlobal, setSiteGlobal }) {
+  const [contexte, setContexte] = useSiteOps(siteGlobal, setSiteGlobal, contextes, ecriture[0] || contextes[0]);
   const [action, setAction] = useState(null);
   const ici = actives.filter((a) => a.contexte === contexte);
   // Pointage → Opérations (13/12/2026) : chaque personne affectée montre son pointage du jour ; les personnes pointées ici

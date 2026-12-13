@@ -6,6 +6,7 @@
 import { circuitPour } from "../caisse/circuit.js";
 import { calculerTotaux } from "../caisse/montants.js";
 import { nettoyerLigne } from "../caisse/lignes.js";
+import { cleSansOrdre } from "../planning/index.js";
 
 /** Barèmes datés (REF-06) : un changement ajoute une ligne à venir, les journées passées gardent leur barème. Premier barème : décisions de David */
 export const BAREMES = [{ depuis: "2026-11-03", plein: 5000, reduit: 2500 }];
@@ -203,6 +204,24 @@ export function demandeRegroupable(d, site) {
   if (d.paiement || (d.acomptes || []).length || d.infos?.attente) return false;
   return String(d.site || "") === String(site || "");
 }
+/**
+ * Regroupement (Mme SOULAMA, 13/12/2026) : « à condition que ce ne soit pas les mêmes personnes le même jour ».
+ * Lignes nouvelles dont la personne (mêmes mots du nom, dans n'importe quel ordre) est déjà dans le lot à la même date.
+ */
+export function doublonsAvecLot(lignesLot = [], nouvelles = []) {
+  const deja = new Set((lignesLot || []).map((l) => `${l.date}|${cleSansOrdre(l.nom)}`));
+  return (nouvelles || []).filter((l) => deja.has(`${l.date}|${cleSansOrdre(l.nom)}`));
+}
+export const texteDoublonsLot = (lignes) => `Déjà dans cette demande le même jour : ${lignes.map((l) => `${l.nom} (${String(l.date || "").split("-").reverse().join("/")})`).join(", ")}. Répondez « Non » pour ces personnes, puis renvoyez.`;
+/**
+ * Journée d'une personne confirmée par son superviseur après l'envoi des rations du site (13/12/2026) : la demande où
+ * l'ajouter = demande regroupable du même site qui contient déjà ce jour-là (la plus récente) ; sinon aucune.
+ */
+export function demandePourJournee(demandes = [], lots = {}, { site, date }) {
+  return (demandes || []).filter((d) => demandeRegroupable(d, site) && (lots[d.origine?.id]?.lignes || []).some((l) => l.date === date))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
+}
+
 /** Lot après ajout de nouvelles lignes (journées pas encore engagées) */
 export function lotAvecAjout(lot, nouvelles, { now, par, exclus = [] }) {
   const lignes = [...(lot.lignes || []), ...nouvelles];

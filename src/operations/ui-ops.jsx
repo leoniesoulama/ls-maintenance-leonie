@@ -69,6 +69,18 @@ export function FenetreMotif({ titre, onClose, onValider, libelle = "Motif" }) {
   );
 }
 
+/**
+ * Site d'un écran des Opérations suivant le site choisi en haut de page (Mme SOULAMA, 13/12/2026 : « impossible de
+ * sélectionner un seul site ») : si le site choisi en haut fait partie de la liste de l'écran, il est pris ; choisir un site
+ * dans l'écran change aussi celui du haut. « Tous les sites » en haut : l'écran garde son propre choix.
+ */
+export function useSiteOps(siteGlobal, setSiteGlobal, liste, defaut) {
+  const [local, setLocal] = useState(defaut);
+  const site = siteGlobal && liste.includes(siteGlobal) ? siteGlobal : (local && (liste.includes(local) || !liste.length) ? local : (liste[0] ?? local));
+  const choisir = (s) => { setLocal(s); if (setSiteGlobal && s) setSiteGlobal(s); };
+  return [site, choisir];
+}
+
 /** Sélecteur de site (ou Hors site) ; ✎ marque les sites où la personne peut saisir */
 export function ChoixContexte({ value, onChange, contextes, ecriture }) {
   return (

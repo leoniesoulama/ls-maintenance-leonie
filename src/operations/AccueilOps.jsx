@@ -20,7 +20,7 @@ import { Fenetre, classeChamp } from "../caisse/ui";
 import { Champ, ChoixBoutons, Tuile, Recherche } from "../hse/habillageHse";
 import { EnTetePage, BoutonRetour } from "../habillage";
 import { HORS_SITE, conducteurDe , productionRenseignee, FACTURATIONS, libelleQuantite } from "../../functions/shared/operations/index.js";
-import { syntheseAccueil, bornesAccueil, tarifSite } from "../../functions/shared/operations/accueil.js";
+import { syntheseAccueil, vehiculesDuPointage, bornesAccueil, tarifSite } from "../../functions/shared/operations/accueil.js";
 import { ETATS, estIndisponible, cleMateriel } from "../../functions/shared/maintenance/etats.js";
 import { etatTicket } from "../../functions/shared/maintenance/cycle.js";
 import { STATUTS as STATUTS_PDR } from "../../functions/shared/maintenance/pieces.js";
@@ -47,7 +47,7 @@ export function AccueilOps({ ctx, filtre, donnees, onVue, onPanne, sansTuiles = 
   const { actives, convois, personnes, alertes, journal, cfg } = ctx;
   const { du, au } = bornesAccueil(filtre.periode, Date.now(), filtre.date);
   const s = useMemo(() => syntheseAccueil({ contexte: filtre.site, du, au, actives, parc: donnees.parc || [], convois, personnes,
-    pointage: donnees.pointage, alertes, anomalies: donnees.anomalies, tarifs: cfg.tarifs, tarifsJour: cfg.tarifsJour, tarifsHeure: cfg.tarifsHeure, tarifsVoyage: cfg.tarifsVoyage, tarifsMois: cfg.tarifsMois }), [filtre.site, du, au, actives, donnees, convois, personnes, alertes, cfg]);
+    pointage: donnees.pointage, vehiculesPointes: vehiculesDuPointage(ctx.joursPointage || []), alertes, anomalies: donnees.anomalies, tarifs: cfg.tarifs, tarifsJour: cfg.tarifsJour, tarifsHeure: cfg.tarifsHeure, tarifsVoyage: cfg.tarifsVoyage, tarifsMois: cfg.tarifsMois }), [filtre.site, du, au, actives, donnees, convois, personnes, alertes, cfg]);
   const libPeriode = { jour: "Aujourd'hui", semaine: "7 derniers jours", mois: "Ce mois" }[filtre.periode];
   const kpis = [
     [Truck, "bg-blue-600", "bg-blue-50", "text-blue-700", nf(s.camions), "Camions affectés", s.sousTraitants || s.engins ? [s.sousTraitants && `dont ${s.sousTraitants} sous-traitant(s)`, s.engins && `${s.engins} engin(s)`].filter(Boolean).join(" · ") : "En service sur sites", () => onVue("suivi")],

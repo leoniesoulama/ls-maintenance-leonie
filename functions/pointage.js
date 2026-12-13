@@ -20,6 +20,7 @@
 // responsable, code personnel saisi ; la date de saisie reste visible, jamais antidatée en silence (NTF-05).
 //   pointage_alertes/{clé}_{début}  alerte J20 / J22 d'une série de jours travaillés (une seule, mise à jour ; close au repos)
 // =============================================================
+import { ajouterRationApresConfirmation } from "./rations.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { journaliser } from "./journal-notifications.js";
 import { getMessaging } from "firebase-admin/messaging";
@@ -338,7 +339,9 @@ async function decisionPointage(request) {
       majLe: FieldValue.serverTimestamp(),
     });
   });
-  return { ok: true };
+  // Confirmée par le superviseur après l'envoi des rations du site : ajoutée directement à la demande du jour (13/12/2026)
+  const ration = valider ? await ajouterRationApresConfirmation(u, id) : null;
+  return { ok: true, ...(ration ? { ration } : {}) };
 }
 
 /** Direction (ou support) : liste unique des personnes attendues (les responsables sont dans la configuration) */

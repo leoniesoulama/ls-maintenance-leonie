@@ -14,7 +14,8 @@
 // ration qui suit son circuit (N1, RAF, validation finale) ; rien n'est payé ici. Une journée non remise est libérée à la clôture du lot.
 // =============================================================
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
-import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot, appliquerMontants, ligneDuLot, MESSAGE_CONFIRMER_MONTANTS,
+import { siteActuel } from "./shared/sites.js";
+import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot, appliquerMontants, ligneDuLot, MESSAGE_CONFIRMER_MONTANTS, doublonsAvecLot, texteDoublonsLot, demandePourJournee,
   demandeRegroupable, lotAvecAjout, demandeAvecAjout, MESSAGE_DEJA_VALIDEE } from "./shared/rations/index.js";
 import { fusionnerConfig, avecEtat, estMobileMoney, cleCompteur, formaterNumero, modesPermis, MESSAGE_RATION_WAVE } from "./shared/caisse/index.js";
 import { fusionnerConfigPointage, estResponsableNomme, horloge } from "./shared/pointage/index.js";
@@ -176,7 +177,7 @@ async function soumettreLotRations(request) {
 }
 
 /** Ajoute les rations calculées à une demande de ration du Pointage du même site qui n'a encore reçu aucune validation */
-async function ajouterAuLot(u, { site, r, exclus, config, id }) {
+async function ajouterAuLot(u, { site, r, exclus, config, id, auto = false }) {
   const refDemande = db().doc(`demandes/${id}`);
   const now = Date.now();
   const refsDroits = r.droits.map((l) => db().doc(`rations_droits/${l.date}_${l.cle}`));
@@ -196,14 +197,48 @@ async function ajouterAuLot(u, { site, r, exclus, config, id }) {
       if (dem && !["refuse", "annule"].includes(dem.statut)) refus("Une journée vient d'être engagée dans un autre lot : relancez le calcul.");
     }
     const nouvelles = r.droits.map(ligneDuLot);
+    // Jamais la même personne deux fois le même jour dans une demande (13/12/2026)
+    const doublons = doublonsAvecLot(sl.data().lignes, nouvelles);
+    if (doublons.length) refus(texteDoublonsLot(doublons));
     const par = { uid: u.uid, nom: u.nom };
-    const lot = lotAvecAjout(sl.data(), nouvelles, { now, par, exclus });
+    const lot = { ...lotAvecAjout(sl.data(), nouvelles, { now, par, exclus }), ...(auto ? { ajoutsAuto: [...(sl.data().ajoutsAuto || []), { at: now, par, lignes: nouvelles.map((l) => ({ date: l.date, nom: l.nom, montant: l.montant })) }] } : {}) };
     if (lot.lignes.length > MAX_LIGNES_LOT) refus(`${MAX_LIGNES_LOT} lignes au plus par demande : faites une nouvelle demande.`);
     tx.set(refLot, lot);
     tx.set(refDemande, avecEtat(demandeAvecAjout(d, lot, { config, now, par, nb: nouvelles.length })));
     refsDroits.forEach((ref, i) => tx.set(ref, { date: nouvelles[i].date, cle: nouvelles[i].cle, lot: refLot.id, demande: refDemande.id, montant: nouvelles[i].montant, at: now, ...(nouvelles[i].corrige ? { montantCorrige: nouvelles[i].montant } : {}) }));
     return { id: refDemande.id, num: d.num, total: lot.total, ajoutees: nouvelles.length, lignes: lot.lignes.length, regroupe: true };
   });
+}
+
+/**
+ * Mme SOULAMA, 13/12/2026 : « un chauffeur qui fait le pointage peut être ajouté, mais la validation doit être faite par son
+ * superviseur et s'ajouter directement en caisse après ça ». Appelé après la confirmation d'une journée : si la demande de
+ * ration de ce site et de ce jour n'a encore reçu aucune validation, la ration de la journée y est ajoutée (même numéro,
+ * circuit au début). Sinon rien : la journée reste au calcul des rations. Jamais d'erreur bloquante pour la confirmation.
+ */
+export async function ajouterRationApresConfirmation(u, jourId) {
+  try {
+    const j = (await db().doc(`pointage_jours/${jourId}`).get()).data();
+    if (!j || j.etat !== "validee" || !j.site || !j.date) return null;
+    const site = siteActuel(j.site) || j.site;
+    const snap = await db().collection("demandes").where("type", "==", "ration").where("statut", "==", "attente").get();
+    const demandes = snap.docs.map((x) => ({ id: x.id, ...x.data() })).filter((d) => demandeRegroupable(d, site));
+    if (!demandes.length) return null;
+    const lots = {};
+    for (const d of demandes) { const l = (await db().doc(`rations_lots/${d.origine.id}`).get()).data(); if (l) lots[d.origine.id] = l; }
+    const cible = demandePourJournee(demandes, lots, { site, date: j.date });
+    if (!cible) return null;
+    const { r } = await calcul({ site, du: j.date, au: j.date });
+    const droits = r.droits.filter((l) => l.cle === j.cle && l.date === j.date);
+    if (!droits.length) return null;
+    if (doublonsAvecLot(lots[cible.origine.id].lignes, droits).length) return null;
+    const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
+    const res = await ajouterAuLot(u, { site, r: { ...r, droits, total: droits.reduce((t, l) => t + (Number(l.montant) || 0), 0) }, exclus: [], config, id: cible.id, auto: true });
+    return { num: res.num, montant: droits[0].montant };
+  } catch (e) {
+    console.warn("Ajout automatique de la ration après confirmation impossible", jourId, e?.message);
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------- Barème (REF-06)

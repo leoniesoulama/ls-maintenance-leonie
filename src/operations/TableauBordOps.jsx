@@ -9,8 +9,9 @@ import { CarteOps as Carte } from "./ui-ops";
 import { nouveauDocument } from "../caisse/pdf";
 import { indicateursOps, ETATS_CAMION } from "../../functions/shared/operations/index.js";
 import { lirePeriodeOps } from "./operations-service";
-import { aujourdhuiLocal } from "./ui-ops";
-import { SUJETS_EXPORT, tableExport, lignesCsv, resumeExport } from "./exports-ops";
+import { aujourdhuiLocal, useSiteOps } from "./ui-ops";
+import { SUJETS_EXPORT, tableExport, lignesCsv, resumeExport } from "./exports-ops";
+
 import { ChargementZone } from "../habillage";
 
 const decaler = (iso, jours) => new Date(Date.parse(`${iso}T00:00:00Z`) + jours * 86400000).toISOString().slice(0, 10);
@@ -21,12 +22,12 @@ const PERIODES = {
   libre: ["Dates libres", null],
 };
 
-export function TableauBord({ u, contextes, actives, onToast }) {
+export function TableauBord({ u, contextes, actives, onToast, siteGlobal, setSiteGlobal }) {
   const auj = aujourdhuiLocal();
   const [periode, setPeriode] = useState("semaine");
   const [du, setDu] = useState(decaler(auj, -6));
   const [au, setAu] = useState(auj);
-  const [contexte, setContexte] = useState("");
+  const [contexte, setContexte] = useSiteOps(siteGlobal, setSiteGlobal, ["", ...contextes], "");
   const [donnees, setDonnees] = useState(null);
   const [charge, setCharge] = useState(false);
   const [sujet, setSujet] = useState("convois");

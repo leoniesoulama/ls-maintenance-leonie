@@ -1285,7 +1285,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 415 — 13/12/2026`;
+  const VERSION = `VERSION 416 — 13/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1610,8 +1610,8 @@ export default function App() {
             <div className="px-4 space-y-3">
               <BoutonRetour onClick={() => setView("home")}>Accueil</BoutonRetour>
               <EnTetePage Icone={view === "administratif" ? ShieldCheck : view === "entretien" ? Gauge : TruckIcon}
-                titre={{ entretien: "Suivi entretien", pneus: "Pneus", administratif: "Suivi administratif" }[view]}
-                sousTitre={{ entretien: "Compteurs et vidanges par engin", pneus: "Schéma de chaque camion, position de chaque pneu, historique", administratif: "Visite technique, assurance, carte de transport" }[view]} />
+                titre={{ entretien: "Suivi entretien", pneus: "Pneus", administratif: "Documents des engins" }[view]}
+                sousTitre={{ entretien: "Compteurs et vidanges par engin", pneus: "Schéma de chaque camion, position de chaque pneu, historique", administratif: "Touchez un engin pour voir ses papiers" }[view]} />
             </div>
             {view === "administratif" ? (
               <FichesView entries={entries} pneus={pneus}
@@ -5718,7 +5718,6 @@ function FichesView({ entries, pneus, onMaj }) {
     () => ENGINS.map((engin) => ({ engin, echeances: echeancesEngin(engin, entries) })),
     [entries]
   );
-  const compte = (doc, statut) => lignes.filter((l) => l.echeances.find((e) => e.id === doc)?.statut === statut).length;
 
   const visibles = lignes.filter((l) => {
     if (famille && l.engin.famille !== famille) return false;
@@ -5728,23 +5727,11 @@ function FichesView({ entries, pneus, onMaj }) {
     return true;
   });
 
+  // Documents administratifs visibles seulement en ouvrant l'engin (Mme SOULAMA, 13/12/2026) : la liste ne montre que
+  // l'engin et s'il y a quelque chose à traiter ; les dates et justificatifs sont dans la fiche de l'engin.
   return (
     <div className="p-4 space-y-4">
-      <div className="grid grid-cols-3 gap-2">
-        {DOC_ADMIN_TYPES.map((d) => {
-          const exp = compte(d.id, "expiree");
-          const bientot = compte(d.id, "bientot");
-          const abs = compte(d.id, "absente");
-          return (
-            <div key={d.id} className={`rounded-2xl p-2.5 border shadow-sm ${exp ? "bg-red-50 border-red-200 border-l-[5px] border-l-red-500" : "bg-white border-slate-200"}`}>
-              <div className="text-[11px] font-bold text-slate-600 leading-tight">{d.label}</div>
-              <div className={`text-xl font-black ${exp ? "text-red-700" : "text-slate-900"}`}>{exp}</div>
-              <div className="text-[10px] text-slate-500 leading-tight">expirée{exp > 1 ? "s" : ""} · {bientot} bientôt · {abs} non renseignée{abs > 1 ? "s" : ""}</div>
-            </div>
-          );
-        })}
-      </div>
-
+      <p className="rounded-2xl border border-ls-blue-100 bg-ls-blue-50/60 px-3 py-2 text-xs text-ls-blue-900 flex items-center gap-2"><FileText className="w-4 h-4 shrink-0" />Touchez un engin pour voir ses documents (visite technique, assurance, carte de transport) et les mettre à jour.</p>
       <div className="grid grid-cols-2 gap-1 bg-white border border-slate-200 shadow-sm p-1 rounded-full">
         {[["a_traiter", "À traiter"], ["tous", "Tous les engins"]].map(([id, label]) => (
           <button key={id} onClick={() => setFiltre(id)}
@@ -5780,13 +5767,18 @@ function FichesView({ entries, pneus, onMaj }) {
               <span className="font-mono font-black text-slate-900">{engin.id}</span>
               <span className="text-xs text-slate-500 truncate">{engin.marque}</span>
             </div>
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              {echeances.map((e) => (
-                <span key={e.id} className={`text-[11px] font-bold px-2 py-1 rounded-full border ${ECHEANCE_STYLE[e.statut].c}`}>
-                  {e.label} : {e.date ? fmtJour(e.date) : ECHEANCE_STYLE[e.statut].t}
-                </span>
-              ))}
-            </div>
+            {(() => {
+              const n = echeances.filter((e) => e.statut !== "ok").length;
+              const exp = echeances.some((e) => e.statut === "expiree");
+              return (
+                <div className="flex items-center justify-between gap-2 mt-1.5">
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${!n ? "bg-emerald-50 text-emerald-800 border-emerald-200" : exp ? "bg-red-50 text-red-800 border-red-200" : "bg-amber-50 text-amber-900 border-amber-200"}`}>
+                    {!n ? "Documents à jour" : `${n} document${n > 1 ? "s" : ""} à traiter`}
+                  </span>
+                  <span className="text-[11px] font-bold text-ls-blue-700">Voir les documents ›</span>
+                </div>
+              );
+            })()}
           </button>
         ))}
       </div>

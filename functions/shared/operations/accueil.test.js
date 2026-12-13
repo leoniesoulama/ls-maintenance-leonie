@@ -91,3 +91,27 @@ describe("Pointage visible dans les Opérations (13/12/2026)", () => {
     expect(s.pointesEnAttente).toBe(10);
   });
 });
+
+describe("Tableau de bord du site (13/12/2026)", () => {
+  it("véhicules au travail (convoi ou pointage), en panne, disponibles ; personnes par situation", async () => {
+    const { syntheseAccueil, vehiculesDuPointage } = await import("./accueil.js");
+    const actives = [
+      { statut: "actif", type: "vehicule", nom: "AA-1", contexte: "Tongon" },
+      { statut: "actif", type: "vehicule", nom: "AA-2", contexte: "Tongon" },
+      { statut: "actif", type: "vehicule", nom: "AA-3", contexte: "Tongon" },
+      { statut: "actif", type: "personne", nom: "A", cle: "P_A", contexte: "Tongon" },
+      { statut: "actif", type: "personne", nom: "B", cle: "P_B", contexte: "Tongon" },
+      { statut: "actif", type: "personne", nom: "C", cle: "P_C", contexte: "Tongon" },
+    ];
+    const parc = [{ immat: "AA-3", etat: "panne", motif: "Moteur" }];
+    const jours = [{ situation: "en_fonction_camion", details: { vehicule: "AA-1" }, etat: "validee" }, { situation: "repos", etat: "declaree" }];
+    const s = syntheseAccueil({ contexte: "Tongon", du: "2026-12-13", au: "2026-12-13", actives, parc,
+      vehiculesPointes: vehiculesDuPointage(jours),
+      pointage: { parSite: { Tongon: { declares: 2, travail: 1, repos: 1, malades: 0, conges: 0, autres: 0, confirmes: 1 } } } });
+    expect(s.production).toBe(1);
+    expect(s.immobilises).toBe(1);
+    expect(s.disponibles).toBe(1);
+    expect(s.vehicules.map((v) => [v.nom, v.etat, v.source])).toEqual([["AA-3", "panne", ""], ["AA-1", "travail", "pointage"], ["AA-2", "disponible", ""]]);
+    expect(s).toMatchObject({ travail: 1, repos: 1, nonPointes: 1 });
+  });
+});
