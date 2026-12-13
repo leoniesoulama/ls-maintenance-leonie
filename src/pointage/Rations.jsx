@@ -14,7 +14,9 @@ import RemiseRations from "./RemiseRations";
 import Bareme from "./Bareme";
 import { suivreAttente } from "./attente-service";
 import { ETATS_EXCEPTION, baremeDu } from "../../functions/shared/rations/index.js";
-import { estMobileMoney } from "../../functions/shared/caisse/index.js";
+import { waveValide } from "../../functions/shared/caisse/groupe.js";
+import { cleSansOrdre } from "../../functions/shared/planning/index.js";
+import IconeWave from "../IconeWave";
 
 const jourFr = (d) => String(d || "").split("-").reverse().join("/");
 const f = (n) => `${Number(n || 0).toLocaleString("fr-FR")} F`;
@@ -46,7 +48,11 @@ function Lignes({ titre, lignes, montant, baremes, onAction }) {
  * Rations du jour par oui / non (réorganisation du 12/12/2026) : seules les personnes pointées et confirmées sur le site
  * sont proposées ; le superviseur répond « Oui » ou « Non » (ex. nourri par le client) ; seules les « Oui » partent en Caisse.
  */
-function ChoixOuiNon({ lignes, non, basculer, toutOui, montants, changerMontant }) {
+const chiffres = (x) => String(x ?? "").replace(/\D/g, "");
+/** Numéro Wave d'une personne : saisi par le superviseur, sinon celui déjà connu dans l'application */
+export const waveDe = (l, waves) => { const c = cleSansOrdre(l.nom); return c in waves ? chiffres(waves[c]) : chiffres(l.wave); };
+
+function ChoixOuiNon({ lignes, non, basculer, toutOui, montants, changerMontant, waves, changerWave }) {
   const [ouvert, setOuvert] = useState("");
   if (!lignes.length) return null;
   return (
@@ -81,6 +87,21 @@ function ChoixOuiNon({ lignes, non, basculer, toutOui, montants, changerMontant 
                   <button onClick={() => basculer(l.id, false)} aria-pressed={!oui} className={`px-2.5 py-1.5 rounded-full text-xs font-black flex items-center gap-1 ${!oui ? "bg-gradient-to-r from-red-600 to-red-500 text-white shadow" : "text-slate-500"}`}><X className="w-3.5 h-3.5" />Non</button>
                 </div>
               </div>
+              {oui && (() => {
+                const w = waveDe(l, waves);
+                const ok = waveValide(w);
+                const connu = !(cleSansOrdre(l.nom) in waves) && ok;
+                return (
+                  <label className={`mt-1.5 flex items-center gap-2 rounded-xl border px-2.5 py-1.5 ${ok ? "border-sky-200 bg-sky-50/60" : "border-red-300 bg-red-50"}`}>
+                    <IconeWave className="w-4 h-4 text-sky-600 shrink-0" />
+                    <span className="text-[11px] font-bold text-slate-600 shrink-0">N° Wave</span>
+                    <input value={w} inputMode="numeric" maxLength={14} placeholder="07 00 00 00 00" aria-label={`Numéro Wave de ${l.nom}`}
+                      onChange={(e) => changerWave(l.nom, e.target.value)}
+                      className={`flex-1 min-w-0 bg-transparent text-sm font-bold font-chiffres tabular-nums outline-none ${ok ? "text-slate-900" : "text-red-700"}`} />
+                    <span className={`text-[10px] font-bold shrink-0 ${ok ? "text-emerald-700" : "text-red-600"}`}>{ok ? (connu ? "connu" : "✓") : "à saisir"}</span>
+                  </label>
+                );
+              })()}
               {oui && (ouvert === id || motifManquant) && (
                 <div className="mt-2 rounded-2xl border border-ls-orange-200 bg-ls-orange-50/60 p-2.5 space-y-2">
                   <div className="text-[11px] text-slate-600">Montant calculé d'après le pointage : <b>{f(l.montant)}</b>{l.raison ? ` (${l.raison})` : ""}</div>
@@ -114,7 +135,9 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
   const [r, setR] = useState(null);
   const [enCours, setEnCours] = useState(false);
   const [mode, setMode] = useState("");
-  const [wave, setWave] = useState("");
+  // Une personne = un numéro Wave = une ration (13/12/2026) : clé = nom sans ordre des mots
+  const [waves, setWaves] = useState({});
+  const changerWave = (nom, v) => { setConfirme(false); setWaves((x) => ({ ...x, [cleSansOrdre(nom)]: chiffres(v) })); };
   const [fenetre, setFenetre] = useState(null);
   const [motif, setMotif] = useState("");
   const [non, setNon] = useState(() => new Set());
@@ -123,7 +146,7 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
   const [montants, setMontants] = useState({});
   const [confirme, setConfirme] = useState(false);
   const changerMontant = (id, v) => { setConfirme(false); setMontants((x) => { const y = { ...x }; if (v === null) delete y[id]; else y[id] = { ...(y[id] || {}), ...v }; return y; }); };
-  const remettre = () => { setNon(new Set()); setMontants({}); setConfirme(false); };
+  const remettre = () => { setNon(new Set()); setMontants({}); setWaves({}); setConfirme(false); };
   const [onglet, setOnglet] = useVuePersistante("pointage-rations", "calcul");
   const [attente, setAttente] = useState([]);
   useEffect(() => suivreAttente(session.uid, setAttente), [session.uid]);
@@ -150,7 +173,7 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
     setEnCours(true);
     try {
       const envoyes = Object.fromEntries(Object.entries(montants).filter(([id, m]) => !non.has(id) && String(m?.montant ?? "").trim() !== ""));
-      const x = await commandePointage("soumettreLotRations", { site, du, au, exclus: [...non], montants: envoyes, montantsConfirmes: confirme, ...(cible ? { ajouterA: cible } : { mode: mode || r?.modes?.[0] || "", wave }) });
+      const x = await commandePointage("soumettreLotRations", { site, du, au, exclus: [...non], montants: envoyes, montantsConfirmes: confirme, waves, ...(cible ? { ajouterA: cible } : { mode: mode || r?.modes?.[0] || "" }) });
       onToast(x.regroupe ? `✅ ${x.ajoutees} ration(s) ajoutée(s) à la demande ${x.num} : ${x.lignes} rations, ${f(x.total)}` : `✅ Demande envoyée en Caisse : ${x.num}, ${f(x.total)}`);
       const y = await commandePointage("apercuRations", { site, du, au }); setR(y); remettre(); setCible(y?.regroupables?.[0]?.id || "");
     } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnCours(false); }
@@ -191,13 +214,18 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
         const totalOui = gardees.reduce((t, l) => t + montantDe(l), 0);
         const modifiees = gardees.filter((l) => montantDe(l) !== Number(l.montant));
         const incompletes = modifiees.filter((l) => montantDe(l) <= 0 || String(montants[String(l.id)]?.motif || "").trim().length < 4);
+        // Numéros Wave : un par personne, valable, jamais le même pour deux personnes
+        const sansWave = [...new Set(gardees.filter((l) => !waveValide(waveDe(l, waves))).map((l) => l.nom))];
+        const parNumero = new Map(); const doublonsWave = [];
+        for (const l of gardees) { const w = waveDe(l, waves); if (!waveValide(w)) continue; const c = cleSansOrdre(l.nom); const d = parNumero.get(w); if (d && d.c !== c) doublonsWave.push(`${w} (${d.nom} et ${l.nom})`); else parNumero.set(w, { c, nom: l.nom }); }
+        const wavesOk = !sansWave.length && !doublonsWave.length;
         return (
         <>
           <div className="rounded-2xl bg-gradient-to-r from-ls-blue-800 to-ls-blue-600 text-white shadow-md px-4 py-3 flex items-center justify-between gap-2">
             <span className="text-sm text-white/90"><b className="text-white">{gardees.length}</b> ration{gardees.length > 1 ? "s" : ""} à demander sur {r.droits.length} pointée{r.droits.length > 1 ? "s" : ""} et confirmée{r.droits.length > 1 ? "s" : ""}</span>
             <b className="text-xl font-black whitespace-nowrap font-chiffres tabular-nums">{f(totalOui)}</b>
           </div>
-          <ChoixOuiNon lignes={r.droits} non={non} basculer={basculer} toutOui={() => { setConfirme(false); setNon(new Set()); }} montants={montants} changerMontant={changerMontant} />
+          <ChoixOuiNon lignes={r.droits} non={non} basculer={basculer} toutOui={() => { setConfirme(false); setNon(new Set()); }} montants={montants} changerMontant={changerMontant} waves={waves} changerWave={changerWave} />
           {r.droits.some((l) => l.exception || l.actions?.length) && <Lignes titre="Exceptions à traiter" lignes={r.droits.filter((l) => l.exception || l.actions?.length)} montant baremes={r.baremes} onAction={avecMotif} />}
           <p className="text-xs text-slate-600 px-1">Seules les personnes <b>pointées et confirmées</b> sur le site ont droit à une ration. Celles qui ne sont pas encore pointées sont listées dessous : pointez-les d'abord (le transport reste possible sans pointage).</p>
           <Lignes titre="Pas encore pointées ou confirmées (pas de ration)" lignes={r.aConfirmer} baremes={r.baremes} onAction={avecMotif} />
@@ -232,8 +260,7 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
                   {r.modes.map((m) => <option key={m}>{m}</option>)}
                 </Select>
               </Champ>
-              {estMobileMoney(mode || r.modes[0] || "") && <Champ label="Numéro Wave du superviseur" requis><input value={wave} inputMode="numeric" onChange={(e) => setWave(e.target.value)} className={classeChamp} /></Champ>}
-              <p className="text-xs text-slate-600">La demande de ration part à votre nom : validation N1 (M. TRAORE), RH (Mme SORO), RAF, puis Direction. Vous recevez les fonds et les remettez sur site.</p>
+              <p className="text-xs text-slate-600">La demande de ration part à votre nom : validation N1 (M. TRAORE), RH (Mme SORO), RAF, puis Direction. <b>Chaque personne est payée directement sur son numéro Wave</b> : une personne, un numéro, une ration.</p>
               </>}
               <div className={`rounded-2xl border-2 p-3 space-y-2 ${confirme ? "border-emerald-300 bg-emerald-50" : "border-amber-300 bg-amber-50"}`}>
                 <div className="flex items-center gap-2 text-sm font-black text-[#0B1E45]"><ShieldCheck className="w-4 h-4 text-emerald-600" />Montants à confirmer</div>
@@ -244,12 +271,14 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
                   </ul>
                 )}
                 {incompletes.length > 0 && <p className="text-[11px] font-bold text-red-600">Motif manquant ou montant invalide pour {incompletes.map((l) => l.nom).join(", ")}.</p>}
+                {sansWave.length > 0 && <p className="text-[11px] font-bold text-red-600 mot-entier">Numéro Wave à saisir (10 chiffres commençant par 0) pour : {sansWave.join(", ")}.</p>}
+                {doublonsWave.length > 0 && <p className="text-[11px] font-bold text-red-600 mot-entier">Même numéro pour deux personnes : {doublonsWave.join(" ; ")}. Une personne = un numéro.</p>}
                 <label className="flex items-start gap-2 text-sm font-bold text-slate-800 cursor-pointer">
-                  <input type="checkbox" checked={confirme} disabled={incompletes.length > 0} onChange={(e) => setConfirme(e.target.checked)} className="mt-0.5 w-5 h-5 shrink-0" />
-                  <span>Je confirme les montants de chaque personne</span>
+                  <input type="checkbox" checked={confirme} disabled={incompletes.length > 0 || !wavesOk} onChange={(e) => setConfirme(e.target.checked)} className="mt-0.5 w-5 h-5 shrink-0" />
+                  <span>Je confirme les montants et le numéro Wave de chaque personne</span>
                 </label>
               </div>
-              <button onClick={envoyer} disabled={(!cible && !(mode || r.modes[0])) || enCours || !confirme || incompletes.length > 0} className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
+              <button onClick={envoyer} disabled={(!cible && !(mode || r.modes[0])) || enCours || !confirme || incompletes.length > 0 || !wavesOk} className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
                 {enCours ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />} {cible ? `Ajouter à la demande ${r.regroupables.find((d) => d.id === cible)?.num || ""} : ${f(totalOui)}` : `Envoyer la demande à la Caisse : ${f(totalOui)}`}
               </button>
             </Carte>

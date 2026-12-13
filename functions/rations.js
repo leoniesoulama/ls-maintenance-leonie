@@ -15,7 +15,7 @@
 // =============================================================
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { siteActuel } from "./shared/sites.js";
-import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot, appliquerMontants, ligneDuLot, MESSAGE_CONFIRMER_MONTANTS, doublonsAvecLot, texteDoublonsLot, demandePourJournee,
+import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot, appliquerMontants, ligneDuLot, annuaireWaves, avecWavesConnus, appliquerWaves, MESSAGE_CONFIRMER_MONTANTS, doublonsAvecLot, texteDoublonsLot, demandePourJournee,
   demandeRegroupable, lotAvecAjout, demandeAvecAjout, MESSAGE_DEJA_VALIDEE } from "./shared/rations/index.js";
 import { fusionnerConfig, avecEtat, estMobileMoney, cleCompteur, formaterNumero, modesPermis, MESSAGE_RATION_WAVE } from "./shared/caisse/index.js";
 import { fusionnerConfigPointage, estResponsableNomme, horloge } from "./shared/pointage/index.js";
@@ -86,6 +86,13 @@ async function calcul(v) {
   return { site, du, au, baremes, r: calculerRations(jours, { site, du, au, posteDe, baremes, sanctionDe, ...(await etatDroits(du, au)) }) };
 }
 
+/** Numéros Wave déjà connus dans l'application (lignes de ration, paiements groupés des 400 derniers jours) */
+async function lireAnnuaireWaves() {
+  const depuis = Date.now() - 400 * 864e5;
+  const snap = await db().collection("demandes").where("createdAt", ">=", depuis).select("lignes", "groupe", "createdAt").get();
+  return annuaireWaves(snap.docs.map((d) => d.data()));
+}
+
 /** Calcul proposé, sans rien écrire */
 async function apercuRations(request) {
   const u = utilisateur(request);
@@ -94,7 +101,9 @@ async function apercuRations(request) {
   const { r, baremes } = await calcul(request.data || {});
   const avecActions = (l) => ({ ...l, actions: l.exceptionPossible ? actionsException(l.exception, droits) : [] });
   const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
-  return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: r.droits.map(avecActions), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparer, baremes,
+  // Un numéro Wave par personne (13/12/2026) : celui déjà connu est proposé, le superviseur le vérifie
+  const annuaire = droits.preparer ? await lireAnnuaireWaves() : null;
+  return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: avecWavesConnus(r.droits, annuaire).map(avecActions), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparer, baremes,
     regroupables: droits.preparer ? await demandesRegroupables(r.site || request.data?.site) : [] };
 }
 
@@ -142,6 +151,9 @@ async function soumettreLotRations(request) {
   try { r = appliquerMontants({ ...brut, droits: gardees }, v.montants); }
   catch (e) { refus(e.message, "invalid-argument"); }
   if (!r.droits.length) refus("Aucune ration à envoyer : toutes les personnes sont à « Non ».");
+  // 1 personne, 1 numéro Wave, 1 ration (Mme SOULAMA, 13/12/2026)
+  try { r = { ...r, droits: appliquerWaves(r.droits, v.waves, await lireAnnuaireWaves()) }; }
+  catch (e) { refus(e.message, "invalid-argument"); }
   if (r.droits.length > MAX_LIGNES_LOT) refus(`${MAX_LIGNES_LOT} lignes au plus par lot : réduisez la période.`);
   const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
   // Regroupement (13/12/2026) : ajout à une demande du site encore sans validation, même numéro, même circuit
@@ -149,8 +161,7 @@ async function soumettreLotRations(request) {
   const mode = String(v.mode || "");
   if (!config.modes.includes(mode)) refus("Choisissez le mode de paiement.", "invalid-argument");
   if (!modesPermis("ration", config.modes).includes(mode)) refus(MESSAGE_RATION_WAVE, "invalid-argument");
-  const wave = String(v.wave || "").replace(/\s/g, "");
-  if (estMobileMoney(mode) && !/^0\d{9}$/.test(wave)) refus("Indiquez le numéro Wave du superviseur (10 chiffres).", "invalid-argument");
+  const wave = "";
   const now = Date.now();
   const mois = new Date(now).toISOString().slice(0, 7);
   const refCompteur = db().doc(`compteurs/${cleCompteur("LS", mois)}`);
@@ -230,8 +241,10 @@ export async function ajouterRationApresConfirmation(u, jourId) {
     const cible = demandePourJournee(demandes, lots, { site, date: j.date });
     if (!cible) return null;
     const { r } = await calcul({ site, du: j.date, au: j.date });
-    const droits = r.droits.filter((l) => l.cle === j.cle && l.date === j.date);
-    if (!droits.length) return null;
+    const trouvees = r.droits.filter((l) => l.cle === j.cle && l.date === j.date);
+    if (!trouvees.length) return null;
+    // Pas d'ajout sans numéro Wave connu pour la personne (sinon la journée reste au calcul du superviseur)
+    const droits = appliquerWaves(trouvees, {}, await lireAnnuaireWaves());
     if (doublonsAvecLot(lots[cible.origine.id].lignes, droits).length) return null;
     const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
     const res = await ajouterAuLot(u, { site, r: { ...r, droits, total: droits.reduce((t, l) => t + (Number(l.montant) || 0), 0) }, exclus: [], config, id: cible.id, auto: true });

@@ -5,7 +5,8 @@
 // par le responsable compte ; le reste apparaît à part, jamais caché dans un zéro (RAT-03).
 import { circuitPour } from "../caisse/circuit.js";
 import { calculerTotaux } from "../caisse/montants.js";
-import { nettoyerLigne } from "../caisse/lignes.js";
+import { nettoyerLigne, derniersWaves } from "../caisse/lignes.js";
+import { waveValide } from "../caisse/groupe.js";
 import { cleSansOrdre } from "../planning/index.js";
 
 /** Barèmes datés (REF-06) : un changement ajoute une ligne à venir, les journées passées gardent leur barème. Premier barème : décisions de David */
@@ -126,7 +127,9 @@ export function avancerException(e, action, u, { now, par, motif = "" }) {
 // ---------------------------------------------------------------- Demande de caisse du lot (CAI-01)
 /** Demande de type ration ; elle suit le circuit de la Caisse : N1 (TRAORE IBRAHIMA), RH (Mme SORO, depuis le 30/11/2026), RAF (Finance), validation finale */
 export function demandeDuLot(lot, { config, now, demandeur, mode, wave = "" }) {
-  const lignes = lot.lignes.map((l) => nettoyerLigne({ date: l.date, benef: l.nom, poste: l.poste, engin: l.engin, mt: l.montant }, "ration"));
+  const lignes = lot.lignes.map((l) => nettoyerLigne({ date: l.date, benef: l.nom, poste: l.poste, engin: l.engin, mt: l.montant, wave: l.wave }, "ration"));
+  // Payée sur le numéro Wave de chaque personne quand toutes les lignes en ont un (13/12/2026)
+  const parPersonne = lignes.length > 0 && lignes.every((l) => l.wave);
   const { montant, frais, total } = calculerTotaux(lignes, mode, config.fraisPct);
   const { etapes, palier } = circuitPour("Opération", total, config, "ration");
   const camions = [...new Set(lignes.map((l) => l.engin).filter((x) => !/^(PAS DE CAMION|MALADE)$/.test(x)))];
@@ -135,7 +138,8 @@ export function demandeDuLot(lot, { config, now, demandeur, mode, wave = "" }) {
   return {
     type: "ration", typeNom: type?.nom || "Ration", poste: type?.poste || "", service: "Opération", sites: [lot.site], site: lot.site, date, mois: date.slice(0, 7),
     objet: lot.complementDe ? `Complément de ration ${lot.site} (correction de ${lot.complementDe})` : `Rations ${lot.site} du ${lot.du} au ${lot.au}`, camions, camion: camions.join(", "), lignes, montant, frais, total, mode,
-    benef: demandeur.nom, groupe: [], beneficiaires: [...new Set(lignes.map((l) => l.benef))], wave, executant: "", executantNom: "", obs: `Lot calculé par le Pointage ; remise par le superviseur. ${noteMontants(lot.lignes)}`,
+    benef: parPersonne ? `Chaque personne, sur son numéro Wave (${new Set(lignes.map((l) => l.benef)).size})` : demandeur.nom, groupe: [], beneficiaires: [...new Set(lignes.map((l) => l.benef))], wave: parPersonne ? "" : wave, executant: "", executantNom: "",
+    obs: `Lot calculé par le Pointage ; ${parPersonne ? "payé sur le numéro Wave de chaque personne" : "remise par le superviseur"}. ${noteMontants(lot.lignes)}`,
     modele: "", fournisseur: "Rations du personnel", cause: "", devis: "", palier, proformas: [], sansProforma: false, motifSansProforma: "",
     origine: { module: "pointage", id: lot.id, type: "lot_rations", typeNom: "Lot de rations (Pointage)", ...(lot.ajustement ? { ajustement: lot.ajustement } : {}) },
     num: lot.num, photos: [], circuit: etapes, etape: 0, statut: "attente", refus: null, demandeur, paiement: null, recuPaiement: null, justificatif: null, annulation: null,
@@ -182,8 +186,48 @@ export function appliquerMontants(r, modifs = {}) {
   return { ...r, droits, total: droits.reduce((s, l) => s + (Number(l.montant) || 0), 0) };
 }
 /** Champs d'une ligne gardés dans le lot */
-export const ligneDuLot = ({ date, cle, nom, poste, engin, situation, montant, raison, corrige, montantCalcule, motifMontant }) =>
-  ({ date, cle, nom, poste, engin, situation, montant, raison, ...(corrige ? { corrige } : {}), ...(montantCalcule != null ? { montantCalcule, motifMontant } : {}) });
+export const ligneDuLot = ({ date, cle, nom, poste, engin, situation, montant, raison, corrige, montantCalcule, motifMontant, wave }) =>
+  ({ date, cle, nom, poste, engin, situation, montant, raison, ...(wave ? { wave } : {}), ...(corrige ? { corrige } : {}), ...(montantCalcule != null ? { montantCalcule, motifMontant } : {}) });
+
+// ---------------------------------------------------------------- Un numéro Wave par personne (Mme SOULAMA, 13/12/2026)
+// « Les rations sont payées sur chaque numéro de téléphone : 1 personne, 1 numéro, 1 ration. »
+export const chiffresTel = (w) => String(w || "").replace(/\D/g, "");
+/** Numéros déjà connus dans l'application (lignes de ration, paiements groupés) : clé exacte et clé « mots dans le désordre » */
+export function annuaireWaves(demandes) {
+  const exact = derniersWaves(demandes);
+  const desordre = new Map();
+  for (const [k, w] of exact) { const c = cleSansOrdre(k); if (!desordre.has(c)) desordre.set(c, w); }
+  return { exact, desordre };
+}
+export function waveConnu(annuaire, nom) {
+  if (!annuaire || !nom) return "";
+  const k = String(nom).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+  return annuaire.exact?.get(k) || annuaire.desordre?.get(cleSansOrdre(nom)) || "";
+}
+/** Numéro proposé pour chaque ligne du calcul (celui déjà connu dans l'application) */
+export const avecWavesConnus = (droits, annuaire) => (droits || []).map((l) => ({ ...l, wave: l.wave || waveConnu(annuaire, l.nom) }));
+/**
+ * Numéro Wave de chaque ligne du lot : celui saisi par le superviseur (`saisies` = { [nom en clé sans ordre]: numéro }),
+ * sinon celui déjà connu. Exige un numéro valable par personne et jamais le même numéro pour deux personnes.
+ * Lève une Error lisible.
+ */
+export function appliquerWaves(droits, saisies = {}, annuaire = null) {
+  const s = saisies && typeof saisies === "object" ? saisies : {};
+  const lignes = (droits || []).map((l) => {
+    const saisi = chiffresTel(s[cleSansOrdre(l.nom)]);
+    return { ...l, wave: saisi || chiffresTel(l.wave) || waveConnu(annuaire, l.nom) };
+  });
+  const manquants = [...new Set(lignes.filter((l) => !waveValide(l.wave)).map((l) => l.nom))];
+  if (manquants.length) throw new Error(`Numéro Wave manquant ou faux (10 chiffres commençant par 0) pour : ${manquants.join(", ")}. Une personne = un numéro = une ration.`);
+  const parNumero = new Map();
+  for (const l of lignes) {
+    const c = cleSansOrdre(l.nom);
+    const deja = parNumero.get(l.wave);
+    if (deja && deja.cle !== c) throw new Error(`Le numéro ${l.wave} est donné à deux personnes (${deja.nom} et ${l.nom}) : une personne = un numéro.`);
+    parNumero.set(l.wave, { cle: c, nom: l.nom });
+  }
+  return lignes;
+}
 /** Note de la demande de Caisse : montants confirmés par le superviseur, et ceux qu'il a modifiés */
 export function noteMontants(lignes = []) {
   const modifiees = lignes.filter((l) => l.montantCalcule != null && Number(l.montantCalcule) !== Number(l.montant));
@@ -238,7 +282,7 @@ export function demandeAvecAjout(d, lot, { config, now, par, nb }) {
   const neuve = demandeDuLot(lot, { config, now: d.createdAt || now, demandeur: d.demandeur, mode: d.mode, wave: d.wave || "" });
   return {
     ...d, lignes: neuve.lignes, montant: neuve.montant, frais: neuve.frais, total: neuve.total, camions: neuve.camions, camion: neuve.camion,
-    beneficiaires: neuve.beneficiaires, objet: neuve.objet, obs: neuve.obs, circuit: neuve.circuit, palier: neuve.palier, etape: 0, updatedAt: now,
+    beneficiaires: neuve.beneficiaires, benef: neuve.benef, wave: neuve.wave, objet: neuve.objet, obs: neuve.obs, circuit: neuve.circuit, palier: neuve.palier, etape: 0, updatedAt: now,
     histo: [...(d.histo || []), { at: now, by: par, action: `${nb} ration(s) ajoutée(s) par le Pointage (regroupement)`, note: "" }],
   };
 }

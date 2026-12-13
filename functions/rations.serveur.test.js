@@ -12,6 +12,7 @@ const docRef = (chemin) => ({
 const docsDe = (nom, f = () => true) => [...base.keys()].filter((k) => k.startsWith(`${nom}/`) && f(base.get(k))).map((k) => ({ id: k.slice(nom.length + 1), data: () => base.get(k) }));
 const requete = (nom, filtres) => ({
   where: (c, op, v) => requete(nom, [...filtres, (d) => (op === ">=" ? d[c] >= v : op === "==" ? d[c] === v : op === "in" ? v.includes(d[c]) : d[c] <= v)]),
+  select: () => requete(nom, filtres),
   get: async () => ({ docs: docsDe(nom, (d) => filtres.every((x) => x(d))) }),
 });
 const db = {
@@ -34,6 +35,8 @@ beforeEach(() => {
   base.set("pointage_jours/2", jour("b"));
   base.set("pointage_jours/3", jour("c", { etat: "declaree" }));
   base.set("pointage_jours/4", jour("d", { situation: "sans_camion" }));
+  // Numéros Wave déjà connus (une ancienne demande) : 1 personne, 1 numéro (13/12/2026)
+  base.set("demandes/ancienne", { createdAt: Date.now(), lignes: ["A", "B", "C", "D", "X", "Z", "T"].map((nom, i) => ({ benef: nom, wave: `07000000${String(i).padStart(2, "0")}` })) });
 });
 
 describe("lot de rations", () => {
@@ -50,10 +53,10 @@ describe("lot de rations", () => {
     const a = await C.apercuRations(req("sup", "SUP", periode));
     expect(a).toMatchObject({ total: 7500, peutEnvoyer: true });
     expect(a.aConfirmer).toHaveLength(1);
-    expect(docsDe("demandes")).toHaveLength(0);
+    expect(docsDe("demandes", (d) => !!d.type)).toHaveLength(0);
     const r = await C.soumettreLotRations(req("sup", "SUP", periode));
     expect(r).toMatchObject({ total: 7500, lignes: 2 });
-    expect(base.get(`demandes/${r.id}`)).toMatchObject({ type: "ration", benef: "SUP", total: 7575, statut: "attente", etat: "attente" });
+    expect(base.get(`demandes/${r.id}`)).toMatchObject({ type: "ration", benef: "Chaque personne, sur son numéro Wave (2)", total: 7575, statut: "attente", etat: "attente" });
     expect(docsDe("rations_droits")).toHaveLength(2);
     await expect(C.soumettreLotRations(req("sup", "SUP", periode))).rejects.toThrow(/Aucun droit/);
   });
@@ -337,7 +340,7 @@ describe("regroupement des demandes de ration (13/12/2026)", () => {
     expect(a1.regroupables.map((d) => d.id)).toEqual([r1.id]);
     const r2 = await C.soumettreLotRations(req("sup2", "SUP", { site: "Tongon", du: "2026-11-03", au: "2026-11-03", ajouterA: r1.id, montantsConfirmes: true }));
     expect(r2).toMatchObject({ id: r1.id, num: r1.num, regroupe: true, lignes: 3, ajoutees: 2 }); // « b » (à Non la 1re fois) et « c »
-    expect(docsDe("demandes")).toHaveLength(1);
+    expect(docsDe("demandes", (d) => !!d.type)).toHaveLength(1);
     const d = base.get(`demandes/${r1.id}`);
     expect(d.lignes).toHaveLength(3);
     expect(d.total).toBeGreaterThan(base.get(`rations_lots/${d.origine.id}`).total); // frais Wave compris
@@ -390,5 +393,26 @@ describe("journée confirmée après l'envoi : ajoutée directement à la demand
     base.set("pointage_jours/5", jour("x", { nom: "A", situation: "repos" }));
     await expect(C.soumettreLotRations(req("sup2", "SUP", { site: "Tongon", du: "2026-11-03", au: "2026-11-03", ajouterA: r1.id, montantsConfirmes: true,
       exclus: (await C.apercuRations(req("sup", "SUP", periode))).droits.filter((l) => l.cle !== "x").map((l) => l.id) }))).rejects.toThrow(/Déjà dans cette demande/);
+  });
+});
+
+describe("un numéro Wave par personne (13/12/2026)", () => {
+  it("chaque ligne part avec le numéro connu ; la demande est payée à chaque personne", async () => {
+    const a = await C.apercuRations(req("sup", "SUP", periode));
+    expect(a.droits.every((l) => /^0\d{9}$/.test(l.wave))).toBe(true);
+    const r = await C.soumettreLotRations(req("sup", "SUP", periode));
+    const d = base.get(`demandes/${r.id}`);
+    expect(d.lignes.every((l) => /^0\d{9}$/.test(l.wave))).toBe(true);
+    expect(d.benef).toMatch(/Chaque personne/);
+    expect(d.wave).toBe("");
+  });
+  it("numéro inconnu : refusé tant que le superviseur ne l'a pas saisi ; un même numéro pour deux personnes refusé", async () => {
+    base.delete("demandes/ancienne");
+    await expect(C.soumettreLotRations(req("sup", "SUP", periode))).rejects.toThrow(/Numéro Wave manquant/);
+    const a = await C.apercuRations(req("sup", "SUP", periode));
+    const noms = [...new Set(a.droits.map((l) => l.nom))];
+    await expect(C.soumettreLotRations(req("sup", "SUP", { ...periode, waves: Object.fromEntries(noms.map((x) => [x, "0700000001"])) }))).rejects.toThrow(/deux personnes/);
+    const r = await C.soumettreLotRations(req("sup", "SUP", { ...periode, waves: Object.fromEntries(noms.map((x, i) => [x, `070000001${i}`])) }));
+    expect(base.get(`demandes/${r.id}`).lignes.map((l) => l.wave).every(Boolean)).toBe(true);
   });
 });
