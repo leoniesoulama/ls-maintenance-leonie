@@ -18,7 +18,7 @@ import {
   User, Loader2, Camera, MapPin, Check, X, Users, Settings, CalendarCheck, Bell, Undo2, UserCheck, AlertTriangle, ClipboardList, Coins, Search,
   Truck, HardHat, Clock, Shuffle, Gauge, MessageSquare, ArrowRightLeft, CalendarDays, ChevronLeft, ChevronRight, ChevronDown,
   Pencil, Trash2, CheckCircle2, AlertCircle, SlidersHorizontal, Headphones, ClipboardCheck, Coffee, Thermometer, Palmtree, Plane, HelpCircle, Sun, Moon, Power, ShieldCheck, UserPlus, Save, Inbox } from "lucide-react";
-import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info } from "lucide-react";
+import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2 } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
 import { CaseConfirmation } from "../hse/habillageHse";
 import MesActivites from "./MesActivites";
@@ -39,7 +39,9 @@ import {
   cadenceRappels, resumeJour, bilanEquipe, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
 } from "../../functions/shared/pointage/index.js";
-import { suivreConfigOps } from "../operations/operations-service";
+import { suivreConfigOps, suivreAffectations } from "../operations/operations-service";
+import { sitePrefere } from "../sitePrefere";
+import { vueMonSite } from "../../functions/shared/pointage/mon-site.js";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
 import { jourAvecAttente } from "../../functions/shared/pointage/attente.js";
 import { peutCorrigerPointage, correctionPointage } from "../../functions/shared/pointage/correction.js";
@@ -121,12 +123,15 @@ export default function PointageApp({ session, onMenu, onToast }) {
   const activites = !!metierDe(session) || peutValiderActivites(session) || peutAssisterActivites(session);
   const rations = admin || nommee || (!!config?.actif && (responsable || ROLES_RATIONS.includes(session.roleCaisse)));
   // Demande de David du 09/11/2026 : l'Équipe du jour d'abord (écran d'arrivée), puis Ma journée, les Activités, les Rations
-  const vues = [(admin || nommee || lecteur || (responsable && config?.actif)) && "equipe", moi && "jour", activites && "activites", rations && "rations", admin && "reglages"].filter(Boolean);
+  // « Mon site » (Mme SOULAMA, 13/12/2026) : écran d'arrivée des superviseurs (sites attribués) ; RH et Direction : après l'Équipe du jour
+  const equipeVue = admin || nommee || lecteur || (responsable && config?.actif);
+  const vues = (sitesPermis ? [equipeVue && "monsite", equipeVue && "equipe"] : [equipeVue && "equipe", equipeVue && "monsite"])
+    .concat([moi && "jour", activites && "activites", rations && "rations", admin && "reglages"]).filter(Boolean);
   const [vue, setVue] = useVuePersistante("pointage", null);
   const vueActive = vues.includes(vue) ? vue : vues[0] || null;
   // Équipe du jour et Réglages : code personnel à chaque ouverture du module (Direction et support dispensés)
   const [ouvert, setOuvert] = useState(!!session.support || session.roleCaisse === "DG");
-  const verrou = (vueActive === "equipe" || vueActive === "reglages" || (vueActive === "rations" && (responsable || nommee))) && !ouvert;
+  const verrou = (vueActive === "equipe" || vueActive === "monsite" || vueActive === "reglages" || (vueActive === "rations" && (responsable || nommee))) && !ouvert;
   const [enLigne, setEnLigne] = useState(navigator.onLine);
   useEffect(() => {
     const maj = () => setEnLigne(navigator.onLine);
@@ -149,25 +154,62 @@ export default function PointageApp({ session, onMenu, onToast }) {
         )}
         {vueActive === "jour" && <MaJournee session={session} config={config} sites={sites} administratif={estAdministratif(moi) || estAdministratif(session)} onToast={onToast} />}
         {vueActive === "activites" && <MesActivites session={session} onToast={onToast} />}
-        {verrou && !enLigne && vueActive === "equipe" && <AssisteHorsLigne session={session} participants={participants} sites={sites} onToast={onToast} />}
+        {verrou && !enLigne && (vueActive === "equipe" || vueActive === "monsite") && <AssisteHorsLigne session={session} participants={participants} sites={sites} onToast={onToast} />}
         {!enLigne && vueActive === "rations" && <RemiseRations session={session} enLigne={false} sites={sites} sitesPilotes={config.sitesPilotes} onToast={onToast} />}
-        {verrou && (enLigne || (vueActive !== "equipe" && vueActive !== "rations")) && <VerrouModule session={session} module="pointage" titre={vueActive === "equipe" ? "Équipe du jour" : vueActive === "rations" ? "Rations" : "Réglages du pointage"} onOuvert={() => setOuvert(true)} onToast={onToast} />}
-        {!verrou && vueActive === "equipe" && (!config.actif || !participants.length) && (
+        {verrou && (enLigne || (vueActive !== "equipe" && vueActive !== "monsite" && vueActive !== "rations")) && <VerrouModule session={session} module="pointage" titre={vueActive === "monsite" ? "Mon site" : vueActive === "equipe" ? "Équipe du jour" : vueActive === "rations" ? "Rations" : "Réglages du pointage"} onOuvert={() => setOuvert(true)} onToast={onToast} />}
+        {!verrou && (vueActive === "equipe" || vueActive === "monsite") && (!config.actif || !participants.length) && (
           <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             {!participants.length ? <><b>Aucune personne attendue.</b> Ajoutez-les dans Réglages → « Personnes attendues », puis « Enregistrer la liste ».</> : null}
             {participants.length > 0 && !config.actif ? <><b>Pointage arrêté.</b> Cochez « Pointage en service » dans Réglages, puis « Enregistrer les réglages ».</> : null}
           </div>
         )}
         {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} />}
+        {!verrou && vueActive === "monsite" && <EquipeDuJour key="monsite" monSite session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} />}
         {!verrou && enLigne && vueActive === "rations" && <Rations session={session} sites={sites} sitesPilotes={config.sitesPilotes} onToast={onToast} />}
         {!verrou && vueActive === "reglages" && <Reglages config={configBrute} participants={tousLesParticipants} attendus={participants.length} onToast={onToast} />}
       </main>
 
       {vues.length > 1 && (
         <BarreBas items={vues.map((v) => {
-          const [I, l] = { jour: [CalendarCheck, "Ma journée"], activites: [ClipboardList, "Activités"], rations: [Coins, "Rations"], equipe: [Users, "Équipe du jour"], reglages: [Settings, "Réglages"] }[v];
+          const [I, l] = { monsite: [Building2, "Mon site"], jour: [CalendarCheck, "Ma journée"], activites: [ClipboardList, "Activités"], rations: [Coins, "Rations"], equipe: [Users, "Équipe du jour"], reglages: [Settings, "Réglages"] }[v];
           return { id: v, Icone: I, libelle: l, actif: vueActive === v, onClick: () => setVue(v) };
         })} />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Mon site (13/12/2026)
+/** Sections de « Mon site » : à pointer, pointés ici, attendus ici mais pointés ailleurs, en congé */
+function SectionsMonSite({ vms, site, filtrer, carte }) {
+  const blocs = [
+    ["a-pointer", "Pas encore pointé", "Attendus à " + site + " aujourd'hui, sans pointage", AlertTriangle, "text-red-700 bg-red-50 border-red-200", vms.aPointer],
+    ["pointes-ici", "Ont pointé sur le site", "À confirmer d'abord, puis confirmés", ClipboardCheck, "text-emerald-800 bg-emerald-50 border-emerald-200", vms.pointes],
+    ["ailleurs", "Attendus ici, pointés ailleurs", "Le site déclaré au pointage n'est pas " + site, MapPin, "text-amber-800 bg-amber-50 border-amber-200", vms.ailleurs],
+  ];
+  return (
+    <div className="space-y-4">
+      {blocs.map(([id, titre, sous, I, teinte, liste]) => {
+        const l = filtrer(liste);
+        if (!liste.length && id === "ailleurs") return null;
+        return (
+          <section key={id} id={id} className="space-y-2 scroll-mt-24">
+            <div className={`rounded-2xl border px-3 py-2 flex items-center gap-2.5 ${teinte}`}>
+              <I className="w-5 h-5 shrink-0" />
+              <span className="flex-1 min-w-0"><span className="block text-sm font-black">{titre}</span><span className="block text-[11px] opacity-80">{sous}</span></span>
+              <span className="text-lg font-black font-chiffres tabular-nums">{liste.length}</span>
+            </div>
+            {l.length ? <ul className="space-y-2.5">{l.map(carte)}</ul> : (
+              <div className="rounded-2xl border-2 border-dashed border-slate-200 p-3 text-center text-xs text-slate-500 flex items-center justify-center gap-2"><Inbox className="w-4 h-4" />{liste.length ? "Aucun nom ne correspond à la recherche." : id === "a-pointer" ? "Tout le monde a pointé." : "Personne pour l'instant."}</div>
+            )}
+          </section>
+        );
+      })}
+      {vms.conges.length > 0 && (
+        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 space-y-1.5">
+          <div className="text-xs font-black text-emerald-900 flex items-center gap-1.5"><Palmtree className="w-4 h-4" /> En congé ({vms.conges.length})</div>
+          <div className="flex flex-wrap gap-1">{vms.conges.map((m) => <span key={m.cle} className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-[11px] font-bold text-emerald-800 mot-entier">{m.nom}</span>)}</div>
+        </div>
       )}
     </div>
   );
@@ -178,6 +220,7 @@ export default function PointageApp({ session, onMenu, onToast }) {
 // En-tête de chaque écran (habillage du 09/11/2026)
 const PAGES_POINTAGE = {
   equipe: { Icone: Users, titre: "Équipe du jour", sousTitre: "Qui est là, sur quel site, qui reste à pointer ou à confirmer" },
+  monsite: { Icone: Building2, titre: "Mon site", sousTitre: "Qui a pointé sur mon site, qui ne l'a pas encore fait" },
   jour: { Icone: CalendarCheck, titre: "Ma journée", sousTitre: "Pointer le matin et le soir, voir si c'est confirmé" },
   activites: { Icone: ClipboardList, titre: "Mes activités", sousTitre: "Ce que vous avez fait aujourd'hui, à faire valider" },
   rations: { Icone: Coins, titre: "Rations", sousTitre: "Droits du jour, lots à payer et remise sur site" },
@@ -711,7 +754,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
 const motsDe = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
 export const nomCorrespond = (nom, texte) => { const n = motsDe(nom).join(""); return motsDe(texte).every((m) => n.includes(m)); };
 
-function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, participants: tousLesParticipants, sites, onToast }) {
+function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, participants: tousLesParticipants, sites, onToast, monSite = false }) {
   // Calendrier (proposition d'un superviseur du 08/11/2026) : voir un autre jour, fermer le service de nuit de la veille
   const aujourdhui = horloge().date;
   const [date, setDate] = useState(aujourdhui);
@@ -727,6 +770,12 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
   const [recherche, setRecherche] = useState("");
   const [jours, setJours] = useState(null);
   useEffect(() => suivreJoursDuJour(date, admin ? null : session.uid, setJours), [date, admin, session.uid]);
+  // « Mon site » (Mme SOULAMA, 13/12/2026) : le site choisi à la connexion, parmi les sites de la personne
+  const sitesChoix = sitesPermis || sites;
+  const [siteMS, setSiteMS] = useState(() => { const p = sitePrefere(); return sitesChoix.includes(p) ? p : sitesChoix[0] || ""; });
+  useEffect(() => { if (monSite && siteMS && !sitesChoix.includes(siteMS)) setSiteMS(sitesChoix[0] || ""); }, [monSite, siteMS, sitesChoix.join("|")]);
+  const [affectationsOps, setAffectationsOps] = useState([]);
+  useEffect(() => (monSite ? suivreAffectations((l) => setAffectationsOps(l || [])) : undefined), [monSite]);
   // Congés validés par les RH (cahier RH V2, §09) : le nom seulement, jamais la nature ni le motif
   const [enConge, setEnConge] = useState([]);
   useEffect(() => { commandePointage("congesDuJourPointage", {}).then((r) => setEnConge(r?.cles || [])).catch(() => {}); }, [date]);
@@ -747,7 +796,7 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
   const [joursVeille, setJoursVeille] = useState([]);
   useEffect(() => suivreJoursDuJour(veille, admin ? null : session.uid, setJoursVeille), [veille, admin, session.uid]);
   const nomDe = new Map(tousLesParticipants.map((m) => [m.cle, m]));
-  const aFermer = finDeVeillePossible() ? joursVeille.filter(soirOuvert).sort((a, b) => String(a.nom).localeCompare(String(b.nom))) : [];
+  const aFermer = finDeVeillePossible() ? joursVeille.filter(soirOuvert).filter((j) => !monSite || j.site === siteMS).sort((a, b) => String(a.nom).localeCompare(String(b.nom))) : [];
   const parCle = new Map((jours || []).map((j) => [j.cle, j]));
   // Réorganisation du 12/12/2026 : un superviseur ne voit que ses sites (pointés sur ses sites, ou pas encore pointés
   // et prévus chez lui au planning, ou sans site prévu, pour pouvoir les pointer)
@@ -782,6 +831,9 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
   const [zoom, setZoom] = useState(null);
   // Correction d'un pointage erroné (demande de David du 22/11/2026) : RAF, Direction, support
   const peutCorr = peutCorrigerPointage({ role: session.roleCaisse, support: !!session.support });
+  const vms = monSite && jours ? vueMonSite({ site: siteMS, date, participants: tousLesParticipants, jours, index: planning.index, cases: casesPlanning,
+    affectations: affectationsOps.filter((a) => a.type === "personne" || a.cle?.startsWith("P_")), enConge }) : null;
+  const filtreMS = (l) => (recherche.trim() ? l.filter((m) => nomCorrespond(m.nom, recherche)) : l);
   const [aModifier, setAModifier] = useState(null);
   const [aSupprimer, setASupprimer] = useState(null);
 
@@ -789,128 +841,7 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
     try { await commandePointage("decisionPointage", { id: j.id, decision, motif }); onToast(decision === "valider" ? `${j.nom} : confirmé` : `${j.nom} : retourné`); setRetour(null); }
     catch (e) { onToast("❌ " + messageErreur(e), "err"); }
   };
-  return (
-    <div className="space-y-4">
-      {lecture && <p className="text-xs rounded-lg bg-ls-blue-50 text-ls-blue-800 p-2">Consultation de tous les pointages (RH, service financier) : les pointages se font par les superviseurs et les personnes elles-mêmes.</p>}
-      {assistes.length > 0 && (
-        <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 flex items-center gap-2">
-          <span className="flex-1 min-w-0"><b>{assistes.length} pointage(s) assisté(s) à envoyer :</b> {assistes.map((e) => e.nomPersonne).join(", ")}</span>
-          <button onClick={envoyerAssistes} className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white text-sm font-bold">Envoyer</button>
-        </div>
-      )}
-      {alertes.length > 0 && <AlertesSansRepos alertes={alertes} />}
-      {/* Carte du jour (2e maquette du 13/11/2026) : date → calendrier ; précédent, Aujourd'hui, suivant */}
-      <div className="relative overflow-clip rounded-3xl bg-gradient-to-br from-ls-blue-900 via-ls-blue-800 to-ls-blue-600 text-white p-3.5 shadow-lg space-y-2.5">
-        <span aria-hidden className="pointer-events-none absolute -bottom-10 -right-10 w-48 h-24 rounded-[100%] bg-white/10" />
-        <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-ls-blue-500 to-ls-blue-600 border border-white/20 flex items-center justify-center shrink-0 shadow-md"><CalendarDays className="w-5 h-5" /></span>
-            <label className="relative min-w-0 cursor-pointer">
-              <span className="block text-[11px] text-white/75">Jour affiché</span>
-              <span className="flex items-center gap-1 text-lg font-black leading-tight whitespace-nowrap">{dateFr(date)}<ChevronDown className="w-4 h-4 text-white/80 shrink-0" /></span>
-              <input type="date" value={date} max={aujourdhui} onChange={(e) => e.target.value && setDate(e.target.value > aujourdhui ? aujourdhui : e.target.value)}
-                aria-label="Jour affiché" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
-            </label>
-          </div>
-          <div className="flex items-center gap-1.5 ml-auto">
-            <button type="button" onClick={() => decaler(-1)} aria-label="Jour précédent" className="w-9 h-9 rounded-xl border border-white/30 bg-white/5 hover:bg-white/15 flex items-center justify-center"><ChevronLeft className="w-4 h-4" /></button>
-            <button type="button" onClick={() => setDate(aujourdhui)} disabled={!passe} aria-label="Aujourd'hui" title="Aujourd'hui" className="h-9 px-2.5 min-[420px]:px-3 rounded-xl border border-white/30 bg-white/5 hover:bg-white/15 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"><CalendarCheck className="w-4 h-4" /><span className="hidden min-[420px]:inline">Aujourd'hui</span></button>
-            <button type="button" onClick={() => decaler(1)} disabled={!passe} aria-label="Jour suivant" className="w-9 h-9 rounded-xl border border-white/30 bg-white/5 hover:bg-white/15 flex items-center justify-center disabled:opacity-35"><ChevronRight className="w-4 h-4" /></button>
-          </div>
-        </div>
-        {passe && (
-          <p className="relative flex items-start gap-2 text-xs text-white/85 border-t border-white/10 pt-2.5">
-            <Clock className="w-4 h-4 shrink-0 mt-px" />
-            <span>{fermerVeille ? `Hier : vous pouvez fermer les fins de service (service de nuit) jusqu'à ${HEURE_LIMITE_VEILLE} h, et confirmer les journées.` : "Jour passé : consultation et confirmation des journées. Le pointage du matin se fait le jour même."}</span>
-          </p>
-        )}
-      </div>
-      {!lecture && !passe && aFermer.length > 0 && (
-        <Carte titre={`Fins de service du ${dateFr(veille)} à fermer (${aFermer.length})`}>
-          <p className="text-xs text-slate-600">Service de nuit ou fin de journée oubliée : pointez le compteur de fin avant {HEURE_LIMITE_VEILLE} h. Au-delà, à régulariser avec les RH.</p>
-          <ul className="space-y-1.5 [&>li]:rounded-xl [&>li]:border [&>li]:border-slate-200 [&>li]:bg-white [&>li]:px-3">
-            {aFermer.map((j) => (
-              <li key={j.id} className="py-2 flex items-center justify-between gap-2 text-sm">
-                <span className="min-w-0"><b>{j.nom}</b> <span className="block text-xs text-slate-500">{resumeJour(j)}{j.site ? ` · ${j.site}` : ""}</span></span>
-                <button onClick={() => setAssisteSoir({ m: nomDe.get(j.cle) || { cle: j.cle, nom: j.nom }, j, veille: true })}
-                  className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"><UserCheck className="w-4 h-4" /> Fermer</button>
-              </li>
-            ))}
-          </ul>
-        </Carte>
-      )}
-      {!passe && conges.length > 0 && (
-        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 space-y-1.5">
-          <div className="text-xs font-black text-emerald-900 flex items-center gap-1.5"><Palmtree className="w-4 h-4" /> En congé ({conges.length})</div>
-          <div className="flex flex-wrap gap-1">{conges.map((m) => <span key={m.cle} className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-[11px] font-bold text-emerald-800">{m.nom}</span>)}</div>
-        </div>
-      )}
-      {sitesPermis && !sitesPermis.length && (
-        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <b>Aucun site ne vous est attribué.</b> Vous ne voyez que le pointage de vos sites : la Direction les coche dans Opérations &gt; Paramètres.
-        </div>
-      )}
-      {sitesPermis && sitesPermis.length > 0 && <p className="text-xs text-slate-600 px-1">Vos sites : <b>{sitesPermis.join(", ")}</b>. Seuls les RH et la Direction voient tous les sites.</p>}
-      <div className="relative" id="filtre-site-pointage">
-      <Select value={filtreSite} onChange={(e) => setFiltreSite(e.target.value)} icone={MapPin} className={`${classeChamp} !rounded-2xl !py-3 font-bold text-slate-800 shadow-sm`} aria-label="Site">
-        <option value="">{sitesPermis ? "Tous mes sites" : "Tous les sites"} ({participants.length - conges.length} personnes attendues)</option>
-        {sitesDuJour.map((s) => <option key={s} value={s}>{s} ({(jours || []).filter((j) => j.site === s).length})</option>)}
-        <option value="__aucun">Pas encore déclaré</option>
-      </Select>
-      </div>
-      {/* Chiffres du jour (2e maquette du 13/11/2026) : quatre tuiles, puis l'avancement en anneau */}
-      {filtreSite && filtreSite !== "__aucun" && <div className="text-xs font-black text-ls-blue-800 px-1">{filtreSite} – {dateFr(date)}</div>}
-      <div className="grid grid-cols-4 gap-2 text-center">
-        {[["Attendus", b.attendus, <Users key="i" className="w-6 h-6 text-ls-blue-700 fill-ls-blue-200" />, "text-[#0B1E45]", "from-ls-blue-50 to-white border-ls-blue-200", "bg-ls-blue-600"],
-          ["Déclarés", b.declares, <span key="i" className="w-6 h-6 rounded-md bg-amber-500 text-white flex items-center justify-center"><ClipboardCheck className="w-4 h-4" /></span>, "text-amber-700", "from-amber-50 to-white border-amber-200", "bg-amber-500"],
-          ["Confirmés", b.valides, <span key="i" className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center"><Check className="w-4 h-4" strokeWidth={3} /></span>, "text-[#0B1E45]", "from-emerald-50 to-white border-emerald-200", "bg-emerald-600"],
-          ["Manquants", b.manquants, <span key="i" className="w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center text-sm font-black">!</span>, "text-red-700", "from-red-50 to-white border-red-200", "bg-red-500"]].map(([l, n, icone, c, fond, trait]) => (
-          <div key={l} className={`rounded-2xl border bg-gradient-to-b px-1 pt-2.5 pb-2 flex flex-col items-center gap-0.5 min-w-0 shadow-sm ${fond}`}>
-            {icone}
-            <div className={`text-2xl font-black leading-tight ${c}`}>{n}</div>
-            <div className="text-[11px] font-bold text-slate-700 truncate max-w-full">{l}</div>
-            <span className={`mt-1 w-8 h-1 rounded-full ${trait}`} />
-          </div>
-        ))}
-      </div>
-      <section className="relative overflow-clip rounded-3xl bg-white border border-slate-200 shadow-sm p-3 flex items-center gap-3">
-        <span aria-hidden className="pointer-events-none absolute -bottom-8 -right-8 w-40 h-16 rounded-[100%] bg-ls-blue-50" />
-        {(() => {
-          const pc = b.attendus ? Math.round((b.valides / b.attendus) * 100) : 0;
-          const c = 2 * Math.PI * 26;
-          return (
-            <span className="relative w-16 h-16 shrink-0" title="Journées confirmées sur les attendus">
-              <svg viewBox="0 0 64 64" className="w-16 h-16 -rotate-90">
-                <circle cx="32" cy="32" r="26" fill="none" stroke="#E2E8F0" strokeWidth="7" />
-                <circle cx="32" cy="32" r="26" fill="none" stroke="#16A34A" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${(pc / 100) * c} ${c}`} />
-              </svg>
-              <span className="absolute inset-0 flex items-center justify-center text-sm font-black text-[#0B1E45]">{pc}%</span>
-            </span>
-          );
-        })()}
-        <span aria-hidden className="w-px self-stretch bg-slate-200 shrink-0" />
-        <div className="relative min-w-0 flex-1">
-          <div className="text-sm font-black text-[#0B1E45] whitespace-nowrap">Pointage du jour</div>
-          <p className="text-xs text-slate-600">{b.soirAttendus > 0 ? <>Fin de journée : <b className="text-ls-blue-700">{b.soirPointes} pointé(s)</b> sur {b.soirAttendus}.</> : "Aucune fin de journée attendue."}</p>
-        </div>
-        <button type="button" onClick={() => document.getElementById("liste-equipe")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-          className="relative shrink-0 flex items-center gap-1 px-2.5 py-2 rounded-full bg-gradient-to-r from-ls-blue-900 to-ls-blue-700 text-white text-xs font-bold shadow-sm"><ChevronRight className="w-4 h-4" /> Voir le détail</button>
-      </section>
-      {filtreSite && filtreSite !== "__aucun" && <p className="text-xs text-slate-600">Les personnes <b>pas encore pointées</b> restent dans la liste, quel que soit leur site : celles que le planning met à {filtreSite} d'abord, puis les autres.</p>}
-      <div className="flex items-center gap-2 scroll-mt-24" id="liste-equipe">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input type="search" value={recherche} onChange={(e) => setRecherche(e.target.value)} placeholder="Rechercher un nom…"
-            aria-label="Rechercher une personne par son nom" className={`${classeChamp} pl-9 pr-9`} />
-          {recherche && <button onClick={() => setRecherche("")} aria-label="Effacer la recherche" className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"><X className="w-5 h-5" /></button>}
-        </div>
-        <button type="button" onClick={() => { const z = document.getElementById("filtre-site-pointage"); z?.scrollIntoView({ behavior: "smooth", block: "center" }); z?.querySelector("button, input")?.focus(); }}
-          title="Filtrer par site" className="shrink-0 flex items-center gap-1.5 px-3.5 py-3 rounded-2xl bg-white border border-slate-200 shadow-sm text-sm font-bold text-[#0B1E45]"><SlidersHorizontal className="w-5 h-5 text-ls-blue-700" /> Filtres</button>
-      </div>
-      {recherche.trim() && <p className="text-xs text-slate-600">{trouves.length ? `${trouves.length} personne(s) trouvée(s)` : `Aucun nom ne correspond à « ${recherche.trim()} »${filtreSite ? " pour ce filtre de site" : ""}.`}</p>}
-      {jours === null ? <ChargementZone /> : (
-        <ul className="space-y-2.5">
-          {trouves.map((m) => {
+  const carte = (m) => {
             const j = parCle.get(m.cle);
             const etat = j?.etat || "attendu";
             const peutDecider = j && ["declaree", "retournee"].includes(etat) && !(j.uid && j.uid === session.uid);
@@ -935,6 +866,7 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
                       <EtatJour etat={etat} />
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${j?.site ? "bg-ls-blue-50 text-ls-blue-800" : "bg-slate-100 text-slate-500"}`}><MapPin className="w-3 h-3" />{j?.site || (sitePlanning(m) ? `prévu(e) à ${sitePlanning(m)}` : "site à indiquer")}</span>
                       {!m.uid && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-100 text-slate-500"><UserCheck className="w-3 h-3" />sans compte</span>}
+                      {monSite && m.prevu && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-violet-50 text-violet-800"><CalendarDays className="w-3 h-3" />Prévu(e) à {m.prevu.site} · {m.prevu.source}</span>}
                       {j?.gps && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-700"><Satellite className="w-3 h-3" />GPS</span>}
                     </div>
                   </div>
@@ -999,12 +931,161 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
                 </div>}
               </li>
             );
-          })}
+  };
+  return (
+    <div className="space-y-4">
+      {lecture && <p className="text-xs rounded-lg bg-ls-blue-50 text-ls-blue-800 p-2">Consultation de tous les pointages (RH, service financier) : les pointages se font par les superviseurs et les personnes elles-mêmes.</p>}
+      {assistes.length > 0 && (
+        <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 flex items-center gap-2">
+          <span className="flex-1 min-w-0"><b>{assistes.length} pointage(s) assisté(s) à envoyer :</b> {assistes.map((e) => e.nomPersonne).join(", ")}</span>
+          <button onClick={envoyerAssistes} className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white text-sm font-bold">Envoyer</button>
+        </div>
+      )}
+      {alertes.length > 0 && <AlertesSansRepos alertes={alertes} />}
+      {/* Carte du jour (2e maquette du 13/11/2026) : date → calendrier ; précédent, Aujourd'hui, suivant */}
+      <div className="relative overflow-clip rounded-3xl bg-gradient-to-br from-ls-blue-900 via-ls-blue-800 to-ls-blue-600 text-white p-3.5 shadow-lg space-y-2.5">
+        <span aria-hidden className="pointer-events-none absolute -bottom-10 -right-10 w-48 h-24 rounded-[100%] bg-white/10" />
+        <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-ls-blue-500 to-ls-blue-600 border border-white/20 flex items-center justify-center shrink-0 shadow-md"><CalendarDays className="w-5 h-5" /></span>
+            <label className="relative min-w-0 cursor-pointer">
+              <span className="block text-[11px] text-white/75">Jour affiché</span>
+              <span className="flex items-center gap-1 text-lg font-black leading-tight whitespace-nowrap">{dateFr(date)}<ChevronDown className="w-4 h-4 text-white/80 shrink-0" /></span>
+              <input type="date" value={date} max={aujourdhui} onChange={(e) => e.target.value && setDate(e.target.value > aujourdhui ? aujourdhui : e.target.value)}
+                aria-label="Jour affiché" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+            </label>
+          </div>
+          <div className="flex items-center gap-1.5 ml-auto">
+            <button type="button" onClick={() => decaler(-1)} aria-label="Jour précédent" className="w-9 h-9 rounded-xl border border-white/30 bg-white/5 hover:bg-white/15 flex items-center justify-center"><ChevronLeft className="w-4 h-4" /></button>
+            <button type="button" onClick={() => setDate(aujourdhui)} disabled={!passe} aria-label="Aujourd'hui" title="Aujourd'hui" className="h-9 px-2.5 min-[420px]:px-3 rounded-xl border border-white/30 bg-white/5 hover:bg-white/15 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"><CalendarCheck className="w-4 h-4" /><span className="hidden min-[420px]:inline">Aujourd'hui</span></button>
+            <button type="button" onClick={() => decaler(1)} disabled={!passe} aria-label="Jour suivant" className="w-9 h-9 rounded-xl border border-white/30 bg-white/5 hover:bg-white/15 flex items-center justify-center disabled:opacity-35"><ChevronRight className="w-4 h-4" /></button>
+          </div>
+        </div>
+        {passe && (
+          <p className="relative flex items-start gap-2 text-xs text-white/85 border-t border-white/10 pt-2.5">
+            <Clock className="w-4 h-4 shrink-0 mt-px" />
+            <span>{fermerVeille ? `Hier : vous pouvez fermer les fins de service (service de nuit) jusqu'à ${HEURE_LIMITE_VEILLE} h, et confirmer les journées.` : "Jour passé : consultation et confirmation des journées. Le pointage du matin se fait le jour même."}</span>
+          </p>
+        )}
+      </div>
+      {!lecture && !passe && aFermer.length > 0 && (
+        <Carte titre={`Fins de service du ${dateFr(veille)} à fermer (${aFermer.length})`}>
+          <p className="text-xs text-slate-600">Service de nuit ou fin de journée oubliée : pointez le compteur de fin avant {HEURE_LIMITE_VEILLE} h. Au-delà, à régulariser avec les RH.</p>
+          <ul className="space-y-1.5 [&>li]:rounded-xl [&>li]:border [&>li]:border-slate-200 [&>li]:bg-white [&>li]:px-3">
+            {aFermer.map((j) => (
+              <li key={j.id} className="py-2 flex items-center justify-between gap-2 text-sm">
+                <span className="min-w-0"><b>{j.nom}</b> <span className="block text-xs text-slate-500">{resumeJour(j)}{j.site ? ` · ${j.site}` : ""}</span></span>
+                <button onClick={() => setAssisteSoir({ m: nomDe.get(j.cle) || { cle: j.cle, nom: j.nom }, j, veille: true })}
+                  className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"><UserCheck className="w-4 h-4" /> Fermer</button>
+              </li>
+            ))}
+          </ul>
+        </Carte>
+      )}
+      {!monSite && !passe && conges.length > 0 && (
+        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 space-y-1.5">
+          <div className="text-xs font-black text-emerald-900 flex items-center gap-1.5"><Palmtree className="w-4 h-4" /> En congé ({conges.length})</div>
+          <div className="flex flex-wrap gap-1">{conges.map((m) => <span key={m.cle} className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-[11px] font-bold text-emerald-800">{m.nom}</span>)}</div>
+        </div>
+      )}
+      {sitesPermis && !sitesPermis.length && (
+        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <b>Aucun site ne vous est attribué.</b> Vous ne voyez que le pointage de vos sites : la Direction les coche dans Opérations &gt; Paramètres.
+        </div>
+      )}
+      {monSite && (<>
+        <div className="relative">
+          <Select value={siteMS} onChange={(e) => setSiteMS(e.target.value)} icone={Building2} className={`${classeChamp} !rounded-2xl !py-3 font-bold text-slate-800 shadow-sm`} aria-label="Mon site" recherche={sitesChoix.length > 8}>
+            {!sitesChoix.length && <option value="">Aucun site attribué</option>}
+            {sitesChoix.map((s) => <option key={s} value={s}>{s}</option>)}
+          </Select>
+        </div>
+        {siteMS && <div className="text-xs font-black text-ls-blue-800 px-1">{siteMS} – {dateFr(date)}</div>}
+        {vms && (
+          <div className="grid grid-cols-2 min-[460px]:grid-cols-4 gap-2 text-center">
+            {[["Attendus", vms.chiffres.attendus, Users, "text-[#0B1E45]", "from-ls-blue-50 to-white border-ls-blue-200", "pointes-ici"],
+              ["Ont pointé", vms.chiffres.pointes, ClipboardCheck, "text-amber-700", "from-amber-50 to-white border-amber-200", "pointes-ici"],
+              ["Confirmés", vms.chiffres.confirmes, Check, "text-emerald-700", "from-emerald-50 to-white border-emerald-200", "pointes-ici"],
+              ["Pas pointé", vms.chiffres.manquants, AlertTriangle, "text-red-700", "from-red-50 to-white border-red-200", "a-pointer"]].map(([l, n, I, c, fond, ancre]) => (
+              <button key={l} type="button" onClick={() => document.getElementById(ancre)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                className={`rounded-2xl border bg-gradient-to-b px-1 pt-2.5 pb-2 flex flex-col items-center gap-0.5 min-w-0 shadow-sm ${fond}`}>
+                <I className={`w-6 h-6 ${c}`} />
+                <span className={`text-2xl font-black leading-tight font-chiffres tabular-nums ${c}`}>{n}</span>
+                <span className="text-[11px] font-bold text-slate-700 max-w-full">{l}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="text-xs text-slate-600 px-1">Attendus sur le site : d'après le planning du jour, l'entrée RH ou l'affectation des Opérations. Toute personne qui a pointé sur ce site apparaît aussi.</p>
+      </>)}
+      {!monSite && (<>
+      {sitesPermis && sitesPermis.length > 0 && <p className="text-xs text-slate-600 px-1">Vos sites : <b>{sitesPermis.join(", ")}</b>. Seuls les RH et la Direction voient tous les sites.</p>}
+      <div className="relative" id="filtre-site-pointage">
+      <Select value={filtreSite} onChange={(e) => setFiltreSite(e.target.value)} icone={MapPin} className={`${classeChamp} !rounded-2xl !py-3 font-bold text-slate-800 shadow-sm`} aria-label="Site">
+        <option value="">{sitesPermis ? "Tous mes sites" : "Tous les sites"} ({participants.length - conges.length} personnes attendues)</option>
+        {sitesDuJour.map((s) => <option key={s} value={s}>{s} ({(jours || []).filter((j) => j.site === s).length})</option>)}
+        <option value="__aucun">Pas encore déclaré</option>
+      </Select>
+      </div>
+      {/* Chiffres du jour (2e maquette du 13/11/2026) : quatre tuiles, puis l'avancement en anneau */}
+      {filtreSite && filtreSite !== "__aucun" && <div className="text-xs font-black text-ls-blue-800 px-1">{filtreSite} – {dateFr(date)}</div>}
+      <div className="grid grid-cols-4 gap-2 text-center">
+        {[["Attendus", b.attendus, <Users key="i" className="w-6 h-6 text-ls-blue-700 fill-ls-blue-200" />, "text-[#0B1E45]", "from-ls-blue-50 to-white border-ls-blue-200", "bg-ls-blue-600"],
+          ["Déclarés", b.declares, <span key="i" className="w-6 h-6 rounded-md bg-amber-500 text-white flex items-center justify-center"><ClipboardCheck className="w-4 h-4" /></span>, "text-amber-700", "from-amber-50 to-white border-amber-200", "bg-amber-500"],
+          ["Confirmés", b.valides, <span key="i" className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center"><Check className="w-4 h-4" strokeWidth={3} /></span>, "text-[#0B1E45]", "from-emerald-50 to-white border-emerald-200", "bg-emerald-600"],
+          ["Manquants", b.manquants, <span key="i" className="w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center text-sm font-black">!</span>, "text-red-700", "from-red-50 to-white border-red-200", "bg-red-500"]].map(([l, n, icone, c, fond, trait]) => (
+          <div key={l} className={`rounded-2xl border bg-gradient-to-b px-1 pt-2.5 pb-2 flex flex-col items-center gap-0.5 min-w-0 shadow-sm ${fond}`}>
+            {icone}
+            <div className={`text-2xl font-black leading-tight ${c}`}>{n}</div>
+            <div className="text-[11px] font-bold text-slate-700 truncate max-w-full">{l}</div>
+            <span className={`mt-1 w-8 h-1 rounded-full ${trait}`} />
+          </div>
+        ))}
+      </div>
+      <section className="relative overflow-clip rounded-3xl bg-white border border-slate-200 shadow-sm p-3 flex items-center gap-3">
+        <span aria-hidden className="pointer-events-none absolute -bottom-8 -right-8 w-40 h-16 rounded-[100%] bg-ls-blue-50" />
+        {(() => {
+          const pc = b.attendus ? Math.round((b.valides / b.attendus) * 100) : 0;
+          const c = 2 * Math.PI * 26;
+          return (
+            <span className="relative w-16 h-16 shrink-0" title="Journées confirmées sur les attendus">
+              <svg viewBox="0 0 64 64" className="w-16 h-16 -rotate-90">
+                <circle cx="32" cy="32" r="26" fill="none" stroke="#E2E8F0" strokeWidth="7" />
+                <circle cx="32" cy="32" r="26" fill="none" stroke="#16A34A" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${(pc / 100) * c} ${c}`} />
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center text-sm font-black text-[#0B1E45]">{pc}%</span>
+            </span>
+          );
+        })()}
+        <span aria-hidden className="w-px self-stretch bg-slate-200 shrink-0" />
+        <div className="relative min-w-0 flex-1">
+          <div className="text-sm font-black text-[#0B1E45] whitespace-nowrap">Pointage du jour</div>
+          <p className="text-xs text-slate-600">{b.soirAttendus > 0 ? <>Fin de journée : <b className="text-ls-blue-700">{b.soirPointes} pointé(s)</b> sur {b.soirAttendus}.</> : "Aucune fin de journée attendue."}</p>
+        </div>
+        <button type="button" onClick={() => document.getElementById("liste-equipe")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          className="relative shrink-0 flex items-center gap-1 px-2.5 py-2 rounded-full bg-gradient-to-r from-ls-blue-900 to-ls-blue-700 text-white text-xs font-bold shadow-sm"><ChevronRight className="w-4 h-4" /> Voir le détail</button>
+      </section>
+      {filtreSite && filtreSite !== "__aucun" && <p className="text-xs text-slate-600">Les personnes <b>pas encore pointées</b> restent dans la liste, quel que soit leur site : celles que le planning met à {filtreSite} d'abord, puis les autres.</p>}
+      </>)}
+      <div className="flex items-center gap-2 scroll-mt-24" id="liste-equipe">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input type="search" value={recherche} onChange={(e) => setRecherche(e.target.value)} placeholder="Rechercher un nom…"
+            aria-label="Rechercher une personne par son nom" className={`${classeChamp} pl-9 pr-9`} />
+          {recherche && <button onClick={() => setRecherche("")} aria-label="Effacer la recherche" className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"><X className="w-5 h-5" /></button>}
+        </div>
+        {!monSite && <button type="button" onClick={() => { const z = document.getElementById("filtre-site-pointage"); z?.scrollIntoView({ behavior: "smooth", block: "center" }); z?.querySelector("button, input")?.focus(); }}
+          title="Filtrer par site" className="shrink-0 flex items-center gap-1.5 px-3.5 py-3 rounded-2xl bg-white border border-slate-200 shadow-sm text-sm font-bold text-[#0B1E45]"><SlidersHorizontal className="w-5 h-5 text-ls-blue-700" /> Filtres</button>}
+      </div>
+      {!monSite && recherche.trim() && <p className="text-xs text-slate-600">{trouves.length ? `${trouves.length} personne(s) trouvée(s)` : `Aucun nom ne correspond à « ${recherche.trim()} »${filtreSite ? " pour ce filtre de site" : ""}.`}</p>}
+      {monSite ? (vms === null ? <ChargementZone /> : <SectionsMonSite vms={vms} site={siteMS} filtrer={filtreMS} carte={carte} />) : jours === null ? <ChargementZone /> : (
+        <ul className="space-y-2.5">
+          {trouves.map(carte)}
         </ul>
       )}
       {assiste && (
         <Fenetre titre={`Pointage assisté — ${assiste.nom}`} onClose={() => setAssiste(null)}>
-          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle }} assiste administratif={estAdministratif(assiste)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || ""}
+          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle }} assiste administratif={estAdministratif(assiste)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : "")}
             onToast={onToast} onFini={() => setAssiste(null)} />
         </Fenetre>
       )}
