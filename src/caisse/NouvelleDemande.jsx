@@ -19,7 +19,7 @@ import {
   peutEtreGroupe, groupeParTrajet, waveValide, nettoyerGroupe, lignesDuGroupe, libelleGroupe, lireSaisieRapide, estMobileMoney, modesPermis, modeImpose,
   listeCamions, nettoyerCamions, listeSites, nettoyerSites,
   estDemandeMaintenance, alerteAchatMaintenance, TEXTE_ALERTE_MAINTENANCE, COULEUR_ALERTE_MAINTENANCE,
-  sorteLignes, enginsParLigne, nettoyerLigne, derniersWaves, cleWave, estChauffeurRoute, nonChauffeursRoute, texteNonChauffeursRoute, camionsDesLignes, chauffeursDesLignes, NATURES_ADMIN, postesRation, correspondRecherche,
+  sorteLignes, enginsParLigne, nettoyerLigne, derniersWaves, wavesAvecTelephones, cleWave, estChauffeurRoute, nonChauffeursRoute, texteNonChauffeursRoute, camionsDesLignes, chauffeursDesLignes, NATURES_ADMIN, postesRation, correspondRecherche,
   achatsRepetes, texteRepetition,
   personnesTransport, nomAvecFonction, chauffeurExige, chauffeurPropose, estServiceHse, postesHse, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
   justificatifsEnRetard, texteRetardJustificatif,
@@ -450,7 +450,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     return { ...x, modele: e && !x.modele ? e.marque : x.modele, lignes: x.lignes.map((y, j) => (j === i ? { ...y, piece: { ...y.piece, ...champs } } : y)) };
   });
   const sorte = sorteLignes({ type: f.type, service: f.service });
-  const waves = useMemo(() => derniersWaves(toutes), [toutes]);
+  const waves = useMemo(() => wavesAvecTelephones(derniersWaves(toutes), tousLesNoms), [toutes, tousLesNoms]);
   const retirerLigne = (i) => setF((x) => ({ ...x, lignes: x.lignes.length > 1 ? x.lignes.filter((_, j) => j !== i) : [ligneVide(x.type, config)] }));
 
   const ajouterPhotos = async (files) => {

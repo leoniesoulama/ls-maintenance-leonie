@@ -2,9 +2,9 @@
 import Select from "../Select";
 import { EnTetePage } from "../habillage";
 import React, { useEffect, useState } from "react";
-import { Plus, Trash2, Save, Loader2, Lock, Users, Download, Pencil, Settings, MapPin, AlertTriangle, CreditCard, UtensilsCrossed, ShieldCheck, BellRing, Car, Disc3, Ruler, ListChecks } from "lucide-react";
+import { Plus, Trash2, Save, Loader2, Lock, Users, Download, Pencil, Settings, MapPin, AlertTriangle, CreditCard, UtensilsCrossed, ShieldCheck, BellRing, Car, Disc3, Ruler, ListChecks, Phone } from "lucide-react";
 import EditeurListe from "../EditeurListe";
-import { ROLES, ROLE_COURT, validerConfig, norm, trierPersonnel, nomsProches, cleMotsTries, siteDuPersonnel, correspondRecherche } from "../../functions/shared/caisse/index.js";
+import { ROLES, ROLE_COURT, validerConfig, norm, trierPersonnel, nomsProches, cleMotsTries, siteDuPersonnel, correspondRecherche, chiffresTelephone, telephoneValide, MESSAGE_TELEPHONE } from "../../functions/shared/caisse/index.js";
 import { messageErreur } from "../session";
 import { commandeCaisse } from "./caisse-service";
 import { Carte, Champ, Fenetre, classeChamp } from "./ui";
@@ -252,7 +252,8 @@ function codeType(nom, types) {
 
 /** Liste du personnel proposée dans les demandes (bénéficiaire, rations) : tableau rangé, recherche, modification ligne par ligne */
 export function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutPersonne, commandes = { modifier: "modifierPersonne", ajouter: "ajouterPersonne" } }) {
-  const [nouveau, setNouveau] = useState({ nom: "", poste: "CHAUFFEUR POIDS LOURD", categorie: "CONDUITE POIDS LOURDS", site: "" });
+  const [nouveau, setNouveau] = useState({ nom: "", poste: "CHAUFFEUR POIDS LOURD", categorie: "CONDUITE POIDS LOURDS", site: "", telephone: "" });
+  const [sansTel, setSansTel] = useState(false);
   const [ajout, setAjout] = useState(false);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
@@ -276,7 +277,8 @@ export function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutP
   liste.forEach((p) => { const k = cleMotsTries(p.nom); if (vus.has(k)) { doublons.add(p.nom); doublons.add(vus.get(k)); } else vus.set(k, p.nom); });
   const sitesListe = [...new Set(liste.map((p) => siteDuPersonnel(p.site) || "—"))].sort((a, b) => (a === "—") - (b === "—") || a.localeCompare(b, "fr"));
   const lignesVues = trierPersonnel(liste)
-    .filter((p) => (!cat || p.categorie === cat) && (!siteF || (siteDuPersonnel(p.site) || "—") === siteF) && (!q.trim() || correspondRecherche({ libelle: p.nom, detail: [p.poste, p.categorie, siteDuPersonnel(p.site)].join(" ") }, q)));
+    .filter((p) => (!cat || p.categorie === cat) && (!siteF || (siteDuPersonnel(p.site) || "—") === siteF) && (!sansTel || !p.telephone) && (!q.trim() || correspondRecherche({ libelle: p.nom, detail: [p.poste, p.categorie, siteDuPersonnel(p.site), p.telephone || ""].join(" ") }, q)));
+  const nbSansTel = liste.filter((p) => !p.telephone).length;
 
   const charger = async () => {
     setEnCours(true);
@@ -289,7 +291,7 @@ export function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutP
     try {
       const r = await commandeCaisse(commandes.ajouter, { personne: nouveau, confirmeProche: confirme });
       onToast(`${r.nom} ajouté(e) : ${r.nombre} personne(s)`);
-      setNouveau((x) => ({ ...x, nom: "" }));
+      setNouveau((x) => ({ ...x, nom: "", telephone: "" }));
       setAjout(false);
     } catch (e) {
       onToast("❌ " + messageErreur(e), "err");
@@ -341,13 +343,22 @@ export function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutP
               {sitesListe.map((x) => <option key={x} value={x}>{x === "—" ? "Sans site" : x}</option>)}
             </Select>
           </div>
-          <Tableau lignes={lignesVues} cle={(p) => p.nom} vide="Aucune personne trouvée." largeurMin={560} hauteurMax={420}
+          {nbSansTel > 0 && (
+            <button type="button" onClick={() => setSansTel((x) => !x)}
+              className={`w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold border ${sansTel ? "bg-amber-500 text-white border-amber-500" : "bg-amber-50 text-amber-800 border-amber-300"}`}>
+              <Phone className="w-3.5 h-3.5" /> {sansTel ? "Afficher tout le monde" : `Sans numéro de téléphone : ${nbSansTel}`}
+            </button>
+          )}
+          <Tableau lignes={lignesVues} cle={(p) => p.nom} vide="Aucune personne trouvée." largeurMin={660} hauteurMax={420}
             classeLigne={(p) => (doublons.has(p.nom) ? "!bg-red-50" : "")}
             colonnes={[
               { titre: `Nom (${lignesVues.length})`, rendu: (p) => <><b className="text-[13px]">{p.nom}</b>{doublons.has(p.nom) && <> <Pastille classe="bg-red-100 text-red-800">doublon</Pastille></>}</> },
               { titre: "Poste", rendu: (p) => <span className="text-xs">{p.poste || "—"}</span> },
               { titre: "Catégorie", rendu: (p) => <Pastille>{p.categorie}</Pastille> },
               { titre: "Site", rendu: (p) => <span className="text-xs">{siteDuPersonnel(p.site) || "—"}</span> },
+              { titre: "Téléphone", rendu: (p) => (p.telephone
+                ? <span className="text-xs font-chiffres tabular-nums whitespace-nowrap">{telLisible(p.telephone)}</span>
+                : !lectureSeule ? <button type="button" onClick={() => setEdition(p)} className="text-[11px] font-bold text-amber-700 underline whitespace-nowrap">Ajouter</button> : <span className="text-xs text-slate-400">—</span>) },
               ...(!lectureSeule ? [{ titre: "", rendu: (p) => (
                 <span className="flex gap-1 justify-end">
                   <button type="button" onClick={() => setEdition(p)} title="Modifier" className="p-1.5 rounded-xl bg-ls-blue-50 text-ls-blue-700"><Pencil className="w-4 h-4" /></button>
@@ -376,6 +387,7 @@ export function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutP
               {(sites || []).map((s) => <option key={s}>{s}</option>)}
             </Select>
           </div>
+          <ChampTelephone valeur={nouveau.telephone} onChange={(t) => setNouveau((x) => ({ ...x, telephone: t }))} />
           {inverse && <p className="text-xs font-bold text-red-700">{inverse.nom} est déjà dans la liste (mêmes noms dans un autre ordre) : c'est la même personne.</p>}
           {proches.length > 0 && (
             <label className="flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-300 p-2 text-xs text-amber-900">
@@ -384,7 +396,7 @@ export function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutP
             </label>
           )}
           <div className="flex gap-2">
-            <button type="button" disabled={enCours || nouveau.nom.trim().length < 3 || !!inverse || (proches.length > 0 && !confirme)}
+            <button type="button" disabled={enCours || nouveau.nom.trim().length < 3 || !!inverse || (proches.length > 0 && !confirme) || (!!chiffresTelephone(nouveau.telephone) && !telephoneValide(nouveau.telephone))}
               onClick={ajouter}
               className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm">
               {enCours ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Ajouter à la liste
@@ -398,9 +410,25 @@ export function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutP
   );
 }
 
-/** Modification d'une personne (Direction) : nom, poste, catégorie, site */
+/** Numéro de téléphone lisible : 07 07 00 00 00 */
+export const telLisible = (t) => { const c = chiffresTelephone(t); return c.length === 10 ? c.replace(/(\d{2})(?=\d)/g, "$1 ") : c; };
+
+/** Téléphone d'un salarié (v420) : aussi son numéro Wave pour les rations */
+function ChampTelephone({ valeur, onChange }) {
+  const c = chiffresTelephone(valeur);
+  const faux = !!c && !telephoneValide(c);
+  return (
+    <Champ label="Numéro de téléphone (aussi son numéro Wave)" Icone={Phone}>
+      <input value={valeur} inputMode="tel" maxLength={20} placeholder="07 07 00 00 00" onChange={(e) => onChange(e.target.value)}
+        className={`${classeChamp} font-chiffres tabular-nums ${faux ? "border-red-400 ring-1 ring-red-300" : ""}`} />
+      {faux && <span className="block text-[11px] font-bold text-red-600 mt-1">{MESSAGE_TELEPHONE}</span>}
+    </Champ>
+  );
+}
+
+/** Modification d'une personne (Direction, responsable des paramètres) : nom, poste, catégorie, site, téléphone */
 function FenetrePersonne({ p, categories, sites, onToast, onClose, commande = "modifierPersonne" }) {
-  const [v, setV] = useState({ nom: p.nom, poste: p.poste || "", categorie: p.categorie || "", site: siteDuPersonnel(p.site) });
+  const [v, setV] = useState({ nom: p.nom, poste: p.poste || "", categorie: p.categorie || "", site: siteDuPersonnel(p.site), telephone: telLisible(p.telephone || "") });
   const [envoi, setEnvoi] = useState(false);
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
   const listeSites = [...new Set([v.site, ...(sites || [])].filter(Boolean))];
@@ -424,7 +452,8 @@ function FenetrePersonne({ p, categories, sites, onToast, onClose, commande = "m
           {listeSites.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>
       </Champ>
-      <button type="button" disabled={envoi || v.nom.trim().length < 3} onClick={enregistrer}
+      <ChampTelephone valeur={v.telephone} onChange={(t) => set("telephone", t)} />
+      <button type="button" disabled={envoi || v.nom.trim().length < 3 || (!!chiffresTelephone(v.telephone) && !telephoneValide(v.telephone))} onClick={enregistrer}
         className="w-full flex items-center justify-center gap-1.5 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm">
         {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Enregistrer
       </button>

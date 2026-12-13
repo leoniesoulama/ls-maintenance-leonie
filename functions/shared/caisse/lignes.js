@@ -31,6 +31,12 @@ export function derniersWaves(demandes) {
   return new Map([...vus].map(([k, v]) => [k, v.wave]));
 }
 export const cleWave = (nom) => norm(nom).toUpperCase().trim();
+/** v420 : le téléphone du salarié enregistré dans les Paramètres passe avant les numéros des anciennes demandes */
+export function wavesAvecTelephones(waves, personnel = []) {
+  const m = new Map(waves || []);
+  for (const p of personnel || []) if (p?.nom && waveValide(p.telephone)) m.set(cleWave(p.nom), String(p.telephone).replace(/\D/g, ""));
+  return m;
+}
 
 /** Cas sans camion des rations (mêmes valeurs que CAS_SANS_CAMION de controles.js) */
 const SANS_CAMION = ["PAS DE CAMION", "MALADE"];

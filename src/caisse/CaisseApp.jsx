@@ -90,7 +90,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
 
   // Personnes proposées dans les listes : personnel de la paie + comptes absents de cette liste
   const personnes = useMemo(() => {
-    const liste = (personnel?.personnel || []).map((p) => ({ nom: p.nom, categorie: p.categorie || "AUTRES", poste: p.poste || "", site: p.site || "" }));
+    const liste = (personnel?.personnel || []).map((p) => ({ nom: p.nom, categorie: p.categorie || "AUTRES", poste: p.poste || "", site: p.site || "", ...(p.telephone ? { telephone: p.telephone } : {}) }));
     const connus = new Set(liste.map((p) => norm(p.nom)));
     utilisateurs.filter((u) => u.actif !== false && !connus.has(norm(u.nom)))
       .forEach((u) => liste.push({ nom: u.nom, categorie: u.categorie || "AUTRES", poste: u.poste || "", site: u.site || "" }));

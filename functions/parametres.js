@@ -171,6 +171,21 @@ export async function propagerNom(ancien, nouveau, u, maintenant = Date.now()) {
   return r;
 }
 
+/**
+ * Téléphone d'un salarié (v420) : recopié dans son dossier RH (une seule fiche au même nom) ; vide = rien n'est effacé.
+ */
+export async function propagerTelephone(nom, telephone, u, maintenant = Date.now()) {
+  const t = String(telephone || "").replace(/\D/g, "");
+  const n = String(nom || "").replace(/\s+/g, " ").trim().toUpperCase();
+  if (!t || !n) return 0;
+  const snap = await db().collection("rh_salaries").where("nom", "==", n).get();
+  if (snap.size !== 1) return 0;
+  const d = snap.docs[0];
+  if (String(d.data().telephone || "").replace(/\D/g, "") === t) return 0;
+  await d.ref.set({ telephone: t, telephoneMajLe: maintenant, telephoneMajPar: signature(u) }, { merge: true });
+  return 1;
+}
+
 async function modifierPersonneParametres(request) {
   const u = await responsable(request);
   const ref = db().doc("caisse_config/personnel");
@@ -182,11 +197,13 @@ async function modifierPersonneParametres(request) {
     const { personnel, erreurs } = modifierPersonneListe(liste, nomAvant, p);
     if (erreurs.length) refus(erreurs.slice(0, 3).join(" "), "invalid-argument");
     tx.set(ref, { personnel, source: "Modifiée dans les Paramètres", modifieLe: FieldValue.serverTimestamp(), modifiePar: signature(u) }, { merge: true });
-    return { nombre: personnel.length };
+    const fiche = p ? personnel.find((x) => x.nom === texte(p.nom, 80).toUpperCase()) : null;
+    return { nombre: personnel.length, telephone: fiche?.telephone || "" };
   });
   const nouveau = p ? texte(p.nom, 80).toUpperCase() : "";
   const suite = p && nouveau !== nomAvant ? await propagerNom(nomAvant, nouveau, u) : {};
-  await journal(u, p ? (nouveau !== nomAvant ? `Nom modifié : ${nomAvant} → ${nouveau}` : `Fiche modifiée : ${nomAvant}`) : `Personne retirée : ${nomAvant}`, { suite });
+  if (p) suite.dossierRh = await propagerTelephone(nouveau, p.telephone, u).catch(() => 0);
+  await journal(u, p ? (nouveau !== nomAvant ? `Nom modifié : ${nomAvant} → ${nouveau}` : `Fiche modifiée : ${nomAvant}${res.telephone ? ` (téléphone ${res.telephone})` : ""}`) : `Personne retirée : ${nomAvant}`, { suite });
   return { ...res, suite };
 }
 
@@ -200,8 +217,9 @@ async function ajouterPersonneParametres(request) {
     const { personnel, nom, erreurs } = ajouterPersonne(liste, request.data?.personne, { confirmeProche: request.data?.confirmeProche === true });
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
     tx.set(ref, { personnel, modifieLe: FieldValue.serverTimestamp(), modifiePar: signature(u) }, { merge: true });
-    return { nom, nombre: personnel.length };
+    return { nom, nombre: personnel.length, telephone: personnel.find((x) => x.nom === nom)?.telephone || "" };
   });
+  if (r.telephone) await propagerTelephone(r.nom, r.telephone, u).catch(() => 0);
   await journal(u, `Personne ajoutée : ${r.nom}`);
   return r;
 }

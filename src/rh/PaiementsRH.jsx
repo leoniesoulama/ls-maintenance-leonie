@@ -57,7 +57,7 @@ export default function PaiementsRH({ session, onToast, serviceImpose = "Adminis
     payeur: profil?.payeur === true, codeCaisse: profil?.codeCaisse === true,
   }), [session.uid, session.nom, session.roleCaisse, session.support, profil?.payeur, profil?.codeCaisse]);
   const personnes = useMemo(() => {
-    const liste = (personnel?.personnel || []).map((p) => ({ nom: p.nom, categorie: p.categorie || "AUTRES", poste: p.poste || "", site: p.site || "" }));
+    const liste = (personnel?.personnel || []).map((p) => ({ nom: p.nom, categorie: p.categorie || "AUTRES", poste: p.poste || "", site: p.site || "", ...(p.telephone ? { telephone: p.telephone } : {}) }));
     const connus = new Set(liste.map((p) => norm(p.nom)));
     utilisateurs.filter((u) => u.actif !== false && !connus.has(norm(u.nom)))
       .forEach((u) => liste.push({ nom: u.nom, categorie: u.categorie || "AUTRES", poste: u.poste || "", site: u.site || "" }));

@@ -4,6 +4,15 @@
 import { SITES } from "../sites.js";
 import { similariteNoms } from "../rh/contrats.js";
 
+/**
+ * Numéro de téléphone d'un salarié (v420, Mme SOULAMA du 13/12/2026 : « dans les paramètres, modifier ou ajouter le
+ * numéro de téléphone d'un collaborateur ») : chiffres seulement ; 10 chiffres, ou 225 + 10 chiffres (même règle que le numéro Wave).
+ * C'est aussi son numéro Wave (rations : une personne, un numéro).
+ */
+export const chiffresTelephone = (t) => String(t ?? "").replace(/\D/g, "");
+export const telephoneValide = (t) => { const c = chiffresTelephone(t); return c.length === 10 || (c.length === 13 && c.startsWith("225")); };
+export const MESSAGE_TELEPHONE = "Numéro de téléphone : 10 chiffres (ex. 07 07 00 00 00).";
+
 const net = (s, max = 80) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const sansAccents = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "");
 
@@ -46,7 +55,10 @@ export function validerPersonnel(liste) {
     const k = cleMotsTries(nom);
     if (vus.has(k)) { erreurs.push(vus.get(k) === nom ? `Nom en double : ${nom}.` : `${nom} et ${vus.get(k)} : même nom dans un autre ordre, gardez une seule ligne.`); continue; }
     vus.set(k, nom);
-    personnel.push({ nom, poste: net(p.poste), categorie: net(p.categorie, 40).toUpperCase() || "AUTRES", site: siteDuPersonnel(p.site) });
+    const tel = chiffresTelephone(p.telephone);
+    const telOk = !tel || telephoneValide(tel);
+    if (!telOk) erreurs.push(`${nom} : ${MESSAGE_TELEPHONE}`);
+    personnel.push({ nom, poste: net(p.poste), categorie: net(p.categorie, 40).toUpperCase() || "AUTRES", site: siteDuPersonnel(p.site), ...(tel && telOk ? { telephone: tel } : {}) });
   }
   if (!personnel.length) erreurs.push("La liste du personnel est vide.");
   personnel.splice(0, personnel.length, ...trierPersonnel(personnel));

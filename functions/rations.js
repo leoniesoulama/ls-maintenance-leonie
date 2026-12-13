@@ -89,8 +89,11 @@ async function calcul(v) {
 /** Numéros Wave déjà connus dans l'application (lignes de ration, paiements groupés des 400 derniers jours) */
 async function lireAnnuaireWaves() {
   const depuis = Date.now() - 400 * 864e5;
-  const snap = await db().collection("demandes").where("createdAt", ">=", depuis).select("lignes", "groupe", "createdAt").get();
-  return annuaireWaves(snap.docs.map((d) => d.data()));
+  const [snap, pers] = await Promise.all([
+    db().collection("demandes").where("createdAt", ">=", depuis).select("lignes", "groupe", "createdAt").get(),
+    db().doc("caisse_config/personnel").get(),
+  ]);
+  return annuaireWaves(snap.docs.map((d) => d.data()), (pers.exists && pers.data()?.personnel) || []);
 }
 
 /** Calcul proposé, sans rien écrire */

@@ -13,7 +13,7 @@
 // Photos : Storage photos/caisse/… (envoyées par l'application avant l'action).
 // Rations : la liste `beneficiaires` est nettoyée par shared/caisse/transitions.js (v31).
 // =============================================================
-import { propagerNom } from "./parametres.js";
+import { propagerNom, propagerTelephone } from "./parametres.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import personnelInitial from "./shared/personnel-initial.json" with { type: "json" };
 import { verifierCodePersonnel, definirCodePersonnel } from "./code-personnel.js";
@@ -633,6 +633,7 @@ async function modifierPersonneCaisse(request) {
   const avant = String(request.data?.nomAvant || "").replace(/\s+/g, " ").trim().toUpperCase();
   const apres = String(p?.nom || "").replace(/\s+/g, " ").trim().toUpperCase();
   const suite = p && apres && apres !== avant ? await propagerNom(avant, apres, u) : {};
+  if (p && apres) suite.dossierRh = await propagerTelephone(apres, p.telephone, u).catch(() => 0);
   return { ...res, suite };
 }
 

@@ -193,16 +193,19 @@ export const ligneDuLot = ({ date, cle, nom, poste, engin, situation, montant, r
 // « Les rations sont payées sur chaque numéro de téléphone : 1 personne, 1 numéro, 1 ration. »
 export const chiffresTel = (w) => String(w || "").replace(/\D/g, "");
 /** Numéros déjà connus dans l'application (lignes de ration, paiements groupés) : clé exacte et clé « mots dans le désordre » */
-export function annuaireWaves(demandes) {
+export function annuaireWaves(demandes, personnel = []) {
   const exact = derniersWaves(demandes);
   const desordre = new Map();
   for (const [k, w] of exact) { const c = cleSansOrdre(k); if (!desordre.has(c)) desordre.set(c, w); }
-  return { exact, desordre };
+  // v420 : le téléphone enregistré dans les Paramètres (liste du personnel) passe avant les anciennes demandes
+  const fiches = new Map();
+  for (const p of personnel || []) { const t = chiffresTel(p?.telephone); if (p?.nom && waveValide(t)) fiches.set(cleSansOrdre(p.nom), t); }
+  return { exact, desordre, fiches };
 }
 export function waveConnu(annuaire, nom) {
   if (!annuaire || !nom) return "";
   const k = String(nom).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
-  return annuaire.exact?.get(k) || annuaire.desordre?.get(cleSansOrdre(nom)) || "";
+  return annuaire.fiches?.get(cleSansOrdre(nom)) || annuaire.exact?.get(k) || annuaire.desordre?.get(cleSansOrdre(nom)) || "";
 }
 /** Numéro proposé pour chaque ligne du calcul (celui déjà connu dans l'application) */
 export const avecWavesConnus = (droits, annuaire) => (droits || []).map((l) => ({ ...l, wave: l.wave || waveConnu(annuaire, l.nom) }));
