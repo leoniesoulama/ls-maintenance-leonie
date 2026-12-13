@@ -17,6 +17,9 @@ import { clePlanning, cleSansOrdre } from "../planning/index.js";
 // Réorganisation du 12/12/2026 (Mme SOULAMA) : le pointage relève des RH ; Mme TANO et la caisse n'y ont plus accès
 export const RESPONSABLES_POINTAGE = ["YTE FATIMAH KPILE"];
 export const estResponsableNomme = (nom) => RESPONSABLES_POINTAGE.some((n) => clePlanning(n) === clePlanning(nom));
+/** Pointent sur tous les sites (Mme SOULAMA, 13/12/2026), en plus de la Direction et des responsables des Opérations */
+export const POINTEURS_TOUS_SITES = ["KONE TILOKENI"];
+export const pointeTousSites = (nom) => POINTEURS_TOUS_SITES.some((n) => clePlanning(n) === clePlanning(nom));
 
 /** Situations du jour (PNT-09, NTF-02) */
 // `soir` : la situation appelle le pointage de fin de journée (pas pour malade ni congé)
@@ -330,7 +333,7 @@ export const ROLES_LECTURE_POINTAGE = [];
  */
 export function sitesVisiblesPointage(u, cfgOps, { habiliteUids = [] } = {}) {
   if (!u) return [];
-  if (u.roleCaisse === "DG" || u.support || estResponsableNomme(u.nom) || habiliteUids.includes(u.uid)) return null;
+  if (u.roleCaisse === "DG" || u.support || estResponsableNomme(u.nom) || pointeTousSites(u.nom) || habiliteUids.includes(u.uid)) return null;
   const est = (l) => (Array.isArray(l) ? l : []).some((x) => x?.uid === u.uid);
   if (est(cfgOps?.responsables) || est(cfgOps?.coordinateurs)) return null;
   const sites = new Set();

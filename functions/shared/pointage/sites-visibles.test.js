@@ -28,4 +28,7 @@ describe("pointage visible par site (12/12/2026)", () => {
     expect(lecteurPointage({ uid: "c", roleCaisse: "CAISSE" })).toBe(false);
     expect(sitesVisiblesPointage({ uid: "t", nom: "TANO AXELLE MARIE-ANDREE", roleCaisse: "RAF" }, cfg)).toEqual([]);
   });
+  it("Mme KONE TILOKENI pointe sur tous les sites (13/12/2026)", () => {
+    expect(sitesVisiblesPointage({ uid: "k", nom: "KONE TILOKENI", roleCaisse: "CAISSE" }, {})).toBeNull();
+  });
 });
