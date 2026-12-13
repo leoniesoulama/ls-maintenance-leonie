@@ -5,6 +5,7 @@ import { TYPES_NOURRITURE, filtrerPersonnesPlanning, avecSitesPlanning } from ".
 import { refusNourriture, listeRefusNourriture } from "../../functions/shared/planning/grille.js";
 import { exigePresence, indexPresences, refusPresence, presentsAvecPointage, listeRefusPresence, explicationPresence, clePresence } from "../../functions/shared/rations/presence.js";
 import { droitDuJour } from "../../functions/shared/planning/grille.js";
+import MenuFlottant, { LISTE_FLOTTANTE } from "../MenuFlottant";
 import Select, { EnTeteMenu, ChampRechercheMenu, TitreGroupe, PastilleChoix, TexteChoix, CaseCoche, CocheRonde, CLASSE_PANNEAU, classeLigne, genreListe } from "../Select";
 import ListeCoches from "../ListeCoches";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -1238,9 +1239,10 @@ export function ListeRecherche({ valeur, options, onChange, placeholder, classNa
   const recherche = texte ?? "";
   const resultats = recherche.trim() ? options.filter((o) => correspondRecherche(o, recherche)) : toutSiVide ? [...options.filter((o) => o.ici), ...options.filter((o) => !o.ici)] : [];
   const choisir = (o) => { onChange(o.valeur); setTexte(null); setOuvert(false); };
+  const boiteRech = useRef(null);
   const genreRech = useMemo(() => genreListe(options.map((o) => ({ valeur: o.valeur, libelle: o.libelle })), placeholder), [options, placeholder]);
   return (
-    <div className="relative">
+    <div ref={boiteRech} className="relative">
       <input value={texte ?? (choisie?.libelle || valeur || "")} placeholder={placeholder} autoComplete="off"
         onFocus={(e) => { setOuvert(true); setTexte(""); e.target.select(); }}
         onChange={(e) => { setTexte(e.target.value); setOuvert(true); if (valeur) onChange(""); }}
@@ -1248,10 +1250,10 @@ export function ListeRecherche({ valeur, options, onChange, placeholder, classNa
         onKeyDown={(e) => { if (e.key === "Enter" && resultats.length === 1) { e.preventDefault(); choisir(resultats[0]); } }}
         className={`${classeSaisie} w-full ${className}`} />
       {ouvert && (recherche.trim() || toutSiVide) && (
-        <div className={`absolute z-30 left-0 right-0 mt-1.5 min-w-[15rem] ${CLASSE_PANNEAU}`}>
+        <MenuFlottant ancre={boiteRech} largeurMin={240} className={CLASSE_PANNEAU}>
           {/* v369 : même habillage que les listes Select (pastilles, détail en sous-titre, choix coché) */}
           <div className="px-3.5 py-2 bg-gradient-to-r from-[#0B1E45] to-ls-blue-600 text-white text-[11px] font-black font-chiffres">{resultats.length} résultat{resultats.length > 1 ? "s" : ""}{recherche.trim() ? ` pour « ${recherche.trim()} »` : ""}</div>
-          <div className="max-h-64 overflow-y-auto p-1.5 text-sm">
+          <div className={`${LISTE_FLOTTANTE} p-1.5 text-sm`}>
             {resultats.length ? resultats.slice(0, max).map((o) => (
               <button key={o.valeur} type="button" onMouseDown={(e) => { e.preventDefault(); choisir(o); }} className={classeLigne(o.valeur === valeur)}>
                 <PastilleChoix genre={genreRech} texte={o.libelle} />
@@ -1261,7 +1263,7 @@ export function ListeRecherche({ valeur, options, onChange, placeholder, classNa
             )) : <div className="px-3 py-5 text-center text-sm text-slate-500"><Search className="w-6 h-6 mx-auto mb-1.5 text-slate-300" />Aucun résultat</div>}
             {resultats.length > max && <div className="px-3 py-1.5 text-xs font-bold text-slate-500">… {resultats.length - max} autres : précisez la recherche</div>}
           </div>
-        </div>
+        </MenuFlottant>
       )}
     </div>
   );
@@ -1310,7 +1312,7 @@ export function ChoixSites({ valeurs, sites, onChange }) {
         <div className={CLASSE_PANNEAU}>
           <EnTeteMenu Icone={MapPin} titre="Site(s) de la demande" sous={`${valeurs.length} coché${valeurs.length > 1 ? "s" : ""} sur ${sites.length}`} />
           <ChampRechercheMenu value={recherche} onChange={setRecherche} placeholder="Rechercher un site…" />
-          <div className="max-h-72 overflow-y-auto p-1.5 text-sm">
+          <div className="max-h-72 overflow-y-auto overscroll-contain p-1.5 text-sm">
             {visibles.map((s) => (
               <label key={s} className={`${classeLigne(coche.has(s))} cursor-pointer`}>
                 <input type="checkbox" checked={coche.has(s)} onChange={() => basculer(s)} className="sr-only" />
@@ -1377,7 +1379,7 @@ export function ChoixEngins({ valeurs, cas, onChange }) {
         <div className={CLASSE_PANNEAU}>
           <EnTeteMenu Icone={Truck} titre="Camion(s) / engin(s)" sous={`${valeurs.length} coché${valeurs.length > 1 ? "s" : ""} sur ${OPTIONS_ENGINS.length}`} />
           <ChampRechercheMenu value={recherche} onChange={setRecherche} placeholder="Rechercher (plaque, marque…)" />
-          <div className="max-h-72 overflow-y-auto p-1.5 text-sm">
+          <div className="max-h-72 overflow-y-auto overscroll-contain p-1.5 text-sm">
             {cas.length > 0 && !q && (
               <div>
                 <TitreGroupe>Autres cas</TitreGroupe>
@@ -1468,7 +1470,7 @@ export function ChoixUnique({ valeur, options, vide, libelleAutre, majuscules = 
         <div className={CLASSE_PANNEAU}>
           <EnTeteMenu Icone={genreUnique === "personne" ? Users : Search} titre={vide} sous={`${options.length} choix`} />
           <ChampRechercheMenu value={recherche} onChange={setRecherche} placeholder="Rechercher…" />
-          <div className="max-h-72 overflow-y-auto p-1.5 text-sm">
+          <div className="max-h-72 overflow-y-auto overscroll-contain p-1.5 text-sm">
             {Object.entries(groupes).map(([g, opts]) => (
               <div key={g}>
                 {g && <TitreGroupe>{g}</TitreGroupe>}
@@ -1538,7 +1540,7 @@ export function ChoixBeneficiaires({ choisis, personnes, onChange }) {
               <button type="button" onClick={toutCocher} className="px-3 py-1.5 rounded-full text-xs font-black text-white bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 shadow-sm">Tout cocher{q ? " (résultats)" : ""}</button>
               <button type="button" onClick={toutDecocher} className="px-3 py-1.5 rounded-full text-xs font-black text-slate-700 bg-white border border-slate-200">Tout décocher</button>
             </div>} />
-          <div className="max-h-72 overflow-y-auto p-1.5 text-sm">
+          <div className="max-h-72 overflow-y-auto overscroll-contain p-1.5 text-sm">
             {Object.entries(groupes).sort(([a], [b]) => a.localeCompare(b)).map(([cat, noms]) => (
               <div key={cat}>
                 <TitreGroupe>{cat}</TitreGroupe>

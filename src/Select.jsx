@@ -12,6 +12,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Search, X, Check, Truck, MapPin, Layers, Wrench, HardHat, Building2, Calculator, ListFilter, Users } from "lucide-react";
 import { correspondRecherche } from "../functions/shared/caisse/outils.js";
+import MenuFlottant, { LISTE_FLOTTANTE } from "./MenuFlottant";
 
 export const SEUIL_RECHERCHE = 5;
 const texte = (n) => (n == null || typeof n === "boolean" ? "" : Array.isArray(n) ? n.map(texte).join("") : typeof n === "object" ? texte(n.props?.children) : String(n));
@@ -147,7 +148,6 @@ function titreDepuisEcran(boite, vide) {
 }
 
 function ListeRecherche({ value, onChange, options, className, disabled, etiquette, aria, id, avecRecherche = true, Icone }) {
-  const [aDroite, setADroite] = useState(false);
   const [ouvert, setOuvert] = useState(false);
   const [q, setQ] = useState("");
   const [actif, setActif] = useState(0);
@@ -159,17 +159,12 @@ function ListeRecherche({ value, onChange, options, className, disabled, etiquet
   const choisi = options.find((o) => o.valeur === String(value ?? ""));
   const visibles = useMemo(() => options.filter((o) => o.valeur !== "" && (!q.trim() || correspondRecherche({ libelle: o.libelle, detail: o.groupe }, q))), [options, q]);
   useEffect(() => {
-    if (!ouvert) return undefined;
-    const fermer = (e) => { if (boite.current && !boite.current.contains(e.target)) setOuvert(false); };
-    document.addEventListener("mousedown", fermer);
-    document.addEventListener("touchstart", fermer);
+    if (!ouvert) return;
     if (!etiquette) setTitreLu(titreDepuisEcran(boite.current, vide));
-    // Menu aligné à droite s'il dépasserait de l'écran (liste dans la colonne de droite sur téléphone)
-    const r = boite.current?.getBoundingClientRect();
-    setADroite(!!r && r.left + Math.max(r.width, avecRecherche ? 256 : 232) > window.innerWidth - 8);
-    setTimeout(() => (avecRecherche ? champ.current : liste.current)?.focus(), 0);
-    return () => { document.removeEventListener("mousedown", fermer); document.removeEventListener("touchstart", fermer); };
+    // v411 : focus sans faire défiler la page (le menu est posé par-dessus, en position fixe)
+    setTimeout(() => (avecRecherche ? champ.current : liste.current)?.focus({ preventScroll: true }), 0);
   }, [ouvert]);
+  const fermerMenu = React.useCallback(() => { setOuvert(false); setQ(""); }, []);
   useEffect(() => { setActif(0); }, [q]);
   const prendre = (o) => {
     if (o.desactive) return;
@@ -180,7 +175,7 @@ function ListeRecherche({ value, onChange, options, className, disabled, etiquet
     if (e.key === "ArrowDown") { e.preventDefault(); setActif((a) => Math.min(a + 1, visibles.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActif((a) => Math.max(a - 1, 0)); }
     else if (e.key === "Enter") { e.preventDefault(); if (visibles[actif]) prendre(visibles[actif]); }
-    else if (e.key === "Escape") { setOuvert(false); setQ(""); }
+    else if (e.key === "Escape") { e.stopPropagation(); setOuvert(false); setQ(""); } // ferme la liste, pas la fenêtre
   };
   let groupe = null;
   const titre = etiquette || titreLu;
@@ -199,12 +194,12 @@ function ListeRecherche({ value, onChange, options, className, disabled, etiquet
         <ChevronDown className={`w-4 h-4 shrink-0 opacity-70 transition-transform ${ouvert ? "rotate-180" : ""}`} />
       </button>
       {ouvert && (
-        <div className={`absolute ${aDroite ? "right-0" : "left-0"} z-50 mt-1.5 w-full ${avecRecherche ? "min-w-[16rem]" : "min-w-[14.5rem]"} max-w-[calc(100vw-1.5rem)] ${CLASSE_PANNEAU}`}>
+        <MenuFlottant ancre={boite} onFermer={fermerMenu} largeurMin={avecRecherche ? 256 : 232} className={CLASSE_PANNEAU}>
           <EnTeteMenu Icone={Icone || ICONES_GENRE[genre] || ListFilter} titre={titre} sous={`${nb} choix`} />
           {avecRecherche && <ChampRechercheMenu ref={champ} value={q} onChange={setQ} onKeyDown={clavier}
             placeholder={titre && titre.length <= 22 ? `Rechercher : ${minusculeDouce(titre)}` : "Rechercher…"}
             info={`${visibles.length} ${visibles.length > 1 ? "résultats" : "résultat"}${q.trim() ? ` pour « ${q.trim()} »` : ""}`} />}
-          <ul ref={liste} tabIndex={-1} onKeyDown={avecRecherche ? undefined : clavier} role="listbox" className="max-h-72 overflow-y-auto p-1.5 text-sm font-normal focus:outline-none">
+          <ul ref={liste} tabIndex={-1} onKeyDown={avecRecherche ? undefined : clavier} role="listbox" className={`${LISTE_FLOTTANTE} p-1.5 text-sm font-normal focus:outline-none`}>
             {vide && (
               <li className="pb-1 mb-1 border-b border-dashed border-slate-200"><button type="button" onClick={() => prendre(vide)}
                 className={`w-full text-left px-2.5 py-2 rounded-2xl flex items-center gap-2.5 transition-colors ${valeurChoisie === "" ? "bg-gradient-to-r from-ls-blue-50 to-white ring-1 ring-ls-blue-200 text-ls-blue-800 font-black" : "text-slate-600 font-semibold hover:bg-slate-50"}`}>
@@ -235,7 +230,7 @@ function ListeRecherche({ value, onChange, options, className, disabled, etiquet
               </li>
             )}
           </ul>
-        </div>
+        </MenuFlottant>
       )}
     </div>
   );

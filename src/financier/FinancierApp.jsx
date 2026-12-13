@@ -4,8 +4,9 @@
 // banque. Code personnel à l'ouverture. Logique : functions/shared/financier ; écritures : functions/financier.js.
 // =============================================================
 import { useVuePersistante } from "../vuePersistante";
+import MenuFlottant, { LISTE_FLOTTANTE } from "../MenuFlottant";
 import Select, { CLASSE_PANNEAU, classeLigne, PastilleChoix, TexteChoix } from "../Select";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { IllustrationFinancier } from "../IllustrationsModules";
 import { User, Loader2, Users, Truck, Landmark, Receipt, LayoutDashboard, PieChart, Plus, Search, Settings, Paperclip, Eye, AlertTriangle, ChevronLeft, Inbox } from "lucide-react";
 import {
@@ -281,20 +282,21 @@ function ChoixTiers({ valeur, options, onChange, placeholder }) {
   // v373 : plus de coupure à 30 (clients ou fournisseurs au-delà absents de la liste, sans le dire)
   const res = options.filter((o) => o.toUpperCase().includes(q));
   const existe = options.some((o) => o.toUpperCase() === q.trim());
+  const boiteTiers = useRef(null);
   return (
-    <div className="relative">
+    <div ref={boiteTiers} className="relative">
       <input value={valeur} placeholder={placeholder} autoComplete="off" onFocus={() => setOuvert(true)} onBlur={() => setTimeout(() => setOuvert(false), 150)}
         onChange={(e) => { onChange(e.target.value); setOuvert(true); }} className={classeChamp} />
       {ouvert && (res.length > 0 || (q.trim() && !existe)) && (
-        <div className={`absolute z-30 left-0 right-0 mt-1.5 ${CLASSE_PANNEAU}`}>
+        <MenuFlottant ancre={boiteTiers} largeurMin={240} className={CLASSE_PANNEAU}>
           {/* v369 : même habillage que les listes Select */}
-          <div className="max-h-56 overflow-y-auto p-1.5 text-sm">
+          <div className={`${LISTE_FLOTTANTE} p-1.5 text-sm`}>
             {res.map((o) => <button key={o} type="button" onMouseDown={(e) => { e.preventDefault(); onChange(o); setOuvert(false); }} className={classeLigne(o.toUpperCase() === q.trim())}>
               <PastilleChoix genre="simple" texte={o} /><TexteChoix libelle={o} detail="" pris={o.toUpperCase() === q.trim()} />
             </button>)}
           </div>
           {q.trim() && !existe && <div className="px-3.5 py-2.5 border-t border-slate-100 bg-orange-50 text-xs font-bold text-orange-600">« {valeur.trim()} » sera ajouté à la liste.</div>}
-        </div>
+        </MenuFlottant>
       )}
     </div>
   );
