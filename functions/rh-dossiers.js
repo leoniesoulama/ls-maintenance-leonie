@@ -32,6 +32,7 @@ import { casesParCle, planAlignement, personnelAligne, parcoursSites } from "./s
 import { clePlanning } from "./shared/planning/index.js";
 import { clePersonneOps } from "./shared/operations/index.js";
 import { validerPersonnel } from "./shared/caisse/personnel.js";
+import { telephonesConnus, telValide } from "./shared/rh/telephones.js";
 
 const db = () => getFirestore();
 class ErreurRH extends Error {
@@ -607,20 +608,67 @@ export async function alignerFichierRh(u, mode = "apercu") {
 }
 
 /**
+ * Numéros de téléphone connus recopiés dans les dossiers RH (v421, Mme SOULAMA du 13/12/2026) et dans la liste du
+ * personnel : seulement là où il n'y a pas encore de numéro (shared/rh/telephones.js). Mode « apercu » : rien n'est écrit.
+ */
+export async function completerTelephones(u, mode = "apercu") {
+  const depuis = Date.now() - 400 * 864e5;
+  const [salaries, perso, demandes] = await Promise.all([
+    db().collection("rh_salaries").get().then((q) => q.docs.map((d) => ({ matricule: d.id, ...d.data() }))),
+    db().doc("caisse_config/personnel").get(),
+    db().collection("demandes").where("createdAt", ">=", depuis).select("lignes", "groupe", "createdAt", "statut").get().then((q) => q.docs.map((d) => d.data())),
+  ]);
+  const personnel = Array.isArray(perso.data()?.personnel) ? perso.data().personnel : [];
+  const plan = telephonesConnus({ salaries, personnel, demandes });
+  const resume = { dossiers: plan.salaries.length, personnel: plan.personnel.length, sansNumero: salaries.filter((s) => s.statut !== "sorti" && !telValide(s.telephone)).length - plan.salaries.length, numerosPartages: plan.partages.length };
+  if (mode !== "appliquer" || (!plan.salaries.length && !plan.personnel.length)) return { ok: true, mode, plan, resume };
+  const now = Date.now();
+  for (let i = 0; i < plan.salaries.length; i += 400) {
+    const lot = db().batch();
+    for (const x of plan.salaries.slice(i, i + 400)) {
+      lot.update(db().doc(`rh_salaries/${x.matricule}`), { telephone: x.telephone, telephoneMajLe: now, majLe: now,
+        histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Téléphone ajouté : ${x.telephone} (${x.source})` }) });
+    }
+    await lot.commit();
+  }
+  if (plan.personnel.length) {
+    const ref = db().doc("caisse_config/personnel");
+    await db().runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const liste = Array.isArray(snap.data()?.personnel) ? snap.data().personnel : [];
+      const tels = new Map(plan.personnel.map((x) => [x.nom, x.telephone]));
+      const suite = liste.map((p) => (!p.telephone && tels.has(p.nom) ? { ...p, telephone: tels.get(p.nom) } : p));
+      const { personnel: propre, erreurs } = validerPersonnel(suite);
+      if (erreurs.length) refus(erreurs.slice(0, 3).join(" "), "invalid-argument");
+      tx.set(ref, { personnel: propre, modifieLe: FieldValue.serverTimestamp(), modifiePar: signature(u) }, { merge: true });
+    });
+  }
+  await auditer(u, "telephones_completes", "rh_salaries", resume);
+  return { ok: true, mode, plan, resume };
+}
+async function completerTelephonesRH(request) {
+  const { u } = await gestionnaire(request);
+  return completerTelephones(u, request.data?.mode === "appliquer" ? "appliquer" : "apercu");
+}
+
+/**
  * Chaque jour (12/12/2026) : « ce sont les superviseurs qui feront rentrer les données et son fichier sera aligné » ;
  * seulement une fois les entrées RH actives.
  */
 const ALIGNEMENT_AUTO = { uid: "systeme", nom: "Alignement automatique" };
 export async function tournerAlignementRh() {
   const cfg = (await db().doc("planning_config/config").get()).data();
-  if (!(Number(cfg?.entreesRH?.depuis) > 0)) return { ok: true, actif: false };
-  return alignerFichierRh(ALIGNEMENT_AUTO, "appliquer");
+  // Téléphones connus (v421) : chaque jour, même avant les entrées RH ; jamais bloquant pour l'alignement
+  const tel = await completerTelephones(ALIGNEMENT_AUTO, "appliquer").then((r) => r.resume).catch((e) => ({ erreur: e.message }));
+  if (!(Number(cfg?.entreesRH?.depuis) > 0)) return { ok: true, actif: false, telephones: tel };
+  const r = await alignerFichierRh(ALIGNEMENT_AUTO, "appliquer");
+  return { ...r, resume: { ...(r.resume || {}), telephones: tel } };
 }
 export const alignementRhQuotidien = onSchedule({ schedule: "every day 05:30", timeZone: "Africa/Abidjan", region: "europe-west1", timeoutSeconds: 300 },
   () => tournerAlignementRh().then((r) => console.log("Alignement RH :", JSON.stringify(r.resume || r))));
 
 export const COMMANDES_RH_DOSSIERS = {
-  historiqueSalarieRH, alignerRhSurPlanning,
+  historiqueSalarieRH, alignerRhSurPlanning, completerTelephonesRH,
   initialiserSalariesRH, creerSalarieRH, modifierSalarieRH, deposerPieceRH, verifierPieceRH, archiverPieceRH, ouvrirPieceRH, voirNumeroRH,
   enregistrerReferentielRH, tracerExportRH, acquitterAlerteRH, importerContratsRH, enregistrerContratRH, marquerCommunautairesRH,
 };
