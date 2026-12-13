@@ -46,6 +46,7 @@ import { sitePrefere } from "../sitePrefere";
 import { vueMonSite } from "../../functions/shared/pointage/mon-site.js";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
 import { jourAvecAttente } from "../../functions/shared/pointage/attente.js";
+import { nuitPermise, controlerService, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee } from "../../functions/shared/pointage/jour-nuit.js";
 import { peutCorrigerPointage, correctionPointage } from "../../functions/shared/pointage/correction.js";
 import { pointer, suivreAttente, synchroniserPointage } from "./attente-service";
 import { ENGINS, FAMILLES, getEngin, listeVivante } from "../data/parc";
@@ -132,6 +133,9 @@ export default function PointageApp({ session, onMenu, onToast }) {
   const vues = (sitesPermis ? [equipeVue && "monsite", entrees && "entrees", equipeVue && "equipe"] : [equipeVue && "equipe", equipeVue && "monsite", entrees && "entrees"])
     .concat([moi && "jour", activites && "activites", rations && "rations", admin && "reglages"]).filter(Boolean);
   const [vue, setVue] = useVuePersistante("pointage", null);
+  // Demande de ration proposée à la fin du pointage (13/12/2026) : ouvre les Rations sur le site et le jour pointés
+  const [presetRation, setPresetRation] = useState(null);
+  const versRations = rations ? (p) => { setPresetRation({ ...p, n: Date.now() }); setVue("rations"); } : null;
   const vueActive = vues.includes(vue) ? vue : vues[0] || null;
   // Équipe du jour et Réglages : code personnel à chaque ouverture du module (Direction et support dispensés)
   const [ouvert, setOuvert] = useState(!!session.support || session.roleCaisse === "DG");
@@ -167,10 +171,10 @@ export default function PointageApp({ session, onMenu, onToast }) {
             {participants.length > 0 && !config.actif ? <><b>Pointage arrêté.</b> Cochez « Pointage en service » dans Réglages, puis « Enregistrer les réglages ».</> : null}
           </div>
         )}
-        {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} />}
-        {!verrou && vueActive === "monsite" && <EquipeDuJour key="monsite" monSite session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} />}
+        {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
+        {!verrou && vueActive === "monsite" && <EquipeDuJour key="monsite" monSite session={session} admin={admin || nommee || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
         {vueActive === "entrees" && <EntreesSite session={session} onToast={onToast} enTete={false} siteDefaut={sitePrefere()} />}
-        {!verrou && enLigne && vueActive === "rations" && <Rations session={session} sites={sites} sitesPilotes={config.sitesPilotes} onToast={onToast} />}
+        {!verrou && enLigne && vueActive === "rations" && <Rations session={session} sites={sites} sitesPilotes={config.sitesPilotes} preset={presetRation} onToast={onToast} />}
         {!verrou && vueActive === "reglages" && <Reglages config={configBrute} participants={tousLesParticipants} attendus={participants.length} onToast={onToast} />}
       </main>
 
@@ -335,9 +339,10 @@ export function MaJournee({ session, config, sites, administratif = false, onToa
         <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle }} sites={sites} administratif={administratif} nomPlanning={session.nom}
           siteParDefaut={jour?.site || (rappro && !rappro.transit ? rappro.siteAffecte : "") || dernierSite(jours)} siteAffecte={rappro && !rappro.transit ? rappro.siteAffecte : ""} />
       ) : etat === "declaree" ? (
-        <button onClick={() => setModifier(true)} className="w-full py-2.5 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm text-slate-700">
-          Corriger ma déclaration
-        </button>
+        // Une seule fois par jour (13/12/2026) : plus de seconde déclaration ; le responsable retourne la journée en cas d'erreur
+        <p className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600 flex items-start gap-2">
+          <Info className="w-4 h-4 shrink-0 text-ls-blue-600" />Vous êtes pointé(e) pour aujourd'hui{jour?.service === "nuit" ? " (service de nuit)" : ""}. On ne se pointe qu'une fois par jour : en cas d'erreur, demandez à votre responsable de retourner la journée, vous pourrez alors la refaire.
+        </p>
       ) : null}
       {/* Avenant V94 (§2, T01) : la panne déclarée ici crée le ticket unique dans la Maintenance */}
       <button onClick={() => setPanne(true)} className="w-full py-3 rounded-xl border-2 border-red-300 bg-red-50 text-red-800 font-bold text-sm flex items-center justify-center gap-2">
@@ -593,8 +598,8 @@ function DernierReleve({ vehicule, saisie, peutCorriger, onToast }) {
  * Déclaration de la situation du jour. `donnees.cle` = personne pointée ; `assiste` = le responsable
  * pointe pour elle (motif obligatoire). Photo obligatoire (décision du 14/10/2026), GPS facultatif.
  */
-export function FormSituation({ uid, donnees, assiste = false, administratif = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", onToast, onFini }) {
-  const [v, setV] = useState({ site: siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", lieu: "", commentaire: "", motifAssistance: "" });
+export function FormSituation({ uid, donnees, assiste = false, administratif = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", datePassee = "", onToast, onFini }) {
+  const [v, setV] = useState({ site: siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", lieu: "", commentaire: "", motifAssistance: "", nuit: false });
   const [photo, setPhoto] = useState(null);
   const [galerie, setGalerie] = useState(false);
   const [apercu, setApercu] = useState(null);
@@ -607,7 +612,11 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   useEffect(() => () => apercu && URL.revokeObjectURL(apercu), [apercu]);
   // Écart avec le planning de la RH (09/11/2026) : localisation obligatoire
   const casesPlanning = useCasesPlanning();
-  const ecart = ecartPlanning(casesPlanning, nomPersonne || nomPlanning, horloge().date, v.situation, v.site);
+  const ecart = ecartPlanning(casesPlanning, nomPersonne || nomPlanning, datePassee || horloge().date, v.situation, v.site);
+  // Service de nuit (13/12/2026) : proposé seulement à Tongon et Fonondara ; jamais jour et nuit le même jour
+  const nuitPossible = nuitPermise(v.site);
+  useEffect(() => { if (!nuitPossible && v.nuit) set("nuit", false); }, [nuitPossible]);
+  const erreurService = controlerService({ nuit: v.nuit, site: v.site, situation: v.situation });
   // Entrées de site par la RH (12/12/2026) : pas de pointage sur un site où la RH n'a pas fait entrer la personne
   const planningEntree = usePlanning();
   const sansEntree = planningEntree.pret ? controleEntree({ cfg: planningEntree.cfg, index: planningEntree.index, nom: nomPersonne || nomPlanning, site: v.site, situation: v.situation }) : null;
@@ -619,7 +628,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
     if (!file) return;
     try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
   };
-  const erreurs = controlerDeclaration({ ...v, unite, photo: photo ? { url: "x" } : null, gps: gps || null }, { assiste, administratif });
+  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo ? { url: "x" } : null, gps: gps || null }, { assiste, administratif }), ...(erreurService ? [erreurService] : [])];
 
   const envoyer = async () => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
@@ -627,12 +636,13 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       const declaration = {
         ...donnees, situation: v.situation, vehicule: v.vehicule, compteur: v.compteur, unite, motif: v.motif, lieu: v.lieu,
         commentaire: v.commentaire, motifAssistance: v.motifAssistance, gps: gps || null, site: v.site, precisionSite: v.site === "Hors site" ? v.precisionSite : "", photoGalerie: galerie,
+        ...(v.nuit ? { nuit: true } : {}), ...(datePassee ? { datePassee } : {}),
       };
       setEnvoi("Enregistrement…");
       const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, assiste, nomPersonne });
       if (enAttente) onToast(assiste ? `📴 Situation de ${nomPersonne} gardée sur ce téléphone` : "📴 Situation gardée sur ce téléphone : envoi au retour du réseau");
-      else onToast(assiste ? `Situation de ${nomPersonne} enregistrée` : "✅ Situation du jour enregistrée");
-      onFini?.();
+      else onToast(assiste ? `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}` : "✅ Situation du jour enregistrée");
+      onFini?.({ site: v.site, date: datePassee || horloge().date, nuit: v.nuit });
     } catch (e) {
       onToast("❌ " + messageErreur(e), "err");
     } finally { setEnvoi(""); }
@@ -640,7 +650,12 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
 
   return (
     <Carte titre={assiste ? `Pointer pour ${nomPersonne}` : "Déclarer ma situation"}>
-      <Etape n={1} titre="Site où vous êtes aujourd’hui" fait={!!v.site}>
+      {datePassee && (
+        <p className="rounded-2xl border-2 border-violet-300 bg-violet-50 px-3 py-2 text-sm font-bold text-violet-900 flex items-start gap-2">
+          <CalendarDays className="w-5 h-5 shrink-0 text-violet-600" />Jour passé : pointage du {dateFr(datePassee)}, enregistré comme fait après coup par vous.
+        </p>
+      )}
+      <Etape n={1} titre={datePassee ? `Site où la personne était le ${dateFr(datePassee)}` : "Site où vous êtes aujourd’hui"} fait={!!v.site}>
       <div className="space-y-1">
         <Select value={v.site} onChange={(e) => set("site", e.target.value)} className={`${classeChamp} ${v.site ? "" : "!border-red-400 !bg-red-50"}`}>
           <option value="">Choisir le site…</option>
@@ -658,15 +673,33 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
         )}
       </div>
       </Etape>
+      {nuitPossible && (
+        <div className="space-y-1.5">
+          <span className="block text-xs font-bold text-[#0B1E45]">Service</span>
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Service de jour ou de nuit">
+            {[[false, "Jour", Sun, "from-amber-400 to-amber-500"], [true, "Nuit", Moon, "from-indigo-700 to-indigo-500"]].map(([nuit, l, I, deg]) => {
+              const pris = v.nuit === nuit;
+              return (
+                <button key={l} type="button" onClick={() => set("nuit", nuit)} aria-pressed={pris}
+                  className={`py-2.5 rounded-2xl border-2 flex items-center justify-center gap-2 text-sm font-black transition ${pris ? `border-transparent bg-gradient-to-r ${deg} text-white shadow-md` : "border-slate-200 bg-white text-slate-700"}`}>
+                  <I className="w-4 h-4" /> Service de {l.toLowerCase()}
+                </button>
+              );
+            })}
+          </div>
+          <span className="block text-[11px] text-slate-500">Une personne ne se pointe qu'une fois par jour : de jour <b>ou</b> de nuit. Le service de nuit existe à Tongon et à Fonondara.</span>
+        </div>
+      )}
       <Etape n={2} titre="Situation du jour" fait={!!v.situation}>
       {/* Grille régulière 3 × 3 : tuiles de même taille, contenu centré ; le libellé complet du choix s'affiche dessous */}
       <div className="grid grid-cols-3 auto-rows-fr gap-2">
         {SITUATIONS.map((x) => {
           const [I, fond] = LOOK_SITUATION[x.k] || [HelpCircle, "bg-slate-500"];
           const pris = v.situation === x.k;
+          const horsNuit = v.nuit && !SITUATIONS_NUIT.includes(x.k);
           return (
-            <button key={x.k} type="button" onClick={() => set("situation", x.k)} aria-pressed={pris} title={x.libelle}
-              className={`relative h-full min-h-[96px] px-1.5 py-2.5 rounded-2xl border-2 flex flex-col items-center justify-center text-center gap-1.5 transition-all ${pris ? "border-ls-orange-500 bg-ls-orange-50 shadow-md" : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm"}`}>
+            <button key={x.k} type="button" onClick={() => set("situation", x.k)} aria-pressed={pris} title={x.libelle} disabled={horsNuit}
+              className={`relative h-full min-h-[96px] px-1.5 py-2.5 rounded-2xl border-2 flex flex-col items-center justify-center text-center gap-1.5 transition-all disabled:opacity-35 ${pris ? "border-ls-orange-500 bg-ls-orange-50 shadow-md" : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm"}`}>
               <span className={`w-10 h-10 rounded-xl text-white flex items-center justify-center shrink-0 shadow-sm ${fond}`}><I className="w-5 h-5" /></span>
               <span className={`block w-full text-[13px] sm:text-sm font-black leading-tight ${pris ? "text-ls-orange-800" : "text-slate-800"}`}>{x.court}</span>
               {AIDE_SITUATION[x.k] && <span className="block w-full text-[10.5px] sm:text-[11px] leading-tight text-slate-500 truncate">{AIDE_SITUATION[x.k]}</span>}
@@ -760,12 +793,18 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
 const motsDe = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
 export const nomCorrespond = (nom, texte) => { const n = motsDe(nom).join(""); return motsDe(texte).every((m) => n.includes(m)); };
 
-function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, participants: tousLesParticipants, sites, onToast, monSite = false }) {
+function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, participants: tousLesParticipants, sites, onToast, monSite = false, onDemandeRation = null }) {
   // Calendrier (proposition d'un superviseur du 08/11/2026) : voir un autre jour, fermer le service de nuit de la veille
   const aujourdhui = horloge().date;
   const [date, setDate] = useState(aujourdhui);
   const passe = date < aujourdhui;
   const fermerVeille = date === veilleDe(aujourdhui) && finDeVeillePossible();
+  // Jours passés (Mme SOULAMA, 13/12/2026) : un responsable pointe encore jusqu'à JOURS_MAX_PASSE jours en arrière
+  const pointablePasse = passe && date >= premierJourPasse(aujourdhui);
+  // Demande de ration proposée à la fin du pointage (13/12/2026)
+  const [pointesIci, setPointesIci] = useState(0);
+  const [questionRation, setQuestionRation] = useState(null);
+  const dejaDemande = React.useRef(new Set());
   const decaler = (n) => setDate((d) => { const x = new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10); return x > aujourdhui ? aujourdhui : x; });
   // Planning (SAF, 29/10/2026) : blocage activé → seules les personnes au travail ce jour-là au calendrier sont attendues sur site
   const planning = usePlanning();
@@ -840,6 +879,13 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
   const vms = monSite && jours ? vueMonSite({ site: siteMS, date, participants: tousLesParticipants, jours, index: planning.index, cases: casesPlanning,
     affectations: affectationsOps.filter((a) => a.type === "personne" || a.cle?.startsWith("P_")), enConge }) : null;
   const filtreMS = (l) => (recherche.trim() ? l.filter((m) => nomCorrespond(m.nom, recherche)) : l);
+  const siteRation = monSite ? siteMS : filtreSite && filtreSite !== "__aucun" ? filtreSite : "";
+  const demanderRation = (site) => { dejaDemande.current.add(`${site}|${date}`); setQuestionRation({ site, date }); };
+  // Mon site : quand la dernière personne attendue vient d'être pointée, l'application pose la question (une fois par site et par jour)
+  useEffect(() => {
+    if (!onDemandeRation || lecture || !monSite || !vms || !pointesIci || !siteMS) return;
+    if (vms.chiffres.manquants === 0 && !dejaDemande.current.has(`${siteMS}|${date}`)) demanderRation(siteMS);
+  }, [vms?.chiffres?.manquants, pointesIci]);
   const [aModifier, setAModifier] = useState(null);
   const [aSupprimer, setASupprimer] = useState(null);
 
@@ -874,6 +920,8 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
                       {!m.uid && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-100 text-slate-500"><UserCheck className="w-3 h-3" />sans compte</span>}
                       {monSite && m.prevu && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-violet-50 text-violet-800"><CalendarDays className="w-3 h-3" />Prévu(e) à {m.prevu.site} · {m.prevu.source}</span>}
                       {j?.gps && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-700"><Satellite className="w-3 h-3" />GPS</span>}
+                      {j?.service === "nuit" && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-indigo-100 text-indigo-800"><Moon className="w-3 h-3" />Nuit</span>}
+                      {j?.declaration?.apresCoup && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-violet-50 text-violet-800"><CalendarDays className="w-3 h-3" />Pointé après coup</span>}
                     </div>
                   </div>
                 </div>
@@ -926,11 +974,12 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
                   </div>
                 )}
                 {lecture ? null : <div className="flex gap-2 flex-wrap pt-0.5">
-                  {etat !== "validee" && !passe && (
-                    <button onClick={() => setAssiste(m)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-ls-blue-50 hover:bg-ls-blue-100 text-ls-blue-800 text-xs font-bold"><UserCheck className="w-4 h-4" /> Pointer pour lui / elle</button>
+                  {/* Une seule fois par jour (13/12/2026) : pas de « Pointer » sur une journée déjà pointée (sauf retournée) */}
+                  {!journeePointee(j) && etat !== "validee" && (!passe || pointablePasse) && (
+                    <button onClick={() => setAssiste(m)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-ls-blue-50 hover:bg-ls-blue-100 text-ls-blue-800 text-xs font-bold"><UserCheck className="w-4 h-4" /> {passe ? `Pointer le ${dateFr(date)} pour lui / elle` : "Pointer pour lui / elle"}</button>
                   )}
-                  {soirAttendu(j) && j.soir?.etat !== "declaree" && (!passe || fermerVeille) && (
-                    <button onClick={() => setAssisteSoir({ m, j, veille: passe })} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold"><Moon className="w-4 h-4" /> Fin de journée pour lui / elle</button>
+                  {soirAttendu(j) && j.soir?.etat !== "declaree" && (!passe || fermerVeille || pointablePasse) && (
+                    <button onClick={() => setAssisteSoir({ m, j, veille: passe && fermerVeille, datePassee: passe && !fermerVeille ? date : "" })} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold"><Moon className="w-4 h-4" /> Fin de journée pour lui / elle</button>
                   )}
                   {peutDecider && <button onClick={() => decider(j, "valider")} className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 text-white text-xs font-black shadow-sm"><Check className="w-4 h-4" /> Confirmer</button>}
                   {peutDecider && <button onClick={() => setRetour(j)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-red-200 hover:bg-red-50 text-red-700 text-xs font-bold"><Undo2 className="w-4 h-4" /> Retourner</button>}
@@ -970,7 +1019,9 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
         {passe && (
           <p className="relative flex items-start gap-2 text-xs text-white/85 border-t border-white/10 pt-2.5">
             <Clock className="w-4 h-4 shrink-0 mt-px" />
-            <span>{fermerVeille ? `Hier : vous pouvez fermer les fins de service (service de nuit) jusqu'à ${HEURE_LIMITE_VEILLE} h, et confirmer les journées.` : "Jour passé : consultation et confirmation des journées. Le pointage du matin se fait le jour même."}</span>
+            <span>{pointablePasse
+              ? `Jour passé : vous pouvez encore pointer les personnes oubliées (jusqu'à ${JOURS_MAX_PASSE} jours en arrière) et confirmer les journées.${fermerVeille ? ` Fins de service de nuit à fermer avant ${HEURE_LIMITE_VEILLE} h.` : ""} Une personne ne se pointe qu'une fois par jour.`
+              : `Jour passé de plus de ${JOURS_MAX_PASSE} jours : consultation et confirmation seulement. Un oubli plus ancien se régularise avec les RH.`}</span>
           </p>
         )}
       </div>
@@ -1084,6 +1135,12 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
           title="Filtrer par site" className="shrink-0 flex items-center gap-1.5 px-3.5 py-3 rounded-2xl bg-white border border-slate-200 shadow-sm text-sm font-bold text-[#0B1E45]"><SlidersHorizontal className="w-5 h-5 text-ls-blue-700" /> Filtres</button>}
       </div>
       {!monSite && recherche.trim() && <p className="text-xs text-slate-600">{trouves.length ? `${trouves.length} personne(s) trouvée(s)` : `Aucun nom ne correspond à « ${recherche.trim()} »${filtreSite ? " pour ce filtre de site" : ""}.`}</p>}
+      {onDemandeRation && !lecture && (pointesIci > 0 || monSite) && (
+        <button type="button" onClick={() => (siteRation ? demanderRation(siteRation) : onToast("Choisissez d'abord le site (filtre « Site ») pour la demande de ration.", "err"))}
+          className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black text-sm shadow-md">
+          <ClipboardCheck className="w-5 h-5" /> J'ai terminé le pointage{siteRation ? ` de ${siteRation}` : ""}
+        </button>
+      )}
       {monSite ? (vms === null ? <ChargementZone /> : <SectionsMonSite vms={vms} site={siteMS} filtrer={filtreMS} carte={carte} />) : jours === null ? <ChargementZone /> : (
         <ul className="space-y-2.5">
           {trouves.map(carte)}
@@ -1091,20 +1148,70 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
       )}
       {assiste && (
         <Fenetre titre={`Pointage assisté — ${assiste.nom}`} onClose={() => setAssiste(null)}>
-          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle }} assiste administratif={estAdministratif(assiste)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : "")}
-            onToast={onToast} onFini={() => setAssiste(null)} />
+          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle }} assiste administratif={estAdministratif(assiste)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : filtreSite && filtreSite !== "__aucun" ? filtreSite : "")}
+            datePassee={passe ? date : ""} onToast={onToast} onFini={() => { setAssiste(null); setPointesIci((n) => n + 1); }} />
         </Fenetre>
       )}
       {assisteSoir && (
-        <Fenetre titre={`Fin de ${assisteSoir.veille ? `service du ${dateFr(assisteSoir.j.date)}` : "journée"} — ${assisteSoir.m.nom}`} onClose={() => setAssisteSoir(null)}>
-          <FormFinDeJournee jour={assisteSoir.j} donnees={{ cle: assisteSoir.m.cle, ...(assisteSoir.veille ? { veille: true } : {}) }} assiste nomPersonne={assisteSoir.m.nom} onToast={onToast} onFini={() => setAssisteSoir(null)} />
+        <Fenetre titre={`Fin de ${assisteSoir.veille ? `service du ${dateFr(assisteSoir.j.date)}` : assisteSoir.datePassee ? `journée du ${dateFr(assisteSoir.datePassee)}` : "journée"} — ${assisteSoir.m.nom}`} onClose={() => setAssisteSoir(null)}>
+          <FormFinDeJournee jour={assisteSoir.j} donnees={{ cle: assisteSoir.m.cle, ...(assisteSoir.veille ? { veille: true } : {}), ...(assisteSoir.datePassee ? { datePassee: assisteSoir.datePassee } : {}) }} assiste nomPersonne={assisteSoir.m.nom} onToast={onToast} onFini={() => setAssisteSoir(null)} />
         </Fenetre>
+      )}
+      {questionRation && (
+        <QuestionRation question={questionRation} jours={jours || []} session={session}
+          onOui={() => { onDemandeRation?.(questionRation); setQuestionRation(null); }} onClose={() => setQuestionRation(null)} onToast={onToast} />
       )}
       {aModifier && <FenetreCorrection j={aModifier} sites={sites} onClose={() => setAModifier(null)} onToast={onToast} />}
       {aSupprimer && <FenetreSuppression j={aSupprimer} onClose={() => setASupprimer(null)} onToast={onToast} />}
       {retour && <FenetreRetour j={retour} onClose={() => setRetour(null)} onRetourner={(motif) => decider(retour, "retourner", motif)} />}
       {zoom && <Visionneuse url={zoom} onClose={() => setZoom(null)} />}
     </div>
+  );
+}
+
+/**
+ * Fin du pointage (Mme SOULAMA, 13/12/2026) : « l'application lui demande s'il souhaite faire une demande de ration, oui ou non ».
+ * Oui → Rations du site et du jour (calcul, oui / non par personne, envoi en Caisse ou ajout à une demande du site encore sans
+ * validation). Seules les journées confirmées ont droit à la ration : les journées encore « déclarées » peuvent être
+ * confirmées ici, d'un geste (jamais sa propre journée).
+ */
+export function QuestionRation({ question, jours, session, onOui, onClose, onToast }) {
+  const { site, date } = question;
+  const aConfirmer = jours.filter((j) => j.site === site && j.date === date && j.etat === "declaree" && !(j.uid && j.uid === session.uid));
+  const confirmes = jours.filter((j) => j.site === site && j.date === date && j.etat === "validee").length;
+  const [enCours, setEnCours] = useState(false);
+  const confirmerTout = async () => {
+    setEnCours(true);
+    let ok = 0;
+    for (const j of aConfirmer) {
+      try { await commandePointage("decisionPointage", { id: j.id, decision: "valider" }); ok += 1; }
+      catch (e) { onToast(`❌ ${j.nom} : ${messageErreur(e)}`, "err"); break; }
+    }
+    setEnCours(false);
+    if (ok) onToast(`✅ ${ok} journée(s) confirmée(s)`);
+  };
+  return (
+    <Fenetre titre={"Faire une demande de ration\u00a0?"} Icone={Coins} sous={`${site} · ${dateFr(date)}`} onClose={onClose}>
+      <p className="text-sm text-slate-700">Le pointage de <b>{site}</b> du <b>{dateFr(date)}</b> est terminé. Voulez-vous faire maintenant la demande de ration&nbsp;?</p>
+      <div className="grid grid-cols-2 gap-2 text-center">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 py-2"><div className="text-xl font-black text-emerald-700 font-chiffres tabular-nums">{confirmes}</div><div className="text-[11px] font-bold text-emerald-900">Journées confirmées</div></div>
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 py-2"><div className="text-xl font-black text-amber-700 font-chiffres tabular-nums">{aConfirmer.length}</div><div className="text-[11px] font-bold text-amber-900">À confirmer</div></div>
+      </div>
+      {aConfirmer.length > 0 && (
+        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2">
+          <p className="text-xs font-bold text-amber-900">Seules les journées confirmées ont droit à la ration. {aConfirmer.length} journée(s) pointée(s) sur ce site attendent votre confirmation.</p>
+          <button type="button" onClick={confirmerTout} disabled={enCours}
+            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-sm font-black shadow-sm disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
+            {enCours ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Confirmer ces {aConfirmer.length} journée(s)
+          </button>
+        </div>
+      )}
+      <p className="text-[11px] text-slate-500">La demande part dans la Caisse comme une demande normale (N1, RH, RAF, Direction). S'il existe déjà une demande de ration de ce site qui n'a encore reçu aucune validation, vous pourrez y ajouter ces rations.</p>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={onClose} className="py-3 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-black text-sm flex items-center justify-center gap-1.5"><X className="w-4 h-4" /> Non</button>
+        <button type="button" onClick={onOui} className="py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black text-sm shadow-md flex items-center justify-center gap-1.5"><Check className="w-4 h-4" /> Oui, faire la demande</button>
+      </div>
+    </Fenetre>
   );
 }
 

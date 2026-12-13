@@ -153,3 +153,36 @@ export function retirerDuLot(r, idsExclus = []) {
   const exclus = (r?.droits || []).filter((l) => ids.has(String(l.id))).map(({ id, date, cle, nom }) => ({ id, date, cle, nom }));
   return { droits, exclus, total: droits.reduce((s, l) => s + (Number(l.montant) || 0), 0) };
 }
+
+// ---------------------------------------------------------------- Regroupement (Mme SOULAMA, 13/12/2026)
+// « S'il y a déjà des demandes de son site en caisse, cette demande peut être ajoutée s'il n'y a pas eu encore de validation
+//   et que la demande est encore au niveau de la demande. S'il y a déjà eu des validations, impossible. »
+export const MESSAGE_DEJA_VALIDEE = "Cette demande a déjà reçu une validation (ou n'est plus en attente) : on ne peut plus y ajouter de rations. Faites une nouvelle demande.";
+/** Demande de ration du Pointage qui peut encore recevoir des rations : même site, aucune validation, rien de payé */
+export function demandeRegroupable(d, site) {
+  if (!d || d.type !== "ration" || d.origine?.type !== "lot_rations" || d.origine?.ajustement || d.entrainement) return false;
+  if (d.statut !== "attente" || Number(d.etape || 0) !== 0) return false;
+  if ((d.circuit || []).some((e) => e?.fait)) return false;
+  if (d.paiement || (d.acomptes || []).length || d.infos?.attente) return false;
+  return String(d.site || "") === String(site || "");
+}
+/** Lot après ajout de nouvelles lignes (journées pas encore engagées) */
+export function lotAvecAjout(lot, nouvelles, { now, par, exclus = [] }) {
+  const lignes = [...(lot.lignes || []), ...nouvelles];
+  const dates = lignes.map((l) => l.date).filter(Boolean).sort();
+  return {
+    ...lot, lignes, total: lignes.reduce((s, l) => s + (Number(l.montant) || 0), 0),
+    du: dates[0] || lot.du, au: dates[dates.length - 1] || lot.au,
+    exclus: [...(lot.exclus || []), ...exclus],
+    ajouts: [...(lot.ajouts || []), { at: now, par, lignes: nouvelles.length, total: nouvelles.reduce((s, l) => s + (Number(l.montant) || 0), 0) }],
+  };
+}
+/** Demande de la Caisse recalculée sur le lot regroupé : même numéro, même demandeur, même circuit (toujours au début) */
+export function demandeAvecAjout(d, lot, { config, now, par, nb }) {
+  const neuve = demandeDuLot(lot, { config, now: d.createdAt || now, demandeur: d.demandeur, mode: d.mode, wave: d.wave || "" });
+  return {
+    ...d, lignes: neuve.lignes, montant: neuve.montant, frais: neuve.frais, total: neuve.total, camions: neuve.camions, camion: neuve.camion,
+    beneficiaires: neuve.beneficiaires, objet: neuve.objet, circuit: neuve.circuit, palier: neuve.palier, etape: 0, updatedAt: now,
+    histo: [...(d.histo || []), { at: now, by: par, action: `${nb} ration(s) ajoutée(s) par le Pointage (regroupement)`, note: "" }],
+  };
+}

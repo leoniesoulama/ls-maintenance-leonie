@@ -323,3 +323,37 @@ describe("journée corrigée revenue au calcul", () => {
     expect((await C.apercuRations(req("sup", "SUP", periode))).total).toBe(2500);
   });
 });
+
+describe("regroupement des demandes de ration (13/12/2026)", () => {
+  it("ajout à une demande du site sans validation : même numéro, mêmes lignes plus les nouvelles, total recalculé", async () => {
+    // Première demande : seulement « a »
+    const a0 = await C.apercuRations(req("sup", "SUP", periode));
+    const sauf = (cle) => a0.droits.filter((l) => l.cle !== cle).map((l) => l.id);
+    const r1 = await C.soumettreLotRations(req("sup", "SUP", { ...periode, exclus: sauf("a") }));
+    expect(r1.lignes).toBe(1);
+    // « c » confirmé ensuite : la demande du site est proposée au regroupement
+    base.set("pointage_jours/3", { ...base.get("pointage_jours/3"), etat: "validee" });
+    const a1 = await C.apercuRations(req("sup2", "SUP", periode));
+    expect(a1.regroupables.map((d) => d.id)).toEqual([r1.id]);
+    const r2 = await C.soumettreLotRations(req("sup2", "SUP", { site: "Tongon", du: "2026-11-03", au: "2026-11-03", ajouterA: r1.id }));
+    expect(r2).toMatchObject({ id: r1.id, num: r1.num, regroupe: true, lignes: 3, ajoutees: 2 }); // « b » (à Non la 1re fois) et « c »
+    expect(docsDe("demandes")).toHaveLength(1);
+    const d = base.get(`demandes/${r1.id}`);
+    expect(d.lignes).toHaveLength(3);
+    expect(d.total).toBeGreaterThan(base.get(`rations_lots/${d.origine.id}`).total); // frais Wave compris
+    expect(d.etape).toBe(0);
+    expect(d.histo.at(-1).action).toMatch(/ajoutée\(s\).*regroupement/);
+    expect(base.get(`rations_lots/${d.origine.id}`).ajouts).toHaveLength(1);
+    expect(docsDe("rations_droits").every((x) => x.data().demande === r1.id)).toBe(true);
+  });
+  it("impossible après une validation, ou sur une demande d'un autre site", async () => {
+    const a0 = await C.apercuRations(req("sup", "SUP", periode));
+    const r1 = await C.soumettreLotRations(req("sup", "SUP", { ...periode, exclus: a0.droits.slice(1).map((l) => l.id) }));
+    const d = base.get(`demandes/${r1.id}`);
+    base.set(`demandes/${r1.id}`, { ...d, etape: 1, circuit: d.circuit.map((e, i) => (i === 0 ? { ...e, fait: { at: 1, by: { nom: "N1" } } } : e)) });
+    expect((await C.apercuRations(req("sup", "SUP", periode))).regroupables).toEqual([]);
+    await expect(C.soumettreLotRations(req("sup", "SUP", { ...periode, ajouterA: r1.id }))).rejects.toThrow(/déjà reçu une validation/);
+    base.set(`demandes/${r1.id}`, { ...d, site: "Nassian", sites: ["Nassian"] });
+    await expect(C.soumettreLotRations(req("sup", "SUP", { ...periode, ajouterA: r1.id }))).rejects.toThrow(/autre site/);
+  });
+});

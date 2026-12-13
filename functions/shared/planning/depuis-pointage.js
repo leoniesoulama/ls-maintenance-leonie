@@ -25,10 +25,11 @@ export const journeeReprise = (j) => !!(j?.nom && /^\d{4}-\d{2}-\d{2}$/.test(Str
 
 /** Case de la grille d'après une journée du pointage */
 export function caseDepuisPointage(j) {
-  const c = CODE_DE_SITUATION[j.situation];
+  // Service de nuit (13/12/2026) : case « N » au lieu de « J »
+  const c = j.service === "nuit" && CODE_DE_SITUATION[j.situation] === "J" ? "N" : CODE_DE_SITUATION[j.situation];
   const vehicule = String(j.details?.vehicule || "").toUpperCase().trim();
   return {
-    c, s: j.site || "", n: `Pointage confirmé : ${LIBELLE_SITUATION[j.situation]}`,
+    c, s: j.site || "", n: `Pointage confirmé : ${LIBELLE_SITUATION[j.situation]}${j.service === "nuit" ? " (service de nuit)" : ""}`,
     ...(vehicule && estTravail(c) ? { e: vehicule } : {}), src: "pointage", etat: j.etat,
   };
 }

@@ -5,7 +5,7 @@
 import { useVuePersistante } from "../vuePersistante";
 import Select from "../Select";
 import React, { useEffect, useState } from "react";
-import { Calculator, Loader2, Send, Check, X } from "lucide-react";
+import { Calculator, Loader2, Send, Check, X, FilePlus2, Layers } from "lucide-react";
 import { messageErreur } from "../session";
 import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
 import { commandePointage } from "./pointage-service";
@@ -75,7 +75,7 @@ function ChoixOuiNon({ lignes, non, basculer, toutOui }) {
   );
 }
 
-export default function Rations({ session, sites, sitesPilotes, onToast }) {
+export default function Rations({ session, sites, sitesPilotes, preset = null, onToast }) {
   const aujourdhui = new Date().toISOString().slice(0, 10);
   const [site, setSite] = useState(sitesPilotes?.[0] || "");
   const [du, setDu] = useState(aujourdhui);
@@ -93,11 +93,19 @@ export default function Rations({ session, sites, sitesPilotes, onToast }) {
   useEffect(() => suivreAttente(session.uid, setAttente), [session.uid]);
   const enAttente = attente.filter((e) => e.remise).length;
 
-  const calculer = async () => {
+  // Regroupement (13/12/2026) : « » = nouvelle demande, sinon l'identifiant de la demande du site à compléter
+  const [cible, setCible] = useState("");
+  const calculer = async (p = { site, du, au }) => {
     setEnCours(true);
-    try { setR(await commandePointage("apercuRations", { site, du, au })); setNon(new Set()); }
+    try { const x = await commandePointage("apercuRations", p); setR(x); setNon(new Set()); setCible(x?.regroupables?.[0]?.id || ""); }
     catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnCours(false); }
   };
+  // Venu de « J'ai terminé le pointage » : site et jour pointés, calcul lancé tout de suite
+  useEffect(() => {
+    if (!preset?.n || !preset.site) return;
+    setOnglet("calcul"); setSite(preset.site); setDu(preset.date); setAu(preset.date);
+    calculer({ site: preset.site, du: preset.date, au: preset.date });
+  }, [preset?.n]);
   const agir = async (l, action, m = "") => {
     try { await commandePointage("exceptionRation", { id: l.id, action, motif: m }); setFenetre(null); setMotif(""); onToast("Exception enregistrée"); await calculer(); }
     catch (e) { onToast("❌ " + messageErreur(e), "err"); }
@@ -105,9 +113,9 @@ export default function Rations({ session, sites, sitesPilotes, onToast }) {
   const envoyer = async () => {
     setEnCours(true);
     try {
-      const x = await commandePointage("soumettreLotRations", { site, du, au, mode, wave, exclus: [...non] });
-      onToast(`✅ Lot envoyé en Caisse : ${x.num}, ${f(x.total)}`);
-      setR(await commandePointage("apercuRations", { site, du, au })); setNon(new Set());
+      const x = await commandePointage("soumettreLotRations", { site, du, au, exclus: [...non], ...(cible ? { ajouterA: cible } : { mode: mode || r?.modes?.[0] || "", wave }) });
+      onToast(x.regroupe ? `✅ ${x.ajoutees} ration(s) ajoutée(s) à la demande ${x.num} : ${x.lignes} rations, ${f(x.total)}` : `✅ Demande envoyée en Caisse : ${x.num}, ${f(x.total)}`);
+      const y = await commandePointage("apercuRations", { site, du, au }); setR(y); setNon(new Set()); setCible(y?.regroupables?.[0]?.id || "");
     } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnCours(false); }
   };
   const avecMotif = (l, a) => (["justifier", "refuser"].includes(a) ? setFenetre({ l, a }) : agir(l, a));
@@ -136,7 +144,7 @@ export default function Rations({ session, sites, sitesPilotes, onToast }) {
           <Champ label="Du"><input type="date" value={du} onChange={(e) => setDu(e.target.value)} className={classeChamp} /></Champ>
           <Champ label="Au"><input type="date" value={au} onChange={(e) => setAu(e.target.value)} className={classeChamp} /></Champ>
         </div>
-        <button onClick={calculer} disabled={!site || enCours} className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
+        <button onClick={() => calculer()} disabled={!site || enCours} className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
           {enCours ? <Loader2 className="w-5 h-5 animate-spin" /> : <Calculator className="w-5 h-5" />} Calculer
         </button>
       </Carte>
@@ -157,16 +165,38 @@ export default function Rations({ session, sites, sitesPilotes, onToast }) {
           <Lignes titre="Déjà dans un lot" lignes={r.dejaEngages} montant baremes={r.baremes} onAction={avecMotif} />
           {r.peutEnvoyer && gardees.length > 0 && (
             <Carte titre="Envoyer en Caisse">
+              {(r.regroupables || []).length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-bold text-[#0B1E45]">Nouvelle demande, ou ajout à une demande de {site} pas encore validée</span>
+                  <div className="space-y-1.5" role="radiogroup" aria-label="Où envoyer les rations">
+                    {[{ id: "", titre: "Nouvelle demande", detail: "Une demande séparée, à votre nom", Icone: FilePlus2 },
+                      ...r.regroupables.map((d) => ({ id: d.id, titre: `Ajouter à la demande ${d.num}`, detail: `${d.nb} ration(s), ${f(d.total)} · fonds remis à ${d.benef || d.demandeur}${d.demandeur && d.demandeur !== d.benef ? ` (demandée par ${d.demandeur})` : ""}`, Icone: Layers }))].map((o) => {
+                      const pris = cible === o.id;
+                      return (
+                        <button key={o.id || "nouvelle"} type="button" role="radio" aria-checked={pris} onClick={() => setCible(o.id)}
+                          className={`w-full text-left px-3 py-2.5 rounded-2xl border-2 flex items-center gap-3 transition ${pris ? "border-ls-orange-500 bg-ls-orange-50 shadow-sm" : "border-slate-200 bg-white"}`}>
+                          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${pris ? "bg-gradient-to-br from-ls-orange-500 to-ls-orange-600 text-white" : "bg-slate-100 text-slate-500"}`}><o.Icone className="w-4 h-4" /></span>
+                          <span className="min-w-0 flex-1"><span className="block text-sm font-black text-slate-900">{o.titre}</span><span className="block text-xs text-slate-500 mot-entier">{o.detail}</span></span>
+                          {pris && <Check className="w-5 h-5 text-ls-orange-600 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-slate-500">Possible seulement tant que la demande n'a reçu aucune validation. Après une validation, faites une nouvelle demande.</p>
+                </div>
+              )}
+              {!cible && <>
               <Champ label="Mode de paiement" requis>
                 {/* Rations : Wave seulement (décision de David du 10/11/2026) */}
                 <Select value={mode || r.modes[0] || ""} onChange={(e) => setMode(e.target.value)} className={classeChamp}>
                   {r.modes.map((m) => <option key={m}>{m}</option>)}
                 </Select>
               </Champ>
-              {estMobileMoney(mode) && <Champ label="Numéro Wave du superviseur" requis><input value={wave} inputMode="numeric" onChange={(e) => setWave(e.target.value)} className={classeChamp} /></Champ>}
+              {estMobileMoney(mode || r.modes[0] || "") && <Champ label="Numéro Wave du superviseur" requis><input value={wave} inputMode="numeric" onChange={(e) => setWave(e.target.value)} className={classeChamp} /></Champ>}
               <p className="text-xs text-slate-600">La demande de ration part à votre nom : validation N1 (M. TRAORE), RH (Mme SORO), RAF, puis Direction. Vous recevez les fonds et les remettez sur site.</p>
-              <button onClick={envoyer} disabled={!mode || enCours} className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
-                <Send className="w-5 h-5" /> Envoyer la demande à la Caisse : {f(totalOui)}
+              </>}
+              <button onClick={envoyer} disabled={(!cible && !(mode || r.modes[0])) || enCours} className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
+                {enCours ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />} {cible ? `Ajouter à la demande ${r.regroupables.find((d) => d.id === cible)?.num || ""} : ${f(totalOui)}` : `Envoyer la demande à la Caisse : ${f(totalOui)}`}
               </button>
             </Carte>
           )}

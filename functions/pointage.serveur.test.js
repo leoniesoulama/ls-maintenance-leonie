@@ -100,7 +100,8 @@ describe("hors connexion (TEC-03, TEC-04, REC34, REC46)", () => {
     expect(base.get(soir).tentatives).toHaveLength(1);
     expect(base.get(soir)).toMatchObject({ etat: "validee" });
     base.set(soir, { date: "2026-10-13", cle: "u:ch1", etat: "declaree", situation: "mission", declaration: { par: { uid: "sup1" }, recuLe: matin + 60000 } });
-    expect((await COMMANDES_POINTAGE.declarerSituation(req("ch1", decl({ horsLigneId: "h3" })))).nonRetenue).toMatch(/autre déclaration/);
+    // Jamais deux pointages le même jour (13/12/2026) : la déclaration de la file est gardée, non retenue
+    expect((await COMMANDES_POINTAGE.declarerSituation(req("ch1", decl({ horsLigneId: "h3" })))).nonRetenue).toMatch(/déjà pointé/);
     expect(base.get(soir).situation).toBe("mission");
     const vieux = Date.UTC(2026, 9, 1, 8);
     expect((await COMMANDES_POINTAGE.declarerSituation(req("ch1", decl({ horsLigneId: "h4", heureAppareil: vieux })))).nonRetenue).toMatch(/trop ancienne/);
@@ -109,6 +110,8 @@ describe("hors connexion (TEC-03, TEC-04, REC34, REC46)", () => {
   it("heure du téléphone dans le futur : date du serveur et anomalie ; hors reprise de file, un refus reste un refus", async () => {
     await COMMANDES_POINTAGE.declarerSituation(req("ch1", decl({ heureAppareil: Date.UTC(2026, 9, 20, 8) })));
     expect(base.get("pointage_jours/2026-10-14_u:ch1").declaration).toMatchObject({ horlogeSuspecte: true });
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }))).rejects.toThrow(/déjà pointé/);
+    base.delete("pointage_jours/2026-10-14_u:ch1");
     await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos" }))).rejects.toThrow(/Photo/);
   });
   it("pointage assisté repris de la file : date de saisie gardée, non retenu = sur la journée de la personne, jamais pour un non-responsable", async () => {
@@ -277,9 +280,13 @@ describe("lien avec les Opérations (affectation)", () => {
     base.set("ops_affectations/P_KOUASSI_JEAN", { statut: "actif", contexte: "Nassian" });
     await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }));
     expect(base.get("pointage_jours/2026-10-14_u:ch1")).toMatchObject({ ecartSite: true, affectationOps: { site: "Nassian", transit: false } });
+    // Une journée retournée par le responsable se refait (jamais deux pointages sinon)
+    const retourner = () => base.set("pointage_jours/2026-10-14_u:ch1", { ...base.get("pointage_jours/2026-10-14_u:ch1"), etat: "retournee" });
+    retourner();
     await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Nassian", situation: "repos", photo: PHOTO }));
     expect(base.get("pointage_jours/2026-10-14_u:ch1").ecartSite).toBe(false);
     base.delete("ops_affectations/P_KOUASSI_JEAN");
+    retourner();
     await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }));
     expect(base.get("pointage_jours/2026-10-14_u:ch1")).toMatchObject({ ecartSite: false, affectationOps: null });
   });
@@ -396,5 +403,35 @@ describe("liste des non-pointés du 18 (12/12/2026)", () => {
     expect(doc.destinataires).toEqual(expect.arrayContaining(["rh7", "raf1", "dg9", "coord1"]));
     expect(doc.liste.length).toBeGreaterThan(0);
     expect((await tournerListeNonPointes(Date.UTC(2026, 11, 18, 7))).deja).toBe(true);
+  });
+});
+
+describe("jours passés, une seule fois par jour, service de nuit (13/12/2026)", () => {
+  const assiste = (o = {}) => req("sup1", { cle: "n:yao-paul", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pointage oublié", ...o });
+  it("un responsable pointe un jour passé ; jamais la personne elle-même ; pas au-delà de 7 jours", async () => {
+    await COMMANDES_POINTAGE.declarerSituation(assiste({ datePassee: "2026-10-11" }));
+    expect(base.get("pointage_jours/2026-10-11_n:yao-paul")).toMatchObject({ date: "2026-10-11", etat: "declaree", declaration: { assiste: true, apresCoup: true } });
+    expect(base.get("pointage_jours/2026-10-11_n:yao-paul").histo.at(-1).action).toMatch(/jour passé/);
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO, datePassee: "2026-10-11" }))).rejects.toThrow(/responsable/);
+    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ datePassee: "2026-10-01" }))).rejects.toThrow(/7 jours/);
+  });
+  it("jamais deux fois la même personne le même jour, même sous une autre clé ; une journée retournée se refait", async () => {
+    await COMMANDES_POINTAGE.declarerSituation(assiste());
+    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 10 }))).rejects.toThrow(/déjà pointé.*une seule fois par jour/);
+    // Même personne déjà pointée sous une autre clé (ancienne écriture, nom dans un autre ordre)
+    base.set("pointage_jours/2026-10-14_u:ch1", { date: "2026-10-14", cle: "n:jean-kouassi", nom: "JEAN KOUASSI", situation: "repos", etat: "validee" });
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("sup1", { cle: "u:ch1", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pointage oublié" }))).rejects.toThrow(/déjà/);
+    base.delete("pointage_jours/2026-10-14_u:ch1");
+    base.set("pointage_jours/2026-10-14_n:jean-kouassi", { date: "2026-10-14", cle: "n:jean-kouassi", nom: "JEAN KOUASSI", situation: "repos", etat: "declaree" });
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("sup1", { cle: "u:ch1", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pointage oublié" }))).rejects.toThrow(/JEAN KOUASSI est déjà pointé/);
+    base.set("pointage_jours/2026-10-14_n:yao-paul", { ...base.get("pointage_jours/2026-10-14_n:yao-paul"), etat: "retournee" });
+    await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente" }));
+    expect(base.get("pointage_jours/2026-10-14_n:yao-paul")).toMatchObject({ etat: "declaree", situation: "sans_camion" });
+  });
+  it("service de nuit : seulement à Tongon et Fonondara ; jour et nuit le même jour impossibles", async () => {
+    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ site: "Nassian", situation: "sans_camion", motif: "Attente", nuit: true }))).rejects.toThrow(/Tongon et de Fonondara/);
+    await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente", nuit: true }));
+    expect(base.get("pointage_jours/2026-10-14_n:yao-paul")).toMatchObject({ service: "nuit" });
+    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente" }))).rejects.toThrow(/service de nuit.*déjà|déjà.*service de nuit/);
   });
 });

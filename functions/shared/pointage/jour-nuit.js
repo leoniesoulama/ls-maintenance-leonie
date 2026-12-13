@@ -1,0 +1,71 @@
+// =============================================================
+// Pointage : jours passés, une seule fois par personne et par jour, service de nuit (Mme SOULAMA, 13/12/2026).
+// « Le superviseur peut faire des pointages des jours passés. Il ne peut pas pointer une même personne deux fois, pour
+//   l'ensemble du personnel : ni deux fois un jour, ni jour et nuit. La nuit aussi c'est possible, mais seulement sur les
+//   sites de Tongon et Fonondara. »
+// Une journée (pointage_jours/{date}_{clé}) porte `service: "nuit"` pour un service de nuit (rien = jour). Le service de
+// nuit appartient au jour où il commence ; sa fin se pointe le lendemain matin (fin de service de la veille, v222).
+// =============================================================
+import { cleMotsPointage, horloge, situationDe } from "./index.js";
+import { siteActuel } from "../sites.js";
+
+/** Sites où le service de nuit existe */
+export const SITES_NUIT = ["Tongon", "Fonondara/Boundiali"];
+export const nuitPermise = (site) => SITES_NUIT.includes(siteActuel(String(site || "").trim()));
+export const MESSAGE_NUIT_SITE = "Le service de nuit ne se pointe que sur les sites de Tongon et de Fonondara.";
+/** Situations possibles la nuit : un travail sur le site */
+export const SITUATIONS_NUIT = ["en_fonction_camion", "sans_camion", "demi_journee", "mixte"];
+export const MESSAGE_NUIT_SITUATION = "Service de nuit : choisissez une situation de travail (avec camion, sans camion, demi-journée ou mixte).";
+
+/** Contrôle du service choisi (jour par défaut) */
+export function controlerService({ nuit = false, site = "", situation = "" } = {}) {
+  if (!nuit) return null;
+  if (!nuitPermise(site)) return MESSAGE_NUIT_SITE;
+  if (situation && !SITUATIONS_NUIT.includes(situation)) return MESSAGE_NUIT_SITUATION;
+  return null;
+}
+export const libelleService = (j) => (j?.service === "nuit" ? "Service de nuit" : "Service de jour");
+
+/** Combien de jours en arrière un responsable peut pointer (pointage assisté seulement) */
+export const JOURS_MAX_PASSE = 7;
+const JOUR_MS = 86400000;
+const decaler = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * JOUR_MS).toISOString().slice(0, 10);
+/** Plus ancien jour pointable après coup */
+export const premierJourPasse = (aujourdhui = horloge().date) => decaler(aujourdhui, -JOURS_MAX_PASSE);
+
+/**
+ * Date d'un pointage d'un jour passé : seulement pour un responsable (pointage assisté), jamais dans le futur ni pour
+ * aujourd'hui (le jour même suit le pointage ordinaire), au plus JOURS_MAX_PASSE jours en arrière.
+ * Renvoie { date } ou { erreur }.
+ */
+export function controlerDatePassee(datePassee, { aujourdhui = horloge().date, assiste = false } = {}) {
+  const d = String(datePassee || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return { erreur: "Date du jour à pointer invalide." };
+  if (!assiste) return { erreur: "Seul un responsable peut pointer un jour passé, pour une autre personne." };
+  if (d >= aujourdhui) return { erreur: "Pour aujourd'hui, pointez normalement (sans choisir de jour passé)." };
+  if (d < premierJourPasse(aujourdhui)) return { erreur: `Un jour passé se pointe au plus ${JOURS_MAX_PASSE} jours en arrière : au-delà, à régulariser avec les RH.` };
+  return { date: d };
+}
+
+/** Une journée compte comme pointée : situation déclarée et pas retournée par le responsable (une journée retournée se refait) */
+export const journeePointee = (j) => !!(j?.situation && situationDe(j.situation) && j.etat !== "retournee");
+
+/**
+ * Journée déjà pointée pour cette personne ce jour-là (jour ou nuit) : même clé, ou même nom (mots dans n'importe quel
+ * ordre) sous une autre clé. `id` = la journée qu'on écrit, ignorée si elle est retournée.
+ */
+export function jourDejaPointe(jours = [], { cle = "", nom = "" } = {}) {
+  const mots = cleMotsPointage(nom);
+  return jours.find((j) => journeePointee(j) && (j.cle === cle || (mots && cleMotsPointage(j.nom) === mots))) || null;
+}
+
+const heure = (ms) => (Number(ms) ? new Date(Number(ms)).toISOString().slice(11, 16) : "");
+const jourFr = (d) => String(d || "").split("-").reverse().join("/");
+/** Message clair du refus d'un deuxième pointage */
+export function messageDejaPointe(j) {
+  const par = j?.declaration?.assiste ? ` par ${j.declaration.par?.nom || "un responsable"}` : "";
+  const quand = heure(j?.declaration?.recuLe);
+  return `${j?.nom || "Cette personne"} est déjà pointé(e) le ${jourFr(j?.date)} (${libelleService(j).toLowerCase()}${j?.site ? `, ${j.site}` : ""}${par}${quand ? ` à ${quand}` : ""}). `
+    + "Une personne ne se pointe qu'une seule fois par jour, de jour ou de nuit. "
+    + "En cas d'erreur : le responsable retourne la journée (elle pourra être refaite), ou la RAF / la Direction la corrige.";
+}

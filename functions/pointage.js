@@ -31,6 +31,7 @@ import {
   attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif,
 } from "./shared/pointage/index.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
+import { controlerDatePassee, controlerService, jourDejaPointe, messageDejaPointe } from "./shared/pointage/jour-nuit.js";
 import { peutCorrigerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -126,10 +127,21 @@ async function declarerSituation(request) {
   const cle = soi ? moi?.cle || `u:${u.uid}` : String(v.cle);
   const assiste = !soi;
   // Pointage assisté : la date du téléphone seulement à la reprise de la file, signalée (NTF-05)
-  const { date, horsLigne, horlogeSuspecte, tropAncienne } = dateDeclaration(assiste && !v.depuisFile ? {} : v);
+  let { date, horsLigne, horlogeSuspecte, tropAncienne } = dateDeclaration(assiste && !v.depuisFile ? {} : v);
+  // Jour passé (Mme SOULAMA, 13/12/2026) : un responsable pointe après coup, au plus JOURS_MAX_PASSE jours en arrière
+  const passe = !!v.datePassee;
+  if (passe) {
+    const p = controlerDatePassee(v.datePassee, { aujourdhui: horloge().date, assiste });
+    if (p.erreur) refus(p.erreur, "invalid-argument");
+    date = p.date; tropAncienne = false;
+  }
   const idHorsLigne = texte(v.horsLigneId, 60);
   if (!config.actif) refus("Le pointage n'est pas encore en service.");
   if (tropAncienne) refus("Déclaration trop ancienne : à régulariser avec les RH.");
+  // Service de nuit : seulement à Tongon et Fonondara, sur une situation de travail
+  const nuit = v.nuit === true;
+  const erreurService = controlerService({ nuit, site: texte(v.site, 80), situation: texte(v.situation, 40) });
+  if (erreurService) refus(erreurService, "invalid-argument");
   const membre = moi || participants.find((m) => m.cle === cle);
   if (!membre) refus("Cette personne n'est pas dans la liste des personnes attendues au pointage.");
   // Sanction validée (mise à pied, licenciement) : aucun pointage ce jour-là (David, 10/11/2026)
@@ -169,9 +181,14 @@ async function declarerSituation(request) {
   await db().runTransaction(async (tx) => {
     const jour = await tx.get(refJour);
     const compteur = refCompteur ? await tx.get(refCompteur) : null;
+    const memeJour = (await tx.get(db().collection("pointage_jours").where("date", "==", date))).docs.map((d) => ({ id: d.id, ...d.data() }));
     if (idHorsLigne && (jour.data()?.horsLigneIds || []).includes(idHorsLigne)) return;
     const etat = jour.exists ? jour.data().etat : "attendu";
     if (etat === "validee") refus("Cette journée est déjà confirmée par le responsable : demandez-lui une correction.");
+    // Une seule fois par personne et par jour, de jour ou de nuit (13/12/2026) : même clé, ou même nom sous une autre clé.
+    // Une journée retournée par le responsable se refait.
+    const deja = jourDejaPointe(memeJour, { cle, nom: membre.nom });
+    if (deja) refus(messageDejaPointe(deja));
     // Reprise de la file : une déclaration plus récente, ou d'une autre personne, n'est pas remplacée en silence
     const existante = jour.data()?.situation ? jour.data().declaration : null;
     if (v.depuisFile && existante && (existante.par?.uid !== u.uid || (existante.heureAppareil || existante.recuLe || 0) > Number(v.heureAppareil))) {
@@ -189,18 +206,18 @@ async function declarerSituation(request) {
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
     const auteur = { uid: u.uid, nom: u.nom };
     const histo = (jour.exists ? jour.data().histo || [] : []).concat([{
-      at: now, par: auteur, action: `${etat === "attendu" ? "Situation déclarée" : "Situation corrigée"}${horsLigne ? " (hors connexion)" : ""}`,
+      at: now, par: auteur, action: `${etat === "retournee" ? "Situation refaite après retour" : "Situation déclarée"}${nuit ? " (service de nuit)" : ""}${passe ? " (jour passé, pointé après coup)" : ""}${horsLigne ? " (hors connexion)" : ""}`,
       situation: s.k, ...(assiste ? { assiste: true, motif: texte(v.motifAssistance, 200) } : {}),
     }]);
     tx.set(refJour, {
       date, cle, nom: membre.nom, uid: membre.uid || null, fonction: membre.fonction || "",
       site, siteKey: cleSite(site), superviseurUids: config.superviseurUids,
       affectationOps: rappro ? { site: rappro.siteAffecte, transit: rappro.transit } : null, ecartSite: !!rappro?.ecart, ecartPlanning: ecart,
-      etat: "declaree", situation: s.k, details, photo: photo || null, gps: gpsPropre(v.gps),
+      etat: "declaree", situation: s.k, service: nuit ? "nuit" : "jour", details, photo: photo || null, gps: gpsPropre(v.gps),
       precisionSite: site === "Hors site" ? texte(v.precisionSite, 120) : "",
       declaration: {
         par: auteur, assiste, motifAssistance: assiste ? texte(v.motifAssistance, 200) : "",
-        heureAppareil: Number(v.heureAppareil) || null, recuLe: now, horsLigne, horlogeSuspecte,
+        heureAppareil: Number(v.heureAppareil) || null, recuLe: now, horsLigne, horlogeSuspecte, ...(passe ? { apresCoup: true } : {}),
       },
       decision: null, histo, majLe: FieldValue.serverTimestamp(),
       ...(idHorsLigne ? { horsLigneIds: FieldValue.arrayUnion(idHorsLigne) } : {}),
@@ -234,9 +251,15 @@ async function declarerFinDeJournee(request) {
   if (veille && !finDeVeillePossible(horsLigne && !horlogeSuspecte ? Number(v.heureAppareil) : Date.now())) {
     refus(`La fin de service de la veille se pointe avant ${HEURE_LIMITE_VEILLE} h : au-delà, à régulariser avec les RH.`);
   }
-  const date = veille ? veilleDe(d.date) : d.date;
+  // Jour passé (13/12/2026) : la fin de journée d'un jour pointé après coup, par un responsable
+  let date = veille ? veilleDe(d.date) : d.date;
+  if (v.datePassee && !veille) {
+    const p = controlerDatePassee(v.datePassee, { aujourdhui: horloge().date, assiste });
+    if (p.erreur) refus(p.erreur, "invalid-argument");
+    date = p.date;
+  }
   const idHorsLigne = texte(v.horsLigneId, 60);
-  if (tropAncienne) refus("Déclaration trop ancienne : à régulariser avec les RH.");
+  if (tropAncienne && !v.datePassee) refus("Déclaration trop ancienne : à régulariser avec les RH.");
   if (assiste && !estResponsable(u, config)) refus("Seul un responsable peut pointer pour une autre personne.", "permission-denied");
   if (assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const photo = photoPropre(v.photo, v.photoGalerie === true);
@@ -357,7 +380,7 @@ const avecTentative = (commande) => async (request) => {
     const config = await lireConfig();
     const cle = v.cle ? String(v.cle) : `u:${u.uid}`;
     if (cle !== `u:${u.uid}` && !estResponsable(u, config)) throw e;
-    const date = v.veille === true ? veilleDe(dateDeclaration(v).date) : dateDeclaration(v).date;
+    const date = v.veille === true ? veilleDe(dateDeclaration(v).date) : /^\d{4}-\d{2}-\d{2}$/.test(String(v.datePassee || "")) ? String(v.datePassee) : dateDeclaration(v).date;
     const ref = db().doc(`pointage_jours/${idJour(date, cle)}`);
     const jour = await ref.get();
     const id = texte(v.horsLigneId, 60);

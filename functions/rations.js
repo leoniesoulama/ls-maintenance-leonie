@@ -14,7 +14,8 @@
 // ration qui suit son circuit (N1, RAF, validation finale) ; rien n'est payé ici. Une journée non remise est libérée à la clôture du lot.
 // =============================================================
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
-import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot } from "./shared/rations/index.js";
+import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot,
+  demandeRegroupable, lotAvecAjout, demandeAvecAjout, MESSAGE_DEJA_VALIDEE } from "./shared/rations/index.js";
 import { fusionnerConfig, avecEtat, estMobileMoney, cleCompteur, formaterNumero, modesPermis, MESSAGE_RATION_WAVE } from "./shared/caisse/index.js";
 import { fusionnerConfigPointage, estResponsableNomme, horloge } from "./shared/pointage/index.js";
 import { indexPlanning, clePlanning } from "./shared/planning/index.js";
@@ -91,7 +92,16 @@ async function apercuRations(request) {
   const { r, baremes } = await calcul(request.data || {});
   const avecActions = (l) => ({ ...l, actions: l.exceptionPossible ? actionsException(l.exception, droits) : [] });
   const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
-  return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: r.droits.map(avecActions), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparer, baremes };
+  return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: r.droits.map(avecActions), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparer, baremes,
+    regroupables: droits.preparer ? await demandesRegroupables(r.site || request.data?.site) : [] };
+}
+
+/** Demandes de ration du Pointage du site encore au niveau de la demande (aucune validation) : on peut y ajouter (13/12/2026) */
+async function demandesRegroupables(site) {
+  const snap = await db().collection("demandes").where("type", "==", "ration").where("statut", "==", "attente").get();
+  return snap.docs.map((x) => ({ id: x.id, ...x.data() })).filter((d) => demandeRegroupable(d, site))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 10)
+    .map((d) => ({ id: d.id, num: d.num, total: d.total, nb: (d.lignes || []).length, benef: d.benef, demandeur: d.demandeur?.nom || "", objet: d.objet, mode: d.mode, createdAt: d.createdAt }));
 }
 
 /** Exception « sans camion » : la RH justifie, les Opérations transmettent, la Direction décide */
@@ -128,6 +138,8 @@ async function soumettreLotRations(request) {
   if (!r.droits.length) refus("Aucune ration à envoyer : toutes les personnes sont à « Non ».");
   if (r.droits.length > MAX_LIGNES_LOT) refus(`${MAX_LIGNES_LOT} lignes au plus par lot : réduisez la période.`);
   const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
+  // Regroupement (13/12/2026) : ajout à une demande du site encore sans validation, même numéro, même circuit
+  if (v.ajouterA) return ajouterAuLot(u, { site, r, exclus, config, id: String(v.ajouterA).slice(0, 120) });
   const mode = String(v.mode || "");
   if (!config.modes.includes(mode)) refus("Choisissez le mode de paiement.", "invalid-argument");
   if (!modesPermis("ration", config.modes).includes(mode)) refus(MESSAGE_RATION_WAVE, "invalid-argument");
@@ -156,6 +168,37 @@ async function soumettreLotRations(request) {
     tx.set(refDemande, avecEtat(demandeDuLot(lot, { config, now, demandeur: { uid: u.uid, nom: u.nom }, mode, wave })));
     refsDroits.forEach((ref, i) => tx.set(ref, { date: lignes[i].date, cle: lignes[i].cle, lot: refLot.id, demande: refDemande.id, montant: lignes[i].montant, at: now, ...(lignes[i].corrige ? { montantCorrige: lignes[i].montant } : {}) }));
     return { id: refDemande.id, num, total: r.total, lignes: lignes.length };
+  });
+}
+
+/** Ajoute les rations calculées à une demande de ration du Pointage du même site qui n'a encore reçu aucune validation */
+async function ajouterAuLot(u, { site, r, exclus, config, id }) {
+  const refDemande = db().doc(`demandes/${id}`);
+  const now = Date.now();
+  const refsDroits = r.droits.map((l) => db().doc(`rations_droits/${l.date}_${l.cle}`));
+  return db().runTransaction(async (tx) => {
+    const sd = await tx.get(refDemande);
+    if (!sd.exists) refus("Demande introuvable.", "not-found");
+    const d = { id: sd.id, ...sd.data() };
+    if (String(d.site || "") !== site) refus("Cette demande est d'un autre site : choisissez une demande du même site, ou faites une nouvelle demande.");
+    if (!demandeRegroupable(d, site)) refus(MESSAGE_DEJA_VALIDEE);
+    const refLot = db().doc(`rations_lots/${d.origine.id}`);
+    const sl = await tx.get(refLot);
+    if (!sl.exists) refus("Lot de la demande introuvable : faites une nouvelle demande.", "not-found");
+    for (const ref of refsDroits) {
+      const x = await tx.get(ref);
+      if (!x.exists || x.data().libere) continue;
+      const dem = (await tx.get(db().doc(`demandes/${x.data().demande}`))).data();
+      if (dem && !["refuse", "annule"].includes(dem.statut)) refus("Une journée vient d'être engagée dans un autre lot : relancez le calcul.");
+    }
+    const nouvelles = r.droits.map(({ date, cle, nom, poste, engin, situation, montant, raison, corrige }) => ({ date, cle, nom, poste, engin, situation, montant, raison, ...(corrige ? { corrige } : {}) }));
+    const par = { uid: u.uid, nom: u.nom };
+    const lot = lotAvecAjout(sl.data(), nouvelles, { now, par, exclus });
+    if (lot.lignes.length > MAX_LIGNES_LOT) refus(`${MAX_LIGNES_LOT} lignes au plus par demande : faites une nouvelle demande.`);
+    tx.set(refLot, lot);
+    tx.set(refDemande, avecEtat(demandeAvecAjout(d, lot, { config, now, par, nb: nouvelles.length })));
+    refsDroits.forEach((ref, i) => tx.set(ref, { date: nouvelles[i].date, cle: nouvelles[i].cle, lot: refLot.id, demande: refDemande.id, montant: nouvelles[i].montant, at: now, ...(nouvelles[i].corrige ? { montantCorrige: nouvelles[i].montant } : {}) }));
+    return { id: refDemande.id, num: d.num, total: lot.total, ajoutees: nouvelles.length, lignes: lot.lignes.length, regroupe: true };
   });
 }
 
