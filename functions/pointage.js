@@ -46,6 +46,7 @@ import { exigerMotDePasse } from "./mot-de-passe.js";
 import { planningSiBlocage, casesDesMois } from "./planning.js";
 import { verifierEntree } from "./planning-entrees.js";
 import { bloquerSiSanction, lireSanctions } from "./sanctions-blocage.js";
+import { bloquerSiVehiculeHse } from "./hse-inspections.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
 import { periodeListe, nonPointes, messageListe } from "./shared/pointage/non-pointes.js";
 import { inscrit, MESSAGE_NON_INSCRIT } from "./shared/planning/index.js";
@@ -156,6 +157,8 @@ async function declarerSituation(request) {
   if (!membre) refus("Cette personne n'est pas dans la liste des personnes attendues au pointage.");
   // Sanction validée (mise à pied, licenciement) : aucun pointage ce jour-là (David, 10/11/2026)
   await bloquerSiSanction([{ nom: membre.nom, date }]);
+  // Véhicule bloqué par le HSE (refus validé par la Direction, 13/12/2026) : pas de pointage sur ce véhicule
+  if (situationDe(v.situation)?.vehicule) await bloquerSiVehiculeHse([texte(v.vehicule, 40)]);
   // Décision de David du 08/11/2026 : le planning ne bloque plus le pointage (personne non planifiée ou en repos : pointable) ;
   // l'écart avec une case du planning reste signalé dans la journée (ecartPlanning)
   const ajouts = await lireSitesConfig();

@@ -37,7 +37,7 @@ import { personnesOps, estChauffeur } from "../functions/shared/operations/index
 const FinancierApp = lazy(() => import("./financier/FinancierApp"));
 import { accesFinancier } from "../functions/shared/financier/index.js";
 const HseApp = lazy(() => import("./hse/HseApp"));
-import { accesHse } from "./hse/acces.js";
+import { accesHse, estValideurHse } from "./hse/acces.js";
 const DepensesMaintenance = lazy(() => import("./financier/Depenses").then((m) => ({ default: m.DepensesMaintenance })));
 import { voitDepensesMaintenance } from "./financier/accesDepenses.js";
 import { AccueilTuiles, TableauDispo, JournalJour, FicheDiagnostic } from "./maintenance/ParcMaintenance";
@@ -73,6 +73,7 @@ const ParametresApp = lazy(() => import("./parametres/ParametresApp"));
 // Accueil par profil et espace chauffeur (v400, Mme SOULAMA, 12/12/2026)
 const EspaceTerrain = lazy(() => import("./terrain/EspaceTerrain"));
 const ConfirmationPointage = lazy(() => import("./pointage/ConfirmationPointage"));
+const QuestionInspections = lazy(() => import("./hse/QuestionInspections"));
 const MonPointage = lazy(() => import("./pointage/MonPointage"));
 import { estGestionnaireParametres } from "../functions/shared/parametres.js";
 import { accesFlotte } from "../functions/shared/flotte/dossier.js";
@@ -1285,7 +1286,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 424 — 13/12/2026`;
+  const VERSION = `VERSION 425 — 13/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1375,6 +1376,12 @@ export default function App() {
       <Portail session={session} modules={modules} onChoisir={choisirModule} onDeconnexion={seDeconnecter} version={VERSION} onNotifications={() => setNotifsOuvert(true)} />
       <AlerteChargement actif={!!uidSession} />
       {notifsOuvert && <SyntheseNotifications session={session} onToast={showToast} onClose={() => setNotifsOuvert(false)} />}
+      {/* Inspection des véhicules (13/12/2026) : le HSE est invité à remplir les fiches du jour */}
+      {(session?.roleCaisse === "HSE" || estValideurHse(session)) && modules.includes("hse") && (
+        <Suspense fallback={null}>
+          <QuestionInspections session={session} onOui={() => { try { sessionStorage.setItem("ls-vue-hse", JSON.stringify("inspections")); } catch { /* rien */ } choisirModule("hse"); }} />
+        </Suspense>
+      )}
     </>);
   }
   if (moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres") {

@@ -10,8 +10,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Truck, FileText, Users, MapPin, AlertTriangle, Wrench, Droplets, CircleDot, Package, Wallet, Gauge, CalendarDays,
-  RefreshCw, Inbox, History, Clock, ChevronRight, CalendarCheck,
+  RefreshCw, Inbox, History, Clock, ChevronRight, CalendarCheck, ClipboardCheck, Lock,
 } from "lucide-react";
+import FicheActivite from "../FicheActivite";
+import { ficheInspection, PastilleInspection } from "../hse/InspectionsHse";
 import { EnTeteModule, EnTetePage, BoutonRetour, ChargementZone } from "../habillage";
 import { IllustrationOperations } from "../IllustrationsModules";
 import Select from "../Select";
@@ -57,6 +59,8 @@ const SECTIONS = [
   { id: "pneus", libelle: "Pneus", Icone: CircleDot, teinte: "ardoise" },
   { id: "pieces", libelle: "Pièces posées", Icone: Package, teinte: "violet" },
   { id: "depenses", libelle: "Dépenses", Icone: Wallet, teinte: "ambre" },
+  // Inspections quotidiennes du HSE (13/12/2026)
+  { id: "inspections", libelle: "Inspections HSE", Icone: ClipboardCheck, teinte: "violet" },
 ];
 
 function Vide({ children }) {
@@ -104,6 +108,7 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
   const [erreur, setErreur] = useState("");
   const [charge, setCharge] = useState(0);
   const [ficheOuverte, setFicheOuverte] = useState(null);
+  const [inspOuverte, setInspOuverte] = useState(null);
   const cles = useMemo(() => clesEngin(engin), [engin]);
   useEffect(() => {
     if (demo) return undefined;
@@ -319,6 +324,26 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
             ]} />
         </Carte>
       ))}
+
+      {section === "inspections" && blocDistant(() => (
+        <Carte titre={`Inspections HSE (${(distant.inspections || []).length})`} Icone={ClipboardCheck} classe="bg-violet-100 text-violet-700">
+          {distant.blocageHse && (
+            <div className="rounded-2xl border-2 border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 flex items-start gap-2">
+              <Lock className="w-4 h-4 mt-0.5 shrink-0" />
+              <span>Véhicule bloqué par le HSE (refus validé par la Direction) depuis le {new Date(distant.blocageHse.depuis).toLocaleDateString("fr-FR")}{distant.blocageHse.motif ? ` : ${distant.blocageHse.motif}` : ""}. Une nouvelle inspection acceptée le remet au travail.</span>
+            </div>
+          )}
+          <Tableau lignes={distant.inspections || []} cle={(x) => x.id} largeurMin={520} vide="Aucune inspection enregistrée pour cet engin." onLigne={setInspOuverte}
+            colonnes={[
+              { titre: "Date", rendu: (x) => iso(x.date) },
+              { titre: "Site", rendu: (x) => <span className="mot-entier">{x.site}</span> },
+              { titre: "Inspecteur", rendu: (x) => <span className="mot-entier">{x.par?.nom}</span> },
+              { titre: "Score", classe: "text-right", rendu: (x) => <span className="font-chiffres">{x.score?.pourcent ?? 0} %</span> },
+              { titre: "Statut", rendu: (x) => <PastilleInspection statut={x.statut} /> },
+            ]} />
+        </Carte>
+      ))}
+      {inspOuverte && <FicheActivite fiche={ficheInspection(inspOuverte)} auteur={session?.nom} onClose={() => setInspOuverte(null)} />}
 
       {distant?.manques?.length > 0 && <p className="text-[11px] text-amber-700">Partie du dossier non lue : {distant.manques.join(", ")}.</p>}
       {ficheOuverte && rendreFiche && rendreFiche(ficheOuverte, () => setFicheOuverte(null))}

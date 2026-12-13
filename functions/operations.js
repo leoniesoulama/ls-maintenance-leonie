@@ -33,6 +33,7 @@ import {
 import { tousLesSites } from "./shared/sites.js";
 import { lireSitesConfig } from "./parametres.js";
 import { bloquerSiSanction } from "./sanctions-blocage.js";
+import { bloquerSiVehiculeHse } from "./hse-inspections.js";
 import { couperAuMot } from "./shared/texte.js";
 
 const db = () => getFirestore();
@@ -489,7 +490,11 @@ async function lireEtats(cle) {
 }
 
 /** Sanction validée (David, 10/11/2026) : aucun chauffeur ni suppléant mis à pied ou licencié sur un convoi / une journée */
-const bloquerChauffeurs = (lignes, date) => bloquerSiSanction(lignes.flatMap((l) => [l.chauffeurNom, l.suppleantNom].filter(Boolean).map((nom) => ({ nom, date }))));
+// Sanction validée d'un chauffeur, ou véhicule bloqué par un refus du HSE validé par la Direction (13/12/2026)
+const bloquerChauffeurs = async (lignes, date) => {
+  await bloquerSiSanction(lignes.flatMap((l) => [l.chauffeurNom, l.suppleantNom].filter(Boolean).map((nom) => ({ nom, date }))));
+  await bloquerSiVehiculeHse(lignes.map((l) => l.immat));
+};
 
 /** Lignes du convoi : chauffeurs et suppléants pris dans la liste du personnel */
 function lignesConvoi(vehicules, personnes) {

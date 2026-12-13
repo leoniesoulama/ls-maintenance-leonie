@@ -11,7 +11,7 @@
 import { useVuePersistante } from "../vuePersistante";
 import React, { useEffect, useMemo, useState } from "react";
 import { IllustrationHse } from "../IllustrationsModules";
-import { User, ShieldCheck, Wallet, Package, GraduationCap, PieChart, CalendarDays } from "lucide-react";
+import { User, ShieldCheck, Wallet, Package, GraduationCap, PieChart, CalendarDays, ClipboardCheck } from "lucide-react";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { EnTetePage, EnTeteModule, BarreBas } from "../habillage";
 import SignalementsEpi from "./SignalementsEpi";
@@ -22,6 +22,8 @@ import { Carte } from "../caisse/ui";
 import PaiementsRH from "../rh/PaiementsRH";
 import StocksHse from "./StocksHse";
 import FormationsHse from "./FormationsHse";
+import InspectionsHse from "./InspectionsHse";
+import QuestionInspections from "./QuestionInspections";
 import { gereStocksHse, voitStocksHse } from "../../functions/shared/hse/stocks.js";
 import { bornesDepenses, depensesHseParPoste, fusionnerSeuils } from "../../functions/shared/financier/depenses.js";
 import { VALIDEUR_HSE } from "../../functions/shared/caisse/circuit.js";
@@ -101,13 +103,17 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
     <div className="min-h-screen bg-slate-50 pb-24">
       <EnTeteModule module="HSE" session={session} onMenu={onMenu} />
       <main className="max-w-3xl mx-auto px-4 py-4 space-y-4">
-        {vue === "stocks" && stocks
+        {vue === "inspections"
+          ? <EnTetePage Icone={ClipboardCheck} decor={<IllustrationHse />} titre="Inspection des véhicules" sousTitre="Fiche quotidienne de chaque camion et engin, et accord pour travailler" />
+          : vue === "stocks" && stocks
           ? <EnTetePage Icone={Package} decor={<IllustrationHse />} titre="Stocks et dotations HSE" sousTitre="Équipements en stock et remis au personnel" />
           : vue === "formations" && stocks
           ? <EnTetePage Icone={GraduationCap} decor={<IllustrationHse />} titre="Formations HSE" sousTitre="Thème, date, site, formateur, participants et résultats" />
           : <EnTetePage Icone={ShieldCheck} decor={<IllustrationHse />} titre="Dépenses HSE" sousTitre="Demandes de paiement du service HSE, envoyées à la Caisse" />}
         {(gereStocksHse(session, configRH) || session.roleCaisse === "DG") && vue === "stocks" && <SignalementsEpi onToast={onToast} />}
-        {accesHse(session, configRH) && stocks && vue === "stocks" ? (
+        {accesHse(session, configRH) && vue === "inspections" ? (
+          <InspectionsHse session={session} onToast={onToast} />
+        ) : accesHse(session, configRH) && stocks && vue === "stocks" ? (
           <StocksHse session={session} gere={gereStocksHse(session, configRH)} onToast={onToast} />
         ) : accesHse(session, configRH) && stocks && vue === "formations" ? (
           <FormationsHse session={session} gere={gereStocksHse(session, configRH)} onToast={onToast} />
@@ -118,13 +124,16 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
             avant={tout ? (mes) => <SyntheseMois demandes={mes} /> : null} />
         )}
       </main>
-      {accesHse(session, configRH) && stocks && (
+      {accesHse(session, configRH) && (
         <BarreBas items={[
-          { id: "demandes", Icone: Wallet, libelle: "Demandes de paiement", actif: vue !== "stocks" && vue !== "formations", onClick: () => setVue("demandes") },
-          { id: "stocks", Icone: Package, libelle: "Stocks et dotations", actif: vue === "stocks", onClick: () => setVue("stocks") },
-          { id: "formations", Icone: GraduationCap, libelle: "Formations", actif: vue === "formations", onClick: () => setVue("formations") },
-        ]} />
+          { id: "demandes", Icone: Wallet, libelle: "Demandes de paiement", actif: !["stocks", "formations", "inspections"].includes(vue), onClick: () => setVue("demandes") },
+          // Inspection quotidienne des véhicules (13/12/2026)
+          { id: "inspections", Icone: ClipboardCheck, libelle: "Inspections", actif: vue === "inspections", onClick: () => setVue("inspections") },
+          stocks && { id: "stocks", Icone: Package, libelle: "Stocks et dotations", actif: vue === "stocks", onClick: () => setVue("stocks") },
+          stocks && { id: "formations", Icone: GraduationCap, libelle: "Formations", actif: vue === "formations", onClick: () => setVue("formations") },
+        ].filter(Boolean)} />
       )}
+      {accesHse(session, configRH) && vue !== "inspections" && <QuestionInspections session={session} onOui={() => setVue("inspections")} />}
     </div>
   );
 }

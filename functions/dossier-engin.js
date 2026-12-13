@@ -7,6 +7,7 @@
 // Les saisies de la Maintenance, le stock et les pneus sont déjà chargés par l'application et lus sur le téléphone.
 // Logique : shared/flotte/dossier.js.
 // =============================================================
+import { inspectionsDuVehicule } from "./hse-inspections.js";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { fusionnerConfigOps, cleVehiculeOps } from "./shared/operations/index.js";
 import { cleMateriel } from "./shared/maintenance/etats.js";
@@ -84,6 +85,8 @@ async function dossierEngin(request) {
   // Jours travaillés (13/12/2026) : convois, pointages et planning du Drive, sur les 12 derniers mois
   const jourJ = new Date().toISOString().slice(0, 10);
   const debutJours = debutFenetre(jourJ);
+  // Inspections quotidiennes du HSE (13/12/2026) et blocage éventuel
+  const insp = (await lire("inspections HSE", async () => [await inspectionsDuVehicule(engin.id)], manques))[0] || { inspections: [], blocage: null };
   const lignesPlanning = await lire("planning", async () => docs(await db().collection("planning_lignes").where("mois", ">=", debutJours.slice(0, 7)).get()), manques);
 
   const jours = [...new Map([...joursMatin, ...joursChangement].map((j) => [j.id, j])).values()];
@@ -107,6 +110,7 @@ async function dossierEngin(request) {
     immobilisations: episodes.map((x) => ({ debut: x.debut || null, fin: x.fin || null, motifs: (x.motifs || []).map((m) => m.motif).filter(Boolean), site: x.site || "" }))
       .sort((a, b) => (b.debut || 0) - (a.debut || 0)).slice(0, 100),
     depenses: { ...depenses, lignes: depenses.lignes.slice(0, 300) },
+    inspections: insp.inspections, blocageHse: insp.blocage,
     documents: documents.filter((d) => !d.retire).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300),
     manques,
     depuis,
