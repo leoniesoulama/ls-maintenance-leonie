@@ -1,0 +1,161 @@
+// =============================================================
+// Bons de travail attendus par le service financier (Mme SOULAMA, 13/12/2026).
+// « Chaque journée travaillée confirmée grâce au pointage donne droit à un bon. Ce bon sera appelé par son immatriculation
+//   et la date du jour, avec la précision si c'est jour ou nuit, et notifier le nombre de bons en attente au service
+//   financier. Le superviseur doit avoir un onglet qui lui montre les bons attendus par le service financier, avec un
+//   décompte. Après 7 jours, notification urgente au superviseur ; après 8 jours, à la Direction générale, et au
+//   superviseur une notification lui disant qu'il est responsable et qu'il pénalise l'entreprise. »
+// Réponses du 13/12/2026 : le superviseur joint la photo et le n° du bon, la finance confirme (un refus le rend de nouveau
+// attendu) ; le décompte part de la confirmation du pointage par le superviseur.
+// Un bon = un véhicule + une date + jour / nuit (bons/{clé}). Plusieurs chauffeurs sur le même véhicule, le même jour et
+// le même service : un seul bon.
+// =============================================================
+import { situationDe } from "../pointage/index.js";
+
+export const JOURS_URGENT = 7;
+export const JOURS_DIRECTION = 8;
+const JOUR_MS = 86400000;
+
+export const STATUTS_BON = {
+  attendu: { libelle: "Attendu par la finance", couleur: "#C00000" },
+  remis: { libelle: "Remis, à confirmer par la finance", couleur: "#2F75B5" },
+  recu: { libelle: "Reçu par la finance", couleur: "#00B050" },
+  annule: { libelle: "Annulé (journée plus confirmée)", couleur: "#808080" },
+};
+/** Rôles Caisse du service financier : voient tous les bons, confirment la réception */
+export const ROLES_FINANCE_BONS = ["RAF", "CAISSE"];
+
+export const cleImmat = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+export const serviceDe = (j) => (j?.service === "nuit" ? "nuit" : "jour");
+export const cleBon = (plaque, date, service) => `${cleImmat(plaque) || "X"}_${date}_${service === "nuit" ? "nuit" : "jour"}`;
+const jourFr = (d) => String(d || "").split("-").reverse().join("/");
+/** Nom du bon : immatriculation, date, jour ou nuit */
+export const libelleBon = (b) => `${b?.plaque || "?"} · ${jourFr(b?.date)} · ${b?.service === "nuit" ? "Nuit" : "Jour"}`;
+
+/**
+ * Bons d'une journée de pointage : seulement une journée confirmée par le superviseur, sur une situation avec véhicule ;
+ * un changement de camion dans la journée donne aussi un bon pour le second véhicule.
+ */
+export function bonsDeJournee(j) {
+  if (!j || j.etat !== "validee" || !situationDe(j.situation)?.vehicule) return [];
+  const plaques = [j.details?.vehicule, j.soir?.changement?.vehicule].map((p) => String(p || "").trim().toUpperCase()).filter(Boolean);
+  const vus = new Set();
+  return plaques.filter((p) => { const k = cleImmat(p); if (!k || vus.has(k)) return false; vus.add(k); return true; })
+    .map((plaque) => ({ cle: cleBon(plaque, j.date, serviceDe(j)), plaque, date: j.date, service: serviceDe(j), site: j.site || "" }));
+}
+
+/** Différence des bons d'une journée avant / après une écriture : { ajouter, retirer } (clés) */
+export function diffBons(avant, apres) {
+  const a = new Map(bonsDeJournee(avant).map((b) => [b.cle, b]));
+  const n = new Map(bonsDeJournee(apres).map((b) => [b.cle, b]));
+  return {
+    ajouter: [...n.values()].filter((b) => !a.has(b.cle)),
+    retirer: [...a.keys()].filter((k) => !n.has(k)),
+    garder: [...n.values()].filter((b) => a.has(b.cle)),
+  };
+}
+
+/** Jours écoulés depuis la confirmation du pointage (le décompte s'arrête à la remise du bon) */
+export const joursAttente = (b, now = Date.now()) => (Number(b?.confirmeLe) ? Math.max(0, Math.floor((now - Number(b.confirmeLe)) / JOUR_MS)) : 0);
+/** Niveau : normal (0 à 6 jours), urgent (7 jours), direction (8 jours et plus) ; null si le bon n'est plus attendu */
+export function niveauBon(b, now = Date.now()) {
+  if (b?.statut !== "attendu") return null;
+  const j = joursAttente(b, now);
+  return j >= JOURS_DIRECTION ? "direction" : j >= JOURS_URGENT ? "urgent" : "normal";
+}
+/** Jours restants avant l'alerte urgente (0 si déjà en retard) */
+export const joursRestants = (b, now = Date.now()) => Math.max(0, JOURS_URGENT - joursAttente(b, now));
+/** Texte du décompte affiché sur un bon attendu */
+export function texteDecompte(b, now = Date.now()) {
+  const j = joursAttente(b, now);
+  if (j >= JOURS_DIRECTION) return `${j} jours de retard : signalé à la Direction`;
+  if (j >= JOURS_URGENT) return `${j} jours : urgent, la Direction sera prévenue demain`;
+  const r = JOURS_URGENT - j;
+  return `Jour ${j} sur ${JOURS_URGENT} : encore ${r} jour${r > 1 ? "s" : ""} avant l'alerte urgente`;
+}
+
+/** Alertes à envoyer pour un bon (une seule fois chacune) : ["J7"], ["J8"], ou les deux en rattrapage */
+export function alertesDues(b, now = Date.now()) {
+  if (b?.statut !== "attendu") return [];
+  const j = joursAttente(b, now);
+  const deja = b.alertes || {};
+  return [j >= JOURS_URGENT && !deja.J7 && "J7", j >= JOURS_DIRECTION && !deja.J8 && "J8"].filter(Boolean);
+}
+
+export const messageUrgent = (liste) => ({
+  titre: `URGENT : ${liste.length} bon${liste.length > 1 ? "s" : ""} non remis depuis 7 jours`,
+  corps: `Remettez au service financier les bons : ${liste.map(libelleBon).join(", ")}. Demain, la Direction générale sera prévenue.`,
+});
+export const messageResponsable = (liste) => ({
+  titre: `Bons non remis depuis 8 jours : vous êtes responsable`,
+  corps: `Vous êtes responsable des bons ${liste.map(libelleBon).join(", ")}, attendus par le service financier depuis 8 jours. `
+    + "Ce retard pénalise l'entreprise : sans bon, les journées ne peuvent pas être facturées. Remettez-les aujourd'hui.",
+});
+export const messageDirection = (liste, superviseurs = []) => ({
+  titre: `${liste.length} bon${liste.length > 1 ? "s" : ""} non remis depuis 8 jours`,
+  corps: `${liste.map(libelleBon).join(", ")}${superviseurs.length ? ` · Responsable(s) : ${superviseurs.join(", ")}` : ""}. Ces journées ne peuvent pas être facturées.`,
+});
+
+/** Compteurs d'une liste de bons */
+export function compteBons(bons = [], now = Date.now()) {
+  const c = { attendus: 0, remis: 0, recus: 0, urgents: 0, retard: 0 };
+  for (const b of bons) {
+    if (b.statut === "attendu") {
+      c.attendus += 1;
+      const n = niveauBon(b, now);
+      if (n === "urgent") c.urgents += 1;
+      if (n === "direction") c.retard += 1;
+    } else if (b.statut === "remis") c.remis += 1;
+    else if (b.statut === "recu") c.recus += 1;
+  }
+  return c;
+}
+export const messageResumeFinance = (c) => ({
+  titre: `Bons de travail : ${c.attendus} en attente`,
+  corps: `${c.attendus} bon${c.attendus > 1 ? "s" : ""} attendu${c.attendus > 1 ? "s" : ""} des superviseurs`
+    + `${c.retard ? ` (dont ${c.retard} depuis 8 jours ou plus)` : c.urgents ? ` (dont ${c.urgents} urgent${c.urgents > 1 ? "s" : ""})` : ""}`
+    + `, ${c.remis} remis à confirmer.`,
+});
+
+/** Remise du bon par le superviseur : n° du bon et photo exigés */
+export function controlerRemise({ numero = "", photo = null } = {}) {
+  if (String(numero || "").trim().length < 2) return "Indiquez le numéro du bon.";
+  if (!photo?.path || !/^photos\/bl\//.test(photo.path)) return "Prenez la photo du bon.";
+  return null;
+}
+
+const estDans = (liste, uid) => (Array.isArray(liste) ? liste : []).some((x) => x?.uid === uid);
+export const estFinanceBons = (u) => !!u && (u.support || u.roleCaisse === "DG" || ROLES_FINANCE_BONS.includes(u.roleCaisse));
+/**
+ * Sites dont la personne voit les bons : null = tous (finance, Direction, support, responsables et coordinateurs des
+ * Opérations) ; sinon les sites du superviseur ou du dispatcheur. Elle voit aussi toujours les bons des journées qu'elle a
+ * confirmées.
+ */
+export function sitesBons(u, cfgOps) {
+  if (!u) return [];
+  if (estFinanceBons(u) || estDans(cfgOps?.responsables, u.uid) || estDans(cfgOps?.coordinateurs, u.uid)) return null;
+  const s = new Set();
+  for (const x of cfgOps?.superviseurs || []) if (x?.uid === u.uid) { (x.sites || []).forEach((y) => s.add(y)); if (x.horsSite) s.add("Hors site"); }
+  for (const x of cfgOps?.dispatcheurs || []) if (x?.uid === u.uid) (x.sites || []).forEach((y) => s.add(y));
+  return [...s];
+}
+export const voitBon = (u, b, sites) => sites === null || (sites || []).includes(b?.site) || (b?.superviseurUids || []).includes(u?.uid);
+/** Remettre un bon : responsables, coordinateurs, superviseurs et dispatcheurs du site, ou qui a confirmé la journée */
+export function peutRemettreBon(u, b, cfgOps) {
+  if (!u || !b) return false;
+  if (u.support || u.roleCaisse === "DG") return true;
+  if (estDans(cfgOps?.responsables, u.uid) || estDans(cfgOps?.coordinateurs, u.uid)) return true;
+  if ((b.superviseurUids || []).includes(u.uid)) return true;
+  if ((cfgOps?.superviseurs || []).some((x) => x?.uid === u.uid)) return true; // v100 : tout superviseur écrit partout
+  return (cfgOps?.dispatcheurs || []).some((x) => x?.uid === u.uid && (x.sites || []).includes(b.site));
+}
+/** Confirmer ou refuser la réception : service financier (RAF, caisse), Direction, support */
+export const peutConfirmerBon = (u) => estFinanceBons(u);
+
+/** Superviseurs à prévenir pour un bon : ceux qui ont confirmé les journées, et les superviseurs du site */
+export function uidsSuperviseursBon(b, cfgOps) {
+  return [...new Set([
+    ...(b?.superviseurUids || []),
+    ...(cfgOps?.superviseurs || []).filter((x) => (x.sites || []).includes(b?.site)).map((x) => x.uid),
+  ].filter(Boolean))];
+}

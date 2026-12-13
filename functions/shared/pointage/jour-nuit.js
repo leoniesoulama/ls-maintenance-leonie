@@ -17,8 +17,21 @@ export const MESSAGE_NUIT_SITE = "Le service de nuit ne se pointe que sur les si
 export const SITUATIONS_NUIT = ["en_fonction_camion", "sans_camion", "demi_journee", "mixte"];
 export const MESSAGE_NUIT_SITUATION = "Service de nuit : choisissez une situation de travail (avec camion, sans camion, demi-journée ou mixte).";
 
-/** Contrôle du service choisi (jour par défaut) */
-export function controlerService({ nuit = false, site = "", situation = "" } = {}) {
+/** « Travail de jour » ou « Travail de nuit » à choisir pour toute situation de travail (Mme SOULAMA, 13/12/2026) */
+export const serviceExige = (situation) => SITUATIONS_NUIT.includes(situation);
+export const MESSAGE_SERVICE = "Choisissez « Travail de jour » ou « Travail de nuit ». Si le choix n'apparaît pas, mettez à jour l'application.";
+/** Service envoyé : "jour", "nuit" ou "" (pas choisi) ; `nuit: true` des anciennes versions vaut « nuit » */
+export const serviceChoisi = (v) => (v?.service === "nuit" || v?.nuit === true ? "nuit" : v?.service === "jour" ? "jour" : "");
+
+/**
+ * Contrôle du service choisi. `service` fourni (même vide) : le choix est obligatoire pour une situation de travail ;
+ * sans `service` (anciens appels), jour par défaut.
+ */
+export function controlerService({ nuit = false, site = "", situation = "", service } = {}) {
+  if (service !== undefined) {
+    if (serviceExige(situation) && !["jour", "nuit"].includes(service)) return MESSAGE_SERVICE;
+    nuit = service === "nuit";
+  }
   if (!nuit) return null;
   if (!nuitPermise(site)) return MESSAGE_NUIT_SITE;
   if (situation && !SITUATIONS_NUIT.includes(situation)) return MESSAGE_NUIT_SITUATION;

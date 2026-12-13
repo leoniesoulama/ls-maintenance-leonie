@@ -20,6 +20,8 @@ const ANCIENS_SITES = {
   // Maintenance (jusqu'à la v36)
   "Mine Tengrela": "Tengréla",
   "Kasseré": "Tengréla",
+  // Drive SITES : feuille « TONGON 2 » = Kasséré-Tongon, devenu « Tongon 2 Machine » le 13/12/2026 (renommage)
+  "Tongon 2": "Kasséré-Tongon",
   "Abidjan (atelier SOCIDA)": "Abidjan",
   "Soubré": "PFO Soubré",
   "Bouaké": "Hors site", // ville de transit (carburant), pas un site

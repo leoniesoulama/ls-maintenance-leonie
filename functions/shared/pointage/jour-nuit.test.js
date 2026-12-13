@@ -53,3 +53,15 @@ describe("jamais deux pointages pour une personne le même jour", () => {
     expect(m).toMatch(/une seule fois par jour, de jour ou de nuit/);
   });
 });
+
+import { controlerService as cs, MESSAGE_SERVICE, serviceChoisi } from "./jour-nuit.js";
+describe("Travail de jour ou de nuit obligatoire (13/12/2026)", () => {
+  it("situation de travail : jour ou nuit à choisir ; repos : rien à choisir ; nuit seulement Tongon et Fonondara", () => {
+    expect(cs({ service: "", site: "Tongon", situation: "en_fonction_camion" })).toBe(MESSAGE_SERVICE);
+    expect(cs({ service: "jour", site: "PFO Soubré", situation: "en_fonction_camion" })).toBeNull();
+    expect(cs({ service: "nuit", site: "PFO Soubré", situation: "sans_camion" })).toMatch(/Tongon et de Fonondara/);
+    expect(cs({ service: "", site: "Tongon", situation: "repos" })).toBeNull();
+    expect(serviceChoisi({ nuit: true })).toBe("nuit");
+    expect(serviceChoisi({})).toBe("");
+  });
+});

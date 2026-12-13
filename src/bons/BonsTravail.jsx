@@ -1,0 +1,164 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Clock, FileCheck2, FileWarning, Moon, Search, Send, Sun, Truck, User, XCircle, Inbox, Image as ImageIcon } from "lucide-react";
+import { appeler } from "../session";
+import { Fenetre, Champ, TuileEtat, classeChamp, Visionneuse } from "../caisse/ui.jsx";
+import { ChargementZone } from "../habillage";
+import Select from "../Select";
+import BoutonsPhoto from "../pointage/BoutonsPhoto";
+import { envoyerPhotoBL } from "../operations/operations-service";
+import { demanderTexte } from "../Dialogues";
+import { libelleBon, niveauBon, texteDecompte, joursAttente, STATUTS_BON, JOURS_URGENT, JOURS_DIRECTION } from "../../functions/shared/bons/index.js";
+
+// =============================================================
+// Bons de travail attendus par le service financier (Mme SOULAMA, 13/12/2026).
+// Superviseur (Pointage > Bons) : bons de ses sites, décompte, remise (n° + photo).
+// Service financier (Financier > Bons) : tous les bons, confirmer la réception ou refuser.
+// =============================================================
+const jourFr = (d) => String(d || "").split("-").reverse().join("/");
+const FILTRES = [
+  ["attendu", "Attendus", AlertTriangle, "#C00000"],
+  ["urgent", `${JOURS_URGENT} jours et +`, Clock, "#ED7D31"],
+  ["remis", "Remis", Send, "#2F75B5"],
+  ["recu", "Reçus (30 j)", CheckCircle2, "#00B050"],
+];
+const TEINTE = { normal: "border-l-amber-400", urgent: "border-l-orange-500", direction: "border-l-red-600" };
+
+export default function BonsTravail({ session, onToast, finance = false }) {
+  const [donnees, setDonnees] = useState(null);
+  const [filtre, setFiltre] = useState(finance ? "remis" : "attendu");
+  const [site, setSite] = useState("");
+  const [cherche, setCherche] = useState("");
+  const [remise, setRemise] = useState(null);
+  const [photo, setPhoto] = useState(null);
+  const charger = () => appeler("listerBons", {}).then(setDonnees).catch((e) => { onToast?.(e.message, "err"); setDonnees({ bons: [], compte: {} }); });
+  useEffect(() => { charger(); }, []);
+  const now = donnees?.maintenant || Date.now();
+  const bons = donnees?.bons || [];
+  const sites = useMemo(() => [...new Set(bons.map((b) => b.site).filter(Boolean))].sort(), [bons]);
+  const urgents = bons.filter((b) => ["urgent", "direction"].includes(niveauBon(b, now)));
+  const liste = useMemo(() => bons
+    .filter((b) => (filtre === "urgent" ? ["urgent", "direction"].includes(niveauBon(b, now)) : b.statut === filtre))
+    .filter((b) => !site || b.site === site)
+    .filter((b) => !cherche || `${b.plaque} ${(b.chauffeurs || []).join(" ")}`.toUpperCase().replace(/[^A-Z0-9 ]/g, "").includes(cherche.toUpperCase().replace(/[^A-Z0-9 ]/g, "")))
+    .sort((a, b) => (filtre === "recu" ? (b.recuLe || 0) - (a.recuLe || 0) : (a.confirmeLe || 0) - (b.confirmeLe || 0))), [bons, filtre, site, cherche, now]);
+  const nombre = (k) => (k === "urgent" ? urgents.length : bons.filter((b) => b.statut === k).length);
+
+  const decider = async (b, recu) => {
+    let motif = "";
+    if (!recu) { motif = await demanderTexte(`Pourquoi le bon ${libelleBon(b)} est-il refusé ?`, { titre: "Refuser le bon", ok: "Refuser", min: 4 }); if (!motif) return; }
+    try { await appeler("deciderBon", { cle: b.cle, decision: recu ? "recu" : "refuse", motif }); onToast?.(recu ? "Bon reçu" : "Bon refusé : le superviseur est prévenu"); charger(); }
+    catch (e) { onToast?.(e.message, "err"); }
+  };
+
+  if (!donnees) return <ChargementZone texte="Chargement des bons…" />;
+  return (
+    <div className="space-y-3">
+      {!finance && (
+        <p className="rounded-2xl bg-ls-blue-50 border border-ls-blue-200 px-3 py-2 text-xs text-ls-blue-900">
+          Chaque journée confirmée au pointage avec un camion donne droit à un bon (immatriculation · date · jour ou nuit), attendu par le service financier.
+          Après {JOURS_URGENT} jours sans remise : alerte urgente. Après {JOURS_DIRECTION} jours : la Direction générale est prévenue et vous êtes déclaré responsable.
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        {FILTRES.map(([k, l, I, c]) => <TuileEtat key={k} Icone={I} label={l} nombre={nombre(k)} couleur={c} choisie={filtre === k} onClick={() => setFiltre(k)} />)}
+      </div>
+      {urgents.length > 0 && (
+        <div className="rounded-2xl border-2 border-red-300 bg-red-50 px-3 py-2 text-sm font-bold text-red-800 flex items-start gap-2">
+          <FileWarning className="w-5 h-5 shrink-0" />
+          {urgents.length} bon{urgents.length > 1 ? "s" : ""} attendu{urgents.length > 1 ? "s" : ""} depuis {JOURS_URGENT} jours ou plus{finance ? "" : " : remettez-les aujourd'hui"}.
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <Select value={site} onChange={(e) => setSite(e.target.value)} icone={Truck} aria-label="Site">
+          <option value="">Tous les sites</option>
+          {sites.map((s) => <option key={s}>{s}</option>)}
+        </Select>
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input value={cherche} onChange={(e) => setCherche(e.target.value)} placeholder="Immatriculation ou chauffeur" className={`${classeChamp} pl-9`} />
+        </div>
+      </div>
+      {!liste.length ? (
+        <div className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox className="w-4 h-4" />Aucun bon ici.</div>
+      ) : (
+        <ul className="space-y-2.5">
+          {liste.map((b) => {
+            const n = niveauBon(b, now);
+            return (
+              <li key={b.cle} className={`rounded-2xl bg-white border border-slate-200 border-l-4 ${n ? TEINTE[n] : b.statut === "recu" ? "border-l-emerald-500" : "border-l-ls-blue-500"} shadow-sm p-3 space-y-2`}>
+                <div className="flex items-start gap-2">
+                  <span className={`w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 ${b.service === "nuit" ? "bg-indigo-600" : "bg-amber-500"}`}>{b.service === "nuit" ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-mono font-black text-[#0B1E45] text-sm">{b.plaque}</div>
+                    <div className="text-xs text-slate-600">{jourFr(b.date)} · {b.service === "nuit" ? "Nuit" : "Jour"} · {b.site}</div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold text-white shrink-0" style={{ backgroundColor: STATUTS_BON[b.statut]?.couleur }}>{STATUTS_BON[b.statut]?.libelle.split(",")[0]}</span>
+                </div>
+                {(b.chauffeurs || []).length > 0 && <div className="text-xs text-slate-700 flex items-center gap-1.5 mot-entier"><User className="w-3.5 h-3.5 text-slate-400" />{b.chauffeurs.join(", ")}{b.superviseurs?.length ? <span className="text-slate-500"> · confirmé par {b.superviseurs.join(", ")}</span> : null}</div>}
+                {b.statut === "attendu" && (
+                  <div className={`rounded-xl px-2.5 py-1.5 text-xs font-bold ${n === "direction" ? "bg-red-100 text-red-800" : n === "urgent" ? "bg-orange-100 text-orange-800" : "bg-amber-50 text-amber-800"}`}>
+                    <div className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{texteDecompte(b, now)}</div>
+                    <div className="mt-1 h-1.5 rounded-full bg-white/70 overflow-hidden"><div className="h-full bg-current" style={{ width: `${Math.min(100, (joursAttente(b, now) / JOURS_DIRECTION) * 100)}%` }} /></div>
+                  </div>
+                )}
+                {b.refus?.length > 0 && b.statut === "attendu" && <div className="text-[11px] text-red-700">Refusé par la finance : {b.refus.at(-1).motif}</div>}
+                {b.remise && (
+                  <div className="flex items-center gap-2 text-xs text-slate-700">
+                    <FileCheck2 className="w-4 h-4 text-ls-blue-600" />Bon n° <b>{b.remise.numero}</b> remis par {b.remise.par?.nom}
+                    {b.remise.photo?.url && <button type="button" onClick={() => setPhoto(b.remise.photo.url)} className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 font-bold"><ImageIcon className="w-3.5 h-3.5" />Photo</button>}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2 justify-end">
+                  {b.statut === "attendu" && b.peutRemettre && (
+                    <button type="button" onClick={() => setRemise(b)} className="px-3 py-2 rounded-xl text-xs font-black text-white bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 inline-flex items-center gap-1.5"><Send className="w-3.5 h-3.5" />Remettre le bon</button>
+                  )}
+                  {donnees.finance && b.statut === "remis" && (<>
+                    <button type="button" onClick={() => decider(b, false)} className="px-3 py-2 rounded-xl text-xs font-black text-white bg-gradient-to-r from-red-600 to-red-500 inline-flex items-center gap-1.5"><XCircle className="w-3.5 h-3.5" />Refuser</button>
+                    <button type="button" onClick={() => decider(b, true)} className="px-3 py-2 rounded-xl text-xs font-black text-white bg-gradient-to-r from-emerald-600 to-emerald-500 inline-flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" />Bon reçu</button>
+                  </>)}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {remise && <FenetreRemise bon={remise} onClose={() => setRemise(null)} onFait={() => { setRemise(null); charger(); }} onToast={onToast} />}
+      {photo && <Visionneuse url={photo} onClose={() => setPhoto(null)} />}
+    </div>
+  );
+}
+
+function FenetreRemise({ bon, onClose, onFait, onToast }) {
+  const [numero, setNumero] = useState("");
+  const [fichier, setFichier] = useState(null);
+  const [galerie, setGalerie] = useState(false);
+  const [envoi, setEnvoi] = useState(false);
+  const pret = numero.trim().length >= 2 && fichier;
+  const envoyer = async () => {
+    if (!pret) return;
+    setEnvoi(true);
+    try {
+      const photo = await envoyerPhotoBL(fichier);
+      await appeler("remettreBon", { cle: bon.cle, numero: numero.trim(), photo });
+      onToast?.(`Bon ${libelleBon(bon)} remis au service financier`);
+      onFait();
+    } catch (e) { onToast?.(e.message, "err"); } finally { setEnvoi(false); }
+  };
+  return (
+    <Fenetre titre="Remettre le bon" sous={libelleBon(bon)} Icone={Send} onClose={onClose}>
+      <div className="space-y-3">
+        <Champ label="Numéro du bon" requis>
+          <input value={numero} onChange={(e) => setNumero(e.target.value)} className={classeChamp} placeholder="ex. 001245" />
+        </Champ>
+        <div className="space-y-1">
+          <span className="block text-xs font-bold text-[#0B1E45]">Photo du bon <span className="text-red-600">*</span></span>
+          <BoutonsPhoto photo={fichier} galerie={galerie} onChoix={(f, g) => { if (f) { setFichier(f); setGalerie(g); } }} avis="" />
+        </div>
+        <button type="button" disabled={!pret || envoi} onClick={envoyer}
+          className="w-full py-3 rounded-2xl text-sm font-black text-white bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 disabled:from-slate-300 disabled:to-slate-300 inline-flex items-center justify-center gap-2">
+          <Send className="w-4 h-4" />{envoi ? "Envoi…" : "Remettre au service financier"}
+        </button>
+      </div>
+    </Fenetre>
+  );
+}

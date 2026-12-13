@@ -32,7 +32,7 @@ import {
   attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif,
 } from "./shared/pointage/index.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
-import { controlerDatePassee, controlerService, jourDejaPointe, messageDejaPointe } from "./shared/pointage/jour-nuit.js";
+import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe } from "./shared/pointage/jour-nuit.js";
 import { peutCorrigerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -150,8 +150,11 @@ async function declarerSituation(request) {
   if (!config.actif) refus("Le pointage n'est pas encore en service.");
   if (tropAncienne) refus("Déclaration trop ancienne : à régulariser avec les RH.");
   // Service de nuit : seulement à Tongon et Fonondara, sur une situation de travail
-  const nuit = v.nuit === true;
-  const erreurService = controlerService({ nuit, site: texte(v.site, 80), situation: texte(v.situation, 40) });
+  // « Travail de jour » ou « Travail de nuit » obligatoire (13/12/2026) ; une déclaration gardée hors connexion par une
+  // ancienne version passe en jour
+  const service = serviceChoisi(v) || (v.depuisFile ? "jour" : "");
+  const nuit = service === "nuit";
+  const erreurService = controlerService({ service, site: texte(v.site, 80), situation: texte(v.situation, 40) });
   if (erreurService) refus(erreurService, "invalid-argument");
   const membre = moi || participants.find((m) => m.cle === cle);
   if (!membre) refus("Cette personne n'est pas dans la liste des personnes attendues au pointage.");

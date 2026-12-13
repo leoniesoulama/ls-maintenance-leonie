@@ -87,7 +87,7 @@ describe("hors connexion (TEC-03, TEC-04, REC34, REC46)", () => {
   it("une journée « non renseignée » se complète ; le soir suit le matin ; un relevé plus récent du camion reste le dernier", async () => {
     base.set(soir, { date: "2026-10-13", cle: "u:ch1", etat: "non_renseignee" });
     base.set("pointage_compteurs/1791LR01", { valeur: 5000, date: "2026-10-14" });
-    await COMMANDES_POINTAGE.declarerSituation(req("ch1", decl({ situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 4000 })));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", decl({ situation: "en_fonction_camion", service: "jour", vehicule: "1791LR01", compteur: 4000 })));
     await COMMANDES_POINTAGE.declarerFinDeJournee(req("ch1", { photo: PHOTO, compteurFin: 4100, horsLigneId: "h2", heureAppareil: matin + 3600000, depuisFile: true }));
     expect(base.get(soir)).toMatchObject({ etat: "declaree", soir: { etat: "declaree", compteurFin: 4100 } });
     expect(base.get("pointage_compteurs/1791LR01")).toMatchObject({ valeur: 5000, date: "2026-10-14" });
@@ -126,9 +126,9 @@ describe("hors connexion (TEC-03, TEC-04, REC34, REC46)", () => {
   it("planning : jamais bloquant (08/11/2026), mais localisation exigée en cas d'écart (09/11/2026) ; au travail un jour de repos au planning → écart signalé ; non planifié pointable", async () => {
     base.set("planning_lignes/2026-10_KOUASSI JEAN", { cle: "KOUASSI JEAN", mois: "2026-10", j: { 14: { c: "R" } } });
     // 09/11/2026 : écart avec le planning → localisation obligatoire
-    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 10, photo: PHOTO, gps: null })))
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", service: "jour", vehicule: "1791LR01", compteur: 10, photo: PHOTO, gps: null })))
       .rejects.toThrow(/localisation/i);
-    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 10, photo: PHOTO, gps: { lat: 9.4, lng: -5.6, precision: 20 } }));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", service: "jour", vehicule: "1791LR01", compteur: 10, photo: PHOTO, gps: { lat: 9.4, lng: -5.6, precision: 20 } }));
     expect(base.get("pointage_jours/2026-10-14_u:ch1").ecartPlanning).toMatch(/planning/);
     base.delete("planning/YAO PAUL");
     // Pointage assisté : écart avec le planning accepté (12/12/2026 : la localisation du téléphone reste obligatoire pour tous)
@@ -206,7 +206,7 @@ describe("planificateur du pointage (matin 8 h, soir 21 h)", () => {
     expect(envoyes.at(-1).data.titre).toContain("non renseignée");
   });
   it("soir : rappel seulement après une situation de travail, arrêt après la fin de journée", async () => {
-    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 120000, unite: "km", photo: PHOTO }));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", service: "jour", vehicule: "1791LR01", compteur: 120000, unite: "km", photo: PHOTO }));
     await COMMANDES_POINTAGE.declarerSituation(req("sup1", { cle: "n:yao-paul", site: "Tongon", situation: "malade", motifAssistance: "Pas de téléphone" }));
     envoyes.length = 0;
     await tournerRappels(t(21, 0));
@@ -222,7 +222,7 @@ describe("planificateur du pointage (matin 8 h, soir 21 h)", () => {
   });
   it("changement de camion pendant la journée (13/11/2026) : fin sur le nouveau camion, les deux relevés mis à jour", async () => {
     base.set("pointage_compteurs/AA025BJ01", { vehicule: "AA-025-BJ01", valeur: 44900, unite: "km", date: "2026-10-12", cle: "u:autre" });
-    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 120000, unite: "km", photo: PHOTO }));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", service: "jour", vehicule: "1791LR01", compteur: 120000, unite: "km", photo: PHOTO }));
     // Sans changement déclaré : refusé, avec l'indication à suivre
     await expect(COMMANDES_POINTAGE.declarerFinDeJournee(req("ch1", { compteurFin: 45200, photo: PHOTO }))).rejects.toThrow(/changé de camion/);
     const ch = { vehicule: "AA-025-BJ01", unite: "km", compteurRemise: 120150, compteurPrise: 45000 };
@@ -310,7 +310,7 @@ describe("correction d'un relevé de compteur mal saisi (08/11/2026)", () => {
     base.set("pointage_jours/2026-10-12_u:ch1", { date: "2026-10-12", cle: "u:ch1", nom: "KOUASSI JEAN", etat: "validee", situation: "en_fonction_camion", details: { vehicule: "1791LR01", compteur: 912000, unite: "km" }, histo: [] });
     base.set("pointage_compteurs/1791LR01", { vehicule: "1791LR01", valeur: 912000, unite: "km", date: "2026-10-12", cle: "u:ch1", avant: 120000 });
   };
-  const decl = { cle: "u:ch1", site: "Tongon", situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 120300, photo: PHOTO, motifAssistance: "Téléphone en panne" };
+  const decl = { cle: "u:ch1", site: "Tongon", situation: "en_fonction_camion", service: "jour", vehicule: "1791LR01", compteur: 120300, photo: PHOTO, motifAssistance: "Téléphone en panne" };
   it("le relevé faux bloque ; un responsable le corrige (journée + compteur, historique) ; le pointage passe ensuite", async () => {
     releve();
     expect((await COMMANDES_POINTAGE.dernierCompteurPointage(req("sup1", { vehicule: "1791lr01" }))).releve).toMatchObject({ valeur: 912000, date: "2026-10-12", nom: "KOUASSI JEAN", fin: false });
@@ -411,7 +411,7 @@ describe("liste des non-pointés du 18 (12/12/2026)", () => {
 });
 
 describe("jours passés, une seule fois par jour, service de nuit (13/12/2026)", () => {
-  const assiste = (o = {}) => req("sup1", { cle: "n:yao-paul", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pointage oublié", ...o });
+  const assiste = (o = {}) => req("sup1", { cle: "n:yao-paul", site: "Tongon", situation: "repos", service: "jour", photo: PHOTO, motifAssistance: "Pointage oublié", ...o });
   it("un responsable pointe un jour passé ; jamais la personne elle-même ; pas au-delà de 7 jours", async () => {
     await COMMANDES_POINTAGE.declarerSituation(assiste({ datePassee: "2026-10-11" }));
     expect(base.get("pointage_jours/2026-10-11_n:yao-paul")).toMatchObject({ date: "2026-10-11", etat: "declaree", declaration: { assiste: true, apresCoup: true } });
@@ -421,7 +421,7 @@ describe("jours passés, une seule fois par jour, service de nuit (13/12/2026)",
   });
   it("jamais deux fois la même personne le même jour, même sous une autre clé ; une journée retournée se refait", async () => {
     await COMMANDES_POINTAGE.declarerSituation(assiste());
-    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 10 }))).rejects.toThrow(/déjà pointé.*une seule fois par jour/);
+    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "en_fonction_camion", service: "jour", vehicule: "1791LR01", compteur: 10 }))).rejects.toThrow(/déjà pointé.*une seule fois par jour/);
     // Même personne déjà pointée sous une autre clé (ancienne écriture, nom dans un autre ordre)
     base.set("pointage_jours/2026-10-14_u:ch1", { date: "2026-10-14", cle: "n:jean-kouassi", nom: "JEAN KOUASSI", situation: "repos", etat: "validee" });
     await expect(COMMANDES_POINTAGE.declarerSituation(req("sup1", { cle: "u:ch1", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pointage oublié" }))).rejects.toThrow(/déjà/);
