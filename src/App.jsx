@@ -1285,7 +1285,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 414 — 13/12/2026`;
+  const VERSION = `VERSION 415 — 13/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)

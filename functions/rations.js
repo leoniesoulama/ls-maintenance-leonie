@@ -14,7 +14,7 @@
 // ration qui suit son circuit (N1, RAF, validation finale) ; rien n'est payé ici. Une journée non remise est libérée à la clôture du lot.
 // =============================================================
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
-import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot,
+import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot, appliquerMontants, ligneDuLot, MESSAGE_CONFIRMER_MONTANTS,
   demandeRegroupable, lotAvecAjout, demandeAvecAjout, MESSAGE_DEJA_VALIDEE } from "./shared/rations/index.js";
 import { fusionnerConfig, avecEtat, estMobileMoney, cleCompteur, formaterNumero, modesPermis, MESSAGE_RATION_WAVE } from "./shared/caisse/index.js";
 import { fusionnerConfigPointage, estResponsableNomme, horloge } from "./shared/pointage/index.js";
@@ -132,9 +132,13 @@ async function soumettreLotRations(request) {
   const v = request.data || {};
   const { site, du, au, r: brut } = await calcul(v);
   // Rations du jour par oui / non (12/12/2026) : les journées dites « non » ne partent pas et ne sont pas engagées
-  const { droits, exclus, total } = retirerDuLot(brut, v.exclus);
-  const r = { ...brut, droits, total };
+  const { droits: gardees, exclus } = retirerDuLot(brut, v.exclus);
   if (!brut.droits.length) refus("Aucun droit à envoyer sur cette période.");
+  // Montants confirmés (ou modifiés avec motif) par le superviseur avant l'envoi (13/12/2026)
+  if (v.montantsConfirmes !== true) refus(MESSAGE_CONFIRMER_MONTANTS, "invalid-argument");
+  let r;
+  try { r = appliquerMontants({ ...brut, droits: gardees }, v.montants); }
+  catch (e) { refus(e.message, "invalid-argument"); }
   if (!r.droits.length) refus("Aucune ration à envoyer : toutes les personnes sont à « Non ».");
   if (r.droits.length > MAX_LIGNES_LOT) refus(`${MAX_LIGNES_LOT} lignes au plus par lot : réduisez la période.`);
   const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
@@ -161,8 +165,8 @@ async function soumettreLotRations(request) {
     }
     const n = ((c.exists && c.data().n) || 0) + 1;
     const num = formaterNumero("LS", mois, n);
-    const lignes = r.droits.map(({ date, cle, nom, poste, engin, situation, montant, raison, corrige }) => ({ date, cle, nom, poste, engin, situation, montant, raison, ...(corrige ? { corrige } : {}) }));
-    const lot = { id: refLot.id, num, site, du, au, lignes, total: r.total, exclus, nbAConfirmer: r.aConfirmer.length, nbSansDroit: r.sansDroit.length, demande: refDemande.id, par: { uid: u.uid, nom: u.nom }, at: now };
+    const lignes = r.droits.map(ligneDuLot);
+    const lot = { id: refLot.id, num, site, du, au, lignes, total: r.total, exclus, nbAConfirmer: r.aConfirmer.length, nbSansDroit: r.sansDroit.length, demande: refDemande.id, par: { uid: u.uid, nom: u.nom }, at: now, montantsConfirmes: { par: { uid: u.uid, nom: u.nom }, at: now, modifies: lignes.filter((l) => l.montantCalcule != null).length } };
     tx.set(refCompteur, { n, at: FieldValue.serverTimestamp() });
     tx.set(refLot, lot);
     tx.set(refDemande, avecEtat(demandeDuLot(lot, { config, now, demandeur: { uid: u.uid, nom: u.nom }, mode, wave })));
@@ -191,7 +195,7 @@ async function ajouterAuLot(u, { site, r, exclus, config, id }) {
       const dem = (await tx.get(db().doc(`demandes/${x.data().demande}`))).data();
       if (dem && !["refuse", "annule"].includes(dem.statut)) refus("Une journée vient d'être engagée dans un autre lot : relancez le calcul.");
     }
-    const nouvelles = r.droits.map(({ date, cle, nom, poste, engin, situation, montant, raison, corrige }) => ({ date, cle, nom, poste, engin, situation, montant, raison, ...(corrige ? { corrige } : {}) }));
+    const nouvelles = r.droits.map(ligneDuLot);
     const par = { uid: u.uid, nom: u.nom };
     const lot = lotAvecAjout(sl.data(), nouvelles, { now, par, exclus });
     if (lot.lignes.length > MAX_LIGNES_LOT) refus(`${MAX_LIGNES_LOT} lignes au plus par demande : faites une nouvelle demande.`);

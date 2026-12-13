@@ -25,7 +25,7 @@ const { COMMANDES_RATIONS: C } = await import("./rations.js");
 
 const req = (uid, c, data, nom = uid.toUpperCase()) => ({ auth: { uid, nom, token: { actif: true, c } }, data });
 const jour = (cle, plus = {}) => ({ date: "2026-11-03", cle, nom: cle.toUpperCase(), site: "Tongon", etat: "validee", situation: "repos", fonction: "CHAUFFEUR", ...plus });
-const periode = { site: "Tongon", du: "2026-11-03", au: "2026-11-03", mode: "Mobile money (Wave)", wave: "0707000000" };
+const periode = { site: "Tongon", du: "2026-11-03", au: "2026-11-03", mode: "Mobile money (Wave)", wave: "0707000000", montantsConfirmes: true };
 
 beforeEach(() => {
   base.clear();
@@ -335,7 +335,7 @@ describe("regroupement des demandes de ration (13/12/2026)", () => {
     base.set("pointage_jours/3", { ...base.get("pointage_jours/3"), etat: "validee" });
     const a1 = await C.apercuRations(req("sup2", "SUP", periode));
     expect(a1.regroupables.map((d) => d.id)).toEqual([r1.id]);
-    const r2 = await C.soumettreLotRations(req("sup2", "SUP", { site: "Tongon", du: "2026-11-03", au: "2026-11-03", ajouterA: r1.id }));
+    const r2 = await C.soumettreLotRations(req("sup2", "SUP", { site: "Tongon", du: "2026-11-03", au: "2026-11-03", ajouterA: r1.id, montantsConfirmes: true }));
     expect(r2).toMatchObject({ id: r1.id, num: r1.num, regroupe: true, lignes: 3, ajoutees: 2 }); // « b » (à Non la 1re fois) et « c »
     expect(docsDe("demandes")).toHaveLength(1);
     const d = base.get(`demandes/${r1.id}`);
@@ -355,5 +355,22 @@ describe("regroupement des demandes de ration (13/12/2026)", () => {
     await expect(C.soumettreLotRations(req("sup", "SUP", { ...periode, ajouterA: r1.id }))).rejects.toThrow(/déjà reçu une validation/);
     base.set(`demandes/${r1.id}`, { ...d, site: "Nassian", sites: ["Nassian"] });
     await expect(C.soumettreLotRations(req("sup", "SUP", { ...periode, ajouterA: r1.id }))).rejects.toThrow(/autre site/);
+  });
+});
+
+describe("montants confirmés par le superviseur avant l'envoi (13/12/2026)", () => {
+  it("refuse l'envoi sans confirmation ; garde un montant modifié avec son motif", async () => {
+    const { montantsConfirmes, ...sans } = periode;
+    await expect(C.soumettreLotRations(req("sup", "SUP", sans))).rejects.toThrow(/Confirmez les montants/);
+    const a = await C.apercuRations(req("sup", "SUP", periode));
+    const l = a.droits[0];
+    await expect(C.soumettreLotRations(req("sup", "SUP", { ...periode, montants: { [l.id]: { montant: l.montant + 1000 } } }))).rejects.toThrow(/motif/);
+    const r = await C.soumettreLotRations(req("sup", "SUP", { ...periode, montants: { [l.id]: { montant: l.montant + 1000, motif: "Heures de nuit" } } }));
+    expect(r.total).toBe(a.total + 1000);
+    const lot = docsDe("rations_lots")[0].data();
+    expect(lot.lignes.find((x) => x.cle === l.cle)).toMatchObject({ montant: l.montant + 1000, montantCalcule: l.montant, motifMontant: "Heures de nuit" });
+    expect(lot.montantsConfirmes).toMatchObject({ modifies: 1 });
+    expect(base.get(`demandes/${r.id}`).obs).toMatch(/Heures de nuit/);
+    expect(docsDe("rations_droits").map((x) => x.data()).find((x) => x.cle === l.cle).montant).toBe(l.montant + 1000);
   });
 });

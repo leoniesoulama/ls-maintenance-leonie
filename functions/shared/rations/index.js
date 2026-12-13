@@ -134,7 +134,7 @@ export function demandeDuLot(lot, { config, now, demandeur, mode, wave = "" }) {
   return {
     type: "ration", typeNom: type?.nom || "Ration", poste: type?.poste || "", service: "Opération", sites: [lot.site], site: lot.site, date, mois: date.slice(0, 7),
     objet: lot.complementDe ? `Complément de ration ${lot.site} (correction de ${lot.complementDe})` : `Rations ${lot.site} du ${lot.du} au ${lot.au}`, camions, camion: camions.join(", "), lignes, montant, frais, total, mode,
-    benef: demandeur.nom, groupe: [], beneficiaires: [...new Set(lignes.map((l) => l.benef))], wave, executant: "", executantNom: "", obs: "Lot calculé par le Pointage ; remise par le superviseur.",
+    benef: demandeur.nom, groupe: [], beneficiaires: [...new Set(lignes.map((l) => l.benef))], wave, executant: "", executantNom: "", obs: `Lot calculé par le Pointage ; remise par le superviseur. ${noteMontants(lot.lignes)}`,
     modele: "", fournisseur: "Rations du personnel", cause: "", devis: "", palier, proformas: [], sansProforma: false, motifSansProforma: "",
     origine: { module: "pointage", id: lot.id, type: "lot_rations", typeNom: "Lot de rations (Pointage)", ...(lot.ajustement ? { ajustement: lot.ajustement } : {}) },
     num: lot.num, photos: [], circuit: etapes, etape: 0, statut: "attente", refus: null, demandeur, paiement: null, recuPaiement: null, justificatif: null, annulation: null,
@@ -152,6 +152,43 @@ export function retirerDuLot(r, idsExclus = []) {
   const droits = (r?.droits || []).filter((l) => !ids.has(String(l.id)));
   const exclus = (r?.droits || []).filter((l) => ids.has(String(l.id))).map(({ id, date, cle, nom }) => ({ id, date, cle, nom }));
   return { droits, exclus, total: droits.reduce((s, l) => s + (Number(l.montant) || 0), 0) };
+}
+
+// ---------------------------------------------------------------- Montants confirmés par le superviseur (Mme SOULAMA, 13/12/2026)
+// « Avant l'envoi vers la Caisse, le superviseur doit confirmer les différents montants ou pouvoir les modifier. »
+export const MESSAGE_CONFIRMER_MONTANTS = "Confirmez les montants avant l'envoi : cochez « Je confirme les montants de chaque personne ».";
+const fcfa = (n) => `${Number(n || 0).toLocaleString("fr-FR")} F`;
+/**
+ * Montants modifiés par le superviseur : `modifs` = { [id de la journée]: { montant, motif } }. Un montant différent du
+ * calcul exige un motif (4 caractères au moins) ; il reste tracé (montantCalcule, motifMontant). Pour ne rien demander,
+ * on répond « Non » : un montant nul est refusé. Lève une Error lisible.
+ */
+export function appliquerMontants(r, modifs = {}) {
+  const m = modifs && typeof modifs === "object" ? modifs : {};
+  const droits = (r?.droits || []).map((l) => {
+    const x = m[String(l.id)];
+    const brut = x && typeof x === "object" ? x.montant : x;
+    if (brut === undefined || brut === null || String(brut).trim() === "") return l;
+    const montant = Math.round(Number(String(brut).replace(/[\s\u00a0\u202f]/g, "").replace(",", ".")));
+    const qui = `${l.nom} (${String(l.date || "").split("-").reverse().join("/")})`;
+    if (!Number.isFinite(montant) || montant <= 0) throw new Error(`${qui} : montant invalide. Pour ne pas demander de ration, répondez « Non ».`);
+    if (montant > MONTANT_MAX_BAREME) throw new Error(`${qui} : ${fcfa(montant)} dépasse le plafond de ${fcfa(MONTANT_MAX_BAREME)} par journée.`);
+    if (montant === Number(l.montant)) return l;
+    const motif = String((x && typeof x === "object" ? x.motif : "") || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    if (motif.length < 4) throw new Error(`${qui} : indiquez le motif du changement de montant (${fcfa(l.montant)} → ${fcfa(montant)}).`);
+    return { ...l, montant, montantCalcule: Number(l.montant), motifMontant: motif, raison: `${l.raison || ""} · montant modifié par le superviseur (${fcfa(l.montant)} → ${fcfa(montant)}) : ${motif}`.replace(/^ · /, "") };
+  });
+  return { ...r, droits, total: droits.reduce((s, l) => s + (Number(l.montant) || 0), 0) };
+}
+/** Champs d'une ligne gardés dans le lot */
+export const ligneDuLot = ({ date, cle, nom, poste, engin, situation, montant, raison, corrige, montantCalcule, motifMontant }) =>
+  ({ date, cle, nom, poste, engin, situation, montant, raison, ...(corrige ? { corrige } : {}), ...(montantCalcule != null ? { montantCalcule, motifMontant } : {}) });
+/** Note de la demande de Caisse : montants confirmés par le superviseur, et ceux qu'il a modifiés */
+export function noteMontants(lignes = []) {
+  const modifiees = lignes.filter((l) => l.montantCalcule != null && Number(l.montantCalcule) !== Number(l.montant));
+  if (!modifiees.length) return "Montants confirmés par le superviseur.";
+  const detail = modifiees.map((l) => `${l.nom} (${String(l.date || "").split("-").reverse().join("/")}) ${fcfa(l.montantCalcule)} → ${fcfa(l.montant)} : ${l.motifMontant}`).join(" ; ");
+  return `Montants confirmés par le superviseur ; ${modifiees.length} modifié(s) : ${detail}`.slice(0, 1500);
 }
 
 // ---------------------------------------------------------------- Regroupement (Mme SOULAMA, 13/12/2026)
@@ -182,7 +219,7 @@ export function demandeAvecAjout(d, lot, { config, now, par, nb }) {
   const neuve = demandeDuLot(lot, { config, now: d.createdAt || now, demandeur: d.demandeur, mode: d.mode, wave: d.wave || "" });
   return {
     ...d, lignes: neuve.lignes, montant: neuve.montant, frais: neuve.frais, total: neuve.total, camions: neuve.camions, camion: neuve.camion,
-    beneficiaires: neuve.beneficiaires, objet: neuve.objet, circuit: neuve.circuit, palier: neuve.palier, etape: 0, updatedAt: now,
+    beneficiaires: neuve.beneficiaires, objet: neuve.objet, obs: neuve.obs, circuit: neuve.circuit, palier: neuve.palier, etape: 0, updatedAt: now,
     histo: [...(d.histo || []), { at: now, by: par, action: `${nb} ration(s) ajoutée(s) par le Pointage (regroupement)`, note: "" }],
   };
 }
