@@ -83,7 +83,7 @@ vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({ bucket: () => ({
 vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 vi.mock("firebase-functions/v2/firestore", () => ({ onDocumentWritten: (o, f) => f, onDocumentCreated: (o, f) => f, onDocumentUpdated: (o, f) => f, onDocumentDeleted: (o, f) => f }));
 vi.mock("firebase-functions/v2/https", () => ({ onCall: (o, f) => f, onRequest: (o, f) => f, HttpsError: class extends Error {} }));
-const { enregistrerDroits } = await import("./comptes.js");
+const { enregistrerDroits, reinitialiserMotDePasse, definirMotDePasseCompte } = await import("./comptes.js");
 const req = (uid, data, c = "RAF") => ({ auth: { uid, nom: uid.toUpperCase(), token: { actif: true, c } }, data });
 
 beforeEach(() => {
@@ -120,5 +120,31 @@ describe("Fiche des droits — serveur (09/11/2026)", () => {
     await expect(enregistrerDroits(req("raf", { uid: "raf", droits: { ops_hse: true } }))).rejects.toThrow(/propres droits/);
     await expect(enregistrerDroits(req("ali", { uid: "ali", droits: { ops_hse: true } }, "SUP"))).rejects.toThrow();
     expect((await enregistrerDroits(req("dg", { uid: "raf", droits: { ops_hse: true } }, "DG"))).changements).toEqual(["HSE : Responsable HSE donné"]);
+  });
+});
+
+describe("Mots de passe depuis les Paramètres (v407)", () => {
+  it("le responsable des paramètres réinitialise ou donne un mot de passe provisoire, tracé ; jamais la Direction ni lui-même", async () => {
+    ecrire("parametres_config/config", { gestionnaire: { uid: "seka", nom: "SEKA" } });
+    ecrire("utilisateurs/seka", { nom: "SEKA", roleCaisse: "SUP", actif: true, motDePassePersonnel: true });
+    ecrire("utilisateurs/raf", { nom: "TANO AXELLE", roleCaisse: "RAF", actif: true, motDePassePersonnel: true });
+    await reinitialiserMotDePasse(req("seka", { uid: "raf" }, "SUP"));
+    expect(base.get("utilisateurs/raf").data.motDePassePersonnel).toBe(false);
+    expect(base.get("annuaire/raf").data.motDePasse).toBe("a_definir");
+    await definirMotDePasseCompte(req("seka", { uid: "raf", motDePasse: "Provi2026" }, "SUP"));
+    expect(base.get("annuaire/raf").data.motDePasse).toBe("personnel");
+    expect(docs("parametres_journal").map((x) => [x.action, x.nom])).toEqual([
+      ["Mot de passe réinitialisé (la personne en choisit un nouveau)", "TANO AXELLE"], ["Mot de passe provisoire donné", "TANO AXELLE"]]);
+    await expect(reinitialiserMotDePasse(req("seka", { uid: "dg" }, "SUP"))).rejects.toThrow(/Direction/);
+    await expect(definirMotDePasseCompte(req("seka", { uid: "dg", motDePasse: "Provi2026" }, "SUP"))).rejects.toThrow(/Direction/);
+    await expect(reinitialiserMotDePasse(req("seka", { uid: "seka" }, "SUP"))).rejects.toThrow(/propre/);
+    await expect(definirMotDePasseCompte(req("seka", { uid: "ali", motDePasse: "Provi2026" }, "SUP"))).rejects.toThrow(/touchant son nom/);
+    await expect(reinitialiserMotDePasse(req("ali", { uid: "raf" }, "SUP"))).rejects.toThrow(/responsable des paramètres/);
+  });
+  it("réinitialiser un compte sans mot de passe le remet à la connexion en touchant son nom", async () => {
+    ecrire("utilisateurs/ali", { nom: "ALI KONE", roleMaintenance: "saisie", actif: true, motDePassePersonnel: true });
+    await reinitialiserMotDePasse(req("dg", { uid: "ali" }, "DG"));
+    expect(base.get("comptes_prives/ali").data.mdp).toBeTruthy();
+    expect(base.get("annuaire/ali").data.motDePasse).toBe(null);
   });
 });

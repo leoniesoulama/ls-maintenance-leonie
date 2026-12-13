@@ -29,7 +29,7 @@ Object.assign(donnees, {
     CV1: { id: "CV1", statut: "arrive", departAt: Date.now() - 86400000, contexte: "Tongon", destination: "Korhogo", vehicules: [{ immat: "AA-721-FZ01", chauffeurNom: "KONE ALI", kmDepart: 10, kmArrivee: 60 }] },
     CV2: { id: "CV2", statut: "arrive", departAt: Date.now() - 900 * 86400000, contexte: "Tongon", vehicules: [{ immat: "AA-721-FZ01", chauffeurNom: "TROP VIEUX" }] },
   },
-  pointage_jours: { j1: { date: "2026-12-12", nom: "TRAORE MOUSSA", etat: "validee", details: { vehicule: "AA-721-FZ01", compteur: 60, site: "Tongon" } } },
+  pointage_jours: { j1: { date: new Date().toISOString().slice(0, 10), nom: "TRAORE MOUSSA", etat: "validee", details: { vehicule: "AA-721-FZ01", compteur: 60, site: "Tongon" } } },
   ops_mouvements: { m1: { cle: "V_AA721FZ01", contexte: "Fonondara", depuis: 1, jusqu: 2 } },
   ops_affectations: { V_AA721FZ01: { cle: "V_AA721FZ01", statut: "actif", contexte: "Tongon", depuis: 3 } },
   mnt_parc: { AA721FZ01: { etat: "operationnel", site: "Tongon", depuis: 5 } },

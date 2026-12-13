@@ -123,6 +123,24 @@ function exigerGestionComptes(request) {
 }
 const MESSAGE_COMPTE_DIRECTION = "Les comptes de la Direction se gèrent par la Direction générale.";
 
+/**
+ * Mots de passe des collaborateurs (v407, Mme SOULAMA du 13/12/2026 : « depuis les paramètres on peut modifier le mot
+ * de passe d'un collaborateur ») : Direction, RAF, et le responsable des paramètres désigné par la Direction
+ * (parametres_config/config.gestionnaire). Jamais un compte de la Direction, ni son propre compte.
+ */
+async function exigerGestionMotsDePasse(request) {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Connexion requise.");
+  const t = request.auth.token;
+  if (t.actif === true && t.c === "RAF") return { direction: false };
+  if (t.c === "DG" || t.t === true) return exigerGestionComptes(request);
+  const cfg = (await db().doc("parametres_config/config").get()).data();
+  if (t.actif === true && cfg?.gestionnaire?.uid && cfg.gestionnaire.uid === request.auth.uid) return { direction: false, parametres: true };
+  throw new HttpsError("permission-denied", "Réservé à la Direction, à la RAF et au responsable des paramètres.");
+}
+const journalMotDePasse = (request, action, cible) => db().collection("parametres_journal").add({
+  at: Date.now(), par: { uid: request.auth.uid, nom: request.auth.token.name || "" }, action, uid: cible.uid, nom: cible.nom || "",
+});
+
 function rolesValides(roleMaintenance, roleCaisse, terrain = false) {
   if (roleMaintenance && !ROLES_M.includes(roleMaintenance)) throw new HttpsError("invalid-argument", "Rôle Maintenance inconnu.");
   if (roleCaisse && !ROLES_C.includes(roleCaisse)) throw new HttpsError("invalid-argument", "Rôle Caisse inconnu.");
@@ -296,8 +314,8 @@ async function changerRoleTest(request) {
  * Mot de passe personnel d'un compte, défini par l'administrateur (DG ou support) et remis en privé ;
  * la personne peut ensuite le changer depuis son menu. Le compte ne suit plus le mot de passe commun.
  */
-async function definirMotDePasseCompte(request) {
-  const { direction } = exigerGestionComptes(request);
+export async function definirMotDePasseCompte(request) {
+  const { direction, parametres } = await exigerGestionMotsDePasse(request);
   const { uid, motDePasse } = request.data || {};
   if (!uid || typeof uid !== "string") throw new HttpsError("invalid-argument", "Compte manquant.");
   if (estSupport(uid) || uid === request.auth.uid) throw new HttpsError("failed-precondition", "Changez votre propre mot de passe depuis votre menu.");
@@ -305,6 +323,7 @@ async function definirMotDePasseCompte(request) {
   const u = await db().doc(`utilisateurs/${uid}`).get();
   if (!u.exists) throw new HttpsError("not-found", "Compte introuvable.");
   if (!direction && u.data().roleCaisse === "DG") throw new HttpsError("permission-denied", MESSAGE_COMPTE_DIRECTION);
+  if (parametres && !sorteMotDePasse(u.data())) throw new HttpsError("failed-precondition", "Ce collaborateur se connecte en touchant son nom, sans mot de passe.");
   await getAuth().updateUser(uid, { password: motDePasse });
   await getAuth().revokeRefreshTokens(uid); // les sessions ouvertes avec l'ancien mot de passe se ferment
   const batch = db().batch();
@@ -314,6 +333,7 @@ async function definirMotDePasseCompte(request) {
   batch.set(db().doc(`annuaire/${uid}`), { motDePasse: "personnel" }, { merge: true });
   batch.delete(db().doc(`comptes_prives/${uid}`));
   await batch.commit();
+  await journalMotDePasse(request, "Mot de passe provisoire donné", { uid, nom: u.data().nom });
   return { ok: true };
 }
 
@@ -348,15 +368,15 @@ async function definirPremierMotDePasse(request) {
 }
 
 /** Mot de passe oublié, ou compte pris par quelqu'un d'autre : la personne en choisira un nouveau */
-async function reinitialiserMotDePasse(request) {
-  exigerGestionComptes(request); // compte DG refusé plus bas pour tous
+export async function reinitialiserMotDePasse(request) {
+  await exigerGestionMotsDePasse(request); // compte DG refusé plus bas pour tous
   const uid = request.data?.uid;
   if (!uid || typeof uid !== "string") throw new HttpsError("invalid-argument", "Compte manquant.");
   if (estSupport(uid) || uid === request.auth.uid) throw new HttpsError("failed-precondition", "Changez votre propre mot de passe depuis votre menu.");
   const u = await db().doc(`utilisateurs/${uid}`).get();
   if (!u.exists) throw new HttpsError("not-found", "Compte introuvable.");
   if (u.data().roleCaisse === "DG") throw new HttpsError("failed-precondition", "Pour un compte de Direction, définissez un nouveau mot de passe personnel.");
-  await getAuth().updateUser(uid, { password: motDePasseAleatoire() });
+  await appliquerMotDePasse(uid, { ...u.data(), motDePassePersonnel: false }); // sans mot de passe : de nouveau en touchant son nom
   await getAuth().revokeRefreshTokens(uid);
   const batch = db().batch();
   batch.set(db().doc(`utilisateurs/${uid}`), {
@@ -364,6 +384,7 @@ async function reinitialiserMotDePasse(request) {
   }, { merge: true });
   batch.set(db().doc(`annuaire/${uid}`), { motDePasse: sorteMotDePasse({ ...u.data(), motDePassePersonnel: false }) }, { merge: true });
   await batch.commit();
+  await journalMotDePasse(request, "Mot de passe réinitialisé (la personne en choisit un nouveau)", { uid, nom: u.data().nom });
   return { ok: true };
 }
 
