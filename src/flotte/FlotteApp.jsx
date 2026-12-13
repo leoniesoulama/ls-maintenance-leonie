@@ -20,6 +20,8 @@ import { Carte, classeChamp } from "../caisse/ui";
 import { GrilleOnglets, Tuile, Recherche, initiales } from "../hse/habillageHse";
 import DocumentsEngin from "./DocumentsEngin";
 import { useVuePersistante } from "../vuePersistante";
+import { sitePrefere } from "../sitePrefere";
+import { siteActuel } from "../../functions/shared/sites.js";
 import { appeler, messageErreur } from "../session";
 import { REGISTRE, FAMILLES, surChangementParc } from "../data/parc";
 import fichesInitiales from "../data/fiches-engins-initial.json";
@@ -312,6 +314,8 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
   );
 }
 
+const AUCUN_SITE = "__aucun";
+
 export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, journalPneus = [], rendreFiche, peutAjouter = false, onToast }) {
   const [, setVersion] = useState(0);
   useEffect(() => surChangementParc(() => setVersion((v) => v + 1)), []);
@@ -321,15 +325,24 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
   const [enginId, setEnginId] = useVuePersistante("flotte-engin", null);
   const [recherche, setRecherche] = useState("");
   const [famille, setFamille] = useState("");
-  const [site, setSite] = useState("");
+  // Tableau de bord : chiffres du site choisi (site de la connexion par défaut), toute la flotte avec « Tous les sites ».
+  const [site, setSite] = useState(() => sitePrefere());
   const [voir, setVoir] = useState("service");
 
   const engin = enginId ? REGISTRE.find((e) => e.id === enginId || (e.alias || []).some((a) => plaque(a) === plaque(enginId))) : null;
-  const sites = [...new Set(etats.map((m) => m.site).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-  const lignes = REGISTRE.filter((e) => (voir === "retires" ? e.retire : !e.retire) && (!famille || e.famille === famille)
-    && (!site || etatDe.get(cleMateriel(e.id))?.site === site)
+  const siteChoisi = site && site !== AUCUN_SITE ? siteActuel(site) : site;
+  const sites = [...new Set([...etats.map((m) => m.site && siteActuel(m.site)), siteChoisi !== AUCUN_SITE ? siteChoisi : ""].filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const siteDe = (e) => { const s = etatDe.get(cleMateriel(e.id))?.site; return s ? siteActuel(s) : ""; };
+  const immobilise = (e) => ["panne", "attente_piece", "arret"].includes(etatDe.get(cleMateriel(e.id))?.etat);
+  const dansPerimetre = (e) => (!famille || e.famille === famille)
+    && (!siteChoisi || (siteChoisi === AUCUN_SITE ? !siteDe(e) : siteDe(e) === siteChoisi));
+  const perimetre = REGISTRE.filter(dansPerimetre);
+  const nbService = perimetre.filter((e) => !e.retire).length;
+  const enPanne = perimetre.filter((e) => !e.retire && immobilise(e)).length;
+  const nbRetires = perimetre.filter((e) => e.retire).length;
+  const lignes = perimetre.filter((e) => (voir === "retires" ? e.retire : !e.retire) && (voir !== "immobilises" || immobilise(e))
     && (!recherche.trim() || correspondRecherche([e.id, e.marque, ...(e.alias || []), familleDe(e.famille)].join(" "), recherche)));
-  const enPanne = REGISTRE.filter((e) => !e.retire && ["panne", "attente_piece", "arret"].includes(etatDe.get(cleMateriel(e.id))?.etat)).length;
+  const libellePerimetre = !siteChoisi ? "Tous les sites" : siteChoisi === AUCUN_SITE ? "Engins non affectés" : siteChoisi;
 
   return (
     <div className="min-h-screen bg-slate-50 pb-10">
@@ -341,10 +354,11 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
         ) : (
           <>
             <EnTetePage Icone={Truck} decor={<IllustrationOperations />} titre="Flotte : le dossier de chaque engin" sousTitre="Papiers, conducteurs, sites, pannes, entretien, pneus et dépenses" />
+            <p className="flex items-center justify-center gap-1.5 text-xs font-bold text-[#0B1E45]"><MapPin className="w-3.5 h-3.5 text-ls-orange-500" />Chiffres : {libellePerimetre}{famille ? ` · ${familleDe(famille)}` : ""}</p>
             <div className="grid grid-cols-3 gap-2 auto-rows-fr">
-              <Tuile Icone={Truck} teinte="bleu" libelle="En service" valeur={REGISTRE.filter((e) => !e.retire).length} actif={voir === "service"} onClick={() => setVoir("service")} />
-              <Tuile Icone={AlertTriangle} teinte="rose" libelle="Immobilisés" valeur={enPanne} alerte={enPanne > 0} />
-              <Tuile Icone={History} teinte="ardoise" libelle="Retirés" valeur={REGISTRE.filter((e) => e.retire).length} actif={voir === "retires"} onClick={() => setVoir("retires")} />
+              <Tuile Icone={Truck} teinte="bleu" libelle="En service" valeur={nbService} actif={voir === "service"} onClick={() => setVoir("service")} />
+              <Tuile Icone={AlertTriangle} teinte="rose" libelle="Immobilisés" valeur={enPanne} alerte={enPanne > 0} actif={voir === "immobilises"} onClick={() => setVoir(voir === "immobilises" ? "service" : "immobilises")} />
+              <Tuile Icone={History} teinte="ardoise" libelle="Retirés" valeur={nbRetires} actif={voir === "retires"} onClick={() => setVoir("retires")} />
             </div>
             <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-3 space-y-2">
               <Recherche value={recherche} onChange={setRecherche} placeholder="Immatriculation, marque…" />
@@ -353,9 +367,10 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
                   <option value="">Toutes les familles</option>
                   {FAMILLES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                 </Select>
-                <Select value={site} onChange={(e) => setSite(e.target.value)} className={classeChamp} aria-label="Site" icone={MapPin}>
+                <Select value={siteChoisi} onChange={(e) => setSite(e.target.value)} className={classeChamp} aria-label="Site" icone={MapPin}>
                   <option value="">Tous les sites</option>
                   {sites.map((s) => <option key={s} value={s}>{s}</option>)}
+                  <option value={AUCUN_SITE}>Non affectés</option>
                 </Select>
               </div>
             </div>
