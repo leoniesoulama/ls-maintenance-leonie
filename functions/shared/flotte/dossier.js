@@ -62,7 +62,7 @@ export function conduiteEngin({ convois = [], jours = [], cles }) {
     }
   }
   for (const j of jours) {
-    if (!j?.date) continue;
+    if (!j?.date || j.etat === "retournee") continue; // pointage retourné par le superviseur : pas une conduite
     const d = j.details || {};
     const changement = j.soir?.changement || null;
     const surCeCamion = estDeLengin(d.vehicule, cles) ? "matin" : changement && estDeLengin(changement.vehicule, cles) ? "changement" : null;

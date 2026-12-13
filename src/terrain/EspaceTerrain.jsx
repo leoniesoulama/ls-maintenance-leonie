@@ -12,6 +12,7 @@ import { IllustrationOperations } from "../IllustrationsModules";
 import { Carte, Champ, classeChamp } from "../caisse/ui";
 import Select from "../Select";
 import { MaJournee } from "../pointage/PointageApp";
+import { JoursTravaillesPersonne } from "../JoursTravailles";
 import { suivreConfigPointage, suivreMesJours } from "../pointage/pointage-service";
 import { FenetrePanne } from "../maintenance/DeclarerPanne";
 import { useVuePersistante } from "../vuePersistante";
@@ -299,6 +300,7 @@ function MesJours({ onToast }) {
           </ul>
         )}
       </Carte>
+      <JoursTravaillesPersonne titre="Mes jours travaillés" />
       <p className="text-center text-[11px] text-slate-400">Une erreur sur vos jours ? Voyez votre superviseur.</p>
     </div>
   );

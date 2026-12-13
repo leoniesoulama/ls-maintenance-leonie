@@ -10,7 +10,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Truck, FileText, Users, MapPin, AlertTriangle, Wrench, Droplets, CircleDot, Package, Wallet, Gauge, CalendarDays,
-  RefreshCw, Inbox, History, Clock, ChevronRight,
+  RefreshCw, Inbox, History, Clock, ChevronRight, CalendarCheck,
 } from "lucide-react";
 import { EnTeteModule, EnTetePage, BoutonRetour, ChargementZone } from "../habillage";
 import { IllustrationOperations } from "../IllustrationsModules";
@@ -19,6 +19,7 @@ import Tableau, { Pastille } from "../Tableau";
 import { Carte, classeChamp } from "../caisse/ui";
 import { GrilleOnglets, Tuile, Recherche, initiales } from "../hse/habillageHse";
 import DocumentsEngin from "./DocumentsEngin";
+import { DetailJoursTravailles } from "../JoursTravailles";
 import { useVuePersistante } from "../vuePersistante";
 import { sitePrefere } from "../sitePrefere";
 import { siteActuel } from "../../functions/shared/sites.js";
@@ -155,7 +156,12 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 auto-rows-fr">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 auto-rows-fr">
+        {/* Jours travaillés (13/12/2026) : toute la largeur sur téléphone, même taille que les autres sur ordinateur */}
+        <div className="col-span-2 sm:col-span-1 grid">
+          <Tuile Icone={CalendarCheck} teinte="vert" libelle="Jours travaillés (12 mois)" valeur={enAttente ? "…" : String(distant?.joursTravailles?.total ?? 0).replace(".", ",")}
+            sous={enAttente ? "" : `dont ${String(distant?.joursTravailles?.ceMois ?? 0).replace(".", ",")} ce mois-ci`} actif={section === "jours"} onClick={() => setSection("jours")} />
+        </div>
         <Tuile Icone={AlertTriangle} teinte="rose" libelle="Pannes sur 12 mois" valeur={resume.pannes12mois} sous={resume.ouvertes ? `${resume.ouvertes} en cours` : "Aucune en cours"} alerte={resume.ouvertes > 0} onClick={() => setSection("pannes")} />
         <Tuile Icone={Droplets} teinte="sarcelle" libelle="Dernière vidange" valeur={resume.derniereVidange ? iso(resume.derniereVidange) : "—"} onClick={() => setSection("entretien")} />
         <Tuile Icone={Users} teinte="orange" libelle="Conducteurs" valeur={enAttente ? "…" : conducteurs.length} sous={enAttente ? "" : `${resume.joursConduits} jour(s) conduits`} onClick={() => setSection("conducteurs")} />
@@ -180,6 +186,12 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
             </Carte>
           )} />
       )}
+
+      {section === "jours" && blocDistant(() => (
+        <Carte titre="Jours travaillés" Icone={CalendarCheck} classe="bg-emerald-100 text-emerald-700">
+          <DetailJoursTravailles donnees={distant.joursTravailles} sorte="engin" ouvertDepart />
+        </Carte>
+      ))}
 
       {section === "conducteurs" && blocDistant(() => (
         <>

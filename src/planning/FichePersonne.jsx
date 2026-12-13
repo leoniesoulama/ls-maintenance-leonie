@@ -11,6 +11,7 @@ import { CODES_GRILLE, MAX_JOURS_AFFILEE, csvPresence, estTravail, syntheseMois,
 import { abregeSite, bilanPersonne, dateCourte, dateLongue, effectifsParSite, jourSemaine, lienWhatsApp, periodes, plusLongueSerie, siteDeCase } from "../../functions/shared/planning/tableau.js";
 import { BadgeCode, styleCase, signeCase } from "./GrilleMois";
 import { Tuile, FenetreListeTuile } from "./TableauBordPlanning";
+import { JoursTravaillesPersonne } from "../JoursTravailles";
 import { commandePlanning, suivreSynthesePaie } from "./planning-service";
 import { messageErreur } from "../session";
 import { peutArreter, periodePaie, csvSynthesePaie } from "../../functions/shared/planning/paie.js";
@@ -71,6 +72,7 @@ export function FichePersonne({ e, plan, mois, gere, onRetour, onPasMoi, onCase,
           ))}
         </div>
       ) : <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox aria-hidden className="w-4 h-4 text-slate-400 shrink-0" />Rien n'est encore planifié ce mois-ci.</p>}
+      {(gere || !onRetour) && <JoursTravaillesPersonne nom={e.nom} />}
       <button onClick={() => onPartage(e)} className="w-full py-3 rounded-xl bg-gradient-to-r from-green-700 to-green-600 text-white font-black text-sm flex items-center justify-center gap-1.5 shadow-md"><MessageCircle className="w-4 h-4" /> Envoyer ce planning (WhatsApp)</button>
       {gere && <p className="text-sm text-slate-500">Touchez un jour du calendrier pour le modifier.</p>}
     </div>

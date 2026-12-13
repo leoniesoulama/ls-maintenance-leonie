@@ -29,6 +29,7 @@ import {
 import { TracabiliteSalarie, SignauxRouges, PointagesARegulariser } from "./TracabiliteRH";
 import { HistoriqueSalarie } from "./HistoriqueRH";
 import { MaterielRemis } from "./MaterielRemis";
+import { JoursTravaillesPersonne } from "../JoursTravailles";
 import { nettoyerLigneContrat, controlerContrat, etatContrat, joursAvantFin, ETATS_CONTRAT, TYPES_CONTRAT, fichesProches } from "../../functions/shared/rh/contrats.js";
 import { lireXlsx, lireCsv } from "./lireXlsx";
 
@@ -560,6 +561,7 @@ function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, 
         <button onClick={() => setDepot({})} className="mt-2 w-full py-2.5 rounded-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm flex items-center justify-center gap-2"><Plus className="w-4 h-4" /> Ajouter une pièce</button>
       </Carte>
       <PiecesParRubrique siennes={siennes} referentiel={referentiel} gestion onToast={onToast} onNouvelleVersion={(p) => setDepot(p)} />
+      <JoursTravaillesPersonne key={`j-${s.matricule}`} matricule={s.matricule} />
       <MaterielRemis matricule={s.matricule} nom={s.nom} />
       <HistoriqueSalarie key={s.matricule} matricule={s.matricule} nom={s.nom} onToast={onToast} />
       <TracabiliteSalarie matricule={s.matricule} onToast={onToast} />
@@ -639,6 +641,7 @@ export function MonDossier({ session, onMenu, onToast }) {
                 <p className="text-xs text-amber-800 mt-1">À fournir ou à renouveler : {[...c.manquantes, ...c.expirees].map((t) => t.libelle).join(", ") || "pièces en cours de vérification"}</p>) : null; })()}
               <button onClick={() => setDepot({})} className="mt-2 w-full py-2.5 rounded-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm flex items-center justify-center gap-2"><Upload className="w-4 h-4" /> Déposer une pièce</button>
             </Carte>
+            <JoursTravaillesPersonne titre="Mes jours travaillés" />
             <PiecesParRubrique siennes={pieces} referentiel={referentiel} gestion={false} onToast={onToast} onNouvelleVersion={(p) => setDepot(p)} />
             {!pieces.length && <p className="text-sm text-slate-500 text-center">Aucune pièce dans votre dossier pour l'instant.</p>}
             {depot && <FenetrePiece matricule={fiche.matricule} referentiel={referentiel} gestion={false} remplace={depot.id ? depot : null} onClose={() => setDepot(null)} onToast={onToast} />}

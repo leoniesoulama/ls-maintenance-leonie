@@ -29,7 +29,8 @@ import { nettoyerLigneContrat, controlerContrat, groupeContrat, alerteContratDue
 import { exigerDeverrouillage } from "./code-personnel.js";
 import { historiqueSalarie } from "./shared/rh/historique.js";
 import { casesParCle, planAlignement, personnelAligne, parcoursSites } from "./shared/rh/alignement.js";
-import { clePlanning } from "./shared/planning/index.js";
+import { clePlanning, cleSansOrdre, estGestionnairePlanning } from "./shared/planning/index.js";
+import { joursPersonne, casesDesLignes, totauxJours, debutFenetre, joursDuMois } from "./shared/jours-travailles.js";
 import { clePersonneOps } from "./shared/operations/index.js";
 import { validerPersonnel } from "./shared/caisse/personnel.js";
 import { telephonesConnus, telValide } from "./shared/rh/telephones.js";
@@ -667,8 +668,55 @@ export async function tournerAlignementRh() {
 export const alignementRhQuotidien = onSchedule({ schedule: "every day 05:30", timeZone: "Africa/Abidjan", region: "europe-west1", timeoutSeconds: 300 },
   () => tournerAlignementRh().then((r) => console.log("Alignement RH :", JSON.stringify(r.resume || r))));
 
+
+// ---------------------------------------------------------------- Jours travaillés (13/12/2026)
+/**
+ * Nombre de jours travaillés d'un salarié, chauffeur ou opérateur sur les 12 derniers mois (pointage et planning du Drive ;
+ * logique : shared/jours-travailles.js), avec le détail jour par jour. `matricule` (dossier RH) ou `nom` (planning) ;
+ * sans l'un ni l'autre : soi-même. Lecture : la personne elle-même, les gestionnaires RH, les gestionnaires du planning,
+ * la Direction, la RAF et le support.
+ */
+async function joursTravaillesPersonne(request) {
+  const u = utilisateur(request);
+  const matricule = texte(request.data?.matricule, 20);
+  const nomDemande = texte(request.data?.nom, 120);
+  let nom = u.nom; let uid = u.uid; let autres = [];
+  if (matricule) {
+    const f = await db().doc(`rh_salaries/${matricule}`).get();
+    if (!f.exists) refus("Salarié introuvable.", "not-found");
+    const s = f.data();
+    nom = s.nom; uid = s.uid || null; autres = s.autresNoms || [];
+    if (uid) { const c = (await db().doc(`utilisateurs/${uid}`).get()).data(); if (c?.nom) autres.push(c.nom); }
+  } else if (nomDemande) { nom = nomDemande; uid = null; }
+  const soi = uid === u.uid || cleSansOrdre(nom) === cleSansOrdre(u.nom);
+  if (!soi) {
+    const [cfgRh, cfgPlanning] = await Promise.all([lireConfig(), db().doc("planning_config/config").get().then((d) => d.data())]);
+    const ok = u.support || ["DG", "RAF"].includes(u.roleCaisse) || gereDossiers(u, cfgRh) || estGestionnairePlanning(u, cfgPlanning);
+    if (!ok) refus("Les jours travaillés d'une autre personne sont réservés à la RH, au planning et à la Direction.", "permission-denied");
+  }
+  const jour = aujourdhui();
+  const depuis = debutFenetre(jour);
+  const noms = [...new Set([nom, ...autres].filter(Boolean))];
+  const motsCherches = new Set(noms.map(cleSansOrdre));
+  // Fiches du planning de la personne (nom dans n'importe quel ordre des mots)
+  const fiches = (await db().collection("planning").get()).docs.map((d) => ({ id: d.id, ...d.data() }))
+    .filter((f) => motsCherches.has(cleSansOrdre(f.nom)));
+  const cles = [...new Set([...noms.map(clePlanning), ...fiches.map((f) => f.cle || f.id)].filter(Boolean))].slice(0, 30);
+  const lignes = cles.length ? (await db().collection("planning_lignes").where("cle", "in", cles).get()).docs.map((d) => d.data())
+    .filter((l) => String(l.mois) >= depuis.slice(0, 7)) : [];
+  const nomsPointage = [...new Set([...noms, ...fiches.map((f) => f.nom)].filter(Boolean))].slice(0, 30);
+  const [parUid, parNom] = await Promise.all([
+    uid ? db().collection("pointage_jours").where("uid", "==", uid).get().then((q) => q.docs.map((d) => d.data())) : [],
+    db().collection("pointage_jours").where("nom", "in", nomsPointage).get().then((q) => q.docs.map((d) => d.data())),
+  ]);
+  const pointages = [...new Map([...parUid, ...parNom].map((p) => [`${p.date}_${p.cle}`, p])).values()];
+  const r = joursPersonne({ cases: casesDesLignes(lignes), pointages, depuis, aujourdhui: jour });
+  return { ok: true, nom, depuis, aujourdhui: jour, jours: r.jours.slice(0, 400), prevus: r.prevus.length, total: totauxJours(r.jours).total,
+    ceMois: joursDuMois(r.jours, jour.slice(0, 7)) };
+}
+
 export const COMMANDES_RH_DOSSIERS = {
-  historiqueSalarieRH, alignerRhSurPlanning, completerTelephonesRH,
+  historiqueSalarieRH, joursTravaillesPersonne, alignerRhSurPlanning, completerTelephonesRH,
   initialiserSalariesRH, creerSalarieRH, modifierSalarieRH, deposerPieceRH, verifierPieceRH, archiverPieceRH, ouvrirPieceRH, voirNumeroRH,
   enregistrerReferentielRH, tracerExportRH, acquitterAlerteRH, importerContratsRH, enregistrerContratRH, marquerCommunautairesRH,
 };

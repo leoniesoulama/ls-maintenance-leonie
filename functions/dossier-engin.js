@@ -12,6 +12,7 @@ import { fusionnerConfigOps, cleVehiculeOps } from "./shared/operations/index.js
 import { cleMateriel } from "./shared/maintenance/etats.js";
 import { plateKey } from "./shared/maintenance/parc-base.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
+import { joursEngin, casesDesLignes, casesEngin, totauxJours, debutFenetre, joursDuMois } from "./shared/jours-travailles.js";
 import { accesFlotte, ecrituresEngin, clesEngin, conduiteEngin, sitesEngin, depensesEngin } from "./shared/flotte/dossier.js";
 import { nettoyerDocument, controlerDocument, peutAjouterDocument, peutRetirerDocument, dossierDocument, DOSSIERS_SAISIE } from "./shared/flotte/documents.js";
 
@@ -80,9 +81,15 @@ async function dossierEngin(request) {
     lire("demandes d'achat (plusieurs matériels)", () => requetesIn("mnt_demandes", "immats", ecritures.slice(0, 10), "array-contains-any", 10), manques),
     lire("documents", () => requetesIn("flotte_documents", "cle", [...cles]), manques),
   ]);
+  // Jours travaillés (13/12/2026) : convois, pointages et planning du Drive, sur les 12 derniers mois
+  const jourJ = new Date().toISOString().slice(0, 10);
+  const debutJours = debutFenetre(jourJ);
+  const lignesPlanning = await lire("planning", async () => docs(await db().collection("planning_lignes").where("mois", ">=", debutJours.slice(0, 7)).get()), manques);
 
   const jours = [...new Map([...joursMatin, ...joursChangement].map((j) => [j.id, j])).values()];
-  const conduite = conduiteEngin({ convois, jours, cles }).slice(0, 600);
+  const conduiteComplete = conduiteEngin({ convois, jours, cles });
+  const conduite = conduiteComplete.slice(0, 600);
+  const travailles = joursEngin({ conduite: conduiteComplete, cases: casesEngin(casesDesLignes(lignesPlanning), cles), depuis: debutJours, aujourdhui: jourJ }).jours;
   const affectation = affectations.find((a) => a.statut === "actif") || null;
   const sites = sitesEngin({ mouvements, affectation }).slice(0, 200);
   const unique = (l) => [...new Map(l.map((x) => [x.id, x])).values()];
@@ -93,6 +100,7 @@ async function dossierEngin(request) {
       retire: engin.retire || null, sousTraitant: affectation?.sousTraitant || null },
     etat: e0 ? { etat: e0.etat || null, site: e0.site || null, depuis: e0.depuis || e0.majLe || null, motif: e0.motif || "", episode: e0.episode || null } : null,
     conduite,
+    joursTravailles: { depuis: debutJours, aujourdhui: jourJ, jours: travailles.slice(0, 400), total: totauxJours(travailles).total, ceMois: joursDuMois(travailles, jourJ.slice(0, 7)) },
     sites,
     historiqueEtats: historique.map((h) => ({ de: h.de || null, vers: h.vers || null, at: h.effectifLe || h.enregistreLe || null, motif: h.motif || "", par: h.par?.nom || h.par || "", site: h.site || "" }))
       .sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 200),
