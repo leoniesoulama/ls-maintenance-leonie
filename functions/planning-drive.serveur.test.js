@@ -120,4 +120,11 @@ describe("mode historique (13/12/2026) : jours et rations des mois passés", () 
     expect(base.has("planning/ZONGO RICHARD")).toBe(false);
     expect(base.get("ops_affectations/V_AA034CK")).toEqual(avantAff);
   });
+  it("garde un ancien site tel quel, sans l'ajouter à la liste des sites", async () => {
+    const avant = base.get("config/sites");
+    const r = await repriseDrive({ historique: true, source: "test", cases: [{ nom: "KONATE OUMAR", date: "2026-05-04", c: "J", s: "CML", r: 5000 }] }, u, { ecrire: true, maintenant: NOW });
+    expect(r.sitesAjoutes).toEqual([]);
+    expect(base.get("planning_lignes/2026-05_OUMAR KONATE").j["04"]).toMatchObject({ s: "CML", r: 5000 });
+    expect(base.get("config/sites")).toEqual(avant);
+  });
 });

@@ -58,6 +58,8 @@ export async function repriseDrive(donnees, u, { ecrire = false, maintenant = Da
   const site = (s) => {
     const a = siteActuel(s); const k = cleSite(a);
     if (parCle.has(k)) return parCle.get(k);
+    // Mode historique : un ancien site (CML, PFO Odienné…) reste tel quel dans les cases, sans revenir dans la liste des sites
+    if (historique) return a;
     parCle.set(k, a); sitesAjoutes.push(a); return a;
   };
   d.cases.forEach((x) => { x.s = site(x.s); });
