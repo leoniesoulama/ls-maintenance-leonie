@@ -127,3 +127,34 @@ export const resumeEntrees = (plan) => ({
   sansSite: plan.sansSite.length,
   parSite: Object.entries(plan.entrees.reduce((m, e) => ({ ...m, [e.site]: (m[e.site] || 0) + 1 }), {})).map(([site, n]) => ({ site, n })).sort((a, b) => b.n - a.n),
 });
+
+/**
+ * Écarts entre les entrées sur site (fiches du planning) et les affectations actives des Opérations (13/12/2026 :
+ * « synchroniser toutes les informations »). Une personne en route (transit) est laissée de côté.
+ * @returns { affecter: [{ nom, site, avant }], sansEntree: [{ nom, site }] } — sansEntree : affectée dans les
+ *   Opérations sur un site sans entrée (signalé, jamais retiré d'office)
+ */
+export function ecartsEntreesOps({ fiches = [], affectations = [] } = {}) {
+  const affParMots = new Map();
+  for (const a of affectations) if (a?.type === "personne" && a.statut === "actif" && a.nom) affParMots.set(cleSansOrdre(a.nom), a);
+  const vus = new Set();
+  const out = { affecter: [], sansEntree: [] };
+  for (const f of fiches) {
+    if (!f?.nom || f.retire) continue;
+    const k = cleSansOrdre(f.nom);
+    if (vus.has(k)) continue;
+    vus.add(k);
+    const site = siteEntree(f);
+    const a = affParMots.get(k);
+    if (a?.transit) continue;
+    if (site && !memeSite(site, HORS_SITE)) {
+      if (!a || !memeSite(a.contexte, site)) out.affecter.push({ nom: f.nom, site, avant: a?.contexte || "" });
+    } else if (a && !memeSite(a.contexte, HORS_SITE)) out.sansEntree.push({ nom: f.nom, site: a.contexte });
+  }
+  for (const [k, a] of affParMots) {
+    if (!vus.has(k) && !a.transit && !memeSite(a.contexte, HORS_SITE)) out.sansEntree.push({ nom: a.nom, site: a.contexte });
+  }
+  out.affecter.sort((x, y) => x.site.localeCompare(y.site) || x.nom.localeCompare(y.nom));
+  out.sansEntree.sort((x, y) => x.site.localeCompare(y.site) || x.nom.localeCompare(y.nom));
+  return out;
+}

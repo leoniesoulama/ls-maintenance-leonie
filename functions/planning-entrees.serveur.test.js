@@ -214,6 +214,39 @@ describe("Entrées de site par la RH (serveur)", () => {
     expect(r2.statut).toBe("validee");
   });
 
+  it("synchronisation : l'entrée met à jour les Opérations, un refus les remet ; écarts corrigés par la Direction", async () => {
+    await lancer("initialiserEntreesRH", DG, { mode: "appliquer" });
+    const SUPc = ["sup", { nom: SUP.nom, c: "SUP" }];
+    const COORD = ["coord", { nom: "TRAORE IBRAHIMA", c: "N1" }];
+    expect(base.get("ops_affectations/P_KONATE_OUMAR").data).toMatchObject({ statut: "actif", contexte: "Nassian" });
+    const r = await lancer("faireEntreeSite", SUPc, { nom: "KONATE OUMAR", site: "Tongon" });
+    expect(base.get("ops_affectations/P_KONATE_OUMAR").data).toMatchObject({ statut: "actif", contexte: "Tongon", origine: "entree" });
+    expect(dansCollection("ops_mouvements").some((k) => base.get(k).data.contexte === "Nassian")).toBe(true);
+    await lancer("deciderEntreeSite", COORD, { id: r.id, decision: "refuser", motif: "Pas prévu sur Tongon" });
+    expect(base.get("ops_affectations/P_KONATE_OUMAR").data).toMatchObject({ statut: "actif", contexte: "Nassian" });
+    // Écart créé à la main : la Direction resynchronise
+    ecrire("ops_affectations/P_KONATE_OUMAR", { ...base.get("ops_affectations/P_KONATE_OUMAR").data, contexte: "Olodio" });
+    const a = await lancer("synchroniserEntreesOps", DG, { mode: "apercu" });
+    expect(a.plan.affecter).toContainEqual({ nom: "KONATE OUMAR", site: "Nassian", avant: "Olodio" });
+    await lancer("synchroniserEntreesOps", DG, { mode: "appliquer" });
+    expect(base.get("ops_affectations/P_KONATE_OUMAR").data.contexte).toBe("Nassian");
+  });
+
+  it("sortie faite dans les Opérations : le planning la suit", async () => {
+    await lancer("initialiserEntreesRH", DG, { mode: "appliquer" });
+    expect(await E.sortieDepuisOps({ uid: "sup", nom: SUP.nom }, { nom: "KONATE OUMAR", site: "Nassian", motif: "Repos" })).toBe(true);
+    expect(base.get("planning/KONATE OUMAR").data).toMatchObject({ site: "", sortie: { site: "Nassian", origine: "operations" } });
+    expect(await E.sortieDepuisOps({ uid: "sup", nom: SUP.nom }, { nom: "KONATE OUMAR", site: "Nassian" })).toBe(false);
+  });
+
+  it("affectation des Opérations par un superviseur : l'entrée est faite d'office", async () => {
+    await lancer("initialiserEntreesRH", DG, { mode: "appliquer" });
+    expect(await E.verifierEntree({ nom: "KONATE OUMAR", site: "Tongon", u: { uid: "sup", nom: SUP.nom, roleCaisse: "SUP" }, origine: "affectation (Opérations)", auto: true })).toBe("");
+    expect(base.get("planning/KONATE OUMAR").data).toMatchObject({ site: "Tongon", entree: { statut: "attente_coordinateur" } });
+    // Un chauffeur n'a pas ce droit : refus et demande
+    expect(await E.verifierEntree({ nom: "KONATE OUMAR", site: "Nassian", u: { uid: "x", nom: "COULIBALY ZIE" }, origine: "pointage", auto: true })).toMatch(/pas d'entrée/);
+  });
+
   it("sortie de site par la RH : plus de site, affectation des Opérations close", async () => {
     await lancer("initialiserEntreesRH", DG, { mode: "appliquer" });
     await expect(lancer("sortieSiteRH", YTE, { id: "KONATE OUMAR" })).rejects.toThrow(/motif/);

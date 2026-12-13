@@ -18,7 +18,7 @@ import { getMessaging } from "firebase-admin/messaging";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { createHash } from "node:crypto";
-import { verifierEntree } from "./planning-entrees.js";
+import { verifierEntree, sortieDepuisOps } from "./planning-entrees.js";
 import { msDe } from "./shared/caisse/index.js";
 import {
   HORS_SITE, contextesOps, fusionnerConfigOps, personnesOps, clePersonneOps, cleVehiculeOps, estChauffeur,
@@ -374,7 +374,7 @@ async function confirmerArrivee(request) {
   // Formation du 19/10/2026 (point 8) : l'arrivée sans pré-enregistrement est ouverte à tout le personnel (chauffeurs
   // compris), confirmée visuellement sur place par le superviseur du site d'accueil ; pour un chauffeur, motif tracé
   // Entrées de site par la RH (12/12/2026) : l'arrivée attend l'entrée de la RH sur ce site (demande envoyée sinon)
-  const sansEntree = await verifierEntree({ nom: ressource.nom, site, u, origine: "arrivée (Opérations)" });
+  const sansEntree = await verifierEntree({ nom: ressource.nom, site, u, origine: "arrivée (Opérations)", auto: true });
   if (sansEntree) refus(sansEntree);
   const exception = !pre && ressource.chauffeur;
   if (exception && texte(v.motif).length < 4) refus("Chauffeur arrivé sans pré-enregistrement : indiquer le motif (ex. monté plus tôt, présence constatée sur le site).");
@@ -414,7 +414,7 @@ async function affecterRessource(request) {
   const retro = controlerRetroactif(u, texte(v.at, 30));
   const ressource = await ressourceDe(v);
   if (ressource.type === "personne" && contexte !== HORS_SITE) {
-    const sansEntree = await verifierEntree({ nom: ressource.nom, site: contexte, u, origine: "affectation (Opérations)" });
+    const sansEntree = await verifierEntree({ nom: ressource.nom, site: contexte, u, origine: "affectation (Opérations)", auto: true });
     if (sansEntree) refus(sansEntree);
   }
   // Demande du 18/10/2026 : un chauffeur déjà présent sur un site peut y être affecté directement, avec un motif tracé ;
@@ -446,7 +446,7 @@ async function sortirRessource(request) {
   if (erreur) refus(erreur);
   const motif = texte(v.motif);
   if (motif.length < 3) refus("Indiquer le motif de la sortie (repos, fin de mission, mutation…).");
-  await db().runTransaction(async (tx) => {
+  const sortie = await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists || s.data().statut !== "actif") refus("Aucune affectation active.");
     const a = s.data();
@@ -455,7 +455,12 @@ async function sortirRessource(request) {
     if (a.sejourId) tx.update(db().doc(`ops_sejours/${a.sejourId}`), { departAt: Date.parse(at), clos: true, closPar: signature(u) });
     tx.update(ref, { statut: "clos", jusqu: Date.parse(at), majLe: Date.now(), par: signature(u) });
     journal(tx, u, "Sortie", { cle: a.cle, nom: a.nom, contexte: a.contexte, motif });
+    return a;
   });
+  // Planning et fichier RH suivent (13/12/2026 : rien de visible dans un seul module)
+  if (sortie?.type === "personne" && sortie.contexte !== HORS_SITE && !sortie.transit) {
+    await sortieDepuisOps(u, { nom: sortie.nom, site: sortie.contexte, motif }).catch((e) => console.error("Sortie → planning :", e));
+  }
   return { ok: true };
 }
 

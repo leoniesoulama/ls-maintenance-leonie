@@ -35,6 +35,7 @@ import { maintenantLocal, versIso, fmt, lancer, Bouton, FenetreMotif, ChoixConte
 import { Convois, Camions, Equipes, FenetreAnomalie } from "./ExploitationOps";
 import { TableauBord } from "./TableauBordOps";
 import { AccueilPortesOps, PagePorteOps, PORTES_OPS } from "./PortesOps";
+import EntreesSite from "../planning/EntreesSite";
 import { AccueilOps, SuiviCamions, BLDocuments, MaintenanceOps, HseOps, StockOps, DepensesCaisse, ProductionOps } from "./AccueilOps";
 import { TableauDispo } from "../maintenance/ParcMaintenance";
 import { FenetrePanne } from "../maintenance/DeclarerPanne";
@@ -198,6 +199,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
         {vue === "maintenance" && <MaintenanceOps ctx={ctx} filtre={filtre} donnees={donnees} onRetour={retour} onPanne={() => setPanne(true)} onAnomalie={() => setAnomalie(true)} />}
         {vue === "hse" && <HseOps ctx={ctx} filtre={filtre} donnees={donnees} onRetour={retour} onEquipes={() => aller("equipes")} />}
         {vue === "stock" && <StockOps filtre={filtre} onRetour={retour} />}
+        {vue === "entrees" && <EntreesSite session={session} onToast={onToast} onRetour={retour} libelleRetour="Accueil" siteDefaut={filtre.site || ""} marge={false} />}
         {vue === "depenses" && <DepensesCaisse sorte="depenses" filtre={filtre} onRetour={retour} />}
         {vue === "carburant" && <DepensesCaisse sorte="carburant" filtre={filtre} onRetour={retour} />}
         {vue === "rh" && (peutSignalerRH(u, cfg)

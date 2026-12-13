@@ -108,3 +108,25 @@ describe("Alignement initial des entrées", () => {
     expect(pl.entrees.find((e) => e.nom === "KOUASSI JEAN")).toMatchObject({ site: "Tongon", source: "Pointage (à confirmer)" });
   });
 });
+
+import { ecartsEntreesOps } from "./entrees.js";
+describe("écarts entre entrées et Opérations", () => {
+  it("affecte selon l'entrée, laisse les personnes en route, signale les affectations sans entrée", () => {
+    const fiches = [
+      { nom: "KONATE OUMAR", site: "Tongon" },
+      { nom: "YAO AFFOUE", site: "Siège LS" },
+      { nom: "KOUASSI JEAN", site: "Nassian" },
+      { nom: "TRAORE ALI", site: "" },
+    ];
+    const affectations = [
+      { type: "personne", statut: "actif", nom: "OUMAR KONATE", contexte: "Nassian" },
+      { type: "personne", statut: "actif", nom: "YAO AFFOUE", contexte: "Siège LS" },
+      { type: "personne", statut: "actif", nom: "KOUASSI JEAN", contexte: "Hors site", transit: true },
+      { type: "personne", statut: "actif", nom: "TRAORE ALI", contexte: "Tongon" },
+      { type: "vehicule", statut: "actif", nom: "AA-1", contexte: "Tongon" },
+    ];
+    const r = ecartsEntreesOps({ fiches, affectations });
+    expect(r.affecter).toEqual([{ nom: "KONATE OUMAR", site: "Tongon", avant: "Nassian" }]);
+    expect(r.sansEntree).toEqual([{ nom: "TRAORE ALI", site: "Tongon" }]);
+  });
+});

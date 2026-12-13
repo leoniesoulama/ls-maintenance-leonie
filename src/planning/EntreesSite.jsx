@@ -3,7 +3,7 @@
 // validation, fiche avec les boutons Valider / Refuser. L'entrée compte tout de suite ; un refus remet le site d'avant.
 // Logique : functions/shared/planning/circuit-entrees.js ; commandes : functions/planning-entrees.js.
 import React, { useEffect, useMemo, useState } from "react";
-import { DoorOpen, Clock, CheckCircle2, XCircle, UserPlus, MapPin, User, Search, Check, X, Loader2, Hourglass, Ban, CalendarDays, MessageSquareText, History, Send, ListChecks } from "lucide-react";
+import { DoorOpen, Clock, CheckCircle2, XCircle, UserPlus, MapPin, User, Search, Check, X, Loader2, Hourglass, Ban, CalendarDays, MessageSquareText, History, Send, ListChecks, RefreshCw } from "lucide-react";
 import { appeler, messageErreur, suivreSitesAjoutes } from "../session";
 import { suivrePersonnel } from "../caisse/caisse-service";
 import { tousLesSites } from "../../functions/shared/sites.js";
@@ -164,15 +164,54 @@ function FenetreNouvelle({ depart, siteDefaut, onClose, onFait, onToast }) {
   );
 }
 
+/** Direction : écarts entre les entrées et les affectations des Opérations, puis correction */
+function FenetreSynchro({ onClose, onFait, onToast }) {
+  const [apercu, setApercu] = useState(null);
+  const [envoi, setEnvoi] = useState(false);
+  useEffect(() => { appeler("synchroniserEntreesOps", { mode: "apercu" }).then(setApercu).catch((e) => { onToast(messageErreur(e), "err"); onClose(); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const appliquer = async () => {
+    setEnvoi(true);
+    try {
+      const r = await appeler("synchroniserEntreesOps", { mode: "appliquer" });
+      onToast(`✅ ${r.faits.affectes} affectation(s) corrigée(s), ${r.faits.entrees} entrée(s) faite(s)${r.faits.erreurs.length ? ` · ${r.faits.erreurs.length} à revoir` : ""}`);
+      onFait();
+    } catch (e) { onToast(messageErreur(e), "err"); setEnvoi(false); }
+  };
+  const p = apercu?.plan;
+  return (
+    <Fenetre titre="Synchroniser avec les Opérations" Icone={RefreshCw} onClose={onClose}>
+      {!p ? <ChargementZone texte="Comparaison des entrées et des affectations…" /> : (
+        <div className="space-y-3 text-sm">
+          <p className="rounded-2xl border-l-4 border-ls-blue-400 bg-ls-blue-50 px-3 py-2 text-xs text-slate-700">Chaque personne doit être sur le même site dans tous les modules. L'entrée sur site fait foi ; une personne affectée dans les Opérations sans entrée reçoit l'entrée (le coordinateur puis la RH la valident). Les personnes en route ne sont pas touchées.</p>
+          {[["Affectation des Opérations à corriger", p.affecter, (x) => `${x.avant || "aucune"} → ${x.site}`], ["Entrée à faire (déjà affecté(e) dans les Opérations)", p.sansEntree, (x) => x.site]].map(([titre, l, sous]) => (
+            <div key={titre}>
+              <b className="block text-[#0B1E45] mb-1">{titre} ({l.length})</b>
+              {!l.length ? <p className="text-xs text-emerald-700 flex items-center gap-1"><Check className="w-3.5 h-3.5" />Rien à faire.</p> : (
+                <ul className="space-y-1 max-h-56 overflow-y-auto">
+                  {l.map((x) => <li key={x.nom} className="flex items-center gap-2 text-xs rounded-xl bg-slate-50 px-2.5 py-1.5"><b className="mot-entier flex-1 min-w-0">{x.nom}</b><span className="text-slate-600 mot-entier">{sous(x)}</span></li>)}
+                </ul>
+              )}
+            </div>
+          ))}
+          <button disabled={envoi || (!p.affecter.length && !p.sansEntree.length)} onClick={appliquer} className="w-full py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black text-sm shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none flex items-center justify-center gap-2">
+            {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}Synchroniser
+          </button>
+        </div>
+      )}
+    </Fenetre>
+  );
+}
+
 const FILTRES = { moi: (d) => d.aMoi, demandee: (d) => d.statut === "demandee", encours: (d) => ["attente_coordinateur", "attente_rh"].includes(d.statut), validee: (d) => d.statut === "validee", refusee: (d) => d.statut === "refusee" };
 
-export default function EntreesSite({ session, onToast, onRetour, libelleRetour = "Retour", siteDefaut = "", enTete = true }) {
+export default function EntreesSite({ session, onToast, onRetour, libelleRetour = "Retour", siteDefaut = "", enTete = true, marge = true }) {
   const [data, setData] = useState(null);
   const [filtre, setFiltre] = useState("");
   const [site, setSite] = useState("");
   const [cherche, setCherche] = useState("");
   const [ouverte, setOuverte] = useState(null);
   const [nouvelle, setNouvelle] = useState(null);
+  const [synchro, setSynchro] = useState(false);
   const charger = () => appeler("listerEntreesSite", {}).then(setData).catch((e) => { setData({ liste: [], droits: {}, erreur: messageErreur(e) }); });
   useEffect(() => { charger(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const ctx = useMemo(() => ({ cfgOps: { coordinateurs: (data?.coordinateurs || []).map((nom) => ({ nom })) }, gestionnairesRh: data?.rh || [] }), [data]);
@@ -186,13 +225,19 @@ export default function EntreesSite({ session, onToast, onRetour, libelleRetour 
   const droits = { ...(data?.droits || {}), uid: session?.uid };
   const choisir = (k) => setFiltre((f) => (f === k ? "" : k));
   return (
-    <div className={`space-y-3 max-w-3xl mx-auto ${enTete ? "p-4 pb-28" : ""}`}>
+    <div className={`space-y-3 max-w-3xl mx-auto ${enTete && marge ? "p-4 pb-28" : ""}`}>
       {onRetour && <BoutonRetour onClick={onRetour}>{libelleRetour}</BoutonRetour>}
       {enTete && <EnTetePage Icone={DoorOpen} titre="Entrées sur site" sousTitre="Le superviseur fait l'entrée, le coordinateur puis la RH la valident" />}
       {droits.faire && <button onClick={() => setNouvelle({})} className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black text-sm shadow-md"><UserPlus className="w-4 h-4" />Faire une entrée sur un site</button>}
       {!data ? <ChargementZone texte="Chargement des entrées…" /> : data.erreur ? (
         <p className="rounded-2xl border-2 border-red-200 bg-red-50 p-3 text-sm text-red-900">{data.erreur}</p>
       ) : (<>
+        {droits.direction && (
+          <button onClick={() => setSynchro(true)} className="w-full rounded-2xl border border-slate-200 bg-white p-3 shadow-sm flex items-center gap-3 text-left hover:shadow-md">
+            <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-ls-blue-700 to-ls-blue-500 text-white flex items-center justify-center shrink-0"><RefreshCw className="w-5 h-5" /></span>
+            <span className="flex-1 min-w-0"><span className="block text-sm font-black text-[#0B1E45]">Synchroniser avec les Opérations</span><span className="block text-xs text-slate-500">Même site partout : entrées, affectations, fichier RH</span></span>
+          </button>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <TuileEtat Icone={ListChecks} label="À faire par moi" nombre={n.moi} sous={n.moi ? "Valider ou faire l'entrée" : "Rien en attente"} couleur="#ED7D31" choisie={filtre === "moi"} onClick={() => choisir("moi")} />
           <TuileEtat Icone={Hourglass} label="En validation" nombre={n.encours} sous="Coordinateur ou RH" couleur="#FFC000" choisie={filtre === "encours"} onClick={() => choisir("encours")} />
@@ -219,6 +264,7 @@ export default function EntreesSite({ session, onToast, onRetour, libelleRetour 
         ) : <div className="space-y-2">{visibles.map((d) => <CarteEntree key={d.id} d={d} ctx={ctx} onOuvrir={setOuverte} />)}</div>}
       </>)}
       {ouverte && <FicheEntree d={ouverte} ctx={ctx} droits={droits} onClose={() => setOuverte(null)} onFait={fini} onToast={onToast} onFaireEntree={(d) => { setOuverte(null); setNouvelle(d); }} />}
+      {synchro && <FenetreSynchro onClose={() => setSynchro(false)} onFait={() => { setSynchro(false); charger(); }} onToast={onToast} />}
       {nouvelle && <FenetreNouvelle depart={nouvelle.id ? nouvelle : null} siteDefaut={siteDefaut} onClose={() => setNouvelle(null)} onFait={fini} onToast={onToast} />}
     </div>
   );

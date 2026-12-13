@@ -7,7 +7,7 @@
 import React, { useMemo } from "react";
 import {
   Route, ListChecks, FileText, LineChart, Fuel, Wallet, Users, Send, Flag, ArrowRightLeft, ShieldCheck, MapPinned, Truck, AlertTriangle,
-  Wrench, ShoppingCart, Boxes, LayoutDashboard, BarChart3, Bell, Settings, ClipboardList, Check, FolderOpen, CalendarDays,
+  Wrench, ShoppingCart, Boxes, LayoutDashboard, BarChart3, Bell, Settings, ClipboardList, Check, FolderOpen, CalendarDays, DoorOpen,
 } from "lucide-react";
 import { BoutonRetour } from "../habillage";
 import { HORS_SITE } from "../../functions/shared/operations/index.js";
@@ -42,6 +42,7 @@ function entreesPorte(porte, { onVue, onPanne, peutRH, peutRegler, compteurs }) 
       ["depenses", "Dépenses des opérations", Wallet, "depenses", "Toutes les dépenses du service Opération", 0],
     ],
     personnel: [
+      ["entrees", "Entrées sur site", DoorOpen, "entrees", "Superviseur, puis coordinateur et RH : qui entre sur quel site", 0],
       ["sites", "Affectations par site", ArrowRightLeft, "sites", "Qui est sur chaque site : personnel, camions, engins", 0],
       ["departs", "Départs", Send, "chauffeurs", "Pré-enregistrer et faire partir un chauffeur", c.departs],
       ["arrivees", "Arrivées", Flag, "arrivees", "Confirmer l'arrivée sur le site d'accueil", c.arrivees],

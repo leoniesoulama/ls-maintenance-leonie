@@ -17,7 +17,7 @@ import {
   clePlanning, cleSansOrdre, ficheIndex, indexPlanning, fusionnerConfigPlanning, estGestionnairePlanning, peutReglerPlanning,
   nettoyerInscription, rubriqueDe, POSTES_PLANNING, GESTIONNAIRES_PLANNING_DEFAUT,
 } from "./shared/planning/index.js";
-import { controleEntree, entreesInitiales, resumeEntrees, idDemandeEntree, memeSite, siteEntree, SUITE_DEMANDE, HORS_SITE } from "./shared/planning/entrees.js";
+import { controleEntree, entreesInitiales, resumeEntrees, idDemandeEntree, memeSite, siteEntree, ecartsEntreesOps, SUITE_DEMANDE, HORS_SITE } from "./shared/planning/entrees.js";
 import { posteDepuisFonction } from "./shared/planning/depuis-pointage.js";
 import { casesParCle } from "./shared/rh/alignement.js";
 import { tousLesSites } from "./shared/sites.js";
@@ -119,12 +119,23 @@ export async function demanderEntree({ nom, site, actuel = "", u, origine = "poi
  * Contrôle commun (pointage, arrivée, affectation) : "" si la personne peut être mise sur ce site ; sinon la demande
  * d'entrée est faite et le message de refus est renvoyé (chaque module lève sa propre erreur).
  */
-export async function verifierEntree({ nom, site, situation = "", u, origine }) {
+export async function verifierEntree({ nom, site, situation = "", u, origine, auto = false }) {
   if (!nom || !site || memeSite(site, HORS_SITE)) return "";
   const cfg = await lireConfig();
   if (!cfg.entreesRH) return "";
   const r = controleEntree({ cfg, index: indexPlanning(await lireFiches()), nom, site, situation });
   if (!r) return "";
+  // Affectation ou arrivée des Opérations par une personne qui peut faire l'entrée : l'entrée est faite d'office
+  // (le coordinateur puis la RH la valident) ; les Opérations font ensuite l'affectation elles-mêmes
+  if (auto && u?.uid) {
+    const ctx = await contexteCircuit();
+    if (peutFaireEntree(u, { ...ctx, site: r.site })) {
+      try {
+        await realiserEntree(u, { nom, site: r.site, note: `Faite par ${origine}`, origine, ops: false });
+        return "";
+      } catch (e) { console.error("Entrée automatique :", e.message); }
+    }
+  }
   const { deja } = await demanderEntree({ nom, site: r.site, actuel: r.actuel, u, origine });
   return `${r.message} ${deja ? "La demande d'entrée est déjà envoyée : un superviseur du site peut faire l'entrée (Pointage > Entrées)." : SUITE_DEMANDE}`;
 }
@@ -285,26 +296,34 @@ async function suivants(statut, site, ctx) {
  */
 async function faireEntreeSite(request) {
   const u = compte(request);
+  return realiserEntree(u, { nom: texte(request.data?.nom, 100), site: texte(request.data?.site, 60), note: texte(request.data?.note), id: texte(request.data?.id, 200) });
+}
+
+/**
+ * Entrée faite (écran, ou automatiquement par une affectation / une arrivée des Opérations) : fiche du planning,
+ * circuit (coordinateur puis RH), affectation des Opérations et fichier RH synchronisés (13/12/2026 : « aucune
+ * information ne doit être visible que dans un module »). `ops: false` quand l'Opération fait elle-même l'affectation.
+ */
+export async function realiserEntree(u, { nom, site: siteDemande, note = "", id = "", origine = "entree", ops = true, rh = true }) {
   const ctx = await contexteCircuit();
-  const site = await siteValide(texte(request.data?.site, 60));
+  const site = await siteValide(siteDemande);
   if (!peutFaireEntree(u, { ...ctx, site })) refus("Réservé aux superviseurs, au coordinateur, à la RH et à la Direction.", "permission-denied");
-  const p = await personneConnue(texte(request.data?.nom, 100));
+  const p = await personneConnue(nom);
   if (!p) refus("Choisir la personne dans la liste du personnel.", "invalid-argument");
   const actuel = siteEntree(p.fiche);
   if (actuel && memeSite(actuel, site)) refus(`${p.nom} est déjà entré(e) sur ${site}.`);
   const ouvertes = await enCoursDe(p.nom);
   const meme = ouvertes.find((d) => memeSite(d.site, site) && statutEntree(d) !== "demandee");
   if (meme) refus(`L'entrée de ${p.nom} sur ${site} est déjà faite et attend sa validation.`);
-  const note = texte(request.data?.note);
   const now = Date.now();
   const { statut, validations } = statutApresEntree(u, { ...ctx, at: now });
-  const reprise = ouvertes.find((d) => d.id === texte(request.data?.id, 200) || (memeSite(d.site, site) && statutEntree(d) === "demandee"));
+  const reprise = ouvertes.find((d) => (id && d.id === id) || (memeSite(d.site, site) && statutEntree(d) === "demandee"));
   const ref = reprise ? reprise.ref : db().doc(`rh_demandes_entree/${nouvelId(p.nom, site)}`);
   const poste = posteDepuisFonction(`${p.perso?.categorie || ""} ${p.perso?.poste || ""}`);
   const { avant } = await faireEntree(u, { nom: p.nom, site, poste, note: note || "Entrée par le superviseur", demande: ref.id, statut });
   await ref.set({
     nom: String(p.nom).toUpperCase(), cle: cleSansOrdre(p.nom), poste: p.perso?.poste || p.fiche?.poste || "", site, actuel: avant.site || "",
-    statut, origine: reprise?.origine || "entree", at: reprise?.at || now, par: reprise?.par || signature(u),
+    statut, origine: reprise?.origine || origine, at: reprise?.at || now, par: reprise?.par || signature(u),
     entreePar: signature(u), entreeAt: now, note, avant, validations, refus: null,
     histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Entrée faite sur ${site}${avant.site ? ` (venant de ${avant.site})` : ""}`, note },
       ...validations.map((v) => ({ at: now, par: signature(u), action: `${ETAPES_ENTREE.find((e) => e.k === v.etape)?.libelle} (d'office)` }))),
@@ -315,9 +334,70 @@ async function faireEntreeSite(request) {
     lot.update(d.ref, { statut: "annulee", traitee: { at: now, par: signature(u), site }, histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Annulée : entrée faite sur ${site}` }) });
   }
   await lot.commit().catch(() => {});
+  if (ops) await alignerOps(u, { nom: p.nom, site, poste: p.perso?.poste || "", motif: `Entrée sur ${site}` }).catch((e) => console.error("Entrée → Opérations :", e));
+  if (rh) synchroniserFichierRh(u);
   const corps = `${String(p.nom).toUpperCase()} entré(e) sur ${site}${avant.site ? ` (venant de ${avant.site})` : ""} par ${u.nom}`;
   await prevenir(await suivants(statut, site, ctx), { titre: statut === "validee" ? "Entrée sur site validée" : "Entrée sur site à valider", corps, tag: `entree-${ref.id}` }).catch(() => {});
   return { ok: true, id: ref.id, statut };
+}
+
+/** Fichier RH (liste du personnel, dossiers) aligné sur les entrées, sans faire attendre l'écran */
+function synchroniserFichierRh(u) {
+  alignerFichierRh(u, "appliquer").catch((e) => console.error("Entrée → fichier RH :", e.message));
+}
+
+/**
+ * Affectation des Opérations alignée sur l'entrée : site actuel = celui de l'entrée ; "" = affectation close.
+ * Une personne en route (transit d'un convoi ou d'un pré-enregistrement) n'est pas touchée : l'arrivée s'en charge.
+ */
+export async function alignerOps(u, { nom, site, poste = "", motif = "" }) {
+  if (!nom) return "rien";
+  const cle = clePersonneOps(nom);
+  const ref = db().doc(`ops_affectations/${cle}`);
+  const now = Date.now();
+  const par = signature(u);
+  return db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const a = s.exists ? s.data() : null;
+    const actif = a?.statut === "actif";
+    if (actif && a.transit) return "transit";
+    if (actif && site && memeSite(a.contexte, site)) return "deja";
+    if (!site && (!actif || memeSite(a.contexte, HORS_SITE))) return "rien";
+    if (actif) {
+      tx.set(db().collection("ops_mouvements").doc(), { ...a, cle, statut: "clos", jusqu: now, closPar: par, motifCloture: motif || "Entrée sur site" });
+      if (a.sejourId) tx.update(db().doc(`ops_sejours/${a.sejourId}`), { departAt: now, clos: true, closPar: par });
+    }
+    if (!site) {
+      tx.update(ref, { statut: "clos", jusqu: now, majLe: now, par });
+      tx.set(db().collection("ops_journal").doc(), { at: now, par, action: "Sortie (entrée sur site annulée)", cle, nom, contexte: a.contexte, motif });
+      return "close";
+    }
+    const sejourRef = db().collection("ops_sejours").doc();
+    tx.set(sejourRef, { cle, nom, site, arriveeAt: now, departAt: null, clos: false, par });
+    tx.set(ref, {
+      cle, type: "personne", nom: a?.nom || String(nom).toUpperCase(), poste: a?.poste || poste || "", uid: a?.uid || null, statut: "actif",
+      contexte: site, lieu: "", mission: "", transit: false, preenregistrementId: null, depuis: now, sejourId: sejourRef.id,
+      par, majLe: now, origine: "entree",
+    });
+    tx.set(db().collection("ops_journal").doc(), { at: now, par, action: "Affectation (entrée sur site)", cle, nom, contexte: site, avant: actif ? a.contexte : null, motif });
+    return "affecte";
+  });
+}
+
+/** Sortie d'une personne faite dans les Opérations : la fiche du planning la suit (plus de site), si elle y était entrée */
+export async function sortieDepuisOps(u, { nom, site, motif = "" }) {
+  const fiche = ficheIndex(indexPlanning(await lireFiches()), nom);
+  if (!fiche || !memeSite(siteEntree(fiche), site)) return false;
+  const now = Date.now();
+  await db().doc(`planning/${fiche.id}`).update({ site: "", sortie: { site, at: now, par: signature(u), motif: motif || "Sortie (Opérations)", origine: "operations" }, majLe: now, majPar: signature(u),
+    histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Sortie de ${site} (Opérations)`, note: motif }) });
+  const lot = db().batch();
+  for (const d of (await enCoursDe(fiche.nom)).filter((x) => memeSite(x.site, site))) {
+    lot.update(d.ref, { statut: "annulee", traitee: { at: now, par: signature(u), motif }, histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Annulée : sortie de ${site} (Opérations)`, note: motif }) });
+  }
+  await lot.commit().catch(() => {});
+  synchroniserFichierRh(u);
+  return true;
 }
 
 /** Le coordinateur, puis la RH, valident ou refusent (motif) ; un refus remet la personne sur son site d'avant */
@@ -345,6 +425,11 @@ async function deciderEntreeSite(request) {
     }
     await ref.update({ statut: "refusee", refus: { etape, at: now, par: signature(u), motif: note }, traitee: { at: now, par: signature(u), motif: note },
       histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `${libelle} : refusée`, note }) });
+    // Opérations et fichier RH suivent le retour au site d'avant
+    if (retour) {
+      await alignerOps(u, { nom: fiche.nom, site: retour.site, motif: `Entrée sur ${d.site} refusée` }).catch((e) => console.error("Refus → Opérations :", e));
+      synchroniserFichierRh(u);
+    }
     await prevenir([d.entreePar?.uid, d.par?.uid, ...ctx.cfgOps.coordinateurs.map((x) => x.uid)], { titre: "Entrée sur site refusée", corps: `${d.nom} sur ${d.site} : ${note} (${u.nom})`, tag: `entree-${ref.id}` }).catch(() => {});
     return { ok: true, statut: "refusee", retour: retour?.site || "" };
   }
@@ -425,4 +510,29 @@ async function initialiserEntreesRH(request) {
   return { ok: true, mode, resume, sansSite: plan.sansSite, rh: rh?.resume || rh };
 }
 
-export const COMMANDES_ENTREES = { demanderEntreeRH, listerDemandesEntreeRH, traiterDemandeEntreeRH, sortieSiteRH, initialiserEntreesRH, faireEntreeSite, deciderEntreeSite, listerEntreesSite };
+/**
+ * Synchronisation (Direction, 13/12/2026) : chaque affectation des Opérations prend le site de l'entrée ; une personne
+ * affectée dans les Opérations sans entrée reçoit l'entrée sur ce site (circuit coordinateur puis RH). « apercu » n'écrit rien.
+ */
+async function synchroniserEntreesOps(request) {
+  const u = compte(request);
+  if (!peutReglerPlanning(u)) refus("Réservé à la Direction.", "permission-denied");
+  const [fiches, affectations] = await Promise.all([
+    lireFiches(), db().collection("ops_affectations").where("type", "==", "personne").get().then((q) => q.docs.map((d) => d.data())),
+  ]);
+  const plan = ecartsEntreesOps({ fiches, affectations });
+  if (request.data?.mode !== "appliquer") return { ok: true, mode: "apercu", plan };
+  const faits = { affectes: 0, entrees: 0, erreurs: [] };
+  for (const x of plan.affecter) {
+    try { if ((await alignerOps(u, { nom: x.nom, site: x.site, motif: "Synchronisation avec l'entrée sur site" })) === "affecte") faits.affectes++; }
+    catch (e) { faits.erreurs.push(`${x.nom} : ${e.message}`); }
+  }
+  for (const x of plan.sansEntree) {
+    try { await realiserEntree(u, { nom: x.nom, site: x.site, note: "Synchronisation : déjà affecté(e) dans les Opérations", origine: "synchronisation", ops: false, rh: false }); faits.entrees++; }
+    catch (e) { faits.erreurs.push(`${x.nom} : ${e.message}`); }
+  }
+  if (faits.entrees) await alignerFichierRh(u, "appliquer").catch((e) => faits.erreurs.push(`Fichier RH : ${e.message}`));
+  return { ok: true, mode: "appliquer", plan, faits };
+}
+
+export const COMMANDES_ENTREES = { synchroniserEntreesOps, demanderEntreeRH, listerDemandesEntreeRH, traiterDemandeEntreeRH, sortieSiteRH, initialiserEntreesRH, faireEntreeSite, deciderEntreeSite, listerEntreesSite };
