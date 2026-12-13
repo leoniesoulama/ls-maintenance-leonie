@@ -183,7 +183,18 @@ async function deciderBon(request) {
   return { ok: true };
 }
 
-export const COMMANDES_BONS = { listerBons, remettreBon, deciderBon };
+/** Direction : bons des journées déjà confirmées depuis une date (mise en service, rien d'avant n'est repris par défaut) */
+async function rattraperBonsPointage(request) {
+  const u = await utilisateur(request);
+  if (!(u.support || u.roleCaisse === "DG")) refus("Réservé à la Direction.", "permission-denied");
+  const depuis = /^\d{4}-\d{2}-\d{2}$/.test(String(request.data?.depuis || "")) ? request.data.depuis : new Date().toISOString().slice(0, 10);
+  const s = await db().collection("pointage_jours").where("date", ">=", depuis).get();
+  let ajoutes = 0;
+  for (const d of s.docs) if (d.data().etat === "validee") ajoutes += (await appliquerJourneeAuxBons(d.id, null, d.data())).ajoutes;
+  return { depuis, journees: s.size, bons: ajoutes };
+}
+
+export const COMMANDES_BONS = { listerBons, remettreBon, deciderBon, rattraperBonsPointage };
 
 // ---------------------------------------------------------------- Planificateurs
 /** 7 jours : urgent au superviseur ; 8 jours : Direction, et au superviseur « vous êtes responsable » (exportée pour les tests) */

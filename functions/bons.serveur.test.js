@@ -156,3 +156,13 @@ describe("Bons de travail (serveur)", () => {
     expect(envoyes.at(-1).data.titre).toBe("Bons de travail : 1 en attente");
   });
 });
+
+describe("Rattrapage des bons (Direction)", () => {
+  it("bons des journées déjà confirmées depuis une date ; réservé à la Direction", async () => {
+    ecrire("pointage_jours/2026-12-13_n:KONE ALI", journee());
+    ecrire("pointage_jours/2026-12-12_n:KONE ALI", journee({ date: "2026-12-12" }));
+    await expect(C.rattraperBonsPointage(req("sup", { depuis: "2026-12-13" }, "SUP"))).rejects.toMatchObject({ code: "permission-denied" });
+    expect(await C.rattraperBonsPointage(req("dg", { depuis: "2026-12-13" }, "DG"))).toMatchObject({ bons: 1 });
+    expect(dansCollection("bons")).toEqual(["bons/AA721FZ01_2026-12-13_jour"]);
+  });
+});
