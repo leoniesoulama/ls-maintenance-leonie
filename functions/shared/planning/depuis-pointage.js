@@ -93,7 +93,7 @@ export function appliquerPointage(jours, journees) {
     const avant = r[j.date];
     // Correctif du 12/12/2026 : une journée pointée et confirmée dans l'application l'emporte sur le relevé du Drive,
     // qui reste gardé dans `drive` (et revient si la journée n'est plus confirmée)
-    const drive = caseDuDrive(avant) ? { c: avant.c, s: avant.s || "", ...(avant.e ? { e: avant.e } : {}), ...(avant.n ? { n: avant.n } : {}) } : avant?.drive || null;
+    const drive = caseDuDrive(avant) ? { c: avant.c, s: avant.s || "", ...(avant.e ? { e: avant.e } : {}), ...(avant.n ? { n: avant.n } : {}), ...(avant.r ? { r: avant.r } : {}) } : avant?.drive || null;
     if (journeeReprise(j)) {
       const prevu = prevuDe(avant);
       const x = { ...caseDepuisPointage(j), ...(prevu ? { prevu } : {}), ...(drive ? { drive } : {}) };

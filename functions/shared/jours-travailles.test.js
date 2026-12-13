@@ -3,10 +3,10 @@ import { joursPersonne, joursEngin, casesDesLignes, casesEngin, totauxJours, deb
 
 const lignes = [
   { cle: "KONE ALI", nom: "KONE ALI", mois: "2026-12", j: {
-    "01": { c: "J", s: "Tongon", e: "AA-123-BB01", src: "drive" },
+    "01": { c: "J", s: "Tongon", e: "AA-123-BB01", src: "drive", r: 5000 },
     "02": { c: "J", s: "Tongon", e: "AA123BB01", src: "rh" },
     "03": { c: "R", s: "Tongon", src: "drive" },
-    "04": { c: "J", s: "Tongon", e: "AA-123-BB01", src: "pointage" },
+    "04": { c: "J", s: "Tongon", e: "AA-123-BB01", src: "pointage", drive: { c: "J", s: "Tongon", r: 2500 } },
     "20": { c: "J", s: "Tongon", src: "drive" },
   } },
 ];
@@ -57,4 +57,12 @@ describe("jours travaillés d'un engin", () => {
 it("fenêtre de 12 mois au 1er du mois", () => {
   expect(debutFenetre("2026-12-13")).toBe("2026-01-01");
   expect(debutFenetre("2026-03-02", 12)).toBe("2025-04-01");
+});
+
+it("rations notées par le superviseur dans le planning du Drive", () => {
+  const r = joursPersonne({ cases: casesDesLignes(lignes), pointages: [], aujourdhui: "2026-12-13" });
+  expect(r.jours.map((j) => [j.date, j.ration])).toEqual([["2026-12-04", 2500], ["2026-12-01", 5000]]);
+  const t = totauxJours(r.jours);
+  expect(t.rations).toBe(7500);
+  expect(t.mois[0].rations).toBe(7500);
 });

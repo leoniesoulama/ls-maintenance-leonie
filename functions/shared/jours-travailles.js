@@ -43,7 +43,9 @@ export function casesDesLignes(lignes = []) {
     if (!l || !/^\d{4}-\d{2}$/.test(String(l.mois || ""))) continue;
     for (const [jj, x] of Object.entries(l.j || {})) {
       if (!x || typeof x !== "object") continue;
-      out.push({ date: `${l.mois}-${String(jj).padStart(2, "0")}`, c: x.c || "", s: x.s || "", e: x.e || "", src: x.src || "rh", nom: l.nom || "", cle: l.cle || "" });
+      out.push({ date: `${l.mois}-${String(jj).padStart(2, "0")}`, c: x.c || "", s: x.s || "", e: x.e || "", src: x.src || "rh", nom: l.nom || "", cle: l.cle || "",
+        // Ration notée par le superviseur dans le planning du Drive (gardée sous `drive` quand le pointage confirmé l'emporte)
+        r: Number(x.r || x.drive?.r) || 0 });
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
@@ -62,6 +64,8 @@ const sourceCase = (x) => (x.src === "drive" ? "drive" : "planning_pointage");
  */
 export function joursPersonne({ cases = [], pointages = [], depuis = "", aujourdhui = "" } = {}) {
   const jours = new Map();
+  const rationDu = new Map();
+  for (const x of cases) if (x.r > 0 && dansFenetre(x.date, depuis, aujourdhui)) rationDu.set(x.date, Math.max(rationDu.get(x.date) || 0, x.r));
   const pointes = new Set();
   for (const p of pointages) {
     if (!p || !dansFenetre(p.date, depuis, aujourdhui)) continue;
@@ -83,6 +87,7 @@ export function joursPersonne({ cases = [], pointages = [], depuis = "", aujourd
     if (!caseConstatee(x)) { prevus.push({ date: x.date, site: x.s || "", libelle: libelleCase(x) }); continue; }
     jours.set(x.date, { date: x.date, valeur: 1, site: x.s || "", engin: x.e || "", libelle: libelleCase(x), source: sourceCase(x), statut: "confirme", nuit: x.c === "N", panne: false });
   }
+  for (const j of jours.values()) if (rationDu.has(j.date)) j.ration = rationDu.get(j.date);
   return { jours: [...jours.values()].sort((a, b) => b.date.localeCompare(a.date)), prevus: prevus.sort((a, b) => b.date.localeCompare(a.date)) };
 }
 
@@ -123,18 +128,18 @@ const arrondi = (n) => Math.round(n * 10) / 10;
 export function totauxJours(jours = []) {
   const mois = new Map();
   const sites = new Map();
-  let total = 0; let confirmes = 0; let demi = 0;
+  let total = 0; let confirmes = 0; let demi = 0; let rations = 0;
   for (const j of jours) {
-    total += j.valeur; if (j.statut === "confirme") confirmes += j.valeur; if (j.valeur < 1) demi++;
+    total += j.valeur; if (j.statut === "confirme") confirmes += j.valeur; if (j.valeur < 1) demi++; rations += j.ration || 0;
     const m = j.date.slice(0, 7);
-    const x = mois.get(m) || { mois: m, jours: 0, confirmes: 0, liste: [] };
-    x.jours += j.valeur; if (j.statut === "confirme") x.confirmes += j.valeur; x.liste.push(j);
+    const x = mois.get(m) || { mois: m, jours: 0, confirmes: 0, rations: 0, liste: [] };
+    x.jours += j.valeur; if (j.statut === "confirme") x.confirmes += j.valeur; x.rations += j.ration || 0; x.liste.push(j);
     mois.set(m, x);
     const s = j.site || "Site non précisé";
     sites.set(s, (sites.get(s) || 0) + j.valeur);
   }
   return {
-    total: arrondi(total), confirmes: arrondi(confirmes), aConfirmer: arrondi(total - confirmes), demi,
+    total: arrondi(total), confirmes: arrondi(confirmes), aConfirmer: arrondi(total - confirmes), demi, rations,
     mois: [...mois.values()].map((x) => ({ ...x, jours: arrondi(x.jours), confirmes: arrondi(x.confirmes) })).sort((a, b) => b.mois.localeCompare(a.mois)),
     sites: [...sites.entries()].map(([site, n]) => ({ site, jours: arrondi(n) })).sort((a, b) => b.jours - a.jours),
   };

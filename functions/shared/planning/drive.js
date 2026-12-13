@@ -12,6 +12,9 @@ import { similariteNoms } from "../rh/contrats.js";
 
 export const SOURCE_DRIVE = { uid: "drive", nom: "Planning du Drive (reprise)" };
 export const MAX_CASES_DRIVE = 6000;
+/** Ration notée par le superviseur pour la journée (FCFA) : au plus ce montant, sinon ignorée */
+export const MAX_RATION_DRIVE = 100000;
+const ration = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 && n <= MAX_RATION_DRIVE ? n : 0; };
 export const MAX_RESSOURCES_DRIVE = 800;
 /** Ressemblance à partir de laquelle deux noms désignent la même personne (faute de frappe, mot en plus) */
 export const SEUIL_MEME_NOM = 0.9;
@@ -28,7 +31,7 @@ export const plaque = (s) => String(s || "").toUpperCase().replace(/\s+/g, "").s
 /** Fichier de reprise (préparé à partir des classeurs du Drive) nettoyé ; les lignes incomplètes sont écartées */
 export function nettoyerReprise(d = {}) {
   const cases = (Array.isArray(d.cases) ? d.cases : []).slice(0, MAX_CASES_DRIVE).map((x) => ({
-    nom: nomPropre(x?.nom), date: date(x?.date), c: CODES_GRILLE[x?.c] ? x.c : "", s: texte(x?.s, 60), e: plaque(x?.e), n: texte(x?.n, 200), fonction: texte(x?.fonction, 60),
+    nom: nomPropre(x?.nom), date: date(x?.date), c: CODES_GRILLE[x?.c] ? x.c : "", s: texte(x?.s, 60), e: plaque(x?.e), n: texte(x?.n, 200), fonction: texte(x?.fonction, 60), r: ration(x?.r),
   })).filter((x) => x.nom && x.date && x.c && x.s);
   const personnes = (Array.isArray(d.personnes) ? d.personnes : []).slice(0, MAX_RESSOURCES_DRIVE).map((x) => ({
     nom: nomPropre(x?.nom), site: texte(x?.site, 60), date: date(x?.date), fonction: texte(x?.fonction, 60),
@@ -40,7 +43,7 @@ export function nettoyerReprise(d = {}) {
   const fichiers = (Array.isArray(d.fichiers) ? d.fichiers : []).slice(0, 100).map((f) => ({
     fichier: texte(f?.fichier, 120), site: texte(f?.site, 60), du: date(f?.du), au: date(f?.au), jours: Number(f?.jours) || 0,
   }));
-  return { source: texte(d.source, 300), cases, personnes, vehicules, fichiers };
+  return { source: texte(d.source, 300), cases, personnes, vehicules, fichiers, historique: d.historique === true };
 }
 
 const mots = (nom) => clePlanning(nom).split(" ").filter(Boolean);
@@ -114,10 +117,11 @@ export function resoudreNom(nom, { fiches = [], connus = [] } = {}) {
 /** Case de la grille relevée dans le Drive ; ce que la RH avait prévu ce jour-là reste dans `prevu` */
 export function caseDrive(l, avant) {
   // Journée pointée et confirmée dans l'application : elle reste (correctif du 12/12/2026), le relevé du Drive est gardé à côté
-  if (caseDuPointage(avant)) return { ...avant, drive: { c: l.c, s: l.s, ...(l.e && estTravail(l.c) ? { e: l.e } : {}) } };
+  // `r` : ration notée par le superviseur ce jour-là (13/12/2026), gardée aussi quand le pointage confirmé l'emporte
+  if (caseDuPointage(avant)) return { ...avant, drive: { c: l.c, s: l.s, ...(l.e && estTravail(l.c) ? { e: l.e } : {}), ...(l.r ? { r: l.r } : {}) } };
   const prevu = prevuDe(avant);
   return {
-    c: l.c, s: l.s, n: l.n || `Planning du Drive : ${l.s}`, ...(l.e && estTravail(l.c) ? { e: l.e } : {}), src: "drive",
+    c: l.c, s: l.s, n: l.n || `Planning du Drive : ${l.s}`, ...(l.e && estTravail(l.c) ? { e: l.e } : {}), ...(l.r ? { r: l.r } : {}), src: "drive",
     ...(prevu ? { prevu } : {}),
   };
 }
@@ -132,7 +136,9 @@ export function appliquerDrive(jours = {}, lignes = []) {
   for (const l of lignes) {
     const x = parDate.get(l.date);
     if (!x) { parDate.set(l.date, { ...l }); continue; }
+    // Même personne deux fois le même jour (jour et nuit, deux classeurs) : une seule ration, la plus forte
     const garde = x.c === "N" && l.c === "J" ? { ...l, e: l.e || x.e } : { ...x, e: x.e || l.e };
+    garde.r = Math.max(x.r || 0, l.r || 0);
     if (x.s !== l.s && garde.n && !garde.n.includes(l.s) && !garde.n.includes(x.s)) garde.n = `${garde.n} · aussi ${garde === x ? l.s : x.s}`;
     parDate.set(l.date, garde);
   }

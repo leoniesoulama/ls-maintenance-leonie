@@ -37,6 +37,9 @@ const cleSite = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[
 /** Calcule (et écrit si `ecrire`) la reprise ; renvoie le compte rendu */
 export async function repriseDrive(donnees, u, { ecrire = false, maintenant = Date.now() } = {}) {
   const d = nettoyerReprise(donnees);
+  // Mode historique (13/12/2026 : jours travaillés et rations des mois passés pour les dossiers RH) : les cases seulement ;
+  // ni inscription d'office, ni changement d'affectation (le site actuel passe désormais par les entrées sur site)
+  const historique = d.historique;
   if (!d.cases.length && !d.personnes.length && !d.vehicules.length) refus("Fichier vide ou illisible : aucune ligne reprise.", "invalid-argument");
   const [fichesSnap, personnelSnap, comptesSnap, sitesSnap] = await Promise.all([
     db().collection("planning").get(), db().doc("caisse_config/personnel").get(), db().collection("utilisateurs").get(), db().doc("config/sites").get(),
@@ -88,7 +91,8 @@ export async function repriseDrive(donnees, u, { ecrire = false, maintenant = Da
   const ecritures = []; const inscrits = []; const retires = []; let cases = 0; const personnesMaj = [];
   for (const { r, lignes } of parPersonne.values()) {
     let fiche = r.fiche || ficheDe(fiches, r.nom);
-    if (fiche?.retire) { retires.push(fiche.nom); continue; }
+    if (historique && !fiche) fiche = { id: clePlanning(r.nom), nom: r.nom, sansFiche: true };
+    if (fiche?.retire && !historique) { retires.push(fiche.nom); continue; }
     if (!fiche) {
       const p = inscriptionDepuisDrive(clePlanning(r.nom), lignes);
       if (!p) continue;
@@ -109,13 +113,14 @@ export async function repriseDrive(donnees, u, { ecrire = false, maintenant = Da
     cases += ecrits.length; personnesMaj.push(fiche.nom);
   }
 
-  // ---- 2. Site actuel (affectations des Opérations)
+  // ---- 2. Site actuel (affectations des Opérations) : pas en mode historique
+  if (historique) { d.personnes = []; d.vehicules = []; }
   const posteDe = new Map(personnel.map((p) => [clePlanning(p.nom), p.poste || ""]));
   const uidDe = new Map(comptes.map((c) => [clePlanning(c.nom), c.uid]));
   const personnes = derniers([
     ...d.personnes.map((x) => ({ nom: resolus.get(x.nom)?.nom, site: x.site, date: x.date, fonction: x.fonction })),
     ...d.cases.map((x) => ({ nom: resolus.get(x.nom)?.nom, site: x.s, date: x.date, fonction: x.fonction })),
-  ].filter((x) => x.nom), (x) => clePlanning(x.nom));
+  ].filter((x) => x.nom && !historique), (x) => clePlanning(x.nom));
   // Début du séjour : premier jour de la dernière suite de jours relevés sur ce site
   const debutSejour = (nom, s, fin) => {
     const l = (parPersonne.get(clePlanning(nom))?.lignes || []).map((x) => x).sort((a, b) => b.date.localeCompare(a.date));
@@ -161,14 +166,14 @@ export async function repriseDrive(donnees, u, { ecrire = false, maintenant = Da
   });
 
   const compteRendu = {
-    source: d.source, fichiers: d.fichiers, cases, personnes: personnesMaj.length, inscrits, retires,
+    source: d.source, fichiers: d.fichiers, historique, cases, personnes: personnesMaj.length, inscrits, retires,
     ignores: [...ignores].sort(), aVerifier: aVerifier.sort((a, b) => a.drive.localeCompare(b.drive)), rapprochements: rapprochements.sort((a, b) => a.nom.localeCompare(b.nom)),
     affectations, sitesAjoutes,
   };
   if (!ecrire) return { apercu: true, ...compteRendu };
 
   if (sitesAjoutes.length) ecritures.push([db().doc("config/sites"), { ajouts: FieldValue.arrayUnion(...sitesAjoutes) }, true]);
-  ecritures.push([db().collection("planning_journal").doc(), { at: maintenant, par: { uid: u.uid, nom: u.nom }, code: "DRIVE", cases, personnes: personnesMaj.length, inscrits: inscrits.length, source: d.source }]);
+  ecritures.push([db().collection("planning_journal").doc(), { at: maintenant, par: { uid: u.uid, nom: u.nom }, code: historique ? "DRIVE_HISTORIQUE" : "DRIVE", cases, personnes: personnesMaj.length, inscrits: inscrits.length, source: d.source }]);
   ecritures.push([db().collection("ops_journal").doc(), { at: maintenant, par: { uid: u.uid, nom: u.nom }, action: MOTIF, posees: affectations.posees.length, gardees: affectations.gardees, ignorees: affectations.ignorees.length }]);
   for (let i = 0; i < ecritures.length; i += 400) {
     const b = db().batch();

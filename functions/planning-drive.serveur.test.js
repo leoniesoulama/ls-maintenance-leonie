@@ -104,3 +104,20 @@ describe("correctif : sortie faite dans l'application, remise en poste par l'imp
     expect(base.get("ops_sejours/s1")).toMatchObject({ clos: true, annule: true });
   });
 });
+
+describe("mode historique (13/12/2026) : jours et rations des mois passés", () => {
+  it("écrit les cases avec la ration, sans inscription ni affectation", async () => {
+    const histo = { historique: true, source: "test", personnes: [{ nom: "ZONGO RICHARD", site: "Bouna", date: "2026-09-10" }], vehicules: [{ immat: "AA-034-CK", site: "Bouna", date: "2026-09-10" }],
+      cases: [{ nom: "KONATE OUMAR", date: "2026-09-09", c: "J", s: "PFO Soubré", e: "AA-034-CK", r: 5000 }, { nom: "ZONGO RICHARD", date: "2026-09-10", c: "J", s: "Tongon", r: 2500 }, { nom: "RETIRE X", date: "2026-09-10", c: "J", s: "Tongon", r: 5000 }] };
+    const avantAff = base.get("ops_affectations/V_AA034CK");
+    const r = await repriseDrive(histo, u, { ecrire: true, maintenant: NOW });
+    expect(r.historique).toBe(true);
+    expect(r.inscrits).toEqual([]);
+    expect(r.affectations.posees).toEqual([]);
+    expect(base.get("planning_lignes/2026-09_OUMAR KONATE").j["09"]).toMatchObject({ c: "J", r: 5000, src: "drive" });
+    expect(base.get("planning_lignes/2026-09_ZONGO RICHARD").j["10"]).toMatchObject({ r: 2500 });
+    expect(base.get("planning_lignes/2026-09_RETIRE X").j["10"]).toMatchObject({ r: 5000 });
+    expect(base.has("planning/ZONGO RICHARD")).toBe(false);
+    expect(base.get("ops_affectations/V_AA034CK")).toEqual(avantAff);
+  });
+});

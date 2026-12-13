@@ -6,7 +6,7 @@ describe("reprise des plannings du Drive", () => {
   it("nettoie le fichier et écarte les lignes incomplètes", () => {
     const r = nettoyerReprise({ cases: [{ nom: "Koné Lassina (Bacheur)", date: "2026-12-03", c: "J", s: "Tongon", e: "aa-033-ck" }, { nom: "X Y", date: "03/12", c: "J", s: "Tongon" }, { nom: "A B", date: "2026-12-03", c: "Z", s: "Tongon" }],
       vehicules: [{ immat: "AA-033-CK", site: "Tongon", date: "2026-12-11", nature: "engin" }, { immat: "", site: "Tongon", date: "2026-12-11" }] });
-    expect(r.cases).toEqual([{ nom: "KONÉ LASSINA", date: "2026-12-03", c: "J", s: "Tongon", e: "AA-033-CK", n: "", fonction: "" }]);
+    expect(r.cases).toEqual([{ nom: "KONÉ LASSINA", date: "2026-12-03", c: "J", s: "Tongon", e: "AA-033-CK", n: "", fonction: "", r: 0 }]);
     expect(r.vehicules).toHaveLength(1);
     expect(r.vehicules[0].nature).toBe("engin");
   });
@@ -66,5 +66,18 @@ describe("reprise des plannings du Drive", () => {
     expect(decisionAffectation({ statut: "actif", contexte: "Gabiadji", depuis: Date.parse("2026-12-12T09:00:00Z") }, cible).action).toBe("ignorer");
     expect(decisionAffectation({ statut: "actif", contexte: "Gabiadji", depuis: Date.parse("2026-12-01T09:00:00Z") }, cible).action).toBe("poser");
     expect(derniers([{ k: 1, date: "2026-12-01", s: "A" }, { k: 1, date: "2026-12-03", s: "B" }, { k: 1, date: "2026-12-02", s: "C" }], (x) => x.k)[0].s).toBe("B");
+  });
+});
+
+describe("rations du planning du Drive (13/12/2026)", () => {
+  it("garde la ration notée par le superviseur, aussi quand le pointage confirmé l'emporte", () => {
+    expect(nettoyerReprise({ cases: [{ nom: "KONE ALI", date: "2026-11-03", c: "J", s: "Tongon", r: "5000" }], historique: true })).toMatchObject({ historique: true, cases: [{ r: 5000 }] });
+    expect(nettoyerReprise({ cases: [{ nom: "KONE ALI", date: "2026-11-03", c: "J", s: "Tongon", r: 900000 }] }).cases[0].r).toBe(0);
+    const { jours } = appliquerDrive({ "2026-11-04": { c: "J", s: "Tongon", src: "pointage" } }, [
+      { nom: "KONE ALI", date: "2026-11-03", c: "N", s: "Tongon", r: 2500 }, { nom: "KONE ALI", date: "2026-11-03", c: "J", s: "Tongon", r: 5000 },
+      { nom: "KONE ALI", date: "2026-11-04", c: "J", s: "Tongon", r: 5000 },
+    ]);
+    expect(jours["2026-11-03"]).toMatchObject({ c: "J", r: 5000, src: "drive" });
+    expect(jours["2026-11-04"]).toMatchObject({ src: "pointage", drive: { r: 5000 } });
   });
 });

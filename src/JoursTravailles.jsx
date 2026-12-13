@@ -4,13 +4,14 @@
 // dossier RH », l'espace chauffeur et la fiche d'une personne du Planning. Logique : functions/shared/jours-travailles.js.
 // =============================================================
 import React, { useEffect, useMemo, useState } from "react";
-import { CalendarCheck, CalendarDays, ChevronDown, ChevronRight, MapPin, Moon, Truck, Users, AlertTriangle, RefreshCw, Inbox } from "lucide-react";
+import { CalendarCheck, CalendarDays, ChevronDown, ChevronRight, MapPin, Moon, Truck, Users, AlertTriangle, RefreshCw, Inbox, Wallet } from "lucide-react";
 import { Carte } from "./caisse/ui";
 import { ChargementZone, ValeurAjustee } from "./habillage";
 import { appeler, messageErreur } from "./session";
 import { totauxJours, LIBELLES_SOURCE } from "../functions/shared/jours-travailles.js";
 
 const nb = (n) => String(n ?? 0).replace(".", ",");
+const fcfa = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR")} F`;
 const libelleJours = (n) => `${nb(n)} jour${n > 1 ? "s" : ""}`;
 const nomMois = (m) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
 const dateLongue = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "UTC" });
@@ -40,6 +41,7 @@ function LigneJour({ j, sorte }) {
         {j.nuit && <span className="inline-flex items-center gap-1 text-indigo-700"><Moon className="w-3.5 h-3.5" />Nuit</span>}
         {j.panne && <span className="inline-flex items-center gap-1 text-red-700"><AlertTriangle className="w-3.5 h-3.5" />Panne en fin de journée</span>}
         {j.km != null && <span className="font-chiffres">{Math.round(j.km).toLocaleString("fr-FR")} km</span>}
+        {j.ration > 0 && <span className="inline-flex items-center gap-1 font-bold text-emerald-700"><Wallet className="w-3.5 h-3.5" />Ration notée : <span className="font-chiffres">{fcfa(j.ration)}</span></span>}
       </div>
       <div className="mt-1 text-[11px] text-slate-400">{(j.sources || [j.source]).filter(Boolean).map((s) => LIBELLES_SOURCE[s] || s).join(" · ")}</div>
     </li>
@@ -61,13 +63,15 @@ export function DetailJoursTravailles({ donnees, sorte = "personne", ouvertDepar
   const choisir = (f) => { setFiltre((x) => (x === f ? null : f)); if (f === "mois") setOuverts(new Set([moisCourant])); };
   const moisAffiches = filtre === "mois" ? t.mois.filter((m) => m.mois === moisCourant)
     : filtre === "confirmer" ? t.mois.map((m) => ({ ...m, liste: m.liste.filter((j) => j.statut !== "confirme") })).filter((m) => m.liste.length) : t.mois;
+  const avecRations = sorte === "personne";
   const depuis = donnees?.depuis ? donnees.depuis.split("-").reverse().join("/") : "";
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2 auto-rows-fr">
+      <div className={`grid gap-2 auto-rows-fr ${avecRations ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
         <TuileChiffre libelle="Ce mois-ci" valeur={nb(ceMois?.jours || 0)} sous="jour(s)" actif={filtre === "mois"} onClick={() => choisir("mois")} />
         <TuileChiffre libelle="12 derniers mois" valeur={nb(t.total)} sous={depuis ? `depuis le ${depuis}` : "jour(s)"} actif={filtre === "tout"} onClick={() => choisir("tout")} />
         <TuileChiffre libelle="À confirmer" valeur={nb(t.aConfirmer)} sous="non confirmés" teinte={t.aConfirmer ? "text-amber-700" : undefined} actif={filtre === "confirmer"} onClick={() => choisir("confirmer")} />
+        {avecRations && <TuileChiffre libelle="Rations notées (superviseur)" valeur={fcfa(t.rations)} sous="sur 12 mois" teinte="text-emerald-700" actif={filtre === "tout"} onClick={() => choisir("tout")} />}
       </div>
       {!filtre ? <p className="text-center text-[11px] text-slate-500">Touchez un chiffre pour voir le détail jour par jour.</p> : (
         <div className="space-y-2">
@@ -81,7 +85,10 @@ export function DetailJoursTravailles({ donnees, sorte = "personne", ouvertDepar
                   {ouvert ? <ChevronDown className="w-4 h-4 text-slate-500" /> : <ChevronRight className="w-4 h-4 text-slate-500" />}
                   <CalendarDays className="w-4 h-4 text-ls-blue-600" />
                   <span className="flex-1 font-black text-sm text-[#0B1E45] first-letter:uppercase">{nomMois(m.mois)}</span>
-                  <span className="font-chiffres font-black text-sm text-[#0B1E45]">{libelleJours(n)}</span>
+                  <span className="text-right">
+                    <span className="block font-chiffres font-black text-sm text-[#0B1E45]">{libelleJours(n)}</span>
+                    {avecRations && m.rations > 0 && filtre !== "confirmer" && <span className="block font-chiffres text-[11px] font-bold text-emerald-700">{fcfa(m.rations)} de rations</span>}
+                  </span>
                 </button>
                 {ouvert && <ul className="px-2 pb-2 space-y-1.5">{m.liste.map((j) => <LigneJour key={j.date} j={j} sorte={sorte} />)}</ul>}
               </div>
@@ -97,7 +104,7 @@ export function DetailJoursTravailles({ donnees, sorte = "personne", ouvertDepar
           )}
           <p className="text-[11px] text-slate-400">
             {sorte === "engin" ? "Comptés : convois et journées de production, pointages des chauffeurs sur cet engin, planning du Drive. Un même jour ne compte qu'une fois."
-              : "Comptés : journées pointées au travail (déclarées ou confirmées ; demi-journée = 0,5) et jours au travail relevés dans le planning du Drive. Repos, congés, maladie et pointages retournés ne comptent pas."}
+              : "Comptés : journées pointées au travail (déclarées ou confirmées ; demi-journée = 0,5) et jours au travail relevés dans le fichier superviseur du Drive. Repos, congés, maladie et pointages retournés ne comptent pas. Rations : montants notés par le superviseur dans son fichier (les sommes payées par la Caisse sont dans l'historique complet)."}
           </p>
         </div>
       )}
