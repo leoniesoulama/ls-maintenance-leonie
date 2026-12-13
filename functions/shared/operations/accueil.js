@@ -6,6 +6,7 @@
 // =============================================================
 import { HORS_SITE, cleVehiculeOps, estChauffeur, conducteurDe, jourLocal, joursLocation, heuresLocation, voyagesDe, moisDe } from "./index.js";
 import { estIndisponible, cleMateriel } from "../maintenance/etats.js";
+import { siteActuel } from "../sites.js";
 
 // Formation du 19/10/2026 (point 9) : consulter les tableaux de bord des jours précédents (hier, ou un jour choisi)
 export const PERIODES_ACCUEIL = { jour: "Aujourd'hui", hier: "Hier", date: "Un jour précis…", semaine: "7 derniers jours", mois: "Ce mois" };
@@ -40,7 +41,7 @@ export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = []
   const enProduction = new Set(lignes.map((l) => l.cleVehicule || cleVehiculeOps(l.immat)));
   const posteDe = new Map(personnes.map((p) => [p.cle, p]));
 
-  const ligneSite = (site) => ({ site, camions: 0, sousTraitants: 0, engins: 0, production: 0, disponibles: 0, immobilises: 0, personnel: 0, chauffeurs: 0, malades: 0, tonnage: 0, location: 0, heures: 0, ca: 0, caInconnu: false, convois: 0, blManquants: 0 });
+  const ligneSite = (site) => ({ site, camions: 0, sousTraitants: 0, engins: 0, production: 0, disponibles: 0, immobilises: 0, personnel: 0, chauffeurs: 0, malades: 0, pointes: 0, confirmes: 0, enAttente: 0, chauffeursPointes: 0, tonnage: 0, location: 0, heures: 0, ca: 0, caInconnu: false, convois: 0, blManquants: 0 });
   const sites = new Map();
   const de = (site) => { const k = site || HORS_SITE; if (!sites.has(k)) sites.set(k, ligneSite(k)); return sites.get(k); };
 
@@ -59,7 +60,17 @@ export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = []
     const l = de(a.contexte); l.personnel++;
     if (estChauffeur(posteDe.get(a.cle) || a)) l.chauffeurs++;
   }
-  for (const [site, n] of Object.entries(pointage?.parSite || {})) if (duSite(site) && n.malades) de(site).malades += n.malades;
+  // Pointage → Opérations (13/12/2026) : toute personne pointée sur le site est comptée, confirmée ou en attente de validation
+  for (const [brut, n] of Object.entries(pointage?.parSite || {})) {
+    const site = siteActuel(brut) || brut;
+    if (!duSite(site) || !(n.declares || n.malades)) continue;
+    const l = de(site);
+    l.malades += n.malades || 0;
+    l.pointes += n.declares || 0;
+    l.confirmes += n.confirmes || 0;
+    l.enAttente += n.enAttente ?? Math.max(0, (n.declares || 0) - (n.confirmes || 0) - (n.retournes || 0));
+    l.chauffeursPointes += n.chauffeurs || 0;
+  }
   for (const c of cv.filter((x) => duSite(x.contexte))) {
     const l = de(c.contexte); l.convois++;
     const t = tarifSite(tarifs, c.contexte);
@@ -100,7 +111,8 @@ export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = []
   return {
     camions, sousTraitants: somme("sousTraitants"), engins: somme("engins"), production: somme("production"), disponibles: somme("disponibles"), immobilises: somme("immobilises"),
     pctProduction: pct(somme("production")), pctDisponibles: pct(somme("disponibles")), pctImmobilises: pct(somme("immobilises")),
-    chauffeurs: somme("chauffeurs"), chauffeursEnService: conducteursEnService.size, personnel: somme("personnel"), malades: somme("malades"),
+    chauffeurs: somme("chauffeurs"), chauffeursEnService: Math.max(conducteursEnService.size, somme("chauffeursPointes")),
+    pointes: somme("pointes"), pointesConfirmes: somme("confirmes"), pointesEnAttente: somme("enAttente"), personnel: somme("personnel"), malades: somme("malades"),
     convois: somme("convois"), tonnage: Math.round(somme("tonnage") * 10) / 10, location: somme("location"), heures: somme("heures"), ca: somme("ca"), caIncomplet: lignesSites.some((l) => l.caInconnu),
     blManquants: somme("blManquants"), anomalies: anomaliesOuvertes, sites: lignesSites,
   };
@@ -110,14 +122,24 @@ export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = []
  * Synthèse du Pointage d'une journée par site (sans nom) : déclarés, au travail (camion, sans camion, mission), repos,
  * malades, congés, autres. Le site est celui déclaré, sinon l'affectation des Opérations enregistrée dans la journée.
  */
+export const SITUATIONS_TRAVAIL = ["en_fonction_camion", "sans_camion", "mission", "mixte", "demi_journee"];
+const estConducteur = (j) => /CHAUFF|CONDUC|OPERAT|OPÉRAT/i.test(String(j.fonction || j.poste || ""));
+/** État d'une journée pointée vu des Opérations (13/12/2026) : confirmée, en attente de validation du superviseur, retournée */
+export function etatPointe(j) {
+  if (j?.etat === "validee") return "confirme";
+  if (j?.etat === "retournee") return "retourne";
+  return "attente";
+}
 export function synthesePointageJour(jours = []) {
   const parSite = {};
   for (const j of jours) {
     if (!j.situation) continue;
-    const site = j.site || j.affectationOps?.siteAffecte || "Non indiqué";
-    const n = (parSite[site] ||= { declares: 0, travail: 0, repos: 0, malades: 0, conges: 0, autres: 0 });
+    const site = siteActuel(j.site || j.affectationOps?.siteAffecte || "") || "Non indiqué";
+    const n = (parSite[site] ||= { declares: 0, travail: 0, repos: 0, malades: 0, conges: 0, autres: 0, confirmes: 0, enAttente: 0, retournes: 0, chauffeurs: 0 });
     n.declares++;
-    if (["en_fonction_camion", "sans_camion", "mission", "mixte", "demi_journee"].includes(j.situation)) n.travail++;
+    const e = etatPointe(j);
+    if (e === "confirme") n.confirmes++; else if (e === "retourne") n.retournes++; else n.enAttente++;
+    if (SITUATIONS_TRAVAIL.includes(j.situation)) { n.travail++; if (estConducteur(j)) n.chauffeurs++; }
     else if (j.situation === "repos") n.repos++;
     else if (j.situation === "malade") n.malades++;
     else if (j.situation === "conge") n.conges++;

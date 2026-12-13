@@ -18,12 +18,12 @@ import { suivreUtilisateurs, suivreSitesAjoutes } from "../session";
 import { suivrePersonnel } from "../caisse/caisse-service";
 import { Carte as CarteBase, Fenetre, classeChamp } from "../caisse/ui";
 import { Champ, GrilleOnglets, Bloc, initiales } from "../hse/habillageHse";
-import { EnTetePage, EnTeteModule, BarreBas, PASTILLE_CLAIRE, Chargement, BoutonRetour } from "../habillage";
+import { EnTetePage, EnTeteModule, BarreBas, PASTILLE_CLAIRE, Chargement, BoutonRetour, ChargementZone } from "../habillage";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { suivrePresentsDuJour } from "../pointage/pointage-service";
-import { SITUATIONS } from "../../functions/shared/pointage/index.js";
+import { SITUATIONS, cleMotsPointage } from "../../functions/shared/pointage/index.js";
 import { ENGINS } from "../data/parc";
-import { tousLesSites } from "../../functions/shared/sites.js";
+import { tousLesSites, siteActuel } from "../../functions/shared/sites.js";
 import {
   HORS_SITE, contextesOps, personnesOps, estChauffeur, cleVehiculeOps, ETATS_PRE,
   peutEcrireSur, peutPreenregistrer, ecritPartout, peutParametrerOps, contextesEcriture, accesOps, joursDeSejour, niveauSejour,
@@ -39,7 +39,7 @@ import EntreesSite from "../planning/EntreesSite";
 import { AccueilOps, SuiviCamions, BLDocuments, MaintenanceOps, HseOps, StockOps, DepensesCaisse, ProductionOps } from "./AccueilOps";
 import { TableauDispo } from "../maintenance/ParcMaintenance";
 import { FenetrePanne } from "../maintenance/DeclarerPanne";
-import { PERIODES_ACCUEIL, bornesAccueil } from "../../functions/shared/operations/accueil.js";
+import { PERIODES_ACCUEIL, bornesAccueil, synthesePointageJour, etatPointe } from "../../functions/shared/operations/accueil.js";
 
 export { accesOps };
 
@@ -101,8 +101,14 @@ export default function OperationsApp({ session, onMenu, onToast }) {
   useEffect(() => suivreEvenementsMaintenance(setPannes), []);
   useEffect(() => suivreAnomaliesMateriel(setAnomalies), []);
   useEffect(() => suivreDemandesAchat(setDemandesAchat), []);
-  useEffect(() => suivreSynthesePointage(bornesAccueil("jour").au, setPointage), []);
   const [filtre, setFiltre] = useState(() => ({ site: sitePrefere(), periode: "jour", date: "" }));
+  // Pointage → Opérations (13/12/2026) : journées du jour affiché (dernier jour de la période), confirmées ou en attente
+  const datePointage = bornesAccueil(filtre.periode, Date.now(), filtre.date).au;
+  const [joursPointage, setJoursPointage] = useState(undefined);
+  useEffect(() => suivreSynthesePointage(datePointage, setPointage), [datePointage]);
+  useEffect(() => { setJoursPointage(undefined); return session?.uid ? suivrePresentsDuJour(datePointage, session.uid, setJoursPointage) : undefined; }, [datePointage, session?.uid]);
+  const pointageVu = useMemo(() => (Array.isArray(joursPointage) && joursPointage.length
+    ? { date: datePointage, parSite: synthesePointageJour(joursPointage) } : pointage), [joursPointage, pointage, datePointage]);
   const [panne, setPanne] = useState(false);
   const [anomalie, setAnomalie] = useState(false);
   const u = session;
@@ -119,8 +125,8 @@ export default function OperationsApp({ session, onMenu, onToast }) {
   // Navigation (maquette du 17/10/2026) : Accueil, Sites, Convois, Chauffeurs, Maintenance, Stock, Dépenses, Rapports, Plus ;
   // les tuiles de l'accueil ouvrent les autres vues
   const aLire = nonLues(alertes, u);
-  const ctx = { u, cfg, contextes, personnes, actives, pres, tentatives, journal, utilisateurs, ecriture, convois, etats, equipes, rapports, attestations, alertes, tickets, onToast };
-  const donnees = { parc, pannes, anomalies, demandesAchat, pointage };
+  const ctx = { u, cfg, contextes, personnes, actives, pres, tentatives, journal, utilisateurs, ecriture, convois, etats, equipes, rapports, attestations, alertes, tickets, onToast, joursPointage, datePointage };
+  const donnees = { parc, pannes, anomalies, demandesAchat, pointage: pointageVu };
   const aller = (v) => {
     if (v === "convois") { setVue("exploitation"); setSousExpl("convois"); }
     else if (v === "journalier") { setVue("exploitation"); setSousExpl("journalier"); }
@@ -176,7 +182,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
             <EnTetePage Icone={ENTETES_OPS[vue][0]} titre={ENTETES_OPS[vue][1]} sousTitre={ENTETES_OPS[vue][2]} />
           </div>
         )}
-        {vue === "accueil" && !PORTES_OPS[porte] && <AccueilPortesOps ctx={ctx} filtre={filtre} donnees={donnees} onVue={aller} onPorte={(k) => { setPorte(k); window.scrollTo(0, 0); }} />}
+        {vue === "accueil" && !PORTES_OPS[porte] && <AccueilPortesOps ctx={ctx} filtre={filtre} donnees={donnees} onVue={aller} onPresents={() => setSitePresents(filtre.site || "*")} onPorte={(k) => { setPorte(k); window.scrollTo(0, 0); }} />}
         {vue === "accueil" && PORTES_OPS[porte] && <PagePorteOps porte={porte} onRetour={() => setPorte("")} onVue={aller} onPanne={() => setPanne(true)}
           peutRH={peutSignalerRH(u, cfg)} peutRegler={peutParametrerOps(u)} ctx={ctx} filtre={filtre} donnees={donnees} />}
         {vue === "synthese" && <AccueilOps ctx={ctx} filtre={filtre} donnees={donnees} onVue={aller} onPanne={() => setPanne(true)} sansTuiles />}
@@ -185,15 +191,15 @@ export default function OperationsApp({ session, onMenu, onToast }) {
           {/* 01 — même tableau de bord que la Maintenance : disponibilité du parc par site (état technique unique) */}
           <div className="-mx-4"><TableauDispo session={u} cfgOps={cfg} sites={contextes.filter((c) => c !== HORS_SITE)} entries={pannes} onBack={retour} onToast={onToast} /></div>
           <Carte titre="Personnel du jour par site (Pointage)" Icone={Users} teinte="rose">
-            {Object.entries(pointage?.parSite || {}).filter(([s]) => !filtre.site || s === filtre.site).sort().map(([s, n]) => (
+            {Object.entries(pointageVu?.parSite || {}).filter(([s]) => !filtre.site || s === filtre.site).sort().map(([s, n]) => (
               <button key={s} onClick={() => setSitePresents(s)} className="flex flex-wrap w-full items-center justify-between gap-x-2 gap-y-1 rounded-xl border border-slate-200 bg-white hover:border-ls-blue-200 px-3 py-2 text-sm text-left"><b>{s} <span className="text-[10.5px] font-bold text-slate-500">· voir les noms ›</span></b>
-                <span className="text-xs text-slate-600">{n.declares} déclaré(s) · {n.travail} au travail · {n.repos} repos · <b className={n.malades ? "text-red-600" : ""}>{n.malades} malade(s)</b> · {n.conges} congé(s)</span></button>
+                <span className="text-xs text-slate-600">{n.declares} pointé(s){n.confirmes != null ? <> (<b className="text-emerald-700">{n.confirmes} confirmé(s)</b>{n.enAttente ? <> · <b className="text-amber-700">{n.enAttente} en attente de validation</b></> : null})</> : null} · {n.travail} au travail · {n.repos} repos · <b className={n.malades ? "text-red-600" : ""}>{n.malades} malade(s)</b> · {n.conges} congé(s)</span></button>
             ))}
-            {!Object.keys(pointage?.parSite || {}).length && <div className="rounded-2xl border-2 border-dashed border-slate-200 p-5 text-center"><Users className="w-8 h-8 text-slate-300 mx-auto mb-1" /><p className="text-sm text-slate-500">Aucune journée pointée aujourd'hui.</p></div>}
+            {!Object.keys(pointageVu?.parSite || {}).length && <div className="rounded-2xl border-2 border-dashed border-slate-200 p-5 text-center"><Users className="w-8 h-8 text-slate-300 mx-auto mb-1" /><p className="text-sm text-slate-500">Aucune journée pointée aujourd'hui.</p></div>}
           </Carte>
           <TableauBord {...ctx} />
-          {sitePresents && <PresentsDuSite site={sitePresents} uid={u.uid} onClose={() => setSitePresents(null)} />}
         </>)}
+        {sitePresents && <PresentsDuSite site={sitePresents} date={datePointage} jours={joursPointage} onClose={() => setSitePresents(null)} />}
         {vue === "suivi" && <SuiviCamions ctx={ctx} filtre={filtre} donnees={donnees} onRetour={retour} />}
         {vue === "bl" && <BLDocuments ctx={ctx} filtre={filtre} onRetour={retour} />}
         {vue === "maintenance" && <MaintenanceOps ctx={ctx} filtre={filtre} donnees={donnees} onRetour={retour} onPanne={() => setPanne(true)} onAnomalie={() => setAnomalie(true)} />}
@@ -286,7 +292,7 @@ function Accueil({ actives, tentatives, convois }) {
     </div>
   );
 }
-function LigneRessource({ a, jours, actions, carte = false }) {
+function LigneRessource({ a, jours, actions, carte = false, pointage = null }) {
   const niveau = a.type === "personne" && a.contexte !== HORS_SITE && !a.transit ? niveauSejour(jours) : null;
   return (
     <div className={carte ? "flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2" : "flex items-center gap-2 py-2 border-b border-slate-100 last:border-0"}>
@@ -297,6 +303,7 @@ function LigneRessource({ a, jours, actions, carte = false }) {
         <div className="text-sm font-bold text-slate-900 truncate">{a.type === "vehicule" && !carte ? <Truck className="w-3.5 h-3.5 inline -mt-0.5 mr-1" /> : null}{a.type === "vehicule" ? libelleVehicule(a) : a.nom}
           {a.type === "vehicule" && a.nature === "engin" && <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold align-middle">ENGIN</span>}</div>
         <div className="text-xs text-slate-500 truncate">{a.poste ? `${a.poste} · ` : ""}{a.modele ? `${a.modele} · ` : ""}{a.contexte}{a.lieu ? ` · ${a.lieu}` : ""}{a.mission && !a.transit ? ` · ${a.mission}` : ""} · depuis {fmt(a.depuis)}</div>
+        {pointage && <div className="mt-1">{pointage}</div>}
       </div>
       {niveau && <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold whitespace-nowrap ${COULEUR_SEJOUR[niveau]}`}>{jours} j</span>}
       {actions}
@@ -465,10 +472,32 @@ function ArriveeSans({ u, cfg, personnes, ecriture, onToast, onClose }) {
 }
 
 // ---------------------------------------------------------------- Affectations (personnel, véhicules, Hors site)
-function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast }) {
+function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast, joursPointage, datePointage }) {
   const [contexte, setContexte] = useState(ecriture[0] || contextes[0]);
   const [action, setAction] = useState(null);
   const ici = actives.filter((a) => a.contexte === contexte);
+  // Pointage → Opérations (13/12/2026) : chaque personne affectée montre son pointage du jour ; les personnes pointées ici
+  // sans affectation sont listées à part
+  const pointes = useMemo(() => {
+    const m = new Map();
+    for (const j of Array.isArray(joursPointage) ? joursPointage : []) if (j.situation) m.set(cleMotsPointage(j.nom), j);
+    return m;
+  }, [joursPointage]);
+  const siteJour = (j) => siteActuel(j.site || j.affectationOps?.siteAffecte || "") || "";
+  const affectesIci = new Set(ici.filter((a) => a.type === "personne").map((a) => cleMotsPointage(a.nom)));
+  const pointesSansAffectation = [...pointes.values()].filter((j) => siteJour(j) === contexte && !affectesIci.has(cleMotsPointage(j.nom)))
+    .sort((a, b) => String(a.nom).localeCompare(String(b.nom), "fr"));
+  const badgePointage = (a) => {
+    if (!Array.isArray(joursPointage)) return null;
+    const j = pointes.get(cleMotsPointage(a.nom));
+    const jj = datePointage ? ` le ${datePointage.slice(8, 10)}/${datePointage.slice(5, 7)}` : "";
+    if (!j) return <span className="px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-500 text-[10.5px] font-bold whitespace-nowrap">Pas pointé{jj}</span>;
+    const ailleurs = siteJour(j) && siteJour(j) !== contexte ? ` · ${siteJour(j)}` : "";
+    const e = etatPointe(j);
+    if (e === "confirme") return <span className="px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 text-[10.5px] font-black whitespace-nowrap">Pointé · confirmé{ailleurs}</span>;
+    if (e === "retourne") return <span className="px-2 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-800 text-[10.5px] font-black whitespace-nowrap">Pointage retourné{ailleurs}</span>;
+    return <span className="px-2 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-900 text-[10.5px] font-black whitespace-nowrap">Pointé · en attente de validation{ailleurs}</span>;
+  };
   const peut = peutEcrireSur(u, cfg, contexte);
   return (
     <div className="space-y-4">
@@ -490,7 +519,7 @@ function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast
       )}
       <Carte titre={`Personnel — ${contexte} (${ici.filter((a) => a.type === "personne").length})`} Icone={Users} teinte="rose">
         {ici.filter((a) => a.type === "personne").map((a) => (
-          <LigneRessource key={a.cle} carte a={a} jours={joursDeSejour(a.depuis)}
+          <LigneRessource key={a.cle} carte a={a} jours={joursDeSejour(a.depuis)} pointage={badgePointage(a)}
             actions={<>
               {estDirectionOps(u) && <button onClick={() => setAction({ sorte: "date", a })} title="Corriger la date d'arrivée (Direction)" className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 text-xs font-bold">📅</button>}
               {peut && <button onClick={() => setAction({ sorte: "sortie", a })} aria-label="Sortie" className="p-2 rounded-xl text-slate-500 hover:bg-slate-100"><LogOut className="w-4 h-4" /></button>}
@@ -498,6 +527,21 @@ function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast
         ))}
         {!ici.some((a) => a.type === "personne") && <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox aria-hidden className="w-4 h-4 text-slate-400 shrink-0" />Personne d'affecté.</p>}
       </Carte>
+      {pointesSansAffectation.length > 0 && (
+        <Carte titre={`Pointés sur ${contexte} sans affectation (${pointesSansAffectation.length})`} Icone={Users} teinte="orange">
+          <p className="text-[11px] text-slate-500 -mt-1">Ces personnes ont pointé sur ce site{datePointage ? ` le ${datePointage.slice(8, 10)}/${datePointage.slice(5, 7)}` : ""} mais n'y sont pas affectées dans les Opérations.</p>
+          {pointesSansAffectation.map((j) => {
+            const e = etatPointe(j);
+            return (
+              <div key={j.id} className="flex flex-wrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2">
+                <span className="w-9 h-9 rounded-full bg-orange-100 text-orange-700 flex items-center justify-center text-xs font-black shrink-0">{initiales(j.nom)}</span>
+                <span className="flex-1 min-w-0"><b className="text-sm text-slate-900 mot-entier">{j.nom}</b><span className="block text-xs text-slate-500 mot-entier">{[j.fonction, SITUATIONS.find((x) => x.k === j.situation)?.court].filter(Boolean).join(" · ")}</span></span>
+                <span className={`px-2 py-0.5 rounded-full border text-[10.5px] font-black whitespace-nowrap ${e === "confirme" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : e === "retourne" ? "border-red-200 bg-red-50 text-red-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>{e === "confirme" ? "Confirmé" : e === "retourne" ? "Retourné" : "En attente de validation"}</span>
+              </div>
+            );
+          })}
+        </Carte>
+      )}
       <Carte Icone={Truck} teinte="bleu" titre={`Véhicules et engins — ${contexte} (${ici.filter((a) => a.type === "vehicule").length}${ici.some((a) => a.type === "vehicule" && a.sousTraitant) ? `, dont ${ici.filter((a) => a.type === "vehicule" && a.sousTraitant).length} sous-traitant(s)` : ""})`}>
         <p className="text-[11px] text-slate-500 mb-1">Formation du 19/10/2026 : les Opérations déclarent ici tous les camions et engins présents sur le site (sous-traitants compris) ; la Maintenance compte le parc du site à partir de cette liste.</p>
         {ici.filter((a) => a.type === "vehicule").map((a) => (
@@ -803,24 +847,42 @@ function Reglages({ cfg, contextes, utilisateurs, onToast }) {
 
 /** Pointage → Opérations (04/11/2026) : qui est présent sur le site aujourd'hui, d'après les journées pointées */
 const AU_TRAVAIL = ["en_fonction_camion", "sans_camion", "mission", "mixte", "demi_journee"];
-function PresentsDuSite({ site, uid, onClose }) {
-  const [jours, setJours] = useState(undefined);
-  useEffect(() => suivrePresentsDuJour(bornesAccueil("jour").au, uid, setJours), [uid]);
-  const ici = (jours || []).filter((j) => j.situation && (j.site || j.affectationOps?.siteAffecte || "Non indiqué") === site)
-    .sort((a, b) => (AU_TRAVAIL.includes(b.situation) - AU_TRAVAIL.includes(a.situation)) || String(a.nom).localeCompare(String(b.nom), "fr"));
+function PresentsDuSite({ site, date, jours, onClose }) {
+  const tous = site === "*";
+  const siteDe = (j) => siteActuel(j.site || j.affectationOps?.siteAffecte || "") || "Non indiqué";
+  const ordre = { attente: 0, retourne: 1, confirme: 2 };
+  const ici = (jours || []).filter((j) => j.situation && (tous || siteDe(j) === site))
+    .sort((a, b) => (ordre[etatPointe(a)] - ordre[etatPointe(b)]) || (AU_TRAVAIL.includes(b.situation) - AU_TRAVAIL.includes(a.situation)) || String(a.nom).localeCompare(String(b.nom), "fr"));
   const libelle = (k) => SITUATIONS.find((x) => x.k === k)?.court || k;
+  const nb = (e) => ici.filter((j) => etatPointe(j) === e).length;
+  const ETAT = { confirme: ["Confirmé", "bg-emerald-50 text-emerald-800 border-emerald-200"], attente: ["En attente de validation", "bg-amber-50 text-amber-900 border-amber-200"], retourne: ["Retourné : à refaire", "bg-red-50 text-red-800 border-red-200"] };
+  const jj = date ? `${date.slice(8, 10)}/${date.slice(5, 7)}` : "";
   return (
-    <Fenetre titre={`${site} — pointés aujourd'hui${jours ? ` (${ici.length})` : ""}`} onClose={onClose}>
-      {jours === undefined && <p className="text-sm text-slate-500">Chargement…</p>}
-      {jours === null && <p className="text-sm text-slate-500">Les noms ne sont visibles que pour les comptes qui lisent les pointages (Direction, Opérations, RH, service financier, superviseurs de l'équipe).</p>}
-      {jours && !ici.length && <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox aria-hidden className="w-4 h-4 text-slate-400 shrink-0" />Aucune journée visible pour ce site.</p>}
-      {ici.map((j) => (
-        <div key={j.id} className="flex items-center gap-2 rounded-lg border border-slate-200 px-2 py-1.5 text-[13px]">
-          <span className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-black ${AU_TRAVAIL.includes(j.situation) ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{libelle(j.situation)}</span>
-          <span className="min-w-0 flex-1 truncate"><b>{j.nom}</b>{j.fonction ? <span className="text-slate-500"> · {j.fonction}</span> : null}</span>
-          {j.vehicule && <span className="whitespace-nowrap font-mono text-[11px] text-slate-600">{j.vehicule}</span>}
+    <Fenetre titre={`${tous ? "Tous les sites" : site} — pointés le ${jj}${jours ? ` (${ici.length})` : ""}`} Icone={Users} onClose={onClose}>
+      {jours === undefined && <ChargementZone texte="Chargement des pointages…" />}
+      {jours === null && <p className="text-sm text-slate-500">Les noms ne sont visibles que pour les comptes qui lisent les pointages de ce site (Direction, RH, coordinateur, superviseurs du site).</p>}
+      {jours && ici.length > 0 && (
+        <div className="grid grid-cols-3 gap-2 mb-2">
+          {[["confirme", "Confirmés", "text-emerald-700"], ["attente", "En attente", "text-amber-700"], ["retourne", "Retournés", "text-red-700"]].map(([k, l, c]) => (
+            <div key={k} className="rounded-2xl border border-slate-200 bg-white px-1 py-2 text-center"><div className={`text-lg font-black font-chiffres ${c}`}>{nb(k)}</div><div className="text-[10.5px] font-bold text-slate-600">{l}</div></div>
+          ))}
         </div>
-      ))}
+      )}
+      {jours && !ici.length && <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox aria-hidden className="w-4 h-4 text-slate-400 shrink-0" />Aucune personne pointée ce jour-là{tous ? "" : " sur ce site"}.</p>}
+      <div className="space-y-1.5">
+        {ici.map((j) => {
+          const [le, ce] = ETAT[etatPointe(j)];
+          return (
+            <div key={j.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[13px]">
+              <span className="w-8 h-8 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center text-[11px] font-black shrink-0">{initiales(j.nom)}</span>
+              <span className="min-w-0 flex-1"><b className="mot-entier">{j.nom}</b>
+                <span className="block text-[11px] text-slate-500 mot-entier">{[j.fonction, libelle(j.situation), tous ? siteDe(j) : null, j.service === "nuit" ? "Nuit" : null].filter(Boolean).join(" · ")}</span></span>
+              {(j.vehicule || j.details?.vehicule) && <span className="whitespace-nowrap font-mono text-[11px] text-slate-600">{j.vehicule || j.details?.vehicule}</span>}
+              <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-black whitespace-nowrap ${ce}`}>{le}</span>
+            </div>
+          );
+        })}
+      </div>
     </Fenetre>
   );
 }

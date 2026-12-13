@@ -116,7 +116,9 @@ export function useCompteursOps(ctx, filtre, donnees) {
   }, [ctx, filtre, donnees]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte }) {
+const jourPointe = (d) => (!d || d === new Date().toISOString().slice(0, 10) ? "aujourd'hui" : `le ${d.slice(8, 10)}/${d.slice(5, 7)}`);
+
+export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onPresents }) {
   const c = useCompteursOps(ctx, filtre, donnees);
   const { s } = c;
   const aFaire = [
@@ -138,10 +140,12 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte }) {
   const nombres = { convois: c.convoisOuverts + c.blManquants, personnel: c.arrivees + c.departs, camions: c.immobilises, rapports: c.alertes };
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 auto-rows-fr">
         {chiffre(`${nf(dispo)} / ${nf(s.camions)}`, "Camions disponibles", `${nf(s.immobilises)} immobilisé(s)`, "text-emerald-700", () => onVue("suivi"))}
         {chiffre(nf(s.convois), "Convois réalisés", `${nf(s.tonnage)} t transportées`, "text-ls-blue-800", () => onVue("production"))}
-        {chiffre(nf(s.personnel ?? s.chauffeurs), "Personnes sur site", `${nf(s.chauffeursEnService)} chauffeur(s) en service`, "text-purple-700", () => onVue("sites"))}
+        {chiffre(nf(s.personnel ?? s.chauffeurs), "Personnes affectées", `${nf(s.chauffeursEnService)} chauffeur(s) en service`, "text-purple-700", () => onVue("sites"))}
+        {/* Pointage → Opérations (13/12/2026) : pointés du jour affiché, confirmés ou en attente de validation du superviseur */}
+        {chiffre(nf(s.pointes), `Pointés ${jourPointe(ctx.datePointage)}`, `${nf(s.pointesConfirmes)} confirmé(s) · ${nf(s.pointesEnAttente)} en attente`, "text-rose-700", onPresents)}
       </div>
       {!aFaire.length ? (
         <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>

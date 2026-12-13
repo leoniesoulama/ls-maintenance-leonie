@@ -26,7 +26,7 @@ describe("Accueil Opérations", () => {
   });
   it("synthèse du Pointage par site, sans nom : malades, au travail, repos ; site de l'affectation à défaut", () => {
     const r = synthesePointageJour([{ site: "Tongon", situation: "malade" }, { site: "Tongon", situation: "en_fonction_camion" }, { situation: "malade", affectationOps: { siteAffecte: "Fonondara" } }, { site: "Tongon", situation: "repos" }, { site: "Tongon" }]);
-    expect(r).toEqual({ Tongon: { declares: 3, travail: 1, repos: 1, malades: 1, conges: 0, autres: 0 }, Fonondara: { declares: 1, travail: 0, repos: 0, malades: 1, conges: 0, autres: 0 } });
+    expect(r).toMatchObject({ Tongon: { declares: 3, travail: 1, repos: 1, malades: 1, conges: 0, autres: 0 }, Fonondara: { declares: 1, travail: 0, repos: 0, malades: 1, conges: 0, autres: 0 } });
   });
   it("périodes : aujourd'hui, 7 derniers jours, mois en cours", () => {
     const t = Date.parse("2026-10-17T10:00:00Z");
@@ -60,5 +60,34 @@ describe("bons au voyage et au mois (12/12/2026, tableau de bord de Mme TANO)", 
     const convois = [{ contexte: "PFO Grand-Béréby", statut: "arrive", depart: { at: Date.UTC(2026, 11, 10, 8) }, date: "2026-12-10", vehicules: [v, m] }];
     const s = syntheseAccueil({ du: "2026-12-10", au: "2026-12-10", convois, tarifsVoyage: { "PFO Grand-Béréby": 400000 }, tarifsMois: { "PFO Grand-Béréby": 9000000 } });
     expect(s.sites.find((x) => x.site === "PFO Grand-Béréby").ca).toBe(3 * 400000 + 9000000);
+  });
+});
+
+describe("Pointage visible dans les Opérations (13/12/2026)", () => {
+  const jours = [
+    { site: "Tongon", situation: "sans_camion", etat: "validee", fonction: "CHAUFFEUR PL" },
+    { site: "Tongon", situation: "en_fonction_camion", etat: "declaree", fonction: "OPERATEUR NIVELEUSE" },
+    { site: "Tongon", situation: "repos", etat: "declaree" },
+    { site: "Tongon", situation: "mixte", etat: "retournee", fonction: "CHAUFFEUR" },
+    { site: "TONGON", situation: "sans_camion", etat: "validee", fonction: "MECANICIEN" },
+    { date: "2026-12-13", etat: "attendu" },
+  ];
+  it("compte les confirmés, les journées en attente de validation et les chauffeurs au travail", () => {
+    const n = synthesePointageJour(jours).Tongon;
+    expect(n).toMatchObject({ declares: 5, confirmes: 2, enAttente: 2, retournes: 1, chauffeurs: 3, travail: 4, repos: 1 });
+  });
+  it("l'accueil des Opérations montre les pointés du site, même sans affectation ni convoi", () => {
+    const s = syntheseAccueil({ contexte: "Tongon", du: "2026-12-13", au: "2026-12-13", pointage: { parSite: synthesePointageJour(jours) } });
+    expect(s.pointes).toBe(5);
+    expect(s.pointesConfirmes).toBe(2);
+    expect(s.pointesEnAttente).toBe(2);
+    expect(s.chauffeursEnService).toBe(3);
+    const autre = syntheseAccueil({ contexte: "PFO Soubré", du: "2026-12-13", au: "2026-12-13", pointage: { parSite: synthesePointageJour(jours) } });
+    expect(autre.pointes).toBe(0);
+  });
+  it("une ancienne synthèse sans le détail compte le reste en attente", () => {
+    const s = syntheseAccueil({ du: "2026-12-13", au: "2026-12-13", pointage: { parSite: { Tongon: { declares: 10, malades: 0 } } } });
+    expect(s.pointes).toBe(10);
+    expect(s.pointesEnAttente).toBe(10);
   });
 });
