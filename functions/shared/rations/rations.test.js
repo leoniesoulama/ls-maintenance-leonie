@@ -80,6 +80,9 @@ describe("demande de caisse du lot", () => {
     expect(d.circuit.at(-1).finale).toBe(true);
     expect(d.objet).toContain("Rations Tongon");
   });
+  it("le palier est un texte (un objet faisait planter la fiche de la Caisse)", () => {
+    expect(typeof d.palier).toBe("string");
+  });
 });
 
 describe("barème modifiable (REF-06)", () => {

@@ -1,3 +1,4 @@
+import GardeErreur from "./GardeErreur.jsx";
 import Select from "./Select";
 import { LIEN_ENTRANT } from "./lienEntrant";
 import { useVuePersistante } from "./vuePersistante";
@@ -1289,7 +1290,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 428 — 14/12/2026`;
+  const VERSION = `VERSION 429 — 14/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1395,6 +1396,7 @@ export default function App() {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
+        <GardeErreur key={moduleActif} onRetour={() => choisirModule(null)} libelleRetour="Retour à l'accueil">
         <Suspense fallback={<Chargement />}>
         {moduleActif === "coursiers"
           ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
@@ -1418,6 +1420,7 @@ export default function App() {
               peutAjouter={peutAjouterDocument(session, configOps)} />
           : <PointageApp session={{ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }} onMenu={() => setMenuOuvert(true)} onToast={showToast} />}
         </Suspense>
+        </GardeErreur>
         {menuOuvert && (
           <MenuUtilisateur session={session} poste={monCompte?.poste} motDePassePersonnel={annuaire?.find?.((p) => p.uid === session?.uid)?.motDePasse === "personnel"}
             onPortail={modules.length > 1 ? () => { setMenuOuvert(false); choisirModule(null); } : null}

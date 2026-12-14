@@ -18,6 +18,7 @@ import {
 } from "../../functions/shared/caisse/index.js";
 import { ChampCode } from "./CodeCaisse";
 import { messageErreur } from "../session";
+import { nomPalier } from "../../functions/shared/caisse/circuit.js";
 import { estDemandeEntrainement } from "../../functions/shared/caisse/entrainement.js";
 import { BandeauEntrainement } from "./NouvelleDemande";
 import { suivreDemande, compresserImage, envoyerPhotoCaisse, envoyerProforma, commandeCaisse } from "./caisse-service";
@@ -98,7 +99,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
     ["Bénéficiaire global", d.benef, I(User, "sarcelle")], ["Numéro Wave", d.wave || ((d.lignes || []).some((l) => l.wave) ? "sur chaque ligne" : "—"), I(IconeWave, "ciel")],
     ["Exécutant du paiement", d.executantNom || "—", I(UserCheck, "vert")], ["Mode", d.mode || "—", I(Wallet, "violet")],
     ["Demande formulée par", d.demandeur?.nom || "—", I(User, "ardoise")], ["Service · poste", `${d.service} · ${d.poste || t.poste}`, I(Layers, "indigo")],
-    ["Camion(s) / engin(s)", pastillesCamions.length ? <ListePastilles elements={pastillesCamions} /> : "—", { ...I(Truck, "bleu"), large: pastillesCamions.length > 1 }], ["Palier", d.palier || "", I(Flag, "ambre")],
+    ["Camion(s) / engin(s)", pastillesCamions.length ? <ListePastilles elements={pastillesCamions} /> : "—", { ...I(Truck, "bleu"), large: pastillesCamions.length > 1 }], ["Palier", nomPalier(d.palier), I(Flag, "ambre")],
     ["Fournisseur / prestataire", d.fournisseur || "— manquant", I(Store, d.fournisseur ? "orange" : "rose")],
     chauffeurs.length === 1 && [libelleConcernes(d, 1), <ListePastilles elements={pastillesChauffeurs} />, I(UserCheck, "sarcelle")],
     d.posteHse && ["Poste de dépense HSE", d.posteHse, I(ShieldAlert, "rose")],

@@ -14,6 +14,8 @@ import {
 import { EnTeteModule, EnTetePageModerne, BarreBas, ValeurAjustee, Chargement, ChargementZone } from "../habillage";
 import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
+import GardeErreur from "../GardeErreur.jsx";
+import { nomPalier } from "../../functions/shared/caisse/circuit.js";
 import { sitesEntrainement, estDemandeEntrainement } from "../../functions/shared/caisse/entrainement.js";
 import {
   formatF, formatDate, aujourdhui, moisDe, decalerMois, libelleMois, norm, typeDe, peutVoirSolde, soldeBas, peutVoirOperations,
@@ -256,9 +258,11 @@ export default function CaisseApp({ session, onMenu, onToast }) {
             onEnvoyee={(id) => { setModif(null); ouvrir(id); }} />
         )}
         {vue === "detail" && detailId && (
+          <GardeErreur key={detailId} onRetour={() => aller(retourVue)} libelleRetour="Retour aux demandes">
           <DetailDemande {...contexte} id={detailId} online={online} soldeWave={solde?.montant}
             onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : "Demandes"}
             onModifier={(d) => { setModif(d); setVue("nouvelle"); window.scrollTo(0, 0); }} />
+          </GardeErreur>
         )}
         {vue === "solde" && voitSolde && (
           <Solde soldes={soldes} mouvements={mouvements} config={config} utilisateur={utilisateur} onToast={onToast} onRetour={() => aller("liste")}
@@ -646,7 +650,7 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
       d.num, formatDate(d.date), libelleEtat(d), d.typeNom, d.service, d.site, d.poste || "", d.objet, d.camion || "",
       d.benef, d.wave || (d.groupe || []).map((p) => `${p.nom} : ${p.wave || "—"} (${p.montant})`).join(" | "), d.montant, d.frais, d.total, d.paiement ? d.paiement.mode : d.mode, d.paiement ? d.paiement.ref : "",
       aJustificatif(d) ? "Oui" : "Non", signataire(d.paiement),
-      (d.circuit || []).filter((s) => s.fait).map((s) => signataire(s.fait)).join(" + "), d.palier || "", d.demandeur?.nom || "",
+      (d.circuit || []).filter((s) => s.fait).map((s) => signataire(s.fait)).join(" + "), nomPalier(d.palier), d.demandeur?.nom || "",
       d.paiement ? formatDateHeure(d.paiement.at) : "", d.fournisseur || "", d.modele || "", d.cause || "",
       (d.obs || "") + (d.refus ? ` | Refus : ${d.refus.motif}` : ""),
       (d.beneficiaires || []).join(" + "),

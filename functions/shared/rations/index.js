@@ -140,7 +140,7 @@ export function demandeDuLot(lot, { config, now, demandeur, mode, wave = "" }) {
     objet: lot.complementDe ? `Complément de ration ${lot.site} (correction de ${lot.complementDe})` : `Rations ${lot.site} du ${lot.du} au ${lot.au}`, camions, camion: camions.join(", "), lignes, montant, frais, total, mode,
     benef: parPersonne ? `Chaque personne, sur son numéro Wave (${new Set(lignes.map((l) => l.benef)).size})` : demandeur.nom, groupe: [], beneficiaires: [...new Set(lignes.map((l) => l.benef))], wave: parPersonne ? "" : wave, executant: "", executantNom: "",
     obs: `Lot calculé par le Pointage ; ${parPersonne ? "payé sur le numéro Wave de chaque personne" : "remise par le superviseur"}. ${noteMontants(lot.lignes)}`,
-    modele: "", fournisseur: "Rations du personnel", cause: "", devis: "", palier, proformas: [], sansProforma: false, motifSansProforma: "",
+    modele: "", fournisseur: "Rations du personnel", cause: "", devis: "", palier: palier?.nom || "", proformas: [], sansProforma: false, motifSansProforma: "",
     origine: { module: "pointage", id: lot.id, type: "lot_rations", typeNom: "Lot de rations (Pointage)", ...(lot.ajustement ? { ajustement: lot.ajustement } : {}) },
     num: lot.num, photos: [], circuit: etapes, etape: 0, statut: "attente", refus: null, demandeur, paiement: null, recuPaiement: null, justificatif: null, annulation: null,
     createdAt: now, updatedAt: now, histo: [{ at: now, by: demandeur, action: `Lot de rations ${lot.id} envoyé par le Pointage`, note: "" }],

@@ -7,6 +7,9 @@ export const ROLE_COURT = {
 };
 
 /** Premier palier dont le plafond est vide (illimité) ou ≥ total */
+/** Nom du palier d'une demande : texte, ou objet palier (lots de rations envoyés avant la v429) */
+export const nomPalier = (p) => (p && typeof p === "object" ? String(p.nom || "") : String(p || ""));
+
 export function palierPour(total, seuils) {
   for (const p of seuils) if (p.max == null || total <= p.max) return p;
   return seuils[seuils.length - 1];
