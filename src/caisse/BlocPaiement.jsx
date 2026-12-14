@@ -58,7 +58,7 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
   return (
     <div className="space-y-4">
       <BoutonRetour onClick={onRetour}>Demandes</BoutonRetour>
-      <EnTetePage Icone={Layers} titre="Bloc de paiement" sousTitre="Un bloc par type de paiement : intitulés, numéros Wave et montants, payés en une fois" />
+      <EnTetePage Icone={Layers} titre="Bloc de paiement" sousTitre="Demandes entièrement validées (validation finale comprise), un bloc par type de paiement" />
 
       <Bandeau>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -74,7 +74,9 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
           <option value={TOUS}>Tous les sites</option>
           {sites.map((x) => <option key={x} value={x}>{x}</option>)}
         </Select>
-        {!types.length && <p className="rounded-2xl border-2 border-dashed border-slate-200 p-5 text-center text-sm text-slate-500">Aucune demande validée à payer.</p>}
+        <p className="text-xs text-slate-600 flex items-start gap-1.5"><CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          Seules les demandes dont toutes les validations sont faites, validation finale comprise, entrent dans un bloc. Une demande encore dans le circuit n'y apparaît pas.</p>
+        {!types.length && <p className="rounded-2xl border-2 border-dashed border-slate-200 p-5 text-center text-sm text-slate-500">Aucune demande entièrement validée à payer.</p>}
         <div className="grid grid-cols-2 sm:grid-cols-4 auto-rows-fr gap-2">
           {types.map((t) => {
             const Ic = ICONES_TYPE[t.type] || CircleDollarSign;

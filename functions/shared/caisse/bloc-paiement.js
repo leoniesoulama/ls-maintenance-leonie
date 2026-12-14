@@ -22,8 +22,11 @@ const chiffres = (w) => String(w ?? "").replace(/\D/g, "");
 const texte = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const fmt = (n) => new Intl.NumberFormat("fr-FR").format(arrondi(n)).replace(/ | /g, " ");
 
-/** Demande validée, pas encore soldée (paiement partiel compris), jamais l'entraînement */
-export const aPayer = (d) => d?.statut === "valide" && !d?.paiement && !estDemandeEntrainement(d);
+/** Toutes les étapes du circuit validées, validation finale comprise (Mme SOULAMA, 14/12/2026 : le bloc se fait
+ *  seulement après toutes les validations) */
+export const toutValide = (d) => d?.statut === "valide" && (d.circuit || []).every((e) => e?.fait);
+/** Demande entièrement validée, pas encore soldée (paiement partiel compris), jamais l'entraînement */
+export const aPayer = (d) => toutValide(d) && !d?.paiement && !estDemandeEntrainement(d);
 
 /** Intitulé d'une demande payée en une seule ligne */
 export function intituleDemande(d) {
@@ -149,7 +152,7 @@ export function refusDansBloc(d, type) {
   if (!d) return "Demande introuvable.";
   if (estDemandeEntrainement(d)) return "Demande d'entraînement : jamais payée.";
   if (d.paiement) return "Déjà payée.";
-  if (d.statut !== "valide") return "Pas encore validée.";
+  if (!toutValide(d)) return "Pas encore validée par tout le circuit (validation finale comprise).";
   if (typePaiement(d.mode) !== type) return `Mode « ${texte(d.mode) || "?"} » : elle n'est pas dans ce bloc (${libelleType(type)}).`;
   return "";
 }

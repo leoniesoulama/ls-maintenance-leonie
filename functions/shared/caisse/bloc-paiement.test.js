@@ -59,6 +59,10 @@ describe("bloc de paiement (14/12/2026)", () => {
     expect(refusDansBloc(carburant, "wave")).toMatch(/pas dans ce bloc/);
     expect(refusDansBloc({ ...ration, paiement: { at: 1 } }, "wave")).toBe("Déjà payée.");
     expect(refusDansBloc({ ...ration, statut: "attente" }, "wave")).toMatch(/validée/);
+    const nonFinie = { ...ration, circuit: [{ label: "N1", fait: { at: 1 } }, { label: "SOULAMA", finale: true }] };
+    expect(aPayer(nonFinie)).toBe(false);
+    expect(refusDansBloc(nonFinie, "wave")).toMatch(/tout le circuit/);
+    expect(aPayer({ ...nonFinie, circuit: nonFinie.circuit.map((e) => ({ ...e, fait: { at: 1 } })) })).toBe(true);
     expect(sortieDemande({ ...carburant, acomptes: [{ montant: 30000 }] })).toBe(50000);
     expect(numeroBloc("2026-12", 7)).toBe("BP-2612-007");
   });
