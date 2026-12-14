@@ -71,6 +71,7 @@ const OperationsApp = lazy(() => import("./operations/OperationsApp"));
 // Module Flotte (12/12/2026) : dossier complet de chaque engin
 const FlotteApp = lazy(() => import("./flotte/FlotteApp"));
 const ParametresApp = lazy(() => import("./parametres/ParametresApp"));
+const CaisseAA = lazy(() => import("./caisseaa/CaisseAA"));
 // Accueil par profil et espace chauffeur (v400, Mme SOULAMA, 12/12/2026)
 const EspaceTerrain = lazy(() => import("./terrain/EspaceTerrain"));
 // Module Coursier (14/12/2026) : demandes de course pour tous ; les coursiers n'ont que la Caisse et ce module
@@ -1290,7 +1291,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 436 — 14/12/2026`;
+  const VERSION = `VERSION 437 — 14/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1345,6 +1346,8 @@ export default function App() {
       accesFlotte(session, configOps) && "flotte",
       // Paramètres (12/12/2026) : le responsable désigné par la Direction, la Direction, le support
       estGestionnaireParametres(session, configParametres) && "parametres",
+      // Caisse AA (14/12/2026) : la caisse de L'Abidjanaise dans l'appli LS, pour la Direction
+      session.roleCaisse === "DG" && !session.support && "caisseaa",
       // Planning du personnel (dossier RH du 31/10/2026) : les gestionnaires le tiennent, tout compte le consulte et voit « Mon planning »
       "planning",
       // Mon dossier RH : le salarié avec un mot de passe personnel (les gestionnaires RH passent par le module RH)
@@ -1393,7 +1396,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1411,6 +1414,7 @@ export default function App() {
           : moduleActif === "planning" ? <PlanningApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "dossier" ? <MonDossier session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "operations" ? <OperationsApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "caisseaa" ? <CaisseAA session={session} onMenu={() => setMenuOuvert(true)} />
           : moduleActif === "parametres" ? <ParametresApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "flotte" ? <FlotteApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} entries={entries} pneus={pneus} journalPneus={journalPneus}
               rendreFiche={(e, fermer) => (
@@ -1765,7 +1769,7 @@ function Onboarding({ onSelect, onActiverComptes }) {
 /** Familles du portail : Terrain, Finances, Personnel (réorganisation du 12/12/2026). Le pointage relève des RH. */
 const FAMILLES_PORTAIL = [
   { cle: "terrain", titre: "Terrain", modules: ["operations", "maintenance", "flotte", "hse"] },
-  { cle: "finances", titre: "Finances", modules: ["caisse", "financier"] },
+  { cle: "finances", titre: "Finances", modules: ["caisse", "financier", "caisseaa"] },
   { cle: "personnel", titre: "Personnel", modules: ["rh", "planning", "pointage", "dossier"] },
   { cle: "administration", titre: "Administration", modules: ["coursiers", "parametres"] },
 ];
@@ -1777,6 +1781,7 @@ function Portail({ session, modules, onChoisir, onDeconnexion, version, onNotifi
     pointage: { titre: "Pointage", sous: "Situation du jour, équipe, présence sur site", icon: CalendarCheck, couleur: "from-emerald-600 to-emerald-700" },
     operations: { titre: "Opérations", sous: "Départs, arrivées, affectations par site et Hors site", icon: TruckIcon, couleur: "from-slate-700 to-slate-800" },
     rh: { titre: "RH", sous: "Dossiers du personnel, absences, congés et alertes", icon: Users, couleur: "from-indigo-600 to-indigo-700" },
+    caisseaa: { titre: "Caisse AA", sous: "Caisse de L'Abidjanaise d'Assurances : demandes et validations", icon: Wallet, couleur: "from-amber-500 to-ls-orange-600" },
     financier: { titre: "Financier", sous: "Chèques clients et fournisseurs, CNPS, impôts, solde bancaire", icon: Wallet, couleur: "from-emerald-600 to-emerald-700" },
     flotte: { titre: "Flotte", sous: "Dossier de chaque engin : papiers, conducteurs, pannes, entretien", icon: TruckIcon, couleur: "from-sky-600 to-sky-700" },
     hse: { titre: "HSE", sous: "Demandes de paiement HSE (EPI, visites médicales, formation…)", icon: ShieldCheck, couleur: "from-amber-500 to-amber-600" },
