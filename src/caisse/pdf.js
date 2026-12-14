@@ -351,6 +351,22 @@ export async function exporterOperations(ops, { periode, filtres, totaux, auteur
   enregistrer(`Operations_${periode.debut}_${periode.fin}.pdf`);
 }
 
+/** Bloc de paiement (14/12/2026) : demandes validées à payer, une ligne par envoi, avec le n° Wave */
+export async function exporterBlocPaiement(lignes, { totaux, regroupe, filtres, auteur }) {
+  const titre = `Bloc de paiement du ${formatDate(new Date().toISOString().slice(0, 10))}`;
+  const { tableau, enregistrer } = await nouveauDocument(titre, [regroupe ? "Un envoi par numéro Wave" : "Une ligne par personne", filtres].filter(Boolean).join(" · "), auteur, true);
+  tableau({
+    head: [["N° demande", "Intitulé", "Bénéficiaire", "N° Wave", "Mode", "Site", "Montant"]],
+    columnStyles: { 1: { cellWidth: 80 }, 6: { halign: "right" } },
+    body: lignes.map((l) => [l.num, l.intitule, l.nom, l.wave || "", l.mode, l.site, formatF(l.montant)]),
+  });
+  tableau({
+    theme: "plain", columnStyles: { 0: { fontStyle: "bold" }, 1: { halign: "right", fontStyle: "bold" } }, tableWidth: 100,
+    body: [["Envois", String(totaux.lignes)], ["Montant à envoyer", formatF(totaux.montant)], ["Frais de transfert (demandes)", formatF(totaux.frais)], ["Total à sortir de la caisse", formatF(totaux.total)]],
+  });
+  enregistrer(`Bloc_paiement_${new Date().toISOString().slice(0, 10)}.pdf`);
+}
+
 /** Feuille d'émargement d'un lot de rations : rapprochement, personnes, signatures */
 export async function exporterEmargement(f, { auteur }) {
   const b = f.bilan;

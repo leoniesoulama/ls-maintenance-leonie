@@ -41,6 +41,8 @@ import Pneus from "./Pneus";
 import Solde, { AlerteSolde } from "./Solde";
 import Operations from "./Operations";
 import Historique from "./Historique";
+import BlocPaiement from "./BlocPaiement";
+import { aPayer } from "../../functions/shared/caisse/bloc-paiement.js";
 import { voitOngletSuperviseur, compteSuperviseur } from "../../functions/shared/caisse/superviseur.js";
 import { suivreConfigOps } from "../operations/operations-service";
 import { activerPushTelephone, pushActifPour } from "../push";
@@ -84,6 +86,8 @@ export default function CaisseApp({ session, onMenu, onToast }) {
   // Soldes : RAF, DG, caisse (et support) — les règles Firestore refusent les autres. `solde` = compte Wave
   const voitSolde = peutVoirSolde(utilisateur);
   const voitOperations = peutVoirOperations(utilisateur);
+  // Bloc de paiement (14/12/2026) : caisse habilitée à payer, RAF, Direction, support
+  const voitBloc = utilisateur.payeur || utilisateur.support || utilisateur.roles.some((r) => ["RAF", "DG"].includes(r));
   const [soldes, setSoldes] = useState({});
   const solde = soldes.wave;
   const [mouvements, setMouvements] = useState([]);
@@ -239,6 +243,22 @@ export default function CaisseApp({ session, onMenu, onToast }) {
             </span>
           </button>
         )}
+        {vue === "liste" && voitBloc && (() => {
+          const n = toutes.filter(aPayer).length;
+          return (
+            <button onClick={() => aller("bloc")}
+              className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm bg-white text-ls-blue-700 hover:border-ls-blue-300">
+              <span className="w-10 h-10 shrink-0 rounded-xl bg-emerald-50 text-emerald-700 grid place-items-center"><Layers className="w-5 h-5" /></span>
+              <span className="min-w-0 text-left leading-tight">
+                <span className="block font-bold text-sm mot-entier">Bloc de paiement</span>
+                <span className="block text-xs text-slate-500 mot-entier">{n ? `${n} demande(s) validée(s) à payer · intitulés et n° Wave` : "Aucune demande validée à payer"}</span>
+              </span>
+            </button>
+          );
+        })()}
+        {vue === "bloc" && voitBloc && (
+          <BlocPaiement toutes={toutes} utilisateur={utilisateur} onOuvrir={(id) => { setRetourVue("bloc"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} onToast={onToast} />
+        )}
         {vue === "historique" && voitToutesLesDemandes(utilisateur) && (
           <Historique utilisateur={utilisateur} onOuvrir={ouvrir} onRetour={() => aller("liste")} onToast={onToast} />
         )}
@@ -261,7 +281,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         {vue === "detail" && detailId && (
           <GardeErreur key={detailId} onRetour={() => aller(retourVue)} libelleRetour="Retour aux demandes">
           <DetailDemande {...contexte} id={detailId} online={online} soldeWave={solde?.montant}
-            onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : "Demandes"}
+            onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : retourVue === "bloc" ? "Bloc de paiement" : "Demandes"}
             onModifier={(d) => { setModif(d); setVue("nouvelle"); window.scrollTo(0, 0); }} />
           </GardeErreur>
         )}
@@ -289,7 +309,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
       </main>
 
       <BarreBas items={[
-        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || (vue === "detail" && retourVue !== "superviseur") || vue === "historique", onClick: () => aller("liste") },
+        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || (vue === "detail" && retourVue !== "superviseur") || vue === "historique" || vue === "bloc", onClick: () => aller("liste") },
         { id: "nouvelle", Icone: Plus, libelle: "Nouvelle", actif: vue === "nouvelle", central: true, onClick: () => { setModif(null); aller("nouvelle"); } },
         ...(ongletSuperviseur ? [{ id: "superviseur", Icone: Hourglass, libelle: "En attente", actif: vue === "superviseur" || (vue === "detail" && retourVue === "superviseur"), onClick: () => aller("superviseur") }] : []),
         ...(voitOperations ? [{ id: "operations", Icone: CalendarDays, libelle: "Opérations", actif: vue === "operations" || vue === "solde", onClick: () => aller("operations") }] : []),
