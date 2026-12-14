@@ -82,7 +82,8 @@ const demande = (o = {}) => ({ motif: "Dépôt de courrier", destination: "Plate
 beforeEach(() => {
   base.clear(); envoyes.length = 0;
   ecrire("utilisateurs/c1", { nom: "DJAKI", roleCaisse: "COURSIER" });
-  ecrire("utilisateurs/c2", { nom: "SANGARE", roleCaisse: "COURSIER" });
+  // Poste « Coursier » avec un autre rôle Caisse : reconnu comme coursier
+  ecrire("utilisateurs/c2", { nom: "SANGARE", roleCaisse: "SUP", poste: "Coursier" });
   ecrire("utilisateurs/agent", { nom: "AGENT", roleCaisse: "SUP" });
   for (const u of ["c1", "c2", "agent"]) ecrire(`push_tokens/j-${u}`, { uid: u, token: `jeton-${u}` });
 });

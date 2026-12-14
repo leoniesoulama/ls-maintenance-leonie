@@ -20,7 +20,7 @@ import { demanderTexte } from "../Dialogues";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   MOTIFS_COURSE, LIEUX_COURSE, STATUTS_COURSE, SEUIL_CHARGE, nettoyerCourse, controlerCourse, alerteTropCharge,
-  libelleCourse, trierCourses, actionsCourse, estOuverte,
+  libelleCourse, trierCourses, actionsCourse, estOuverte, estCoursier,
 } from "../../functions/shared/coursiers/index.js";
 
 const dateFr = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
@@ -247,7 +247,7 @@ function Liste({ courses, vide, onOuvrir, montrerCoursier = true }) {
 export default function CoursiersApp({ session, onMenu, onToast }) {
   const [donnees, setDonnees] = useState(null);
   const [ouverte, setOuverte] = useState(null);
-  const coursier = (session?.roleCaisse || "") === "COURSIER";
+  const coursier = estCoursier(session);
   const [vue, setVue] = useVuePersistante("coursiers", coursier ? "miennes" : "tableau");
   const [config, setConfig] = useState(null);
   const [sitesAjoutes, setSitesAjoutes] = useState([]);

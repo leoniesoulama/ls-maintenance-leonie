@@ -31,6 +31,8 @@ describe("Module Coursier (14/12/2026)", () => {
   it("actions : le coursier commence et termine ; le demandeur annule ou confie à un autre ; motif exigé", () => {
     const coursierU = { uid: "c1", nom: "DJAKI", roleCaisse: "COURSIER" };
     expect(estCoursier(coursierU)).toBe(true);
+    expect(estCoursier({ roleCaisse: "SUP", poste: "Coursier" })).toBe(true);
+    expect(estCoursier({ roleCaisse: "SUP", poste: "Superviseur" })).toBe(false);
     expect(actionsCourse(course(), coursierU)).toEqual(["demarrer"]);
     expect(actionsCourse(course(), { uid: "a" })).toEqual(["reaffecter", "annuler"]);
     expect(actionsCourse(course({ statut: "en_cours" }), { uid: "a" })).toEqual([]);

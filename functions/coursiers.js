@@ -8,7 +8,7 @@
 import { getFirestore } from "firebase-admin/firestore";
 import {
   estCoursier, estDirectionCourses, nettoyerCourse, controlerCourse, chargesCoursiers, coursierConseille, alerteTropCharge,
-  agirSurCourse, numeroCourse, libelleCourse, OUVERTS, ROLE_COURSIER,
+  agirSurCourse, numeroCourse, libelleCourse, OUVERTS, ROLE_COURSIER, posteCoursier,
 } from "./shared/coursiers/index.js";
 import { horloge } from "./shared/pointage/index.js";
 import { prevenir } from "./arrivees.js";
@@ -28,9 +28,11 @@ function connecte(request) {
   return { uid: request.auth.uid, nom: request.auth.nom || t.name || "", roleCaisse: t.c || null, support: t.t === true };
 }
 
+/** Comptes actifs au rôle Coursier ou au poste « Coursier » */
 export async function lireCoursiers() {
-  const s = await db().collection("utilisateurs").where("roleCaisse", "==", ROLE_COURSIER).get();
-  return s.docs.filter((d) => d.data().actif !== false).map((d) => ({ uid: d.id, nom: d.data().nom }));
+  const s = await db().collection("utilisateurs").get();
+  return s.docs.filter((d) => d.data().actif !== false && (d.data().roleCaisse === ROLE_COURSIER || posteCoursier(d.data().poste)))
+    .map((d) => ({ uid: d.id, nom: d.data().nom }));
 }
 
 async function lireCourses(maintenant = Date.now()) {

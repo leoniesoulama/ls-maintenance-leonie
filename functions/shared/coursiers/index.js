@@ -4,9 +4,13 @@
 // coursiers n'ont besoin que de la Caisse et de leur module »). Logique pure, partagée par l'application et le serveur.
 // =============================================================
 
-/** Les coursiers sont les comptes au rôle Caisse COURSIER */
+/**
+ * Les coursiers : comptes au rôle Caisse COURSIER, ou dont le poste est « Coursier » (Mme SOULAMA, 14/12/2026 : DJAKI et
+ * SANGARE gardent leur rôle, « ils sont coursiers »)
+ */
 export const ROLE_COURSIER = "COURSIER";
-export const estCoursier = (u) => (u?.roleCaisse || u?.c) === ROLE_COURSIER;
+export const posteCoursier = (poste) => /coursier/i.test(String(poste || ""));
+export const estCoursier = (u) => (u?.roleCaisse || u?.c) === ROLE_COURSIER || posteCoursier(u?.poste);
 export const estDirectionCourses = (u) => u?.support === true || (u?.roleCaisse || u?.c) === "DG";
 
 /** Un coursier est « trop chargé » à partir de 5 courses à faire ou en route */

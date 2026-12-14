@@ -1352,7 +1352,7 @@ export default function App() {
       "coursiers"].filter(Boolean)
     : ["maintenance"];
   // Les coursiers n'ont besoin que de la Caisse et de leur module (Mme SOULAMA, 14/12/2026)
-  const modules = modeComptes && session && estCoursier(session) && !terrainSeul ? modulesDuCoursier(modulesCalcules) : modulesCalcules;
+  const modules = modeComptes && session && estCoursier({ ...session, poste: monCompte?.poste }) && !terrainSeul ? modulesDuCoursier(modulesCalcules) : modulesCalcules;
   // Écran d'arrivée selon le profil choisi à l'accueil (v400) : maintenancier → Maintenance ; agent → services ; une fois par connexion
   if (modeComptes && session && !arriveeFaite()) {
     marquerArrivee();
@@ -1397,7 +1397,7 @@ export default function App() {
         <AlerteChargement actif={!!uidSession} />
         <Suspense fallback={<Chargement />}>
         {moduleActif === "coursiers"
-          ? <CoursiersApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "terrain"
           ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "caisse"
