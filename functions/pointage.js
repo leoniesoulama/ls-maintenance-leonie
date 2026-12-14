@@ -38,7 +38,7 @@ import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManqu
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { enCongeLe } from "./shared/rh/tracabilite.js";
 import { cleNom } from "./shared/rh/dossiers.js";
-import { tousLesSites } from "./shared/sites.js";
+import { tousLesSites, siteActuel } from "./shared/sites.js";
 import { lireSitesConfig } from "./parametres.js";
 import { clePersonneOps, rapprochementPointage } from "./shared/operations/index.js";
 import { exigerDeverrouillage } from "./code-personnel.js";
@@ -51,6 +51,9 @@ import { sanctionLe } from "./shared/rh/sanctions.js";
 import { periodeListe, nonPointes, messageListe } from "./shared/pointage/non-pointes.js";
 import { inscrit, MESSAGE_NON_INSCRIT } from "./shared/planning/index.js";
 import { droitDuJour } from "./shared/planning/grille.js";
+import { syntheseJourRH as syntheseJourRH_, comptesJour } from "./shared/pointage/synthese-rh.js";
+import { indexPlanning } from "./shared/planning/index.js";
+import { accesRH } from "./shared/rh/index.js";
 
 const db = () => getFirestore();
 const SITUATIONS_AU_TRAVAIL = ["en_fonction_camion", "sans_camion", "mission", "mixte", "demi_journee"];
@@ -389,6 +392,30 @@ async function congesDuJourPointage(request) {
   return { cles: [...await personnesEnConge(await lireParticipants(), horloge().date)] };
 }
 
+/**
+ * Tableau de bord de la RH (Mme SOULAMA, 14/12/2026) : au travail, en repos, en congé, malades, pas encore pointés,
+ * par site. Lecture seule pour le module RH (RAF, Direction, habilités RH) et les lecteurs du Pointage.
+ */
+async function syntheseJourRH(request) {
+  const u = utilisateur(request);
+  const rhCfg = (await db().doc("rh_config/config").get()).data() || {};
+  const config = await lireConfig();
+  if (!accesRH(u, rhCfg) && !await estLecteurPointage(u, config)) refus("Réservé au service RH et à la Direction.", "permission-denied");
+  await lireSitesConfig();
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(request.data?.date || "")) && request.data.date <= horloge().date ? request.data.date : horloge().date;
+  const participants = await lireParticipants();
+  const [jours, enConge, planningDocs, cases, affectations] = await Promise.all([
+    db().collection("pointage_jours").where("date", "==", date).get().then((x) => x.docs.map((d) => d.data())),
+    personnesEnConge(participants, date),
+    db().collection("planning").get().then((x) => x.docs.map((d) => d.data())),
+    casesDesMois([date.slice(0, 7)]),
+    db().collection("ops_affectations").get().then((x) => x.docs.map((d) => d.data())),
+  ]);
+  const r = syntheseJourRH_({ date, participants, jours: jours.map((j) => ({ ...j, site: siteActuel(j.site) })), enConge: [...enConge], index: indexPlanning(planningDocs), cases, affectations });
+  r.lignes = r.lignes.map((l) => ({ ...l, site: l.site === "Site non connu" ? l.site : siteActuel(l.site) }));
+  return { date, aujourdhui: horloge().date, ...r, ...comptesJour(r.lignes), lignes: r.lignes };
+}
+
 /** Reprise de la file du téléphone : ce que le serveur ne peut pas retenir reste sur la journée, pour le responsable */
 const avecTentative = (commande) => async (request) => {
   const v = request.data || {};
@@ -549,7 +576,7 @@ async function supprimerPointage(request) {
   return { ok: true, trace: trace.id };
 }
 
-export const COMMANDES_POINTAGE = { corrigerPointage, supprimerPointage, declarerSituation: avecTentative(declarerSituation), declarerFinDeJournee: avecTentative(declarerFinDeJournee), decisionPointage, enregistrerEquipePointage, enregistrerConfigPointage, congesDuJourPointage, dernierCompteurPointage, corrigerDernierCompteur };
+export const COMMANDES_POINTAGE = { corrigerPointage, supprimerPointage, declarerSituation: avecTentative(declarerSituation), declarerFinDeJournee: avecTentative(declarerFinDeJournee), decisionPointage, enregistrerEquipePointage, enregistrerConfigPointage, congesDuJourPointage, syntheseJourRH, dernierCompteurPointage, corrigerDernierCompteur };
 
 // ---------------------------------------------------------------
 // Rappels (sections 21 à 23) : une sollicitation par personne attendue et par jour ; rappels selon la

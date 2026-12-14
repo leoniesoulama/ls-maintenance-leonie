@@ -32,6 +32,7 @@ import { exporterAbsences, exporterFicheAgent, libelleMoisRH } from "./pdf-rh";
 import { useDossiers, Dossiers, AlertesEcheances, ReferentielPieces } from "./DossiersRH";
 import { SignalementsRH } from "./SignalementsRH";
 import PaiementsRH from "./PaiementsRH";
+import SituationJour from "./SituationJour";
 import EntreesSite from "../planning/EntreesSite";
 import { sitePrefere } from "../sitePrefere";
 import { personnesOps } from "../../functions/shared/operations/index.js";
@@ -216,6 +217,7 @@ function TableauDeBord({ u, config, agents, absences, conges, lignes, ouvrirAgen
           <Chiffre valeur={enAlerte.length} libelle={enAlerte.length > 1 ? "alertes d’absences répétées" : "alerte d’absences répétées"} Icone={AlertTriangle} ton={enAlerte.length ? "bg-red-500" : "bg-white/20"} onClick={() => aller("agents")} />
         </div>
       </section>
+      <SituationJour onToast={onToast} />
       {saisie && (
         <div className="grid grid-cols-2 gap-2">
           <button onClick={() => aller("pointage")} className="py-3 rounded-2xl bg-white border-2 border-slate-200 font-bold text-sm text-slate-800 flex items-center justify-center gap-2 shadow-sm"><Plus className="w-4 h-4 text-ls-blue-700" /> Pointer une absence</button>

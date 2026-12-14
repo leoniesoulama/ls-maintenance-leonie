@@ -439,3 +439,18 @@ describe("jours passés, une seule fois par jour, service de nuit (13/12/2026)",
     await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente" }))).rejects.toThrow(/service de nuit.*déjà|déjà.*service de nuit/);
   });
 });
+
+describe("Tableau de bord RH : situation du jour (14/12/2026)", () => {
+  it("compte au travail, repos, pas encore pointés par site ; réservé au RH et à la Direction", async () => {
+    base.set("pointage_jours/2026-10-14_u:ch1", { cle: "u:ch1", nom: "KOUASSI JEAN", date: "2026-10-14", situation: "en_fonction_camion", site: "Tongon", etat: "validee", details: { vehicule: "1791LR01" } });
+    base.set("rh_config/config", { habiliteUids: ["rh1"] });
+    const r = await COMMANDES_POINTAGE.syntheseJourRH({ auth: { uid: "rh1", token: { actif: true, c: "SUP" } }, data: {} });
+    expect(r.date).toBe("2026-10-14");
+    expect(r.compte.travail).toBeGreaterThanOrEqual(1);
+    expect(r.lignes.find((l) => l.nom === "YAO PAUL")).toMatchObject({ categorie: "nonPointe", site: "Tongon" });
+    expect(r.parSite.Tongon.travail).toBe(1);
+    await expect(COMMANDES_POINTAGE.syntheseJourRH({ auth: { uid: "chx", token: { actif: true, c: "SUP" } }, data: {} })).rejects.toMatchObject({ code: "permission-denied" });
+    const raf = await COMMANDES_POINTAGE.syntheseJourRH({ auth: { uid: "raf", token: { actif: true, c: "RAF" } }, data: { date: "2026-10-13" } });
+    expect(raf.date).toBe("2026-10-13");
+  });
+});
