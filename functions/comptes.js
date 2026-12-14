@@ -71,6 +71,7 @@ import { COMMANDES_HSE_STOCKS } from "./hse-stocks.js";
 import { COMMANDES_HSE_FORMATIONS } from "./hse-formations.js";
 import { COMMANDES_HSE_INSPECTIONS } from "./hse-inspections.js";
 import { COMMANDES_BONS } from "./bons.js";
+import { COMMANDES_COURSIERS } from "./coursiers.js";
 import { COMMANDES_SUPERVISEUR } from "./demandes-superviseur.js";
 import { motDePasseAleatoire, sorteMotDePasse, appliquerMotDePasse, exigerMotDePasse } from "./mot-de-passe.js";
 import { droitsDe, appliquerDroits, differences, refusRAF } from "./shared/droits.js";
@@ -503,6 +504,7 @@ const COMMANDES = {
   ...COMMANDES_HSE_FORMATIONS,
   ...COMMANDES_HSE_INSPECTIONS,
   ...COMMANDES_BONS,
+  ...COMMANDES_COURSIERS,
   ...COMMANDES_SUPERVISEUR,
 };
 /** Commandes possibles sans connexion (les règles Firestore appliquent la même liste) */

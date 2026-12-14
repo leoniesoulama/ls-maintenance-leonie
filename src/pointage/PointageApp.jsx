@@ -20,7 +20,7 @@ import {
   User, Loader2, Camera, MapPin, Check, X, Users, Settings, CalendarCheck, Bell, Undo2, UserCheck, AlertTriangle, ClipboardList, Coins, Search,
   Truck, HardHat, Clock, Shuffle, Gauge, MessageSquare, ArrowRightLeft, CalendarDays, ChevronLeft, ChevronRight, ChevronDown,
   Pencil, Trash2, CheckCircle2, AlertCircle, SlidersHorizontal, Headphones, ClipboardCheck, Coffee, Thermometer, Palmtree, Plane, HelpCircle, Sun, Moon, Power, ShieldCheck, UserPlus, Save, Inbox } from "lucide-react";
-import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2 } from "lucide-react";
+import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
 import { CaseConfirmation } from "../hse/habillageHse";
 import MesActivites from "./MesActivites";
@@ -38,7 +38,7 @@ import VerrouModule from "../VerrouModule";
 import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
-  SITUATIONS, MOTIFS_SANS_CAMION, ETATS_JOUR, situationDe, controlerDeclaration, horloge, clePersonne,
+  SITUATIONS, MOTIFS_SANS_CAMION, ETATS_JOUR, situationsDuSite, estSiege, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
   cadenceRappels, resumeJour, bilanEquipe, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
 } from "../../functions/shared/pointage/index.js";
@@ -516,11 +516,14 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
           )}
         </Etape>
       )}
+      {/* Siège = administratif (14/12/2026) : pas de photo sans camion */}
+      {!(!s?.vehicule && estSiege(jour?.site)) && (
       <Etape n={s?.vehicule ? 2 : 1} titre={s?.vehicule ? "Photo du compteur" : "Photo sur place"} fait={!!photo}>
         <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />
         {apercu && <img src={apercu} alt="" className="w-full max-h-48 object-contain rounded-2xl bg-slate-100 border border-slate-200" />}
       </Etape>
-      <Etape n={s?.vehicule ? 3 : 2} titre="Commentaire (facultatif)" fait={v.commentaire.trim().length > 0}>
+      )}
+      <Etape n={s?.vehicule ? 3 : estSiege(jour?.site) ? 1 : 2} titre="Commentaire (facultatif)" fait={v.commentaire.trim().length > 0}>
         <div className="relative">
           <MessageSquare className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input value={v.commentaire} onChange={(e) => set("commentaire", e.target.value)} placeholder="Un mot sur la journée" aria-label="Commentaire" className={`${classeChamp} pl-9`} />
@@ -636,7 +639,12 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
     if (!file) return;
     try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
   };
-  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo ? { url: "x" } : null, gps: gps || null }, { assiste, administratif }), ...(erreurService ? [erreurService] : [])];
+  // Siège = administratif (14/12/2026) : ni camion, ni repos sur site, ni motif, ni photo
+  const siege = estSiege(v.site);
+  useEffect(() => { if (siege && v.situation && !SITUATIONS_SIEGE.includes(v.situation)) set("situation", ""); }, [siege]);
+  // Au siège, pas de travail de nuit : « Travail de jour » choisi d'office
+  useEffect(() => { if (siege && choixService && !v.service) set("service", "jour"); }, [siege, choixService]);
+  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo ? { url: "x" } : null, gps: gps || null }, { assiste, administratif: administratif || siege }), ...(erreurService ? [erreurService] : [])];
 
   const envoyer = async () => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
@@ -684,8 +692,10 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       <Etape n={2} titre="Situation du jour" fait={!!v.situation}>
       {/* Grille régulière 3 × 3 : tuiles de même taille, contenu centré ; le libellé complet du choix s'affiche dessous */}
       <div className="grid grid-cols-3 auto-rows-fr gap-2">
-        {SITUATIONS.map((x) => {
-          const [I, fond] = LOOK_SITUATION[x.k] || [HelpCircle, "bg-slate-500"];
+        {situationsDuSite(v.site).map((x0) => {
+          // Au siège, « Sur site sans camion » s'appelle « Au bureau »
+          const x = siege && x0.k === "sans_camion" ? { ...x0, court: "Au bureau", libelle: "Au bureau (travail administratif)" } : x0;
+          const [I, fond] = siege && x.k === "sans_camion" ? [Briefcase, "bg-ls-blue-600"] : LOOK_SITUATION[x.k] || [HelpCircle, "bg-slate-500"];
           const pris = v.situation === x.k;
           const horsNuit = false;
           return (
@@ -693,15 +703,16 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
               className={`relative h-full min-h-[96px] px-1.5 py-2.5 rounded-2xl border-2 flex flex-col items-center justify-center text-center gap-1.5 transition-all disabled:opacity-35 ${pris ? "border-ls-orange-500 bg-ls-orange-50 shadow-md" : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm"}`}>
               <span className={`w-10 h-10 rounded-xl text-white flex items-center justify-center shrink-0 shadow-sm ${fond}`}><I className="w-5 h-5" /></span>
               <span className={`block w-full text-[13px] sm:text-sm font-black leading-tight ${pris ? "text-ls-orange-800" : "text-slate-800"}`}>{x.court}</span>
-              {AIDE_SITUATION[x.k] && <span className="block w-full text-[10.5px] sm:text-[11px] leading-tight text-slate-500 truncate">{AIDE_SITUATION[x.k]}</span>}
+              {(siege && x.k === "sans_camion" ? "Siège" : AIDE_SITUATION[x.k]) && <span className="block w-full text-[10.5px] sm:text-[11px] leading-tight text-slate-500 truncate">{siege && x.k === "sans_camion" ? "Siège" : AIDE_SITUATION[x.k]}</span>}
               {pris && <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-ls-orange-500 text-white flex items-center justify-center"><Check className="w-3 h-3" /></span>}
             </button>
           );
         })}
       </div>
       {s && s.libelle !== s.court && (
-        <p className="mt-2 rounded-xl bg-ls-orange-50 border border-ls-orange-200 px-3 py-2 text-xs font-bold text-ls-orange-900 text-center">{s.libelle}</p>
+        <p className="mt-2 rounded-xl bg-ls-orange-50 border border-ls-orange-200 px-3 py-2 text-xs font-bold text-ls-orange-900 text-center">{siege && s.k === "sans_camion" ? "Au bureau (travail administratif)" : s.libelle}</p>
       )}
+      {siege && <p className="mt-2 text-[11px] text-slate-500 text-center">Au siège : personnel administratif, pas de camion à déclarer.</p>}
       </Etape>
       {choixService && (
         <div className="space-y-1.5">
@@ -744,7 +755,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       {s?.vehicule && (
         <p className="text-[11px] font-bold text-red-700 flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />Saisissez le compteur exact. {MESSAGE_VERITE_COMPTEUR}</p>
       )}
-      {s?.motif && (
+      {s?.motif && !siege && (
         <Champ label="Ce que vous faites sans camion" requis>
           <Select value={v.motif} onChange={(e) => set("motif", e.target.value)} className={classeChamp}>
             <option value="">Choisir…</option>{MOTIFS_SANS_CAMION.map((m) => <option key={m}>{m}</option>)}
@@ -762,7 +773,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       )}
       {s?.k === "malade" && <p className="text-xs text-slate-500">Ne donnez aucun détail médical ici : le justificatif suit la procédure RH.</p>}
 
-      {s?.photo && (s.vehicule || !administratif) && (
+      {s?.photo && (s.vehicule || !(administratif || siege)) && (
         <div className="space-y-2">
           <span className="block text-xs font-bold text-slate-600">{s.vehicule ? "Photo du compteur" : "Photo sur place"}<span className="text-red-600"> *</span></span>
           <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />

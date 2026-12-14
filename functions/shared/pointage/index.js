@@ -36,6 +36,19 @@ export const SITUATIONS = [
 ];
 export const situationDe = (k) => SITUATIONS.find((s) => s.k === k) || null;
 
+/**
+ * Siège = administratif (Mme SOULAMA, 14/12/2026 : « pour toutes les personnes sélectionnant le siège, pas la peine de
+ * demander si elle a un camion ; le siège égale administratif ») : au siège, pas de situation avec camion ni de repos sur
+ * site ; « Sur site sans camion » devient « Au bureau », sans motif à choisir ni photo (le motif est posé d'office).
+ */
+export const SIEGE = "Siège LS";
+export const estSiege = (site) => String(site || "").trim() === SIEGE;
+export const SITUATIONS_SIEGE = ["sans_camion", "demi_journee", "mixte", "mission", "malade", "conge", "autre"];
+export const MOTIF_SIEGE = "Travail au siège (administratif)";
+export const MESSAGE_SIEGE_CAMION = "Au siège, pas de camion à déclarer : choisissez « Au bureau ».";
+/** Situations proposées selon le site choisi */
+export const situationsDuSite = (site) => (estSiege(site) ? SITUATIONS.filter((x) => SITUATIONS_SIEGE.includes(x.k)) : SITUATIONS);
+
 /** Motifs « sur site sans camion » (VEH-03) */
 export const MOTIFS_SANS_CAMION = ["Travail sans camion", "Attente", "Aide", "Formation", "Entretien", "Camion en panne"];
 /** Camion en panne (Mme SOULAMA, 12/12/2026) : la ration du chauffeur est réduite (2 500 F au barème) */
@@ -397,6 +410,9 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
   if (!String(v.site || "").trim()) e.push("Indiquer le site où vous êtes aujourd'hui (le siège, un site ou « Hors site »).");
   if (String(v.site || "").trim() === "Hors site" && String(v.precisionSite || "").trim().length < 3) e.push(MESSAGE_PRECISION_HORS_SITE);
   if (!gpsValide(v.gps)) e.push(MESSAGE_GPS_OBLIGATOIRE);
+  const siege = estSiege(v.site);
+  if (siege && !SITUATIONS_SIEGE.includes(s.k)) return [...e, MESSAGE_SIEGE_CAMION];
+  if (siege) administratif = true;
   if (s.vehicule) {
     if (!String(v.vehicule || "").trim()) e.push("Choisir le camion ou l'engin.");
     const n = Number(v.compteur);
@@ -409,7 +425,7 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
       if (saut) e.push(saut);
     }
   }
-  if (s.motif && !MOTIFS_SANS_CAMION.includes(v.motif)) e.push("Indiquer ce que vous faites sans camion (travail, attente, aide…).");
+  if (s.motif && !siege && !MOTIFS_SANS_CAMION.includes(v.motif)) e.push("Indiquer ce que vous faites sans camion (travail, attente, aide…).");
   if (s.lieu && String(v.lieu || "").trim().length < 3) e.push("Indiquer le lieu ou le trajet.");
   if (s.commentaire && String(v.commentaire || "").trim().length < 4) e.push("Préciser la situation (commentaire obligatoire).");
   if (s.photo && !v.photo && !(administratif && !s.vehicule)) e.push(s.vehicule ? "Photo du compteur obligatoire." : "Photo obligatoire.");
@@ -449,7 +465,7 @@ export function nettoyerChangement(c) {
  * un motif : attente, pas de déplacement), photo obligatoire. Avec un changement de camion : remise de l'ancien ≥ départ,
  * prise du nouveau ≥ son dernier relevé connu (`dernierNouveau`), fin ≥ prise. @returns liste d'erreurs
  */
-export function controlerFinDeJournee(v, jour, { assiste = false, dernierNouveau = null } = {}) {
+export function controlerFinDeJournee(v, jour, { assiste = false, dernierNouveau = null, administratif = false } = {}) {
   const e = [];
   const s = situationDe(jour?.situation);
   if (!s?.soir) return ["Aucun pointage du soir pour cette situation."];
@@ -485,7 +501,9 @@ export function controlerFinDeJournee(v, jour, { assiste = false, dernierNouveau
       if (saut) e.push(saut.replace("que le dernier relevé", "que le départ du matin"));
     }
   }
-  if (!v.photo) e.push(s.vehicule ? "Photo du compteur obligatoire." : "Photo obligatoire.");
+  // Siège = administratif (14/12/2026) : pas de photo sans camion
+  const sansPhoto = !s.vehicule && (administratif || estSiege(jour?.site));
+  if (!v.photo && !sansPhoto) e.push(s.vehicule ? "Photo du compteur obligatoire." : "Photo obligatoire.");
   if (assiste && String(v.motifAssistance || "").trim().length < 4) e.push("Indiquer pourquoi vous pointez à la place de la personne.");
   return e;
 }

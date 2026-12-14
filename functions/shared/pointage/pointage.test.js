@@ -164,6 +164,23 @@ describe("pointage pour tous (12/12/2026)", () => {
   });
   it("administratif : pas de photo, sauf le compteur d'un camion", () => {
     expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", motif: "Attente", gps: GPS }, { administratif: true })).toEqual([]);
-    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", motif: "Attente", gps: GPS })[0]).toMatch(/Photo/);
+    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Attente", gps: GPS }, { administratif: true })).toEqual([]);
+    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Attente", gps: GPS })[0]).toMatch(/Photo/);
+  });
+});
+
+describe("Siège = administratif (14/12/2026)", () => {
+  const GPS2 = { lat: 5.35, lng: -3.98, precision: 20 };
+  it("au siège : pas de camion ni de repos sur site, « Au bureau » sans motif ni photo", async () => {
+    const { situationsDuSite, controlerDeclaration, MESSAGE_SIEGE_CAMION, controlerFinDeJournee } = await import("./index.js");
+    expect(situationsDuSite("Siège LS").map((x) => x.k)).not.toContain("en_fonction_camion");
+    expect(situationsDuSite("Siège LS").map((x) => x.k)).not.toContain("repos");
+    expect(situationsDuSite("Tongon").map((x) => x.k)).toContain("en_fonction_camion");
+    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", gps: GPS2 })).toEqual([]);
+    expect(controlerDeclaration({ site: "Siège LS", situation: "en_fonction_camion", gps: GPS2 })).toEqual([MESSAGE_SIEGE_CAMION]);
+    // Ailleurs, rien ne change
+    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", gps: GPS2 }).length).toBeGreaterThan(0);
+    expect(controlerFinDeJournee({}, { situation: "sans_camion", site: "Siège LS" })).toEqual([]);
+    expect(controlerFinDeJournee({}, { situation: "sans_camion", site: "Tongon" })).toContain("Photo obligatoire.");
   });
 });

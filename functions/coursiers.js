@@ -1,0 +1,137 @@
+// =============================================================
+// Module Coursier (Mme SOULAMA, 14/12/2026) — logique : shared/coursiers/index.js.
+//  - Tout collaborateur demande une course et voit les courses à faire de chaque coursier, avec leur charge.
+//  - L'agent est toujours prévenu quand le coursier choisi est trop chargé (5 courses ou plus), avec le moins chargé.
+//  - Le coursier commence, termine (remis à…) ou signale une course non faite ; le demandeur est prévenu.
+//  - Collection `courses` lue et écrite par les commandes seulement : aucune règle à publier.
+// =============================================================
+import { getFirestore } from "firebase-admin/firestore";
+import {
+  estCoursier, estDirectionCourses, nettoyerCourse, controlerCourse, chargesCoursiers, coursierConseille, alerteTropCharge,
+  agirSurCourse, numeroCourse, libelleCourse, OUVERTS, ROLE_COURSIER,
+} from "./shared/coursiers/index.js";
+import { horloge } from "./shared/pointage/index.js";
+import { prevenir } from "./arrivees.js";
+
+const db = () => getFirestore();
+const JOURS_HISTORIQUE = 14;
+
+class HttpsError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+const refus = (message, code = "failed-precondition") => { throw new HttpsError(code, message); };
+
+function connecte(request) {
+  if (!request.auth) refus("Connexion requise.", "unauthenticated");
+  const t = request.auth.token || {};
+  if (t.actif !== true) refus("Compte inactif.", "permission-denied");
+  return { uid: request.auth.uid, nom: request.auth.nom || t.name || "", roleCaisse: t.c || null, support: t.t === true };
+}
+
+export async function lireCoursiers() {
+  const s = await db().collection("utilisateurs").where("roleCaisse", "==", ROLE_COURSIER).get();
+  return s.docs.filter((d) => d.data().actif !== false).map((d) => ({ uid: d.id, nom: d.data().nom }));
+}
+
+async function lireCourses(maintenant = Date.now()) {
+  const ouvertes = (await db().collection("courses").where("statut", "in", OUVERTS).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const recentes = (await db().collection("courses").where("majLe", ">=", maintenant - JOURS_HISTORIQUE * 86400000).get()).docs
+    .map((d) => ({ id: d.id, ...d.data() })).filter((c) => !OUVERTS.includes(c.statut));
+  return [...ouvertes, ...recentes];
+}
+
+/** Courses ouvertes de tous + les courses closes des 14 derniers jours ; charges des coursiers */
+async function listerCourses(request) {
+  const u = connecte(request);
+  const maintenant = Date.now();
+  const [coursiers, courses] = await Promise.all([lireCoursiers(), lireCourses(maintenant)]);
+  const charges = chargesCoursiers(coursiers, courses, horloge(maintenant).date);
+  return {
+    courses, charges, aujourdhui: horloge(maintenant).date,
+    moi: { uid: u.uid, coursier: estCoursier(u), direction: estDirectionCourses(u) },
+  };
+}
+
+/** Demande de course ; le coursier choisi, sinon le moins chargé */
+async function demanderCourse(request) {
+  const u = connecte(request);
+  const maintenant = Date.now();
+  const aujourdhui = horloge(maintenant).date;
+  const c = nettoyerCourse(request.data || {}, aujourdhui);
+  const erreurs = controlerCourse(c, aujourdhui);
+  if (erreurs.length) refus(erreurs[0], "invalid-argument");
+  const coursiers = await lireCoursiers();
+  if (!coursiers.length) refus("Aucun coursier n'a de compte actif : prévenez la Direction.");
+  const courses = await lireCourses(maintenant);
+  const charges = chargesCoursiers(coursiers, courses, aujourdhui);
+  const choisi = c.coursier ? charges.find((x) => x.uid === c.coursier) : coursierConseille(charges);
+  if (!choisi) refus("Ce coursier n'est pas (ou plus) coursier.", "invalid-argument");
+  const alerte = alerteTropCharge(choisi, charges);
+  const compteur = db().doc(`compteurs/CO-${aujourdhui.slice(0, 7)}`);
+  const ref = db().collection("courses").doc();
+  let num = "";
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(compteur);
+    const n = (s.exists ? Number(s.data().n) || 0 : 0) + 1;
+    num = numeroCourse(aujourdhui, n);
+    tx.set(compteur, { n }, { merge: true });
+    const { coursier: _ignore, ...champs } = c;
+    tx.set(ref, {
+      ...champs, num, statut: "a_faire",
+      demandeur: { uid: u.uid, nom: u.nom },
+      coursier: { uid: choisi.uid, nom: choisi.nom },
+      choixAuto: !c.coursier,
+      creeLe: maintenant, majLe: maintenant,
+      ...(alerte ? { alerteCharge: alerte } : {}),
+      histo: [{ at: maintenant, par: { uid: u.uid, nom: u.nom }, action: `Course demandée, confiée à ${choisi.nom}${c.coursier ? "" : " (le moins chargé)"}` }],
+    });
+  });
+  const course = { ...c, num };
+  await prevenir([choisi.uid], {
+    titre: c.urgence === "urgente" ? "Course URGENTE à faire" : "Nouvelle course à faire",
+    corps: `${num} · ${libelleCourse(course)} · demandée par ${u.nom}${c.heureLimite ? ` · avant ${c.heureLimite}` : ""}`, tag: `course-${ref.id}`,
+  }, "coursiers").catch(() => {});
+  // L'agent est toujours prévenu quand le coursier est trop chargé
+  if (alerte) await prevenir([u.uid], { titre: "Coursier trop chargé", corps: `${num} : ${alerte}`, tag: `charge-${ref.id}` }, "coursiers").catch(() => {});
+  return { id: ref.id, num, coursier: choisi.nom, alerte };
+}
+
+/** Commencer, terminer, non faite, annuler, confier à un autre coursier */
+async function agirCourse(request) {
+  const u = connecte(request);
+  const v = request.data || {};
+  const ref = db().doc(`courses/${String(v.id || "")}`);
+  const maintenant = Date.now();
+  const aujourdhui = horloge(maintenant).date;
+  let nouveau = null;
+  if (v.action === "reaffecter") {
+    nouveau = (await lireCoursiers()).find((x) => x.uid === v.coursier);
+    if (!nouveau) refus("Choisir un coursier.", "invalid-argument");
+  }
+  let course = null;
+  let res = null;
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) refus("Course introuvable.", "not-found");
+    course = s.data();
+    try { res = agirSurCourse(course, v.action, u, { ...v, coursier: nouveau }, maintenant, aujourdhui); }
+    catch (e) { refus(e.message, "failed-precondition"); }
+    tx.update(ref, { ...res.maj, majLe: maintenant, histo: [...(course.histo || []), res.histo] });
+  });
+  const lib = `${course.num} · ${libelleCourse(course)}`;
+  const messages = {
+    demarrer: [[course.demandeur?.uid], { titre: "Votre course est en route", corps: `${lib} : ${course.coursier?.nom} est parti.` }],
+    terminer: [[course.demandeur?.uid], { titre: "Votre course est faite", corps: `${lib}${res.maj.fini?.remisA ? ` · remis à ${res.maj.fini.remisA}` : ""}` }],
+    echec: [[course.demandeur?.uid], { titre: "Course non faite", corps: `${lib} : ${res.maj.fini?.motif}` }],
+    annuler: [[course.coursier?.uid, course.demandeur?.uid].filter((x) => x !== u.uid), { titre: "Course annulée", corps: `${lib} : ${res.maj.annulation?.motif}` }],
+    reaffecter: [[nouveau?.uid], { titre: "Nouvelle course à faire", corps: `${lib} · demandée par ${course.demandeur?.nom}` }],
+  };
+  const [uids, msg] = messages[v.action] || [[], null];
+  if (msg) await prevenir(uids.filter(Boolean), { ...msg, tag: `course-${ref.id}` }, "coursiers").catch(() => {});
+  if (v.action === "reaffecter" && course.coursier?.uid && course.coursier.uid !== u.uid) {
+    await prevenir([course.coursier.uid], { titre: "Course retirée", corps: `${lib} : confiée à ${nouveau.nom}.`, tag: `course-${ref.id}` }, "coursiers").catch(() => {});
+  }
+  return { ok: true, statut: res.maj.statut || course.statut };
+}
+
+export const COMMANDES_COURSIERS = { listerCourses, demanderCourse, agirCourse };

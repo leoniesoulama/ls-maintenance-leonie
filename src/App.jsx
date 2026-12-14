@@ -72,11 +72,14 @@ const FlotteApp = lazy(() => import("./flotte/FlotteApp"));
 const ParametresApp = lazy(() => import("./parametres/ParametresApp"));
 // Accueil par profil et espace chauffeur (v400, Mme SOULAMA, 12/12/2026)
 const EspaceTerrain = lazy(() => import("./terrain/EspaceTerrain"));
+// Module Coursier (14/12/2026) : demandes de course pour tous ; les coursiers n'ont que la Caisse et ce module
+const CoursiersApp = lazy(() => import("./coursiers/CoursiersApp"));
 const ConfirmationPointage = lazy(() => import("./pointage/ConfirmationPointage"));
 const QuestionInspections = lazy(() => import("./hse/QuestionInspections"));
 const MonPointage = lazy(() => import("./pointage/MonPointage"));
 import { estGestionnaireParametres } from "../functions/shared/parametres.js";
 import { accesFlotte } from "../functions/shared/flotte/dossier.js";
+import { estCoursier, modulesDuCoursier } from "../functions/shared/coursiers/index.js";
 import { peutAjouterDocument } from "../functions/shared/flotte/documents.js";
 import { accesOps } from "../functions/shared/operations/index.js";
 import { suivreConfigOps } from "./operations/operations-service";
@@ -103,7 +106,7 @@ import {
   CircleDot, ArrowLeftRight, Lightbulb, Sparkles, Flag, UserCheck, Activity,
   Store, Hash, CalendarClock, Banknote, ShieldAlert, Recycle, Repeat, ChevronDown, Stethoscope,
 } from "lucide-react";
-import { Settings as IconeRouage, Coins as IconePieces, CalendarCheck2 } from "lucide-react";
+import { Settings as IconeRouage, Coins as IconePieces, CalendarCheck2, Bike as IconeCoursier } from "lucide-react";
 import { BarreEtapes, PointsEtape, Recapitulatif, TEINTES_ETAPES, DEGRADES_ETAPES } from "./EtapesSaisie";
 import {
   subscribeEntries,
@@ -1286,7 +1289,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 427 — 14/12/2026`;
+  const VERSION = `VERSION 428 — 14/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1331,7 +1334,7 @@ export default function App() {
   // Compte terrain (chauffeur, opérateur, débâcheur) : son espace seulement, le pointage y est intégré
   const terrainSeul = modeComptes && !!session?.terrain && !session.roleMaintenance && !session.roleCaisse;
   // Portail : choix du module (Maintenance, Caisse, Pointage) selon les accès de la personne
-  const modules = terrainSeul ? ["terrain"] : modeComptes
+  const modulesCalcules = terrainSeul ? ["terrain"] : modeComptes
     ? [(session.roleMaintenance || ["CAISSE", "RAF"].includes(session.roleCaisse)) && "maintenance", session.roleCaisse && "caisse",
       accesPointage({ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }, configPointage && avecCoordinateurs(configPointage, configOps), equipesPointage,
         { inscrit: !!monPlanning && !monPlanning.retire, habiliteUids: configRH?.habiliteUids || [] }) && "pointage", configRH && accesRH(session, configRH) && "rh", configOps && accesOps(session, configOps) && "operations", accesFinancier(session) && "financier",
@@ -1344,8 +1347,12 @@ export default function App() {
       // Planning du personnel (dossier RH du 31/10/2026) : les gestionnaires le tiennent, tout compte le consulte et voit « Mon planning »
       "planning",
       // Mon dossier RH : le salarié avec un mot de passe personnel (les gestionnaires RH passent par le module RH)
-      configRH && !accesRH(session, configRH) && annuaire?.find?.((p) => p.uid === session?.uid)?.motDePasse === "personnel" && "dossier"].filter(Boolean)
+      configRH && !accesRH(session, configRH) && annuaire?.find?.((p) => p.uid === session?.uid)?.motDePasse === "personnel" && "dossier",
+      // Module Coursier (14/12/2026) : chaque collaborateur demande ses courses et voit celles des coursiers
+      "coursiers"].filter(Boolean)
     : ["maintenance"];
+  // Les coursiers n'ont besoin que de la Caisse et de leur module (Mme SOULAMA, 14/12/2026)
+  const modules = modeComptes && session && estCoursier(session) && !terrainSeul ? modulesDuCoursier(modulesCalcules) : modulesCalcules;
   // Écran d'arrivée selon le profil choisi à l'accueil (v400) : maintenancier → Maintenance ; agent → services ; une fois par connexion
   if (modeComptes && session && !arriveeFaite()) {
     marquerArrivee();
@@ -1384,12 +1391,14 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
         <Suspense fallback={<Chargement />}>
-        {moduleActif === "terrain"
+        {moduleActif === "coursiers"
+          ? <CoursiersApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "terrain"
           ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "caisse"
           ? <CaisseApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
@@ -1754,7 +1763,7 @@ const FAMILLES_PORTAIL = [
   { cle: "terrain", titre: "Terrain", modules: ["operations", "maintenance", "flotte", "hse"] },
   { cle: "finances", titre: "Finances", modules: ["caisse", "financier"] },
   { cle: "personnel", titre: "Personnel", modules: ["rh", "planning", "pointage", "dossier"] },
-  { cle: "administration", titre: "Administration", modules: ["parametres"] },
+  { cle: "administration", titre: "Administration", modules: ["coursiers", "parametres"] },
 ];
 
 function Portail({ session, modules, onChoisir, onDeconnexion, version, onNotifications }) {
@@ -1768,6 +1777,7 @@ function Portail({ session, modules, onChoisir, onDeconnexion, version, onNotifi
     flotte: { titre: "Flotte", sous: "Dossier de chaque engin : papiers, conducteurs, pannes, entretien", icon: TruckIcon, couleur: "from-sky-600 to-sky-700" },
     hse: { titre: "HSE", sous: "Demandes de paiement HSE (EPI, visites médicales, formation…)", icon: ShieldCheck, couleur: "from-amber-500 to-amber-600" },
     planning: { titre: "Planning", sous: "Tableau de bord, planning par site, Mon planning", icon: CalendarCheck, couleur: "from-teal-600 to-teal-700" },
+    coursiers: { titre: "Coursiers", sous: "Demander une course, courses à faire des coursiers", icon: IconeCoursier, couleur: "from-ls-orange-500 to-ls-orange-600" },
     parametres: { titre: "Paramètres", sous: "Camions et engins, noms du personnel, sites", icon: IconeRouage, couleur: "from-slate-600 to-slate-700" },
     dossier: { titre: "Mon dossier RH", sous: "Mes pièces (identité, permis, diplômes…) et leurs échéances", icon: Users, couleur: "from-indigo-500 to-indigo-600" },
   };
