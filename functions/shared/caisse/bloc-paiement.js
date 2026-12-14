@@ -159,3 +159,39 @@ export function refusDansBloc(d, type) {
 
 /** Numéro d'un bloc : BP-AAMM-NNN */
 export const numeroBloc = (mois, n) => `BP-${String(mois).slice(2, 4)}${String(mois).slice(5, 7)}-${String(n).padStart(3, "0")}`;
+
+// =============================================================
+// Fichier de paiement groupé Wave (Bulk Pay) — modèle transmis par Mme SOULAMA le 14/12/2026 :
+// Customer Name | Telephone Number | Amount | Currency | Reason for Payment | National ID | Reference
+// Une ligne par envoi du bloc Wave ; numéro au format international (+225 et les 10 chiffres) ; devise XOF.
+// Les envois sans numéro Wave ne sont pas mis dans le fichier (ils sont comptés à part).
+// =============================================================
+export const COLONNES_WAVE = ["Customer Name", "Telephone Number", "Amount", "Currency", "Reason for Payment", "National ID", "Reference"];
+export const MAX_MOTIF_WAVE = 100;
+
+/** Numéro au format attendu par Wave : +225 suivi des 10 chiffres (Côte d'Ivoire) */
+export function telephoneWave(w) {
+  const c = chiffres(w);
+  if (c.length === 10) return `+225${c}`;
+  if (c.length === 13 && c.startsWith("225")) return `+${c}`;
+  if (c.length === 15 && c.startsWith("00225")) return `+${c.slice(2)}`;
+  return "";
+}
+const motifCourt = (s) => {
+  const t = texte(s);
+  if (t.length <= MAX_MOTIF_WAVE) return t;
+  const coupe = t.slice(0, MAX_MOTIF_WAVE - 1);
+  return `${coupe.slice(0, coupe.lastIndexOf(" ") > 40 ? coupe.lastIndexOf(" ") : coupe.length)}…`;
+};
+
+/** Lignes du fichier Wave : { lignes (en-tête compris), envois, montant, ignores [lignes sans numéro valable] } */
+export function fichierWave(lignes = []) {
+  const ok = [];
+  const ignores = [];
+  for (const l of lignes) {
+    const tel = telephoneWave(l.wave);
+    if (!tel || arrondi(l.montant) <= 0) { ignores.push(l); continue; }
+    ok.push([texte(l.nom) || "—", tel, arrondi(l.montant), "XOF", motifCourt(l.intitule), "", texte(l.num)]);
+  }
+  return { lignes: [COLONNES_WAVE, ...ok], envois: ok.length, montant: ok.reduce((t, r) => t + r[2], 0), ignores };
+}

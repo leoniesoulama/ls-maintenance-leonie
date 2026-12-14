@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { aPayer, lignesPaiement, blocPaiement, regrouperParNumero, totauxBloc, texteBloc, typePaiement, blocsParType, refusDansBloc, numeroBloc, sortieDemande } from "./bloc-paiement.js";
+import { aPayer, lignesPaiement, blocPaiement, regrouperParNumero, totauxBloc, texteBloc, typePaiement, blocsParType, refusDansBloc, numeroBloc, sortieDemande, fichierWave, telephoneWave, COLONNES_WAVE } from "./bloc-paiement.js";
 
 const W = "Mobile money (Wave)";
 const ration = { id: "r", num: "LS-2612-002", statut: "valide", type: "ration", typeNom: "Ration", mode: W, site: "Tongon", montant: 10000, frais: 100, total: 10100,
@@ -65,5 +65,16 @@ describe("bloc de paiement (14/12/2026)", () => {
     expect(aPayer({ ...nonFinie, circuit: nonFinie.circuit.map((e) => ({ ...e, fait: { at: 1 } })) })).toBe(true);
     expect(sortieDemande({ ...carburant, acomptes: [{ montant: 30000 }] })).toBe(50000);
     expect(numeroBloc("2026-12", 7)).toBe("BP-2612-007");
+  });
+  it("fichier Wave (Bulk Pay) : colonnes du modèle, +225, XOF, référence = n° de demande ; sans numéro écarté", () => {
+    expect(telephoneWave("07 07 00 00 01")).toBe("+2250707000001");
+    expect(telephoneWave("2250707000001")).toBe("+2250707000001");
+    expect(telephoneWave("123")).toBe("");
+    const f = fichierWave([...lignesPaiement(ration), { nom: "SANS NUMERO", wave: "", montant: 5000, num: "LS-1", intitule: "x" }]);
+    expect(f.lignes[0]).toEqual(COLONNES_WAVE);
+    expect(f.lignes[1]).toEqual(["KONE ALI", "+2250707000001", 5000, "XOF", "12/12 · KONE ALI · Chauffeur", "", "LS-2612-002"]);
+    expect(f.envois).toBe(2);
+    expect(f.montant).toBe(10000);
+    expect(f.ignores.map((l) => l.nom)).toEqual(["SANS NUMERO"]);
   });
 });

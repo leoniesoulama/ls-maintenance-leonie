@@ -14,8 +14,9 @@ import { Carte, telechargerCsv, BoutonPdf, EtiquetteEtatDouce, Fenetre, Champ, c
 import { ChampCode } from "./CodeCaisse";
 import { commandeCaisse, compresserImage, envoyerPhotoCaisse } from "./caisse-service";
 import { formatF, formatDate } from "../../functions/shared/caisse/index.js";
-import { blocPaiement, lignesPaiement, regrouperParNumero, totauxBloc, texteBloc, COLONNES_BLOC, ligneBloc, blocsParType, typePaiement, libelleType, MAX_BLOC, sortieDemande } from "../../functions/shared/caisse/bloc-paiement.js";
+import { blocPaiement, lignesPaiement, regrouperParNumero, totauxBloc, texteBloc, COLONNES_BLOC, ligneBloc, blocsParType, typePaiement, libelleType, MAX_BLOC, sortieDemande, fichierWave } from "../../functions/shared/caisse/bloc-paiement.js";
 import { exporterBlocPaiement } from "./pdf";
+import { telechargerXlsx } from "../xlsx";
 import IconeWave from "../IconeWave";
 
 const TOUS = "";
@@ -49,6 +50,16 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
   const basculer = (id) => setExclus((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const toutCocher = (oui) => setExclus(oui ? new Set() : new Set(visibles.map((d) => d.id)));
   const filtres = [libelleType(typeActif), site || "Tous les sites"].join(" · ");
+
+  const fichierWaveDuBloc = () => {
+    const f = fichierWave(lignes);
+    if (!f.envois) { onToast?.("Aucun envoi avec un numéro Wave valable dans ce bloc.", "err"); return; }
+    const jour = new Date().toISOString().slice(0, 10);
+    telechargerXlsx(`Wave_paiement_groupe_${jour}${site ? `_${site.replace(/[^A-Za-z0-9]+/g, "_")}` : ""}.xlsx`, f.lignes, { feuille: "Paiements Wave" });
+    onToast?.(f.ignores.length
+      ? `Fichier Wave : ${f.envois} envoi(s). ${f.ignores.length} sans numéro Wave valable, non mis dans le fichier.`
+      : `Fichier Wave : ${f.envois} envoi(s), ${formatF(f.montant)}`, f.ignores.length ? "err" : "ok");
+  };
 
   const copier = async () => {
     try { await navigator.clipboard.writeText(texteBloc(lignes)); onToast?.(`Bloc copié : ${lignes.length} envoi(s), à coller dans un tableur ou un message`); }
@@ -187,6 +198,13 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
             <span className="font-chiffres text-lg font-black whitespace-nowrap">{formatF(totaux.montant)}</span>
           </div>
         )}
+        {typeActif === "wave" && (
+          <button disabled={!lignes.length} onClick={fichierWaveDuBloc}
+            style={lignes.length ? { background: "linear-gradient(90deg, #0369a1, #0ea5e9)" } : undefined}
+            className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-slate-300 text-white font-black shadow hover:brightness-110 disabled:shadow-none">
+            <IconeWave className="w-5 h-5 shrink-0" /> Fichier Wave (paiement groupé)
+          </button>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <button disabled={!lignes.length} onClick={copier} className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white text-sm font-black disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"><Copy className="w-4 h-4" /> Copier le bloc</button>
           <button disabled={!lignes.length} onClick={() => telechargerCsv(`Bloc_paiement_${new Date().toISOString().slice(0, 10)}.csv`, [COLONNES_BLOC, ...lignes.map(ligneBloc)])}
@@ -200,6 +218,8 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
               <CheckCircle2 className="w-5 h-5" /> Payer ce bloc {libelleType(typeActif)} ({choisies.length} demande{choisies.length > 1 ? "s" : ""} · {formatF(choisies.reduce((t, d) => t + sortieDemande(d), 0))})
             </button>
             {choisies.length > MAX_BLOC && <p className="text-xs font-bold text-red-700 text-center">{MAX_BLOC} demandes au plus par bloc : décochez-en {choisies.length - MAX_BLOC}.</p>}
+            {typeActif === "wave" && <p className="text-xs text-slate-600 flex items-start gap-1.5"><Info className="w-4 h-4 shrink-0 text-sky-600" />
+              Le fichier Wave reprend le modèle de paiement groupé de Wave (nom, numéro +225, montant, XOF, motif, référence = n° de demande) : importez-le dans Wave Business pour faire tous les envois d'un coup.</p>}
             <p className="text-xs text-slate-600 flex items-start gap-1.5"><Info className="w-4 h-4 shrink-0 text-ls-blue-600" />
               Faites d'abord les envois, puis payez le bloc : toutes les demandes cochées passent « Payées » en une fois, avec votre code personnel, et portent le n° du bloc.</p>
           </>
