@@ -38,6 +38,7 @@ import Pneus from "./Pneus";
 import Solde, { AlerteSolde } from "./Solde";
 import Operations from "./Operations";
 import Historique from "./Historique";
+import { voitOngletSuperviseur, compteSuperviseur } from "../../functions/shared/caisse/superviseur.js";
 import { suivreConfigOps } from "../operations/operations-service";
 import { activerPushTelephone, pushActifPour } from "../push";
 
@@ -59,6 +60,9 @@ export default function CaisseApp({ session, onMenu, onToast }) {
   const [vue, setVue] = useVuePersistante("caisse", "liste", { exclure: ["detail", "nouvelle"] });
   const [detailId, setDetailId] = useState(null);
   const [modif, setModif] = useState(null);
+  // Onglet « En attente » du superviseur (14/12/2026) : fiches lues par commande, gardées ici pour la fiche ouverte
+  const [extra, setExtra] = useState([]);
+  const [retourVue, setRetourVue] = useState("liste");
   const [filtre, setFiltre] = useState({ statut: "tous", site: "", service: "", q: "", dm: FILTRE_DATE_VIDE });
   const [online, setOnline] = useState(navigator.onLine);
 
@@ -172,10 +176,19 @@ export default function CaisseApp({ session, onMenu, onToast }) {
     enAttente.forEach((d) => m.set(d.id, d));
     (mes || []).forEach((d) => m.set(d.id, d));
     (duMoisVu || []).forEach((d) => m.set(d.id, d));
+    extra.forEach((d) => { if (!m.has(d.id)) m.set(d.id, d); });
     return [...m.values()];
-  }, [duMoisVu, enAttente, aTraiter, mes, dansPlage]);
+  }, [duMoisVu, enAttente, aTraiter, mes, dansPlage, extra]);
 
-  const ouvrir = (id) => { setDetailId(id); setVue("detail"); window.scrollTo(0, 0); };
+  const ouvrir = (id) => { setRetourVue("liste"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); };
+  const ongletSuperviseur = !tout && voitOngletSuperviseur({ uid: session.uid }, cfgOps);
+  const ouvrirSuperviseur = async (id) => {
+    try {
+      const r = await commandeCaisse("demandeSuperviseur", { id });
+      setExtra((x) => [r.demande, ...x.filter((d) => d.id !== id)]);
+      setRetourVue("superviseur"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0);
+    } catch (e) { onToast?.(messageErreur(e), "err"); }
+  };
   const aller = (v) => { setVue(v); if (v !== "nouvelle") setModif(null); window.scrollTo(0, 0); };
 
   if (!config) {
@@ -244,7 +257,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         )}
         {vue === "detail" && detailId && (
           <DetailDemande {...contexte} id={detailId} online={online} soldeWave={solde?.montant}
-            onRetour={() => aller("liste")}
+            onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : "Demandes"}
             onModifier={(d) => { setModif(d); setVue("nouvelle"); window.scrollTo(0, 0); }} />
         )}
         {vue === "solde" && voitSolde && (
@@ -254,18 +267,74 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         {vue === "operations" && voitOperations && (
           <Operations config={config} utilisateur={utilisateur} personnes={personnes} toutes={toutes} onOuvrirDemande={ouvrir} onRetour={() => aller("liste")} onToast={onToast} />
         )}
+        {vue === "superviseur" && ongletSuperviseur && (
+          <EnAttenteSuperviseur {...contexte} onOuvrir={ouvrirSuperviseur} />
+        )}
         {vue === "pneus" && <Pneus {...contexte} />}
         {vue === "param" && utilisateur.payeur && <MonCodeCaisse utilisateur={utilisateur} onToast={onToast} />}
         {vue === "param" && <Parametres {...contexte} personnel={personnel} sitesAjoutes={sitesAjoutes} lectureSeule={!estDG && !session.support} ajoutPersonne={droitAjoutPersonne({ ...utilisateur, support: session.support }, cfgOps)} />}
       </main>
 
       <BarreBas items={[
-        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || vue === "detail" || vue === "historique", onClick: () => aller("liste") },
+        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || (vue === "detail" && retourVue !== "superviseur") || vue === "historique", onClick: () => aller("liste") },
         { id: "nouvelle", Icone: Plus, libelle: "Nouvelle", actif: vue === "nouvelle", central: true, onClick: () => { setModif(null); aller("nouvelle"); } },
+        ...(ongletSuperviseur ? [{ id: "superviseur", Icone: Hourglass, libelle: "En attente", actif: vue === "superviseur" || (vue === "detail" && retourVue === "superviseur"), onClick: () => aller("superviseur") }] : []),
         ...(voitOperations ? [{ id: "operations", Icone: CalendarDays, libelle: "Opérations", actif: vue === "operations" || vue === "solde", onClick: () => aller("operations") }] : []),
         { id: "pneus", Icone: CircleDot, libelle: "Pneus", actif: vue === "pneus", onClick: () => aller("pneus") },
         { id: "param", Icone: Settings, libelle: "Paramètres", actif: vue === "param", onClick: () => aller("param") },
       ]} />
+    </div>
+  );
+}
+
+/**
+ * Onglet « En attente » du superviseur (Mme SOULAMA, 14/12/2026) : demandes de paiement de ses sites en attente
+ * d'approbation, validées à payer, ou rejetées depuis moins de 14 jours ; lecture seule, pour s'assurer qu'elles avancent.
+ */
+function EnAttenteSuperviseur({ config, utilisateurs, onOuvrir, onToast }) {
+  const [donnees, setDonnees] = useState(null);
+  const [filtre, setFiltre] = useState("attente");
+  const [site, setSite] = useState("");
+  const [q, setQ] = useState("");
+  const charger = () => { setDonnees(null); commandeCaisse("demandesSuperviseur", {}).then(setDonnees).catch((e) => { onToast?.(messageErreur(e), "err"); setDonnees({ demandes: [], sites: [] }); }); };
+  useEffect(() => { charger(); }, []);
+  const demandes = donnees?.demandes || [];
+  const c = compteSuperviseur(demandes);
+  const sites = useMemo(() => [...new Set(demandes.flatMap((d) => (d.sites?.length ? d.sites : String(d.site || "").split(",").map((x) => x.trim()))).filter(Boolean))].sort(), [demandes]);
+  const liste = demandes
+    .filter((d) => (filtre === "a_payer" ? ["a_payer", "paiement_partiel"].includes(etatDe(d)) : etatDe(d) === filtre))
+    .filter((d) => !site || (d.sites?.length ? d.sites : String(d.site || "").split(",").map((x) => x.trim())).includes(site))
+    .filter((d) => !q || norm(`${d.num} ${d.objet} ${d.benef} ${d.site} ${d.camion} ${chauffeursDemande(d).join(" ")}`).includes(norm(q)));
+  return (
+    <div className="space-y-3">
+      <EnTetePageModerne Icone={Hourglass} titre="Demandes en attente" decor={<IllustrationPortefeuille />}
+        sousTitre={donnees?.sites === null ? "Demandes de paiement de tous les sites" : `Demandes de paiement de vos sites${donnees?.sites?.length ? ` : ${donnees.sites.join(", ")}` : ""}, et les vôtres`} />
+      <p className="rounded-2xl bg-ls-blue-50 border border-ls-blue-200 px-3 py-2 text-xs text-ls-blue-900">
+        Consultation seulement : vérifiez que chaque demande avance (étape en cours, valideur attendu, paiement). Une demande rejetée reste visible 14 jours.
+      </p>
+      {!donnees ? <ChargementZone texte="Chargement des demandes…" /> : (<>
+        <div className="grid grid-cols-2 gap-2">
+          <TuileEtat Icone={Hourglass} label="À valider" nombre={c.attente} montant={formatF(c.montantAttente)} couleur={ETATS.attente.couleur} choisie={filtre === "attente"} onClick={() => setFiltre("attente")} />
+          <TuileEtat Icone={Banknote} label="Validées, à payer" nombre={c.a_payer} montant={formatF(c.montantAPayer)} couleur={ETATS.a_payer.couleur} choisie={filtre === "a_payer"} onClick={() => setFiltre("a_payer")} />
+          <TuileEtat Icone={XCircle} label="Rejetées (14 jours)" nombre={c.refuse} couleur={ETATS.refuse.couleur} choisie={filtre === "refuse"} onClick={() => setFiltre("refuse")} large />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <Select value={site} onChange={(e) => setSite(e.target.value)} icone={MapPin} aria-label="Site">
+            <option value="">Tous mes sites</option>
+            {sites.map((s) => <option key={s}>{s}</option>)}
+          </Select>
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="N°, objet, bénéficiaire, camion…" className={`${classeChamp} pl-9`} />
+          </div>
+        </div>
+        <div className="flex justify-end"><button onClick={charger} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold text-[#0B1E45] bg-white border-2 border-slate-200"><RotateCcw className="w-3.5 h-3.5" />Actualiser</button></div>
+        {!liste.length ? (
+          <div className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Hourglass className="w-4 h-4" />Aucune demande ici.</div>
+        ) : (
+          <div className="space-y-2.5">{liste.map((d) => <CarteDemande key={d.id} d={d} config={config} utilisateurs={utilisateurs} onOuvrir={onOuvrir} />)}</div>
+        )}
+      </>)}
     </div>
   );
 }
