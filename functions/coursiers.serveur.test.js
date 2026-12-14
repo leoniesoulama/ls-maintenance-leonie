@@ -76,7 +76,15 @@ vi.mock("firebase-functions/v2/firestore", () => ({ onDocumentWritten: (o, f) =>
 
 vi.mock("./journal-notifications.js", () => ({ journaliser: async () => {} }));
 let abidjanaise = { ok: true, docs: [] };
-vi.mock("./abidjanaise.js", () => ({ lireCoursesAbidjanaise: async () => abidjanaise }));
+const majsAbj = [];
+vi.mock("./abidjanaise.js", () => ({
+  lireCoursesAbidjanaise: async () => abidjanaise,
+  lireCourseAbidjanaise: async (id) => abidjanaise.docs.find((d) => d.id === id)?.data || null,
+  majCourseAbidjanaise: async (id, champs) => {
+    majsAbj.push({ id, champs });
+    const d = abidjanaise.docs.find((x) => x.id === id); if (d) Object.assign(d.data, champs);
+  },
+}));
 const { COMMANDES_COURSIERS: C } = await import("./coursiers.js");
 const req = (uid, data, c = null) => ({ auth: { uid, nom: uid.toUpperCase(), token: { actif: true, c } }, data });
 const demande = (o = {}) => ({ motif: "Dépôt de courrier", zone: "Plateau", destination: "Plateau - Banques", objet: "Courrier pour la BICICI", ...o });
@@ -84,7 +92,7 @@ const PHOTO = { path: "photos/courses/x.jpg", url: "https://firebasestorage.goog
 const GPS = { lat: 5.3, lng: -4.0 };
 
 beforeEach(() => {
-  base.clear(); envoyes.length = 0; abidjanaise = { ok: true, docs: [] };
+  base.clear(); envoyes.length = 0; abidjanaise = { ok: true, docs: [] }; majsAbj.length = 0;
   ecrire("utilisateurs/c1", { nom: "DJAKI", roleCaisse: "COURSIER" });
   // Poste « Coursier » avec un autre rôle Caisse : reconnu comme coursier
   ecrire("utilisateurs/c2", { nom: "SANGARE", roleCaisse: "SUP", poste: "Coursier" });
@@ -178,7 +186,7 @@ describe("Coursiers : même zone, transfert, présence au siège (14/12/2026)", 
 });
 
 describe("Coursiers : courses de l'appli de l'Abidjanaise", () => {
-  it("comptées dans la charge de DJAKI (KOFFI Djaki), le moins chargé est choisi d'office, rien ne se gère dans LS", async () => {
+  it("comptées dans la charge de DJAKI (KOFFI Djaki), le moins chargé est choisi d'office", async () => {
     abidjanaise = { ok: true, docs: [1, 2, 3].map((i) => ({ id: `x${i}`, data: { statut: "a_faire", coursierNom: "KOFFI Djaki", lieu: "NSIA", objet: "Dépôt", date: "2026-12-14" } })) };
     ecrire("utilisateurs/c1", { nom: "DJAKI KOFFI BRAHIMAN", roleCaisse: "COURSIER" });
     const l = await C.listerCourses(req("agent", {}));
@@ -187,6 +195,32 @@ describe("Coursiers : courses de l'appli de l'Abidjanaise", () => {
     const r = await C.demanderCourse(req("agent", demande({ zone: "Plateau" })));
     expect(base.get(`courses/${r.id}`).data.coursier.uid).toBe("c2");
     await expect(C.agirCourse(req("c1", { id: "abj-x1", action: "demarrer" }))).rejects.toMatchObject({ code: "failed-precondition" });
+  });
+  it("v439 : DJAKI confirme dans LS ses courses de l'Abidjanaise ; l'appli de l'Abidjanaise est mise à jour", async () => {
+    abidjanaise = { ok: true, docs: [
+      { id: "x1", data: { statut: "a_faire", coursierNom: "KOFFI Djaki", lieu: "NSIA Plateau", zone: "Plateau", objet: "Dépôt", date: "2026-12-14" } },
+      { id: "x2", data: { statut: "a_faire", coursierNom: "KOFFI Djaki", lieu: "SUNU Plateau", zone: "Plateau", objet: "Retrait", date: "2026-12-14" } },
+      { id: "x3", data: { statut: "a_faire", type: "recup", coursierNom: "KOFFI Djaki", lieu: "Client", objet: "Argent", date: "2026-12-14" } },
+    ] };
+    ecrire("utilisateurs/c1", { nom: "DJAKI KOFFI BRAHIMAN", roleCaisse: "COURSIER" });
+    // Un autre agent ne peut pas confirmer la course du coursier
+    await expect(C.agirCourse(req("agent", { id: "abj-x1", action: "attendre", cause: "absent" }))).rejects.toMatchObject({ code: "failed-precondition" });
+    // Mise en attente avec la cause, puis la course suivante de la même zone est proposée
+    const a = await C.agirCourse(req("c1", { id: "abj-x1", action: "attendre", cause: "absent", repasser: "15:00" }));
+    expect(a).toMatchObject({ abidjanaise: true, statut: "en_attente", suivante: { id: "abj-x2" } });
+    expect(majsAbj[0]).toMatchObject({ id: "x1", champs: { statut: "en_attente", attente: { cause: "absent", repasser: "15:00" } } });
+    expect(majsAbj[0].champs.attentes).toHaveLength(1);
+    // De retour sur place, puis faite : moyen, photo et position exigés
+    await C.agirCourse(req("c1", { id: "abj-x1", action: "reprendre" }));
+    expect(majsAbj[1].champs).toMatchObject({ statut: "a_faire", attente: null });
+    await expect(C.agirCourse(req("c1", { id: "abj-x1", action: "terminer", moyen: "moto" }))).rejects.toMatchObject({ code: "failed-precondition" });
+    const photo = { path: "photos/courses/p.jpg", url: "https://firebasestorage.googleapis.com/v0/b/x/o/p.jpg?alt=media" };
+    await C.agirCourse(req("c1", { id: "abj-x1", action: "terminer", moyen: "moto", remisA: "Mme X", photo, gps: { lat: 5.3, lng: -4.0, precision: 12 } }));
+    expect(majsAbj[2].champs).toMatchObject({ statut: "faite", faiteDepuis: "ls", moyen: "moto", remisA: "Mme X", photoLs: photo.url, gps: { lat: 5.3, lng: -4.0, acc: 12 } });
+    expect(majsAbj[2].champs.faitePar.nom).toMatch(/appli LS/);
+    // Déjà faite, ou récupération d'argent : refusées
+    await expect(C.agirCourse(req("c1", { id: "abj-x1", action: "attendre", cause: "absent" }))).rejects.toMatchObject({ code: "failed-precondition" });
+    await expect(C.agirCourse(req("c1", { id: "abj-x3", action: "attendre", cause: "absent" }))).rejects.toMatchObject({ code: "failed-precondition" });
   });
   it("base de l'Abidjanaise injoignable : LS continue sans ces courses", async () => {
     abidjanaise = { ok: false, docs: [] };

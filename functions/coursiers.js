@@ -13,8 +13,8 @@ import {
 } from "./shared/coursiers/index.js";
 import { horloge } from "./shared/pointage/index.js";
 import { prevenir } from "./arrivees.js";
-import { lireCoursesAbidjanaise } from "./abidjanaise.js";
-import { coursesAbidjanaise, MESSAGE_COURSE_ABIDJANAISE } from "./shared/coursiers/abidjanaise.js";
+import { lireCoursesAbidjanaise, lireCourseAbidjanaise, majCourseAbidjanaise } from "./abidjanaise.js";
+import { coursesAbidjanaise, MESSAGE_COURSE_ABIDJANAISE, coursierLsPour, courseDepuisAbidjanaise, OUVERTS_ABJ, champsVersAbidjanaise } from "./shared/coursiers/abidjanaise.js";
 
 const db = () => getFirestore();
 const PREFIXE_PHOTO = "photos/courses/";
@@ -126,7 +126,7 @@ async function demanderCourse(request) {
 async function agirCourse(request) {
   const u = connecte(request);
   const v = request.data || {};
-  if (String(v.id || "").startsWith("abj-")) refus(MESSAGE_COURSE_ABIDJANAISE);
+  if (String(v.id || "").startsWith("abj-")) return agirCourseAbidjanaise(u, v);
   const ref = db().doc(`courses/${String(v.id || "")}`);
   const maintenant = Date.now();
   const aujourdhui = horloge(maintenant).date;
@@ -176,6 +176,42 @@ async function agirCourse(request) {
     if (p) suivante = { id: p.id, num: p.num, libelle: libelleCourse(p) };
   }
   return { ok: true, statut: res.maj.statut || course.statut, regroupees, suivante };
+}
+
+/**
+ * Course de l'appli de l'Abidjanaise confirmée dans LS par le coursier commun (v439, Mme SOULAMA, 14/12/2026) :
+ * faite (moyen, photo et position comme pour LS), mise en attente avec sa cause, ou de retour sur place.
+ * Le résultat est écrit dans la course de l'Abidjanaise ; rien n'est gardé dans la base de LS.
+ */
+async function agirCourseAbidjanaise(u, v) {
+  const idAbj = String(v.id).slice(4);
+  if (!idAbj) refus("Course introuvable.", "not-found");
+  const maintenant = Date.now();
+  const aujourdhui = horloge(maintenant).date;
+  let doc;
+  try { doc = await lireCourseAbidjanaise(idAbj); }
+  catch { refus("L'appli de L'Abidjanaise ne répond pas : réessayez dans un instant.", "unavailable"); }
+  if (!doc) refus("Cette course n'existe plus dans l'appli de L'Abidjanaise.", "not-found");
+  if (!OUVERTS_ABJ.includes(doc.statut)) refus("Cette course a déjà été traitée dans l'appli de L'Abidjanaise.");
+  if (doc.type === "recup") refus(MESSAGE_COURSE_ABIDJANAISE);
+  const coursiers = await lireCoursiers();
+  const coursier = coursierLsPour(doc.coursierNom, coursiers);
+  if (!coursier) refus("Le coursier de cette course n'est pas reconnu dans LS.");
+  const course = courseDepuisAbidjanaise(idAbj, doc, coursier);
+  let res;
+  try { res = agirSurCourse(course, v.action, u, { ...v, photo: photoCourse(v.photo), gps: gpsCourse(v.gps) }, maintenant, aujourdhui); }
+  catch (e) { refus(e.message, "failed-precondition"); }
+  const champs = champsVersAbidjanaise(v.action, res, u, doc, maintenant);
+  try { await majCourseAbidjanaise(idAbj, champs); }
+  catch { refus("L'appli de L'Abidjanaise n'a pas pu enregistrer : réessayez dans un instant.", "unavailable"); }
+  let suivante = null;
+  if (v.action === "terminer" || v.action === "attendre") {
+    const liste = (await toutesLesCourses(coursiers, maintenant)).courses;
+    const ici = { ...course, statut: v.action === "attendre" ? "en_attente" : "faite" };
+    const p = v.action === "attendre" ? suivanteApresAttente(liste, ici, coursier.uid) : prochaineDansZone(liste, ici, coursier.uid);
+    if (p && p.id !== course.id) suivante = { id: p.id, num: p.num, libelle: libelleCourse(p) };
+  }
+  return { ok: true, statut: champs.statut === "a_faire" ? "a_faire" : champs.statut, regroupees: [], suivante, abidjanaise: true };
 }
 
 /** Au départ d'un coursier : ses collègues pas encore partis lui laissent les courses de la même zone confiées d'office */

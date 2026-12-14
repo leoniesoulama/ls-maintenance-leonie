@@ -99,7 +99,7 @@ describe("Courses de l'appli de l'Abidjanaise (14/12/2026)", () => {
     expect(coursierLsPour("OUATTARA Aziz", ls)).toBe(null);
     expect(coursierLsPour("Koffi", ls)).toBe(null);
   });
-  it("seules les courses à faire comptent ; elles s'ajoutent à la charge et ne se gèrent pas dans LS", () => {
+  it("seules les courses à faire comptent ; elles s'ajoutent à la charge ; le coursier les confirme dans LS (v439)", () => {
     const docs = [
       { id: "a", data: { statut: "a_faire", coursierNom: "KOFFI Djaki", lieu: "SUNU Assurances", objet: "Déposer le dossier", date: "2026-12-14", priorite: "urgent", demandePar: { nom: "Charbelle" } } },
       { id: "b", data: { statut: "faite", coursierNom: "KOFFI Djaki", lieu: "X", objet: "y", date: "2026-12-14" } },
@@ -109,7 +109,10 @@ describe("Courses de l'appli de l'Abidjanaise (14/12/2026)", () => {
     expect(abj).toHaveLength(1);
     expect(abj[0]).toMatchObject({ id: "abj-a", source: "abidjanaise", coursier: { uid: "c1" }, urgence: "urgente" });
     expect(libelleCourse(abj[0])).toBe("Course Abidjanaise → SUNU Assurances");
-    expect(actionsCourse(abj[0], { uid: "c1", nom: "DJAKI" })).toEqual([]);
+    expect(actionsCourse(abj[0], { uid: "c1", nom: "DJAKI" })).toEqual(["terminer", "attendre"]);
+    expect(actionsCourse(abj[0], { uid: "autre", nom: "AUTRE" })).toEqual([]);
+    expect(actionsCourse({ ...abj[0], statut: "en_attente" }, { uid: "c1", nom: "DJAKI" })).toEqual(["reprendre", "terminer"]);
+    expect(actionsCourse({ ...abj[0], recup: true }, { uid: "c1", nom: "DJAKI" })).toEqual([]);
     const ch = chargesCoursiers(ls, [...abj, course({ coursier: { uid: "c1" } })], J);
     expect(ch.find((x) => x.uid === "c1")).toMatchObject({ charge: 2, abidjanaise: 1 });
   });

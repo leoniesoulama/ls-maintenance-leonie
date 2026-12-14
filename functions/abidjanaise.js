@@ -83,5 +83,25 @@ export async function ecrireCourseLsChezAbidjanaise(idCourse, champs) {
   await appel(url, { fields: Object.fromEntries(Object.entries(champs).map(([k, v]) => [k, versRest(v)])) }, { Authorization: `Bearer ${id}` }, "PATCH");
 }
 
+/** Une course de l'Abidjanaise (`courses/{id}`), ou null si elle n'existe pas */
+export async function lireCourseAbidjanaise(idCourse) {
+  const id = await jetonAbidjanaise();
+  try {
+    const d = await appel(`${DOCS}/courses/${encodeURIComponent(idCourse)}`, undefined, { Authorization: `Bearer ${id}` }, "GET");
+    return objetRest(d.fields);
+  } catch (e) {
+    if (/NOT_FOUND|404/.test(e.message)) return null;
+    throw e;
+  }
+}
+
+/** Met à jour seulement les champs donnés d'une course existante de l'Abidjanaise (v439) */
+export async function majCourseAbidjanaise(idCourse, champs) {
+  const id = await jetonAbidjanaise();
+  const masque = Object.keys(champs).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
+  await appel(`${DOCS}/courses/${encodeURIComponent(idCourse)}?${masque}&currentDocument.exists=true`,
+    { fields: Object.fromEntries(Object.entries(champs).map(([k, v]) => [k, versRest(v)])) }, { Authorization: `Bearer ${id}` }, "PATCH");
+}
+
 /** Pour les tests : oublier le jeton et l'équipe gardés */
 export const oublierJetonAbidjanaise = () => { jeton = null; equipe = null; };

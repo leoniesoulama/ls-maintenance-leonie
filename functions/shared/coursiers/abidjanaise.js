@@ -52,7 +52,7 @@ export function courseDepuisAbidjanaise(id, d, coursier) {
     repasser: String(d.attente.repasser || ""), at: Number(d.attente.at) || 0,
   } : null;
   return {
-    id: `abj-${id}`, source: "abidjanaise", lectureSeule: true,
+    id: `abj-${id}`, source: "abidjanaise", lectureSeule: d.type === "recup", recup: d.type === "recup",
     num: "Abidjanaise", statut: d.statut === "en_attente" ? "en_attente" : "a_faire",
     zone, precisionZone: zone === ZONE_AUTRE ? String(d.precisionZone || "") : "",
     ...(attente ? { attente } : {}),
@@ -80,7 +80,40 @@ export function coursesAbidjanaise(docs = [], coursiersLs = []) {
   return out;
 }
 
-export const MESSAGE_COURSE_ABIDJANAISE = "Cette course vient de l'appli de L'Abidjanaise : elle se gère dans cette appli.";
+export const MESSAGE_COURSE_ABIDJANAISE = "Cette course de récupération d'argent vient de l'appli de L'Abidjanaise : elle se confirme dans cette appli.";
+
+// =============================================================
+// v439 (Mme SOULAMA, 14/12/2026 : « Monsieur Kofi confirmera les courses de l'Abidjanaise dans l'application de LS ») :
+// le coursier commun confirme dans LS ses courses de l'Abidjanaise (faite, mise en attente, de retour sur place) ;
+// le serveur de LS écrit le résultat dans la course de l'Abidjanaise (`courses/{id}`), au format de cette appli.
+// Les récupérations d'argent (type recup) restent à confirmer dans l'appli de l'Abidjanaise.
+// =============================================================
+
+const heureDe = (at) => new Date(at).toISOString().slice(11, 16); // Abidjan = UTC
+
+/**
+ * Champs à écrire dans la course de l'Abidjanaise après une action faite dans LS.
+ * `res` = résultat de `agirSurCourse` (déjà contrôlé), `doc` = course telle que lue dans la base de l'Abidjanaise.
+ */
+export function champsVersAbidjanaise(action, res, u, doc = {}, now = Date.now()) {
+  const par = { nom: `${u.nom} (appli LS)` };
+  if (action === "terminer") {
+    const f = res.maj.fini || {};
+    return {
+      statut: "faite", faiteAt: now, faiteHeure: heureDe(now), attente: null, faiteDepuis: "ls", faitePar: par,
+      moyen: f.moyen || "", remisA: f.remisA || "", noteLs: f.note || "",
+      gps: f.gps ? { lat: f.gps.lat, lng: f.gps.lng, acc: f.gps.precision ?? null } : null,
+      photoLs: f.photo?.url || "",
+    };
+  }
+  if (action === "attendre") {
+    const a = res.maj.attente;
+    const att = { cause: a.cause, precision: a.precision || "", repasser: a.repasser || "", at: now, heure: heureDe(now), par };
+    return { statut: "en_attente", attente: att, attentes: [...(Array.isArray(doc.attentes) ? doc.attentes : []), att] };
+  }
+  if (action === "reprendre") return { statut: "a_faire", attente: null, reprisAt: now };
+  throw new Error("Action impossible sur cette course.");
+}
 
 // =============================================================
 // Sens inverse (Mme SOULAMA, 14/12/2026 : « les deux entreprises doivent voir les courses de Koffi ») : chaque course

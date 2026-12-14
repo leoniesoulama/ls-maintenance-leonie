@@ -91,7 +91,9 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente }) {
     <Fenetre titre={`Course ${c.num}`} Icone={Bike} sous={libelleCourse(c)} onClose={onClose}>
       <div className="space-y-3">
         <div className="flex flex-wrap gap-1.5 items-center"><EtiquetteStatut c={c} />{c.urgence === "urgente" && <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-red-100 text-red-700">Urgente</span>}</div>
-        {c.source === "abidjanaise" && <p className="rounded-xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Building2 className="w-4 h-4 shrink-0" />Course de l'appli de L'Abidjanaise{c.coursierAbidjanaise ? ` (coursier « ${c.coursierAbidjanaise} »)` : ""} : comptée dans la charge du coursier, elle se commence et se termine dans l'appli de l'Abidjanaise.</p>}
+        {c.source === "abidjanaise" && <p className="rounded-xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Building2 className="w-4 h-4 shrink-0" />{c.recup
+          ? `Récupération d'argent de l'appli de L'Abidjanaise${c.coursierAbidjanaise ? ` (coursier « ${c.coursierAbidjanaise} »)` : ""} : elle se confirme dans l'appli de l'Abidjanaise.`
+          : `Course de l'appli de L'Abidjanaise${c.coursierAbidjanaise ? ` (coursier « ${c.coursierAbidjanaise} »)` : ""} : le coursier la confirme ici (faite, en attente) ; l'appli de l'Abidjanaise est mise à jour.`}</p>}
         {c.statut === "en_attente" && c.attente && <p className="rounded-xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Pause className="w-4 h-4 shrink-0" />En attente sur place depuis {heure(c.attente.at)} : {texteAttente(c.attente)}. Le coursier fait une autre course et revient.</p>}
         {(c.attentes || []).length > 1 && <p className="text-[11px] text-slate-500">Mise en attente {c.attentes.length} fois.</p>}
         {c.transfert?.vers && estOuverte(c) && <p className="rounded-xl border-2 border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-purple-900 flex gap-2"><ArrowRightLeft className="w-4 h-4 shrink-0" />{c.transfert.de?.nom} propose cette course à {c.transfert.vers.nom} : en attente de sa réponse (oui ou non).</p>}
@@ -546,7 +548,8 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
     try {
       const r = await appeler("agirCourse", donneesAction);
       const regroupees = r?.regroupees?.length ? ` · ${r.regroupees.length} course(s) de la même zone ajoutée(s) à votre trajet` : "";
-      onToast(({ demarrer: "Bonne route !", terminer: "Course faite : le demandeur est prévenu", echec: "Le demandeur est prévenu", annuler: "Course annulée", reaffecter: "Course confiée à l'autre coursier", transferer: "Transfert proposé : en attente de sa réponse", accepter: "Course acceptée : elle est à vous", refuser: "Transfert refusé", retirer_transfert: "Transfert retiré", attendre: "Course en attente : le demandeur est prévenu", reprendre: "Course reprise" }[action] || "Fait") + regroupees);
+      if (r?.abidjanaise) onToast({ terminer: "Course faite : enregistrée dans l'appli de L'Abidjanaise", attendre: "Course en attente : enregistrée dans l'appli de L'Abidjanaise", reprendre: "Course reprise" }[action] || "Fait");
+      else onToast(({ demarrer: "Bonne route !", terminer: "Course faite : le demandeur est prévenu", echec: "Le demandeur est prévenu", annuler: "Course annulée", reaffecter: "Course confiée à l'autre coursier", transferer: "Transfert proposé : en attente de sa réponse", accepter: "Course acceptée : elle est à vous", refuser: "Transfert refusé", retirer_transfert: "Transfert retiré", attendre: "Course en attente : le demandeur est prévenu", reprendre: "Course reprise" }[action] || "Fait") + regroupees);
       setFinCourse(null); setAttente(null);
       await charger();
       if (r?.suivante) { setOuverte(null); setSuivante({ ...r.suivante, apresAttente: action === "attendre" }); }
