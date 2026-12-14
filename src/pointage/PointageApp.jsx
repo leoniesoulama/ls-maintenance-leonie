@@ -48,7 +48,7 @@ import { sitePrefere } from "../sitePrefere";
 import { vueMonSite } from "../../functions/shared/pointage/mon-site.js";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
 import { jourAvecAttente } from "../../functions/shared/pointage/attente.js";
-import { nuitPermise, controlerService, serviceExige, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee } from "../../functions/shared/pointage/jour-nuit.js";
+import { nuitPermise, regleNuit, controlerService, serviceExige, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee } from "../../functions/shared/pointage/jour-nuit.js";
 import { peutCorrigerPointage, correctionPointage } from "../../functions/shared/pointage/correction.js";
 import { pointer, suivreAttente, synchroniserPointage } from "./attente-service";
 import { ENGINS, FAMILLES, getEngin, listeVivante } from "../data/parc";
@@ -624,12 +624,13 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   // Écart avec le planning de la RH (09/11/2026) : localisation obligatoire
   const casesPlanning = useCasesPlanning();
   const ecart = ecartPlanning(casesPlanning, nomPersonne || nomPlanning, datePassee || horloge().date, v.situation, v.site);
-  // Service de nuit (13/12/2026) : proposé seulement à Tongon et Fonondara ; jamais jour et nuit le même jour
+  // Service de nuit : Tongon, Fonondara (13/12/2026), Tongon Machine et PFO Soubré pour le porte-char (14/12/2026) ; jamais jour et nuit le même jour
   const nuitPossible = nuitPermise(v.site);
   useEffect(() => { if (!nuitPossible && v.service === "nuit") set("service", ""); }, [nuitPossible]);
   // « Travail de jour » ou « Travail de nuit » à choisir pour toute situation de travail (13/12/2026)
   const choixService = serviceExige(v.situation);
-  const erreurService = controlerService({ service: v.service, site: v.site, situation: v.situation });
+  // Nuit à PFO Soubré : porte-char seulement (14/12/2026) : famille du véhicule choisi
+  const erreurService = controlerService({ service: v.service, site: v.site, situation: v.situation, famille: regleNuit(v.site)?.famille ? (getEngin(v.vehicule)?.famille || "") : undefined });
   // Entrées de site par la RH (12/12/2026) : pas de pointage sur un site où la RH n'a pas fait entrer la personne
   const planningEntree = usePlanning();
   const sansEntree = planningEntree.pret ? controleEntree({ cfg: planningEntree.cfg, index: planningEntree.index, nom: nomPersonne || nomPlanning, site: v.site, situation: v.situation }) : null;
@@ -738,7 +739,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
                 );
               })}
           </div>
-          <span className="block text-[11px] text-slate-500">À choisir à chaque pointage. Le travail de nuit existe seulement à Tongon et à Fonondara. Une personne ne se pointe qu'une fois par jour : de jour <b>ou</b> de nuit.</span>
+          <span className="block text-[11px] text-slate-500">À choisir à chaque pointage. Le travail de nuit existe seulement à Tongon, Tongon Machine, Fonondara et PFO Soubré (porte-char). Une personne ne se pointe qu'une fois par jour : de jour <b>ou</b> de nuit.</span>
         </div>
       )}
       {s && <div className="flex items-center gap-2 pt-1"><span className="w-6 h-6 rounded-full bg-ls-blue-700 text-white text-[11px] font-black flex items-center justify-center">3</span><span className="text-sm font-black text-slate-800">Détails</span></div>}

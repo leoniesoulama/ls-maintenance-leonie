@@ -1,16 +1,24 @@
 import { describe, it, expect } from "vitest";
-import { controlerService, controlerDatePassee, jourDejaPointe, messageDejaPointe, nuitPermise, premierJourPasse, JOURS_MAX_PASSE } from "./jour-nuit.js";
+import { controlerService, controlerDatePassee, jourDejaPointe, messageDejaPointe, nuitPermise, familleVehicule, premierJourPasse, JOURS_MAX_PASSE } from "./jour-nuit.js";
 
 describe("service de nuit (13/12/2026)", () => {
-  it("seulement à Tongon et Fonondara", () => {
+  it("Tongon, Fonondara, Tongon Machine ; PFO Soubré pour le porte-char seulement (14/12/2026)", () => {
     expect(nuitPermise("Tongon")).toBe(true);
     expect(nuitPermise("Fonondara/Boundiali")).toBe(true);
     expect(nuitPermise("Fonondara / Boundiali")).toBe(true); // ancienne écriture
-    expect(nuitPermise("Tongon Machine")).toBe(false);
-    expect(nuitPermise("PFO Soubré")).toBe(false);
-    expect(controlerService({ nuit: true, site: "PFO Soubré", situation: "en_fonction_camion" })).toMatch(/Tongon et de Fonondara/);
+    expect(nuitPermise("Tongon Machine")).toBe(true);
+    expect(nuitPermise("PFO Soubré")).toBe(true);
+    expect(nuitPermise("Tengréla")).toBe(false);
+    expect(controlerService({ nuit: true, site: "Tengréla", situation: "en_fonction_camion" })).toMatch(/ne se pointe qu/);
     expect(controlerService({ nuit: true, site: "Tongon", situation: "en_fonction_camion" })).toBeNull();
+    expect(controlerService({ nuit: true, site: "Tongon Machine", situation: "en_fonction_camion" })).toBeNull();
     expect(controlerService({ nuit: false, site: "PFO Soubré" })).toBeNull();
+    // PFO Soubré la nuit : porte-char seulement
+    expect(controlerService({ service: "nuit", site: "PFO Soubré", situation: "en_fonction_camion", famille: "PORTE-CHAR" })).toBeNull();
+    expect(controlerService({ service: "nuit", site: "PFO Soubré", situation: "en_fonction_camion", famille: "BENNES" })).toMatch(/porte-char/);
+    expect(controlerService({ service: "nuit", site: "PFO Soubré", situation: "sans_camion", famille: "" })).toMatch(/porte-char/);
+    expect(familleVehicule("1106-WWCI-01", [{ id: "1106WWCI01", famille: "PORTE-CHAR" }])).toBe("PORTE-CHAR");
+    expect(familleVehicule("20261103WWCI01", [{ id: "1103WWCI01", famille: "PORTE-CHAR", alias: ["20261103WWCI01"] }])).toBe("PORTE-CHAR");
   });
   it("une situation de travail la nuit", () => {
     expect(controlerService({ nuit: true, site: "Tongon", situation: "repos" })).toMatch(/situation de travail/);
@@ -59,7 +67,7 @@ describe("Travail de jour ou de nuit obligatoire (13/12/2026)", () => {
   it("situation de travail : jour ou nuit à choisir ; repos : rien à choisir ; nuit seulement Tongon et Fonondara", () => {
     expect(cs({ service: "", site: "Tongon", situation: "en_fonction_camion" })).toBe(MESSAGE_SERVICE);
     expect(cs({ service: "jour", site: "PFO Soubré", situation: "en_fonction_camion" })).toBeNull();
-    expect(cs({ service: "nuit", site: "PFO Soubré", situation: "sans_camion" })).toMatch(/Tongon et de Fonondara/);
+    expect(cs({ service: "nuit", site: "PFO Soubré", situation: "sans_camion" })).toMatch(/porte-char/);
     expect(cs({ service: "", site: "Tongon", situation: "repos" })).toBeNull();
     expect(serviceChoisi({ nuit: true })).toBe("nuit");
     expect(serviceChoisi({})).toBe("");

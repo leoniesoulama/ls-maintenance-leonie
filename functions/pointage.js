@@ -32,7 +32,8 @@ import {
   attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif, estSiege, MOTIF_SIEGE,
 } from "./shared/pointage/index.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
-import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe } from "./shared/pointage/jour-nuit.js";
+import { fusionnerRegistre } from "./shared/maintenance/registre.js";
+import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule } from "./shared/pointage/jour-nuit.js";
 import { peutCorrigerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -159,7 +160,10 @@ async function declarerSituation(request) {
   // ancienne version passe en jour
   const service = serviceChoisi(v) || (v.depuisFile ? "jour" : "");
   const nuit = service === "nuit";
-  const erreurService = controlerService({ service, site: texte(v.site, 80), situation: texte(v.situation, 40) });
+  // Nuit à PFO Soubré : porte-char seulement (14/12/2026) : famille lue dans le registre du parc
+  const regle = nuit ? regleNuit(texte(v.site, 80)) : null;
+  const famille = regle?.famille ? familleVehicule(texte(v.vehicule, 40), fusionnerRegistre((await db().doc("mnt_config/parc").get()).data()?.fiches || {})) : undefined;
+  const erreurService = controlerService({ service, site: texte(v.site, 80), situation: texte(v.situation, 40), famille });
   if (erreurService) refus(erreurService, "invalid-argument");
   const membre = moi || participants.find((m) => m.cle === cle);
   if (!membre) refus("Cette personne n'est pas dans la liste des personnes attendues au pointage.");

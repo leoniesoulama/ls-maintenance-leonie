@@ -9,10 +9,29 @@
 import { cleMotsPointage, horloge, situationDe } from "./index.js";
 import { siteActuel } from "../sites.js";
 
-/** Sites où le service de nuit existe */
-export const SITES_NUIT = ["Tongon", "Fonondara/Boundiali"];
-export const nuitPermise = (site) => SITES_NUIT.includes(siteActuel(String(site || "").trim()));
-export const MESSAGE_NUIT_SITE = "Le service de nuit ne se pointe que sur les sites de Tongon et de Fonondara.";
+/**
+ * Sites où le service de nuit existe : Tongon et Fonondara (13/12/2026) ; Tongon Machine pour les opérateurs et
+ * PFO Soubré pour le porte-char (Mme SOULAMA, 14/12/2026). `famille` : seule cette famille d'engin y travaille de nuit.
+ */
+export const REGLES_NUIT = [
+  { site: "Tongon" }, { site: "Fonondara/Boundiali" },
+  { site: "Tongon Machine" }, { site: "Tongon 2 Machine" },
+  { site: "PFO Soubré", famille: "PORTE-CHAR" },
+];
+export const SITES_NUIT = REGLES_NUIT.map((r) => r.site);
+const memeSite = (a, b) => { const x = String(a || "").trim(); const y = String(b || "").trim(); return !!x && (x === y || siteActuel(x) === siteActuel(y)); };
+export const regleNuit = (site) => REGLES_NUIT.find((r) => memeSite(site, r.site)) || null;
+export const nuitPermise = (site) => !!regleNuit(site);
+export const MESSAGE_NUIT_SITE = "Le service de nuit ne se pointe qu'à Tongon, Tongon Machine, Fonondara et PFO Soubré (porte-char).";
+export const MESSAGE_NUIT_PORTE_CHAR = "À PFO Soubré, le service de nuit est réservé au porte-char : choisissez « En fonction avec camion » et le porte-char.";
+const cleImmat = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** Famille d'un véhicule dans le registre du parc (immatriculation ou ancienne plaque) */
+export function familleVehicule(vehicule, registre = []) {
+  const k = cleImmat(vehicule);
+  if (!k) return "";
+  const e = registre.find((x) => cleImmat(x.id) === k || (x.alias || []).some((a) => cleImmat(a) === k));
+  return e?.famille || "";
+}
 /** Situations possibles la nuit : un travail sur le site */
 export const SITUATIONS_NUIT = ["en_fonction_camion", "sans_camion", "demi_journee", "mixte"];
 export const MESSAGE_NUIT_SITUATION = "Service de nuit : choisissez une situation de travail (avec camion, sans camion, demi-journée ou mixte).";
@@ -27,7 +46,7 @@ export const serviceChoisi = (v) => (v?.service === "nuit" || v?.nuit === true ?
  * Contrôle du service choisi. `service` fourni (même vide) : le choix est obligatoire pour une situation de travail ;
  * sans `service` (anciens appels), jour par défaut.
  */
-export function controlerService({ nuit = false, site = "", situation = "", service } = {}) {
+export function controlerService({ nuit = false, site = "", situation = "", service, famille } = {}) {
   // Siège = administratif (14/12/2026) : ni jour / nuit à choisir, toujours de jour
   if (String(site || "").trim() === "Siège LS") return null;
   if (service !== undefined) {
@@ -35,8 +54,11 @@ export function controlerService({ nuit = false, site = "", situation = "", serv
     nuit = service === "nuit";
   }
   if (!nuit) return null;
-  if (!nuitPermise(site)) return MESSAGE_NUIT_SITE;
+  const regle = regleNuit(site);
+  if (!regle) return MESSAGE_NUIT_SITE;
   if (situation && !SITUATIONS_NUIT.includes(situation)) return MESSAGE_NUIT_SITUATION;
+  // Famille imposée (porte-char à PFO Soubré) : contrôlée quand la famille du véhicule est connue (undefined = pas vérifié)
+  if (regle.famille && ((situation && situation !== "en_fonction_camion") || (famille !== undefined && famille !== regle.famille))) return MESSAGE_NUIT_PORTE_CHAR;
   return null;
 }
 export const libelleService = (j) => (j?.service === "nuit" ? "Service de nuit" : "Service de jour");

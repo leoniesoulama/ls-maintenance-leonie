@@ -433,7 +433,7 @@ describe("jours passés, une seule fois par jour, service de nuit (13/12/2026)",
     expect(base.get("pointage_jours/2026-10-14_n:yao-paul")).toMatchObject({ etat: "declaree", situation: "sans_camion" });
   });
   it("service de nuit : seulement à Tongon et Fonondara ; jour et nuit le même jour impossibles", async () => {
-    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ site: "Nassian", situation: "sans_camion", motif: "Attente", nuit: true }))).rejects.toThrow(/Tongon et de Fonondara/);
+    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ site: "Nassian", situation: "sans_camion", motif: "Attente", nuit: true }))).rejects.toThrow(/ne se pointe qu/);
     await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente", nuit: true }));
     expect(base.get("pointage_jours/2026-10-14_n:yao-paul")).toMatchObject({ service: "nuit" });
     await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente" }))).rejects.toThrow(/service de nuit.*déjà|déjà.*service de nuit/);
