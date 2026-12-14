@@ -9,7 +9,7 @@ import {
   Bike, Send, ListChecks, Inbox, Users, CalendarCheck, MapPin, Clock, AlertTriangle, Play, CheckCircle2, XCircle,
   Repeat, Ban, Phone, User, FileText, Zap, Loader2, RefreshCw, History, Check,
 } from "lucide-react";
-import { EnTeteModule, EnTetePage, BarreBas, ChargementZone } from "../habillage";
+import { EnTeteModule, EnTetePage, BarreBas, ChargementZone, BoutonRetour } from "../habillage";
 import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
 import Select from "../Select";
 import { MaJournee } from "../pointage/PointageApp";
@@ -214,27 +214,29 @@ function DemandeCourse({ donnees, onEnvoyee, onToast }) {
   );
 }
 
-/** Courses à faire de chaque coursier (visible par tous) */
+/** Toutes les courses en cours (à faire et en route), visibles par tous, avec la charge de chaque coursier */
 function TableauCoursiers({ donnees, onOuvrir }) {
   const [filtre, setFiltre] = useState("");
   const charges = donnees.charges || [];
-  const ouvertes = (donnees.courses || []).filter(estOuverte);
-  const voir = filtre ? charges.filter((x) => x.uid === filtre) : charges;
+  const ouvertes = trierCourses((donnees.courses || []).filter(estOuverte));
+  const voir = filtre ? ouvertes.filter((c) => c.coursier?.uid === filtre) : ouvertes;
+  const choisi = charges.find((x) => x.uid === filtre);
+  const tropCharges = charges.filter((x) => x.tropCharge);
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {charges.map((x) => <TuileCoursier key={x.uid} x={x} choisi={filtre === x.uid} onClick={() => setFiltre(filtre === x.uid ? "" : x.uid)} />)}
       </div>
-      {voir.map((x) => {
-        const siennes = trierCourses(ouvertes.filter((c) => c.coursier?.uid === x.uid));
-        return (
-          <Carte key={x.uid} titre={`${x.nom} · ${siennes.length} à faire`} Icone={Bike}>
-            {x.tropCharge && <p className="mb-2 rounded-xl bg-red-50 border border-red-200 px-3 py-1.5 text-xs font-bold text-red-800">Trop chargé : préférez un autre coursier pour une nouvelle course.</p>}
-            {siennes.length ? <div className="space-y-2">{siennes.map((c) => <CarteCourse key={c.id} c={c} onOuvrir={onOuvrir} montrerCoursier={false} />)}</div>
-              : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500"><Inbox className="w-6 h-6 mx-auto text-slate-300 mb-1" />Aucune course à faire.</p>}
-          </Carte>
-        );
-      })}
+      {tropCharges.length > 0 && !filtre && (
+        <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-800">
+          Trop chargé : {tropCharges.map((x) => x.nom).join(", ")}. Pour une nouvelle course, préférez un autre coursier.
+        </p>
+      )}
+      <Carte titre={`${choisi ? `Courses de ${choisi.nom}` : "Toutes les courses en cours"} · ${voir.length}`} Icone={ListChecks}>
+        {filtre && <button onClick={() => setFiltre("")} className="mb-2 text-xs font-bold text-ls-blue-700 underline">Voir les courses de tous les coursiers</button>}
+        {voir.length ? <div className="space-y-2">{voir.map((c) => <CarteCourse key={c.id} c={c} onOuvrir={onOuvrir} montrerCoursier={!filtre} />)}</div>
+          : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500"><Inbox className="w-6 h-6 mx-auto text-slate-300 mb-1" />Aucune course en cours.</p>}
+      </Carte>
     </div>
   );
 }
@@ -244,7 +246,7 @@ function Liste({ courses, vide, onOuvrir, montrerCoursier = true }) {
   return <div className="space-y-2">{courses.map((c) => <CarteCourse key={c.id} c={c} onOuvrir={onOuvrir} montrerCoursier={montrerCoursier} />)}</div>;
 }
 
-export default function CoursiersApp({ session, onMenu, onToast }) {
+export default function CoursiersApp({ session, onMenu, onToast, onRetour = null }) {
   const [donnees, setDonnees] = useState(null);
   const [ouverte, setOuverte] = useState(null);
   const coursier = estCoursier(session);
@@ -288,7 +290,7 @@ export default function CoursiersApp({ session, onMenu, onToast }) {
 
   const items = [
     coursier && { id: "miennes", Icone: ListChecks, libelle: "Mes courses", badge: aFaire || null },
-    { id: "tableau", Icone: Users, libelle: "Coursiers" },
+    { id: "tableau", Icone: Users, libelle: "En cours" },
     { id: "demander", Icone: Send, libelle: "Demander", central: true },
     { id: "demandes", Icone: Inbox, libelle: "Mes demandes" },
     coursier && { id: "pointage", Icone: CalendarCheck, libelle: "Pointage" },
@@ -296,7 +298,7 @@ export default function CoursiersApp({ session, onMenu, onToast }) {
 
   const TITRES = {
     miennes: ["Mes courses", "Commencez, puis indiquez si la course est faite ou non."],
-    tableau: ["Courses des coursiers", "Les courses à faire de chaque coursier et leur charge."],
+    tableau: ["Courses en cours", "Toutes les courses à faire et en route, et la charge de chaque coursier."],
     demander: ["Demander une course", "Le coursier est prévenu tout de suite."],
     demandes: ["Mes demandes de course", "Suivez vos courses : à faire, en route, faites."],
     pointage: ["Mon pointage", "Matin et fin de journée."],
@@ -306,6 +308,7 @@ export default function CoursiersApp({ session, onMenu, onToast }) {
     <div className="min-h-screen bg-slate-50 pb-28">
       <EnTeteModule module="COURSIERS" session={session} onMenu={onMenu} />
       <main className="max-w-3xl mx-auto px-4 py-4 space-y-3">
+        {onRetour && <BoutonRetour onClick={onRetour}>Mon espace</BoutonRetour>}
         <EnTetePage Icone={Bike} titre={titre} sousTitre={sous}
           action={vue !== "pointage" ? <button onClick={charger} className="py-2.5 rounded-2xl border-2 border-slate-200 bg-white font-bold text-sm text-slate-700 flex items-center justify-center gap-2"><RefreshCw className="w-4 h-4" />Actualiser</button> : null} />
         {!donnees && vue !== "pointage" ? <ChargementZone texte="Lecture des courses…" /> : (

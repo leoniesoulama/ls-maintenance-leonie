@@ -5,7 +5,7 @@
 // =====================================================================
 import React, { useEffect, useState } from "react";
 import {
-  Home, CalendarCheck, AlertTriangle, HardHat, Bus, HandCoins, Wallet, CheckCircle2, Send, Inbox, ArrowRight,
+  Home, CalendarCheck, AlertTriangle, HardHat, Bus, HandCoins, Wallet, CheckCircle2, Send, Inbox, ArrowRight, Bike,
 } from "lucide-react";
 import { EnTeteModule, EnTetePage, BarreBas, BoutonRetour, ChargementZone, ValeurAjustee } from "../habillage";
 import { IllustrationOperations } from "../IllustrationsModules";
@@ -34,9 +34,10 @@ const SERVICES = [
   { k: "transport", titre: "Mon transport", sous: "Aller ou retour de repos", Icone: Bus, teinte: "from-sky-600 to-sky-500" },
   { k: "jours", titre: "Mes jours et rations", sous: "Ce mois et mes demandes", Icone: Wallet, teinte: "from-emerald-600 to-emerald-500" },
   { k: "avance", titre: "Prêt ou avance", sous: "Sur mon salaire", Icone: HandCoins, teinte: "from-purple-700 to-purple-500" },
+  { k: "courses", titre: "Courses", sous: "Demander une course, voir celles en cours", Icone: Bike, teinte: "from-ls-orange-500 to-ls-orange-600" },
 ];
 
-export default function EspaceTerrain({ session, onMenu, onToast }) {
+export default function EspaceTerrain({ session, onMenu, onToast, onCourses }) {
   const [vue, setVue] = useVuePersistante("terrain", "accueil", { exclure: ["panne"] });
   const [config, setConfig] = useState(null);
   const [sitesAjoutes, setSitesAjoutes] = useState([]);
@@ -54,7 +55,7 @@ export default function EspaceTerrain({ session, onMenu, onToast }) {
   const [panne, setPanne] = useState(false);
   const retour = <BoutonRetour onClick={() => setVue("accueil")}>Mon espace</BoutonRetour>;
 
-  const ouvrir = (k) => (k === "panne" ? setPanne(true) : setVue(k));
+  const ouvrir = (k) => (k === "panne" ? setPanne(true) : k === "courses" ? onCourses?.() : setVue(k));
   return (
     <div className="min-h-screen bg-slate-50 pb-28">
       <EnTeteModule module="MON ESPACE" session={session} onMenu={onMenu} />

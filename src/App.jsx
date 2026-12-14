@@ -1290,7 +1290,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 431 — 14/12/2026`;
+  const VERSION = `VERSION 432 — 14/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1335,7 +1335,7 @@ export default function App() {
   // Compte terrain (chauffeur, opérateur, débâcheur) : son espace seulement, le pointage y est intégré
   const terrainSeul = modeComptes && !!session?.terrain && !session.roleMaintenance && !session.roleCaisse;
   // Portail : choix du module (Maintenance, Caisse, Pointage) selon les accès de la personne
-  const modulesCalcules = terrainSeul ? ["terrain"] : modeComptes
+  const modulesCalcules = terrainSeul ? ["terrain", "coursiers"] : modeComptes
     ? [(session.roleMaintenance || ["CAISSE", "RAF"].includes(session.roleCaisse)) && "maintenance", session.roleCaisse && "caisse",
       accesPointage({ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }, configPointage && avecCoordinateurs(configPointage, configOps), equipesPointage,
         { inscrit: !!monPlanning && !monPlanning.retire, habiliteUids: configRH?.habiliteUids || [] }) && "pointage", configRH && accesRH(session, configRH) && "rh", configOps && accesOps(session, configOps) && "operations", accesFinancier(session) && "financier",
@@ -1360,7 +1360,8 @@ export default function App() {
     const profil = profilVisite || dernierProfil() || profilDe(monCompte || {});
     if (!module && profil === "maintenancier" && modules.includes("maintenance")) { choisirModule("maintenance"); return chargement; }
   }
-  const moduleActif = modules.includes(module) ? module : modules.length === 1 ? modules[0] : null;
+  // Compte terrain : son espace d'abord ; les courses s'ouvrent depuis son espace (14/12/2026)
+  const moduleActif = modules.includes(module) ? module : terrainSeul ? "terrain" : modules.length === 1 ? modules[0] : null;
   // Formation du 19/10/2026 (point 4) : choix du site en premier, à chaque connexion (vue générale possible)
   if (modeComptes && session && !siteChoisi && !terrainSeul) {
     return (
@@ -1399,9 +1400,9 @@ export default function App() {
         <GardeErreur key={moduleActif} onRetour={() => choisirModule(null)} libelleRetour="Retour à l'accueil">
         <Suspense fallback={<Chargement />}>
         {moduleActif === "coursiers"
-          ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} onRetour={terrainSeul ? () => choisirModule("terrain") : null} />
           : moduleActif === "terrain"
-          ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCourses={() => choisirModule("coursiers")} />
           : moduleActif === "caisse"
           ? <CaisseApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "rh" ? <RhApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
