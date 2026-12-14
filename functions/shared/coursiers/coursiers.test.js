@@ -1,22 +1,24 @@
 import { describe, it, expect } from "vitest";
 import {
   nettoyerCourse, controlerCourse, chargesCoursiers, alerteTropCharge, actionsCourse, agirSurCourse, trierCourses,
-  modulesDuCoursier, numeroCourse, libelleCourse, estCoursier,
+  modulesDuCoursier, numeroCourse, libelleCourse, estCoursier, coursierDeZone, aRegrouper, prochaineDansZone, cleZone,
+  estJourneeCoursier, peutConfirmerPresenceCoursier, presencesCoursiers,
 } from "./index.js";
 
 const J = "2026-12-14";
-const course = (o = {}) => ({ statut: "a_faire", coursier: { uid: "c1", nom: "DJAKI" }, demandeur: { uid: "a", nom: "AGENT" }, motif: "CNPS", destination: "CNPS", ...o });
+const course = (o = {}) => ({ statut: "a_faire", coursier: { uid: "c1", nom: "DJAKI" }, demandeur: { uid: "a", nom: "AGENT" }, motif: "CNPS", zone: "Plateau", destination: "CNPS", ...o });
 
 describe("Module Coursier (14/12/2026)", () => {
   it("demande : contrôles et libellé", () => {
     const c = nettoyerCourse({ motif: "Autre motif", destination: "Autre lieu", objet: "x" }, J);
     const e = controlerCourse(c, J);
-    expect(e).toEqual(expect.arrayContaining(["Préciser le motif de la course.", "Préciser le lieu de la course.", "Indiquer ce que le coursier doit déposer, retirer ou faire."]));
-    const ok = nettoyerCourse({ motif: "Dépôt de courrier", destination: "CNPS", objet: "Déclaration", telephone: "07 07 07 07 07" }, J);
+    expect(e).toEqual(expect.arrayContaining(["Préciser le motif de la course.", "Choisir la zone de la course (Cocody, Plateau, Yopougon…).", "Préciser le lieu de la course.", "Indiquer ce que le coursier doit déposer, retirer ou faire."]));
+    expect(controlerCourse(nettoyerCourse({ motif: "CNPS", zone: "Autre zone", objet: "Déclaration" }, J), J)).toContain("Préciser la zone de la course.");
+    const ok = nettoyerCourse({ motif: "Dépôt de courrier", zone: "Plateau", destination: "CNPS", objet: "Déclaration", telephone: "07 07 07 07 07" }, J);
     expect(controlerCourse(ok, J)).toEqual([]);
     expect(ok.date).toBe(J);
     expect(controlerCourse({ ...ok, date: "2026-12-13" }, J)).toContain("La date de la course ne peut pas être passée.");
-    expect(libelleCourse(ok)).toBe("Dépôt de courrier → CNPS");
+    expect(libelleCourse(ok)).toBe("Dépôt de courrier → Plateau · CNPS");
     expect(numeroCourse(J, 7)).toBe("CO-2612-007");
   });
   it("charges : du moins au plus chargé, trop chargé à 5, alerte avec le moins chargé", () => {
@@ -33,18 +35,58 @@ describe("Module Coursier (14/12/2026)", () => {
     expect(estCoursier(coursierU)).toBe(true);
     expect(estCoursier({ roleCaisse: "SUP", poste: "Coursier" })).toBe(true);
     expect(estCoursier({ roleCaisse: "SUP", poste: "Superviseur" })).toBe(false);
-    expect(actionsCourse(course(), coursierU)).toEqual(["demarrer"]);
+    expect(actionsCourse(course(), coursierU)).toEqual(["demarrer", "transferer"]);
     expect(actionsCourse(course(), { uid: "a" })).toEqual(["reaffecter", "annuler"]);
     expect(actionsCourse(course({ statut: "en_cours" }), { uid: "a" })).toEqual([]);
     expect(actionsCourse(course({ statut: "en_cours" }), coursierU)).toEqual(["terminer", "echec"]);
-    expect(() => agirSurCourse(course({ statut: "en_cours" }), "echec", coursierU, {})).toThrow(/pourquoi/);
-    const r = agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { remisA: "Accueil CNPS" }, 1, J);
-    expect(r.maj).toMatchObject({ statut: "faite", fini: { remisA: "Accueil CNPS", date: J } });
+    expect(() => agirSurCourse(course({ statut: "en_cours" }), "echec", coursierU, { moyen: "moto" })).toThrow(/pourquoi/);
+    expect(() => agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { remisA: "x" })).toThrow(/comment/);
+    expect(() => agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { moyen: "taxi", gps: { lat: 5 } })).toThrow(/photo/);
+    expect(() => agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { moyen: "taxi", photo: { path: "p" } })).toThrow(/localisation/);
+    const r = agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { remisA: "Accueil CNPS", moyen: "taxi", photo: { path: "p" }, gps: { lat: 5, lng: -4 } }, 1, J);
+    expect(r.maj).toMatchObject({ statut: "faite", fini: { remisA: "Accueil CNPS", date: J, moyen: "taxi", gps: { lat: 5 } } });
     expect(() => agirSurCourse(course(), "demarrer", { uid: "x" })).toThrow();
   });
   it("tri : en route, urgentes, puis par date ; modules d'un coursier : Caisse et Coursiers seulement", () => {
-    const l = trierCourses([course({ id: 1, date: "2026-12-15" }), course({ id: 2, statut: "en_cours" }), course({ id: 3, urgence: "urgente", date: "2026-12-16" })]);
+    const l = trierCourses([course({ id: 1, zone: "Abobo", date: "2026-12-15" }), course({ id: 2, statut: "en_cours" }), course({ id: 3, zone: "Marcory", urgence: "urgente", date: "2026-12-16" })]);
     expect(l.map((x) => x.id)).toEqual([2, 3, 1]);
     expect(modulesDuCoursier(["maintenance", "caisse", "pointage", "planning", "coursiers"])).toEqual(["coursiers", "caisse"]);
+  });
+});
+
+describe("Coursiers : zones, transfert, présence au siège (14/12/2026)", () => {
+  const coursierU = { uid: "c1", nom: "DJAKI KOFFI BRAHIMAN", roleCaisse: "SUP", poste: "Coursier" };
+  it("même zone : à la suite de la course en route, coursier de la zone proposé, regroupement des courses confiées d'office", () => {
+    const enRoute = course({ id: "r", statut: "en_cours", zone: "Mermoz", num: "CO-1" });
+    const plusTard = course({ id: "p", zone: "Mermoz", date: "2026-12-14", creeLe: 9 });
+    const urgente = course({ id: "u", zone: "Yopougon", urgence: "urgente", creeLe: 1 });
+    expect(trierCourses([urgente, plusTard, enRoute]).map((x) => x.id)).toEqual(["r", "p", "u"]);
+    expect(coursierDeZone([enRoute], cleZone({ zone: "Mermoz" }), J, ["c1", "c2"])).toBe("c1");
+    expect(coursierDeZone([enRoute], cleZone({ zone: "Plateau" }), J)).toBe("");
+    const autre = course({ id: "a", zone: "Mermoz", coursier: { uid: "c2", nom: "SANGARE" }, choixAuto: true, date: J });
+    const choisie = course({ id: "b", zone: "Mermoz", coursier: { uid: "c2", nom: "SANGARE" }, choixAuto: false, date: J });
+    const demain = course({ id: "d", zone: "Mermoz", coursier: { uid: "c2", nom: "SANGARE" }, choixAuto: true, date: "2026-12-15" });
+    expect(aRegrouper([autre, choisie, demain, enRoute], enRoute, "c1", J).map((x) => x.id)).toEqual(["a"]);
+    expect(prochaineDansZone([enRoute, plusTard, urgente], enRoute, "c1")?.id).toBe("p");
+  });
+  it("transfert : le coursier propose, l'autre accepte ou refuse", () => {
+    const c = course({ coursier: { uid: "c1", nom: "DJAKI" } });
+    const t = agirSurCourse(c, "transferer", coursierU, { coursier: { uid: "c2", nom: "SANGARE" } }, 5, J);
+    const proposee = { ...c, ...t.maj };
+    expect(actionsCourse(proposee, coursierU)).not.toContain("demarrer");
+    expect(actionsCourse(proposee, { uid: "c2", nom: "SANGARE" })).toEqual(["accepter", "refuser"]);
+    expect(agirSurCourse(proposee, "accepter", { uid: "c2", nom: "SANGARE" }, {}, 6, J).maj).toMatchObject({ coursier: { uid: "c2" }, transfert: null });
+    expect(agirSurCourse(proposee, "refuser", { uid: "c2", nom: "SANGARE" }, { motif: "déjà chargé" }, 6, J).maj).toEqual({ transfert: null });
+    expect(() => agirSurCourse(proposee, "accepter", { uid: "c3" }, {}, 6, J)).toThrow();
+  });
+  it("présence au siège : seule Mme YTE confirme ; journées des coursiers reconnues par le nom", () => {
+    expect(peutConfirmerPresenceCoursier({ nom: "FATIMAH KPILE YTE" })).toBe(true);
+    expect(peutConfirmerPresenceCoursier({ nom: "TANO AXELLE MARIE-ANDREE", roleCaisse: "RAF" })).toBe(false);
+    expect(peutConfirmerPresenceCoursier({ support: true })).toBe(true);
+    const coursiers = [{ uid: "c1", nom: "DJAKI KOFFI BRAHIMAN" }, { uid: "c3", nom: "TRAORE NAMORY" }];
+    expect(estJourneeCoursier({ nom: "NAMORY TRAORE" }, coursiers)).toBe(true);
+    expect(estJourneeCoursier({ nom: "BAMBA BRAHIMA" }, coursiers)).toBe(false);
+    const p = presencesCoursiers(coursiers, [{ id: "j", uid: "c1", etat: "declaree", site: "Siège LS" }]);
+    expect(p.map((x) => [x.nom, x.etat])).toEqual([["DJAKI KOFFI BRAHIMAN", "declaree"], ["TRAORE NAMORY", "absent"]]);
   });
 });

@@ -54,6 +54,8 @@ import { droitDuJour } from "./shared/planning/grille.js";
 import { syntheseJourRH as syntheseJourRH_, comptesJour } from "./shared/pointage/synthese-rh.js";
 import { indexPlanning } from "./shared/planning/index.js";
 import { accesRH } from "./shared/rh/index.js";
+import { lireCoursiers } from "./coursiers.js";
+import { estJourneeCoursier, memeNomCoursier, MESSAGE_COURSIER_SIEGE, MESSAGE_CONFIRMATION_COURSIER } from "./shared/coursiers/index.js";
 
 const db = () => getFirestore();
 const SITUATIONS_AU_TRAVAIL = ["en_fonction_camion", "sans_camion", "mission", "mixte", "demi_journee"];
@@ -169,6 +171,9 @@ async function declarerSituation(request) {
   // l'écart avec une case du planning reste signalé dans la journée (ecartPlanning)
   const ajouts = await lireSitesConfig();
   const site = texte(v.site, 80);
+  // Coursiers (14/12/2026) : ils partent toujours du siège, leur pointage se fait au « Siège LS »
+  const coursiers = await lireCoursiers();
+  if (coursiers.some((c) => (membre.uid && c.uid === membre.uid) || memeNomCoursier(c.nom, membre.nom)) && !estSiege(site)) refus(MESSAGE_COURSIER_SIEGE, "invalid-argument");
   if (site && !tousLesSites(ajouts).includes(site)) refus("Site inconnu.", "invalid-argument");
   // Entrées de site par la RH (12/12/2026) : pas de pointage sur un site où la RH ne l'a pas fait entrer ; la demande part
   // à la RH et au coordinateur
@@ -344,10 +349,13 @@ async function decisionPointage(request) {
   const ref = db().doc(`pointage_jours/${id}`);
   const config = await lireConfig();
   await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
+  const coursiers = await lireCoursiers();
   await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) refus("Journée introuvable.", "not-found");
     const j = s.data();
+    // Présence des coursiers au siège : confirmée seulement par Mme YTE (RH), depuis le module Coursiers (14/12/2026)
+    if (estJourneeCoursier(j, coursiers) && !u.support) refus(MESSAGE_CONFIRMATION_COURSIER, "permission-denied");
     if (!estResponsable(u, config)) refus("Réservé aux responsables.", "permission-denied");
     if (j.uid && j.uid === u.uid) refus("Vous ne pouvez pas confirmer votre propre journée.", "permission-denied");
     if (!["declaree", "retournee", "validee"].includes(j.etat)) refus("Aucune situation déclarée à confirmer.");

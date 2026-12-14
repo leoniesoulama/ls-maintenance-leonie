@@ -77,7 +77,9 @@ vi.mock("firebase-functions/v2/firestore", () => ({ onDocumentWritten: (o, f) =>
 vi.mock("./journal-notifications.js", () => ({ journaliser: async () => {} }));
 const { COMMANDES_COURSIERS: C } = await import("./coursiers.js");
 const req = (uid, data, c = null) => ({ auth: { uid, nom: uid.toUpperCase(), token: { actif: true, c } }, data });
-const demande = (o = {}) => ({ motif: "Dépôt de courrier", destination: "Plateau - Banques", objet: "Courrier pour la BICICI", ...o });
+const demande = (o = {}) => ({ motif: "Dépôt de courrier", zone: "Plateau", destination: "Plateau - Banques", objet: "Courrier pour la BICICI", ...o });
+const PHOTO = { path: "photos/courses/x.jpg", url: "https://firebasestorage.googleapis.com/x" };
+const GPS = { lat: 5.3, lng: -4.0 };
 
 beforeEach(() => {
   base.clear(); envoyes.length = 0;
@@ -96,8 +98,8 @@ describe("Module Coursier (serveur)", () => {
     const c = base.get(`courses/${r.id}`).data;
     expect(c).toMatchObject({ statut: "a_faire", demandeur: { uid: "agent" }, choixAuto: true });
     expect(envoyes.some((m) => m.tokens.includes(`jeton-${c.coursier.uid}`))).toBe(true);
-    // Le suivant va à l'autre coursier (le moins chargé)
-    const r2 = await C.demanderCourse(req("agent", demande()));
+    // Le suivant (autre zone) va à l'autre coursier (le moins chargé)
+    const r2 = await C.demanderCourse(req("agent", demande({ zone: "Yopougon" })));
     expect(base.get(`courses/${r2.id}`).data.coursier.uid).not.toBe(c.coursier.uid);
     const l = await C.listerCourses(req("agent", {}));
     expect(l.courses).toHaveLength(2);
@@ -116,9 +118,10 @@ describe("Module Coursier (serveur)", () => {
     await expect(C.agirCourse(req("c2", { id, action: "demarrer" }))).rejects.toMatchObject({ code: "failed-precondition" });
     await C.agirCourse(req("c1", { id, action: "demarrer" }));
     envoyes.length = 0;
-    await C.agirCourse(req("c1", { id, action: "terminer", remisA: "Mme Koné" }));
+    await expect(C.agirCourse(req("c1", { id, action: "terminer", moyen: "moto", gps: GPS }))).rejects.toMatchObject({ code: "failed-precondition" });
+    await C.agirCourse(req("c1", { id, action: "terminer", remisA: "Mme Koné", moyen: "moto", photo: PHOTO, gps: GPS }));
     const c = base.get(`courses/${id}`).data;
-    expect(c).toMatchObject({ statut: "faite", fini: { remisA: "Mme Koné" } });
+    expect(c).toMatchObject({ statut: "faite", fini: { remisA: "Mme Koné", moyen: "moto", photo: { path: PHOTO.path }, gps: GPS } });
     expect(c.histo).toHaveLength(3);
     expect(envoyes.some((m) => m.tokens.includes("jeton-agent") && m.data.titre === "Votre course est faite")).toBe(true);
   });
@@ -129,5 +132,45 @@ describe("Module Coursier (serveur)", () => {
     await expect(C.agirCourse(req("agent", { id, action: "annuler" }))).rejects.toMatchObject({ code: "failed-precondition" });
     await C.agirCourse(req("agent", { id, action: "annuler", motif: "Plus nécessaire" }));
     expect(base.get(`courses/${id}`).data.statut).toBe("annulee");
+  });
+});
+
+describe("Coursiers : même zone, transfert, présence au siège (14/12/2026)", () => {
+  it("une course de la même zone va au coursier qui y va déjà ; au départ, les courses de la zone le suivent ; la suivante est proposée", async () => {
+    const a = await C.demanderCourse(req("agent", demande({ coursier: "c1", zone: "Mermoz" })));
+    const b = await C.demanderCourse(req("agent", demande({ zone: "Mermoz" })));
+    expect(b.memeZone).toBe(true);
+    expect(base.get(`courses/${b.id}`).data.coursier.uid).toBe("c1");
+    // Une course de la zone confiée d'office à SANGARE avant le départ de DJAKI le suit au départ
+    const x = await C.demanderCourse(req("agent", demande({ zone: "Cocody Centre" })));
+    const cx = base.get(`courses/${x.id}`).data;
+    ecrire(`courses/${x.id}`, { ...cx, zone: "Mermoz", coursier: { uid: "c2", nom: "SANGARE" } });
+    const r = await C.agirCourse(req("c1", { id: a.id, action: "demarrer" }));
+    expect(r.regroupees.map((y) => y.id)).toEqual([x.id]);
+    expect(base.get(`courses/${x.id}`).data.coursier.uid).toBe("c1");
+    const fin = await C.agirCourse(req("c1", { id: a.id, action: "terminer", moyen: "taxi", photo: PHOTO, gps: GPS }));
+    expect([b.id, x.id]).toContain(fin.suivante.id);
+  });
+  it("transfert : l'autre coursier accepte ou refuse", async () => {
+    const { id } = await C.demanderCourse(req("agent", demande({ coursier: "c1" })));
+    await C.agirCourse(req("c1", { id, action: "transferer", coursier: "c2" }));
+    expect(base.get(`courses/${id}`).data.coursier.uid).toBe("c1");
+    await expect(C.agirCourse(req("c1", { id, action: "demarrer" }))).rejects.toMatchObject({ code: "failed-precondition" });
+    await C.agirCourse(req("c2", { id, action: "refuser", motif: "Trop de courses" }));
+    expect(base.get(`courses/${id}`).data).toMatchObject({ coursier: { uid: "c1" }, transfert: null });
+    await C.agirCourse(req("c1", { id, action: "transferer", coursier: "c2" }));
+    await C.agirCourse(req("c2", { id, action: "accepter" }));
+    expect(base.get(`courses/${id}`).data).toMatchObject({ coursier: { uid: "c2" }, transfert: null });
+  });
+  it("présence au siège : seule Mme YTE confirme", async () => {
+    ecrire("utilisateurs/rh", { nom: "YTE FATIMAH KPILE", roleCaisse: "SUP" });
+    ecrire("pointage_jours/2026-12-14_u:c1", { date: "2026-12-14", uid: "c1", nom: "DJAKI", etat: "declaree", site: "Siège LS" });
+    await expect(C.presenceCoursiers(req("agent", {}))).rejects.toMatchObject({ code: "permission-denied" });
+    const fatima = { auth: { uid: "rh", nom: "YTE FATIMAH KPILE", token: { actif: true, c: "SUP" } }, data: { date: "2026-12-14" } };
+    const l = await C.presenceCoursiers(fatima);
+    expect(l.presences.find((p) => p.uid === "c1").etat).toBe("declaree");
+    await C.confirmerPresenceCoursier({ ...fatima, data: { id: "2026-12-14_u:c1", decision: "valider" } });
+    expect(base.get("pointage_jours/2026-12-14_u:c1").data.etat).toBe("validee");
+    await expect(C.confirmerPresenceCoursier({ auth: { uid: "agent", nom: "AGENT", token: { actif: true } }, data: { id: "2026-12-14_u:c1" } })).rejects.toMatchObject({ code: "permission-denied" });
   });
 });

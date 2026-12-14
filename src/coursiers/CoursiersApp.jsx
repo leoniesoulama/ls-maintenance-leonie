@@ -7,8 +7,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Bike, Send, ListChecks, Inbox, Users, CalendarCheck, MapPin, Clock, AlertTriangle, Play, CheckCircle2, XCircle,
-  Repeat, Ban, Phone, User, FileText, Zap, Loader2, RefreshCw, History, Check,
+  Repeat, Ban, Phone, User, FileText, Zap, Loader2, RefreshCw, History, Check, Navigation, Car, Bus, UserCheck,
+  ArrowRightLeft, ThumbsUp, ThumbsDown, Building2, Image as ImageIcon,
 } from "lucide-react";
+import { ref as refStockage, uploadBytes, getDownloadURL } from "firebase/storage";
+import { storage } from "../firebase";
+import BoutonsPhoto from "../pointage/BoutonsPhoto";
+import { positionPonctuelle } from "../pointage/pointage-service";
+import { compresserImage } from "../caisse/caisse-service";
 import { EnTeteModule, EnTetePage, BarreBas, ChargementZone, BoutonRetour } from "../habillage";
 import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
 import Select from "../Select";
@@ -20,8 +26,19 @@ import { demanderTexte } from "../Dialogues";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   MOTIFS_COURSE, LIEUX_COURSE, STATUTS_COURSE, SEUIL_CHARGE, nettoyerCourse, controlerCourse, alerteTropCharge,
-  libelleCourse, trierCourses, actionsCourse, estOuverte, estCoursier,
+  libelleCourse, trierCourses, actionsCourse, estOuverte, estCoursier, ZONES_COURSE, ZONE_AUTRE, MOYENS_COURSE, cleZone,
+  libelleZone, coursierDeZone,
 } from "../../functions/shared/coursiers/index.js";
+
+const ICONES_MOYEN = { moto: Bike, taxi: Car, superviseur: UserCheck, vehicule: Bus };
+
+/** Photo prise sur place à la fin d'une course */
+async function envoyerPhotoCourse(blob, galerie) {
+  const path = `photos/courses/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const r = refStockage(storage, path);
+  await uploadBytes(r, blob, { contentType: "image/jpeg" });
+  return { path, url: await getDownloadURL(r), at: Date.now(), galerie };
+}
 
 const dateFr = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
 const heure = (ms) => (ms ? new Date(ms).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
@@ -48,18 +65,21 @@ function CarteCourse({ c, onOuvrir, montrerCoursier = true }) {
         </div>
       </div>
       {c.objet && <p className="text-xs text-slate-700 line-clamp-2">{c.objet}</p>}
+      {c.transfert?.vers && estOuverte(c) && <p className="text-[11px] font-bold text-purple-800 bg-purple-50 border border-purple-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />Transfert proposé à {c.transfert.vers.nom} : en attente de sa réponse</p>}
       <div className="flex flex-wrap gap-1.5 text-[11px]">
         <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 flex items-center gap-1"><User className="w-3 h-3" />Demandée par <b className="mot-entier">{c.demandeur?.nom}</b></span>
+        {libelleZone(c) && <span className="px-2 py-0.5 rounded-full bg-ls-orange-50 text-ls-orange-700 flex items-center gap-1"><Navigation className="w-3 h-3" /><b className="mot-entier">{libelleZone(c)}</b></span>}
         {montrerCoursier && <span className="px-2 py-0.5 rounded-full bg-ls-blue-50 text-ls-blue-800 flex items-center gap-1"><Bike className="w-3 h-3" /><b className="mot-entier">{c.coursier?.nom}</b></span>}
+        {c.fini?.moyen && <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 flex items-center gap-1"><Check className="w-3 h-3" />{MOYENS_COURSE[c.fini.moyen]}</span>}
       </div>
     </button>
   );
 }
 
 /** Fiche d'une course : détails, historique, actions selon la personne */
-function FicheCourse({ c, moi, charges, onClose, onAgir }) {
+function FicheCourse({ c, moi, charges, onClose, onAgir, onFin }) {
   const actions = actionsCourse(c, moi);
-  const [reaffecter, setReaffecter] = useState(false);
+  const [reaffecter, setReaffecter] = useState(false); // false | "reaffecter" | "transferer"
   const [nouveau, setNouveau] = useState("");
   const autres = charges.filter((x) => x.uid !== c.coursier?.uid);
   const ligne = (Icone, libelle, valeur) => valeur ? (
@@ -69,10 +89,12 @@ function FicheCourse({ c, moi, charges, onClose, onAgir }) {
     <Fenetre titre={`Course ${c.num}`} Icone={Bike} sous={libelleCourse(c)} onClose={onClose}>
       <div className="space-y-3">
         <div className="flex flex-wrap gap-1.5 items-center"><EtiquetteStatut c={c} />{c.urgence === "urgente" && <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-red-100 text-red-700">Urgente</span>}</div>
+        {c.transfert?.vers && estOuverte(c) && <p className="rounded-xl border-2 border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-purple-900 flex gap-2"><ArrowRightLeft className="w-4 h-4 shrink-0" />{c.transfert.de?.nom} propose cette course à {c.transfert.vers.nom} : en attente de sa réponse (oui ou non).</p>}
         {c.alerteCharge && estOuverte(c) && <p className="rounded-xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{c.alerteCharge}</p>}
         <div className="space-y-1.5">
           {ligne(FileText, "À faire :", c.objet)}
           {ligne(MapPin, "Départ :", c.depart)}
+          {ligne(Navigation, "Zone :", libelleZone(c))}
           {ligne(MapPin, "Lieu :", c.destination === "Autre lieu" ? c.precisionLieu : c.destination)}
           {ligne(Clock, "Pour le :", `${dateFr(c.date)}${c.heureLimite ? ` avant ${c.heureLimite}` : ""}`)}
           {ligne(User, "Contact :", c.contact)}
@@ -80,6 +102,9 @@ function FicheCourse({ c, moi, charges, onClose, onAgir }) {
           {ligne(User, "Demandée par :", c.demandeur?.nom)}
           {ligne(Bike, "Coursier :", c.coursier?.nom)}
           {ligne(CheckCircle2, "Remis à :", c.fini?.remisA)}
+          {ligne(Bike, "Fait :", c.fini?.moyen ? MOYENS_COURSE[c.fini.moyen] : "")}
+          {c.fini?.gps && <div className="flex items-center gap-2 text-sm"><MapPin className="w-4 h-4 text-emerald-600" /><a target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${c.fini.gps.lat},${c.fini.gps.lng}`} className="font-bold text-emerald-700 underline">Position à la fin de la course</a></div>}
+          {c.fini?.photo?.url && <a href={c.fini.photo.url} target="_blank" rel="noreferrer" className="block"><img src={c.fini.photo.url} alt="Photo de la course" className="w-full max-h-56 object-cover rounded-xl border border-slate-200" /></a>}
           {ligne(XCircle, "Pas faite :", c.statut === "echec" ? c.fini?.motif : "")}
           {ligne(Ban, "Annulée :", c.annulation?.motif)}
         </div>
@@ -91,25 +116,107 @@ function FicheCourse({ c, moi, charges, onClose, onAgir }) {
         </div>
         {reaffecter ? (
           <div className="space-y-2">
+            <p className="text-xs font-bold text-slate-600">{reaffecter === "transferer" ? "À quel coursier proposer la course ? Il répondra oui ou non ; tant qu'il n'a pas accepté, elle reste à vous." : "À quel coursier confier la course ?"}</p>
             <Select value={nouveau} onChange={(e) => setNouveau(e.target.value)} className={classeChamp} titre="Coursier">
               <option value="">Choisir le coursier…</option>
               {autres.map((x) => <option key={x.uid} value={x.uid}>{x.nom} — {x.charge} à faire{x.tropCharge ? " (trop chargé)" : ""}</option>)}
             </Select>
             <div className="grid grid-cols-2 gap-2">
               <button onClick={() => setReaffecter(false)} className="py-2.5 rounded-xl border-2 border-slate-200 font-bold text-sm text-slate-700">Annuler</button>
-              <button disabled={!nouveau} onClick={() => onAgir(c, "reaffecter", { coursier: nouveau })}
-                className="py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-bold text-sm disabled:from-slate-300 disabled:to-slate-300">Confier</button>
+              <button disabled={!nouveau} onClick={() => onAgir(c, reaffecter, { coursier: nouveau })}
+                className="py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-bold text-sm disabled:from-slate-300 disabled:to-slate-300">{reaffecter === "transferer" ? "Proposer" : "Confier"}</button>
             </div>
           </div>
         ) : actions.length > 0 && (
           <div className="grid grid-cols-2 gap-2">
             {actions.includes("demarrer") && <button onClick={() => onAgir(c, "demarrer")} className="col-span-2 py-3 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black flex items-center justify-center gap-2"><Play className="w-4 h-4" />Je pars faire la course</button>}
-            {actions.includes("terminer") && <button onClick={() => onAgir(c, "terminer")} className="py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2"><CheckCircle2 className="w-4 h-4" />Course faite</button>}
-            {actions.includes("echec") && <button onClick={() => onAgir(c, "echec")} className="py-3 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white font-black flex items-center justify-center gap-2"><XCircle className="w-4 h-4" />Pas faite</button>}
-            {actions.includes("reaffecter") && autres.length > 0 && <button onClick={() => setReaffecter(true)} className="py-2.5 rounded-xl border-2 border-ls-blue-200 text-ls-blue-800 font-bold text-sm flex items-center justify-center gap-1.5"><Repeat className="w-4 h-4" />Autre coursier</button>}
+            {actions.includes("accepter") && <button onClick={() => onAgir(c, "accepter")} className="py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2"><ThumbsUp className="w-4 h-4" />Oui, je la prends</button>}
+            {actions.includes("refuser") && <button onClick={() => onAgir(c, "refuser")} className="py-3 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white font-black flex items-center justify-center gap-2"><ThumbsDown className="w-4 h-4" />Non</button>}
+            {actions.includes("terminer") && <button onClick={() => onFin(c, "terminer")} className="py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2"><CheckCircle2 className="w-4 h-4" />Course faite</button>}
+            {actions.includes("echec") && <button onClick={() => onFin(c, "echec")} className="py-3 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white font-black flex items-center justify-center gap-2"><XCircle className="w-4 h-4" />Pas faite</button>}
+            {actions.includes("transferer") && autres.length > 0 && <button onClick={() => { setNouveau(""); setReaffecter("transferer"); }} className="py-2.5 rounded-xl border-2 border-purple-200 text-purple-800 font-bold text-sm flex items-center justify-center gap-1.5"><ArrowRightLeft className="w-4 h-4" />Transférer</button>}
+            {actions.includes("retirer_transfert") && <button onClick={() => onAgir(c, "retirer_transfert")} className="py-2.5 rounded-xl border-2 border-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center gap-1.5"><XCircle className="w-4 h-4" />Retirer le transfert</button>}
+            {actions.includes("reaffecter") && autres.length > 0 && <button onClick={() => { setNouveau(""); setReaffecter("reaffecter"); }} className="py-2.5 rounded-xl border-2 border-ls-blue-200 text-ls-blue-800 font-bold text-sm flex items-center justify-center gap-1.5"><Repeat className="w-4 h-4" />Autre coursier</button>}
             {actions.includes("annuler") && <button onClick={() => onAgir(c, "annuler")} className="py-2.5 rounded-xl border-2 border-red-200 text-red-700 font-bold text-sm flex items-center justify-center gap-1.5"><Ban className="w-4 h-4" />Annuler</button>}
           </div>
         )}
+      </div>
+    </Fenetre>
+  );
+}
+
+/**
+ * Fin d'une course (Mme SOULAMA, 14/12/2026) : comment elle a été faite (moto, taxi, avec le superviseur, véhicule) ;
+ * sur place, le coursier confirme avec une photo et la localisation du téléphone.
+ */
+function FenetreFin({ c, action, moi, onClose, onValider }) {
+  const faite = action === "terminer";
+  const parLeCoursier = c.coursier?.uid === moi.uid;
+  const [moyen, setMoyen] = useState("");
+  const [texte, setTexte] = useState("");
+  const [photo, setPhoto] = useState(null);
+  const [galerie, setGalerie] = useState(false);
+  const [apercu, setApercu] = useState("");
+  const [gps, setGps] = useState(undefined);
+  const [envoi, setEnvoi] = useState(false);
+  const localiser = () => { setGps(undefined); positionPonctuelle(15000).then(setGps); };
+  useEffect(localiser, []);
+  const choisir = async (file, depuisGalerie) => {
+    if (!file) return;
+    try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { /* photo illisible */ }
+  };
+  const manque = [
+    !moyen && "Choisissez comment la course a été faite.",
+    !faite && texte.trim().length < 4 && "Indiquez pourquoi la course n'a pas pu être faite.",
+    faite && parLeCoursier && !photo && "Prenez une photo sur place.",
+    faite && parLeCoursier && !gps && "Activez la localisation du téléphone.",
+  ].filter(Boolean);
+  const valider = async () => {
+    if (manque.length) return;
+    setEnvoi(true);
+    try {
+      const p = photo ? await envoyerPhotoCourse(photo, galerie) : null;
+      await onValider({ moyen, ...(faite ? { remisA: texte } : { motif: texte }), photo: p, gps: gps || null });
+    } finally { setEnvoi(false); }
+  };
+  return (
+    <Fenetre titre={faite ? "Course faite" : "Course non faite"} Icone={faite ? CheckCircle2 : XCircle} sous={`${c.num} · ${libelleCourse(c)}`} onClose={onClose}>
+      <div className="space-y-3">
+        <div>
+          <p className="text-sm font-black text-[#0B1E45] mb-1.5">Comment la course a-t-elle été faite ?</p>
+          <div className="grid grid-cols-2 auto-rows-fr gap-2">
+            {Object.entries(MOYENS_COURSE).map(([k, l]) => {
+              const I = ICONES_MOYEN[k];
+              return (
+                <button key={k} type="button" onClick={() => setMoyen(k)}
+                  className={`min-h-[64px] rounded-2xl border-2 px-2 py-2 text-[13px] font-black flex flex-col items-center justify-center gap-1 text-center leading-tight ${moyen === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 border-transparent text-white" : "bg-white border-slate-200 text-slate-700"}`}>
+                  <I className="w-5 h-5" />{l}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <Champ label={faite ? "Remis à (facultatif)" : "Pourquoi la course n'a pas pu être faite ?"} requis={!faite}>
+          <input value={texte} onChange={(e) => setTexte(e.target.value)} className={classeChamp} placeholder={faite ? "ex. Mme Koné, accueil de la banque" : "ex. bureau fermé, personne absente"} />
+        </Champ>
+        {(faite || photo) && (
+          <div className="space-y-1.5">
+            <p className="text-sm font-black text-[#0B1E45]">Photo sur place {faite && parLeCoursier ? "" : "(facultative)"}</p>
+            <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisir} avis="Photo de la galerie : le demandeur verra qu'elle a été importée." />
+            {apercu && <img src={apercu} alt="Aperçu" className="w-full max-h-48 object-cover rounded-xl border border-slate-200" />}
+          </div>
+        )}
+        <div className={`rounded-xl border-2 px-3 py-2 text-xs font-bold flex items-center gap-2 ${gps ? "border-emerald-200 bg-emerald-50 text-emerald-800" : gps === undefined ? "border-slate-200 bg-slate-50 text-slate-600" : "border-red-200 bg-red-50 text-red-800"}`}>
+          {gps === undefined ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <MapPin className="w-4 h-4 shrink-0" />}
+          <span className="flex-1">{gps ? "Position enregistrée" : gps === undefined ? "Recherche de la position…" : "Position introuvable : activez la localisation du téléphone"}</span>
+          {gps === null && <button type="button" onClick={localiser} className="underline">Réessayer</button>}
+        </div>
+        {manque.length > 0 && <p className="text-xs font-bold text-red-700">{manque[0]}</p>}
+        <button onClick={valider} disabled={envoi || manque.length > 0}
+          className={`w-full py-3.5 rounded-2xl text-white font-black flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300 bg-gradient-to-r ${faite ? "from-emerald-600 to-emerald-500" : "from-red-600 to-red-500"}`}>
+          {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : faite ? <CheckCircle2 className="w-5 h-5" /> : <XCircle className="w-5 h-5" />}
+          {faite ? "Confirmer : course faite" : "Envoyer"}
+        </button>
       </div>
     </Fenetre>
   );
@@ -133,14 +240,18 @@ function TuileCoursier({ x, choisi, onClick, conseille }) {
 
 /** Formulaire de demande de course */
 function DemandeCourse({ donnees, onEnvoyee, onToast }) {
-  const vide = { motif: "", precisionMotif: "", depart: "Siège LS", destination: "", precisionLieu: "", objet: "", contact: "", telephone: "", urgence: "normale", date: donnees.aujourdhui, heureLimite: "", coursier: "" };
+  const vide = { motif: "", precisionMotif: "", depart: "Siège LS", zone: "", precisionZone: "", destination: "", precisionLieu: "", objet: "", contact: "", telephone: "", urgence: "normale", date: donnees.aujourdhui, heureLimite: "", coursier: "" };
   const [v, setV] = useState(vide);
   const [envoi, setEnvoi] = useState(false);
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
   const charges = donnees.charges || [];
-  const choisi = v.coursier ? charges.find((x) => x.uid === v.coursier) : charges[0];
-  const alerte = alerteTropCharge(choisi, charges);
   const c = nettoyerCourse(v, donnees.aujourdhui);
+  // Un coursier va déjà dans cette zone aujourd'hui : la course lui est confiée d'office (14/12/2026)
+  const deZone = coursierDeZone(donnees.courses || [], cleZone(c), donnees.aujourdhui, charges.map((x) => x.uid));
+  const parDefaut = deZone || charges[0]?.uid;
+  const choisi = charges.find((x) => x.uid === (v.coursier || parDefaut));
+  const coursierZone = charges.find((x) => x.uid === deZone);
+  const alerte = alerteTropCharge(choisi, charges);
   const erreurs = controlerCourse(c, donnees.aujourdhui);
   const envoyer = async () => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
@@ -164,10 +275,17 @@ function DemandeCourse({ donnees, onEnvoyee, onToast }) {
           <Champ label="Ce que le coursier doit faire" requis>
             <textarea rows={2} value={v.objet} onChange={(e) => set("objet", e.target.value)} placeholder="ex. Déposer le courrier à la BICICI, retirer le chèque…" className={classeChamp} />
           </Champ>
+          <Champ label="Zone de la course" requis Icone={Navigation}>
+            <Select value={v.zone} onChange={(e) => set("zone", e.target.value)} recherche className={`${classeChamp} ${v.zone ? "" : "!border-red-400 !bg-red-50"}`} icone={Navigation} titre="Zone">
+              <option value="">Choisir la zone…</option>
+              {ZONES_COURSE.map((g) => <optgroup key={g.commune} label={g.commune}>{g.zones.map((z) => <option key={z}>{z}</option>)}</optgroup>)}
+            </Select>
+          </Champ>
+          {v.zone === ZONE_AUTRE && <Champ label="Précisez la zone" requis><input value={v.precisionZone} onChange={(e) => set("precisionZone", e.target.value)} placeholder="ex. Bonoua, Dabou…" className={classeChamp} /></Champ>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <Champ label="Lieu de la course" requis>
+            <Champ label="Type de lieu (facultatif)">
               <Select value={v.destination} onChange={(e) => set("destination", e.target.value)} className={classeChamp} icone={MapPin}>
-                <option value="">Choisir…</option>{LIEUX_COURSE.map((m) => <option key={m}>{m}</option>)}
+                <option value="">—</option>{LIEUX_COURSE.map((m) => <option key={m}>{m}</option>)}
               </Select>
             </Champ>
             <Champ label="Départ"><input value={v.depart} onChange={(e) => set("depart", e.target.value)} className={classeChamp} /></Champ>
@@ -197,10 +315,11 @@ function DemandeCourse({ donnees, onEnvoyee, onToast }) {
       </Carte>
       <Carte titre="Coursier" Icone={Bike}>
         <div className="space-y-2">
-          <p className="text-[11px] text-slate-500">Le moins chargé est choisi d'office. Un coursier est trop chargé à partir de {SEUIL_CHARGE} courses à faire.</p>
+          <p className="text-[11px] text-slate-500">Le coursier qui va déjà dans la zone est choisi d'office, sinon le moins chargé. Un coursier est trop chargé à partir de {SEUIL_CHARGE} courses à faire.</p>
+          {coursierZone && !v.coursier && <p className="rounded-xl border-2 border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 flex gap-2"><Navigation className="w-4 h-4 shrink-0" />{coursierZone.nom} va déjà à {libelleZone(c)} : la course lui est confiée et faite à la suite.</p>}
           {charges.length === 0 && <p className="text-sm text-red-700 font-bold">Aucun coursier n'a de compte actif : prévenez la Direction.</p>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {charges.map((x, i) => <TuileCoursier key={x.uid} x={x} conseille={i === 0} choisi={(v.coursier || charges[0]?.uid) === x.uid} onClick={() => set("coursier", x.uid)} />)}
+            {charges.map((x, i) => <TuileCoursier key={x.uid} x={x} conseille={i === 0} choisi={(v.coursier || parDefaut) === x.uid} onClick={() => set("coursier", v.coursier === x.uid ? "" : x.uid)} />)}
           </div>
           {alerte && <p className="rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2 text-sm font-bold text-red-800 flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0" />{alerte}</p>}
         </div>
@@ -246,6 +365,71 @@ function Liste({ courses, vide, onOuvrir, montrerCoursier = true }) {
   return <div className="space-y-2">{courses.map((c) => <CarteCourse key={c.id} c={c} onOuvrir={onOuvrir} montrerCoursier={montrerCoursier} />)}</div>;
 }
 
+/**
+ * Présence des coursiers au siège (Mme SOULAMA, 14/12/2026) : seule Mme YTE FATIMAH KPILE (RH) la confirme.
+ */
+function PresenceCoursiers({ onToast }) {
+  const [d, setD] = useState(null);
+  const [envoi, setEnvoi] = useState("");
+  const lire = () => appeler("presenceCoursiers", {}).then(setD).catch((e) => { onToast(messageErreur(e), "err"); setD({ presences: [] }); });
+  useEffect(() => { lire(); }, []);
+  const decider = async (p, decision) => {
+    let motif = "";
+    if (decision === "retourner") {
+      motif = await demanderTexte(`Pourquoi retourner le pointage de ${p.nom} ?`, { titre: "Retourner le pointage", ok: "Retourner", min: 4 });
+      if (motif === null) return;
+    }
+    setEnvoi(p.uid);
+    try {
+      await appeler("confirmerPresenceCoursier", { id: p.jour.id, decision, motif });
+      onToast(decision === "retourner" ? `Pointage de ${p.nom} retourné` : `Présence de ${p.nom} au siège confirmée`);
+      await lire();
+    } catch (e) { onToast(messageErreur(e), "err"); } finally { setEnvoi(""); }
+  };
+  const ETATS = {
+    declaree: ["À confirmer", "bg-amber-100 text-amber-800", "#F59E0B"],
+    validee: ["Présence confirmée", "bg-emerald-100 text-emerald-800", "#10B981"],
+    retournee: ["Retourné", "bg-red-100 text-red-700", "#EF4444"],
+    absent: ["Pas encore pointé", "bg-slate-100 text-slate-600", "#94A3B8"],
+  };
+  if (!d) return <ChargementZone texte="Lecture des pointages des coursiers…" />;
+  return (
+    <Carte titre={`Présence des coursiers au siège · ${dateFr(d.date)}`} Icone={Building2}>
+      <p className="text-[11px] text-slate-500 mb-2">Les coursiers pointent au « Siège LS ». Vous seule confirmez leur présence.</p>
+      {!d.presences?.length ? <p className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500"><Inbox className="w-6 h-6 mx-auto text-slate-300 mb-1" />Aucun coursier.</p> : (
+        <div className="space-y-2">
+          {d.presences.map((p) => {
+            const [lib, cls, bord] = ETATS[p.etat] || ETATS.absent;
+            return (
+              <div key={p.uid} className="rounded-2xl bg-white border border-slate-200 shadow-sm p-3 space-y-2" style={{ borderLeft: `5px solid ${bord}` }}>
+                <div className="flex items-start gap-2.5">
+                  <span className="w-10 h-10 rounded-full bg-gradient-to-br from-ls-blue-700 to-ls-blue-500 text-white text-sm font-black flex items-center justify-center shrink-0">{initiales(p.nom)}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-black text-sm text-[#0B1E45] mot-entier">{p.nom}</p>
+                    <div className="flex flex-wrap gap-1.5 mt-1 text-[11px]">
+                      <span className={`px-2 py-0.5 rounded-full font-black ${cls}`}>{lib}</span>
+                      {p.jour?.site && <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">{p.jour.site}</span>}
+                      {p.jour?.heure && <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-chiffres">{heure(p.jour.heure)}</span>}
+                      {p.jour && <span className={`px-2 py-0.5 rounded-full ${p.jour.gps ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{p.jour.gps ? "Localisé" : "Sans localisation"}</span>}
+                    </div>
+                  </div>
+                  {p.jour?.photo && <a href={p.jour.photo} target="_blank" rel="noreferrer" className="shrink-0"><ImageIcon className="w-5 h-5 text-ls-blue-600" /></a>}
+                </div>
+                {p.jour && p.etat !== "absent" && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {p.etat !== "validee" && <button disabled={!!envoi} onClick={() => decider(p, "valider")} className="py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black text-sm flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Check className="w-4 h-4" />Confirmer</button>}
+                    {p.etat !== "retournee" && <button disabled={!!envoi} onClick={() => decider(p, "retourner")} className="py-2.5 rounded-xl border-2 border-red-200 text-red-700 font-bold text-sm flex items-center justify-center gap-1.5"><XCircle className="w-4 h-4" />Retourner</button>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Carte>
+  );
+}
+
 export default function CoursiersApp({ session, onMenu, onToast, onRetour = null }) {
   const [donnees, setDonnees] = useState(null);
   const [ouverte, setOuverte] = useState(null);
@@ -264,15 +448,12 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
   const aFaire = miennes.filter(estOuverte).length;
   const fiche = ouverte ? courses.find((c) => c.id === ouverte.id) || ouverte : null;
 
+  const [finCourse, setFinCourse] = useState(null); // { c, action }
+  const [suivante, setSuivante] = useState(null);
   const agir = async (c, action, extra = {}) => {
     let donneesAction = { id: c.id, action, ...extra };
-    if (action === "terminer") {
-      const remisA = await demanderTexte("À qui avez-vous remis le document ou le colis ? (facultatif)", { titre: "Course faite", ok: "Valider", min: 0, placeholder: "ex. Mme Koné, accueil de la banque" });
-      if (remisA === null) return;
-      donneesAction.remisA = remisA;
-    }
-    if (action === "echec") {
-      const motif = await demanderTexte("Pourquoi la course n'a pas pu être faite ?", { titre: "Course non faite", ok: "Envoyer", min: 4 });
+    if (action === "refuser") {
+      const motif = await demanderTexte("Pourquoi refusez-vous la course ? (facultatif)", { titre: "Refuser le transfert", ok: "Refuser", min: 0 });
       if (motif === null) return;
       donneesAction.motif = motif;
     }
@@ -282,9 +463,12 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
       donneesAction.motif = motif;
     }
     try {
-      await appeler("agirCourse", donneesAction);
-      onToast({ demarrer: "Bonne route !", terminer: "Course faite : le demandeur est prévenu", echec: "Le demandeur est prévenu", annuler: "Course annulée", reaffecter: "Course confiée à l'autre coursier" }[action] || "Fait");
+      const r = await appeler("agirCourse", donneesAction);
+      const regroupees = r?.regroupees?.length ? ` · ${r.regroupees.length} course(s) de la même zone ajoutée(s) à votre trajet` : "";
+      onToast(({ demarrer: "Bonne route !", terminer: "Course faite : le demandeur est prévenu", echec: "Le demandeur est prévenu", annuler: "Course annulée", reaffecter: "Course confiée à l'autre coursier", transferer: "Transfert proposé : en attente de sa réponse", accepter: "Course acceptée : elle est à vous", refuser: "Transfert refusé", retirer_transfert: "Transfert retiré" }[action] || "Fait") + regroupees);
+      setFinCourse(null);
       await charger();
+      if (r?.suivante) { setOuverte(null); setSuivante(r.suivante); }
     } catch (e) { onToast(messageErreur(e), "err"); }
   };
 
@@ -294,6 +478,7 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
     { id: "demander", Icone: Send, libelle: "Demander", central: true },
     { id: "demandes", Icone: Inbox, libelle: "Mes demandes" },
     coursier && { id: "pointage", Icone: CalendarCheck, libelle: "Pointage" },
+    donnees?.moi?.presence && { id: "presence", Icone: Building2, libelle: "Présence" },
   ].filter(Boolean).map((x) => ({ ...x, actif: vue === x.id, onClick: () => setVue(x.id) }));
 
   const TITRES = {
@@ -301,7 +486,8 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
     tableau: ["Courses en cours", "Toutes les courses à faire et en route, et la charge de chaque coursier."],
     demander: ["Demander une course", "Le coursier est prévenu tout de suite."],
     demandes: ["Mes demandes de course", "Suivez vos courses : à faire, en route, faites."],
-    pointage: ["Mon pointage", "Matin et fin de journée."],
+    pointage: ["Mon pointage", "Au siège, matin et fin de journée."],
+    presence: ["Présence des coursiers", "Confirmez leur pointage au siège."],
   };
   const [titre, sous] = TITRES[vue] || TITRES.tableau;
   return (
@@ -310,8 +496,8 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
       <main className="max-w-3xl mx-auto px-4 py-4 space-y-3">
         {onRetour && <BoutonRetour onClick={onRetour}>Mon espace</BoutonRetour>}
         <EnTetePage Icone={Bike} titre={titre} sousTitre={sous}
-          action={vue !== "pointage" ? <button onClick={charger} className="py-2.5 rounded-2xl border-2 border-slate-200 bg-white font-bold text-sm text-slate-700 flex items-center justify-center gap-2"><RefreshCw className="w-4 h-4" />Actualiser</button> : null} />
-        {!donnees && vue !== "pointage" ? <ChargementZone texte="Lecture des courses…" /> : (
+          action={!["pointage", "presence"].includes(vue) ? <button onClick={charger} className="py-2.5 rounded-2xl border-2 border-slate-200 bg-white font-bold text-sm text-slate-700 flex items-center justify-center gap-2"><RefreshCw className="w-4 h-4" />Actualiser</button> : null} />
+        {!donnees && !["pointage", "presence"].includes(vue) ? <ChargementZone texte="Lecture des courses…" /> : (
           <>
             {vue === "miennes" && <Liste courses={miennes} onOuvrir={setOuverte} montrerCoursier={false} vide="Aucune course pour vous. Vous serez prévenu à chaque nouvelle demande." />}
             {vue === "tableau" && <TableauCoursiers donnees={donnees} onOuvrir={setOuverte} />}
@@ -320,11 +506,27 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
             {vue === "pointage" && (config
               ? <MaJournee session={session} config={config} sites={tousLesSites(sitesAjoutes)} onToast={onToast} />
               : <ChargementZone />)}
+            {vue === "presence" && <PresenceCoursiers onToast={onToast} />}
           </>
         )}
       </main>
       <BarreBas items={items} />
-      {fiche && <FicheCourse c={fiche} moi={moi} charges={donnees?.charges || []} onClose={() => setOuverte(null)} onAgir={async (c, a, x) => { await agir(c, a, x); }} />}
+      {fiche && !finCourse && <FicheCourse c={fiche} moi={moi} charges={donnees?.charges || []} onClose={() => setOuverte(null)} onAgir={async (c, a, x) => { await agir(c, a, x); }}
+        onFin={(c, action) => setFinCourse({ c, action })} />}
+      {finCourse && <FenetreFin c={finCourse.c} action={finCourse.action} moi={moi} onClose={() => setFinCourse(null)} onValider={(x) => agir(finCourse.c, finCourse.action, x)} />}
+      {suivante && (
+        <Fenetre titre="Course suivante dans la même zone" Icone={Navigation} onClose={() => setSuivante(null)}>
+          <div className="space-y-3">
+            <p className="text-sm text-slate-700">Vous êtes déjà dans la zone : faites aussi cette course.</p>
+            <p className="rounded-2xl border-2 border-ls-orange-200 bg-ls-orange-50 px-3 py-2.5 text-sm font-black text-[#0B1E45]">{suivante.num} · {suivante.libelle}</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={() => setSuivante(null)} className="py-2.5 rounded-xl border-2 border-slate-200 font-bold text-sm text-slate-700">Plus tard</button>
+              <button onClick={() => { const c = courses.find((x) => x.id === suivante.id); setSuivante(null); if (c) agir(c, "demarrer"); }}
+                className="py-2.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black text-sm flex items-center justify-center gap-1.5"><Play className="w-4 h-4" />J'y vais</button>
+            </div>
+          </div>
+        </Fenetre>
+      )}
     </div>
   );
 }

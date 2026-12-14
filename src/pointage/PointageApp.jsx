@@ -38,10 +38,11 @@ import VerrouModule from "../VerrouModule";
 import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
-  SITUATIONS, MOTIFS_SANS_CAMION, ETATS_JOUR, situationsDuSite, estSiege, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
+  SITUATIONS, MOTIFS_SANS_CAMION, ETATS_JOUR, situationsDuSite, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
   cadenceRappels, resumeJour, bilanEquipe, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
 } from "../../functions/shared/pointage/index.js";
+import { estCoursier } from "../../functions/shared/coursiers/index.js";
 import { suivreConfigOps, suivreAffectations } from "../operations/operations-service";
 import { sitePrefere } from "../sitePrefere";
 import { vueMonSite } from "../../functions/shared/pointage/mon-site.js";
@@ -343,7 +344,8 @@ export function MaJournee({ session, config, sites, administratif = false, onToa
       </Carte>
       {(etat === "attendu" || etat === "non_renseignee" || etat === "retournee" || modifier) && etat !== "validee" ? (
         <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle }} sites={sites} administratif={administratif} nomPlanning={session.nom}
-          siteParDefaut={jour?.site || (rappro && !rappro.transit ? rappro.siteAffecte : "") || dernierSite(jours)} siteAffecte={rappro && !rappro.transit ? rappro.siteAffecte : ""} />
+          siteParDefaut={jour?.site || (rappro && !rappro.transit ? rappro.siteAffecte : "") || dernierSite(jours)} siteAffecte={rappro && !rappro.transit ? rappro.siteAffecte : ""}
+          siteImpose={estCoursier(session) ? SIEGE : ""} />
       ) : etat === "declaree" ? (
         // Une seule fois par jour (13/12/2026) : plus de seconde déclaration ; le responsable retourne la journée en cas d'erreur
         <p className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600 flex items-start gap-2">
@@ -607,8 +609,8 @@ function DernierReleve({ vehicule, saisie, peutCorriger, onToast }) {
  * Déclaration de la situation du jour. `donnees.cle` = personne pointée ; `assiste` = le responsable
  * pointe pour elle (motif obligatoire). Photo obligatoire (décision du 14/10/2026), GPS facultatif.
  */
-export function FormSituation({ uid, donnees, assiste = false, administratif = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", datePassee = "", onToast, onFini }) {
-  const [v, setV] = useState({ site: siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", lieu: "", commentaire: "", motifAssistance: "", service: "" });
+export function FormSituation({ uid, donnees, assiste = false, administratif = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", onToast, onFini }) {
+  const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", lieu: "", commentaire: "", motifAssistance: "", service: "" });
   const [photo, setPhoto] = useState(null);
   const [galerie, setGalerie] = useState(false);
   const [apercu, setApercu] = useState(null);
@@ -673,15 +675,22 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       )}
       <Etape n={1} titre={datePassee ? `Site où la personne était le ${dateFr(datePassee)}` : "Site où vous êtes aujourd’hui"} fait={!!v.site}>
       <div className="space-y-1">
+        {siteImpose ? (
+          <p className="rounded-xl border-2 border-ls-blue-200 bg-ls-blue-50 px-3 py-2.5 text-sm font-black text-ls-blue-800 flex items-center gap-2">
+            <Building2 className="w-4 h-4 shrink-0" />{siteImpose}<span className="font-semibold text-[11px] text-ls-blue-700">· coursier : départ toujours du siège</span>
+          </p>
+        ) : (
         <Select value={v.site} onChange={(e) => set("site", e.target.value)} className={`${classeChamp} ${v.site ? "" : "!border-red-400 !bg-red-50"}`}>
           <option value="">Choisir le site…</option>
           {sites.map((x) => <option key={x}>{x}</option>)}
         </Select>
+        )}
         {v.site === "Hors site" && (
           <input value={v.precisionSite} onChange={(e) => set("precisionSite", e.target.value)} placeholder="Où êtes-vous ? ex. Korhogo, garage Sangaré"
             className={`${classeChamp} ${v.precisionSite.trim().length >= 3 ? "" : "!border-red-400 !bg-red-50"}`} aria-label="Précisez où vous êtes" />
         )}
-        <span className="block text-[11px] font-normal text-slate-500">Obligatoire pour tous, même au siège (« Siège LS »). Hors site : précisez où vous êtes.</span>
+        {!siteImpose && <span className="block text-[11px] font-normal text-slate-500">Obligatoire pour tous, même au siège (« Siège LS »). Hors site : précisez où vous êtes.</span>}
+        {siteImpose && <span className="block text-[11px] font-normal text-slate-500">Votre présence au siège est confirmée par Mme YTE FATIMAH KPILE (RH).</span>}
         <DemandeEntree refus={sansEntree} origine={assiste ? "pointage assisté" : "pointage"} onToast={onToast} />
         {siteAffecte && !siege && <span className="block text-[11px] font-normal text-slate-500">Site d'affectation (Opérations) : {siteAffecte}</span>}
         {siteAffecte && v.site && !siege && v.site !== siteAffecte && (
