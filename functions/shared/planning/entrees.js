@@ -36,7 +36,8 @@ export const messageSansEntree = (nom, site, actuel) =>
  * Permis : règle pas encore active, aucun site, « Hors site », congé, ou entrée RH sur ce site.
  */
 export function controleEntree({ cfg, index, nom, site, situation }) {
-  if (!entreesActives(cfg) || !site || memeSite(site, HORS_SITE) || SITUATIONS_SANS_ENTREE.includes(situation)) return null;
+  // Siège = administratif (14/12/2026) : les entrées de site ne concernent que les sites
+  if (!entreesActives(cfg) || !site || memeSite(site, HORS_SITE) || memeSite(site, "Siège LS") || SITUATIONS_SANS_ENTREE.includes(situation)) return null;
   const actuel = siteEntree(ficheIndex(index, nom));
   if (actuel && memeSite(actuel, site)) return null;
   return { nom, site: nomSite(site), actuel, message: messageSansEntree(nom, nomSite(site), actuel) };

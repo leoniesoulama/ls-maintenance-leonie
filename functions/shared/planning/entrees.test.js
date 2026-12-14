@@ -25,6 +25,10 @@ describe("Entrée RH exigée pour mettre une personne sur un site", () => {
     expect(r.message).toMatch(/pas d'entrée sur Fonondara/);
     expect(r.message).toMatch(/entré\(e\) sur Tongon/);
   });
+  it("jamais exigée au siège (administratif)", () => {
+    expect(controleEntree({ cfg, index, nom: "KONATE OUMAR", site: "Siège LS" })).toBeNull();
+    expect(controleEntree({ cfg, index, nom: "SORO ALI", site: "Siège LS" })).toBeNull();
+  });
   it("refuse sans entrée (sortie faite, fiche retirée, personne inconnue)", () => {
     expect(controleEntree({ cfg, index, nom: "BAMBA SEYDOU", site: "Tongon" })).not.toBeNull();
     expect(controleEntree({ cfg, index, nom: "SORO ALI", site: "Fonondara/Boundiali" })).not.toBeNull();

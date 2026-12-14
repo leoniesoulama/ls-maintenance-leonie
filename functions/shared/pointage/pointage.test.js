@@ -183,4 +183,12 @@ describe("Siège = administratif (14/12/2026)", () => {
     expect(controlerFinDeJournee({}, { situation: "sans_camion", site: "Siège LS" })).toEqual([]);
     expect(controlerFinDeJournee({}, { situation: "sans_camion", site: "Tongon" })).toContain("Photo obligatoire.");
   });
+  it("au siège : ni travail de jour ou de nuit à choisir, ni fin de journée (sauf mixte ou mission)", async () => {
+    const { controlerService } = await import("./jour-nuit.js");
+    expect(controlerService({ site: "Siège LS", situation: "sans_camion", service: "" })).toBeNull();
+    expect(controlerService({ site: "Tongon", situation: "sans_camion", service: "" })).not.toBeNull();
+    expect(soirAttendu({ site: "Siège LS", situation: "sans_camion", etat: "declaree" })).toBe(false);
+    expect(soirAttendu({ site: "Siège LS", situation: "mission", etat: "declaree" })).toBe(true);
+    expect(soirAttendu({ site: "Tongon", situation: "sans_camion", etat: "declaree" })).toBe(true);
+  });
 });

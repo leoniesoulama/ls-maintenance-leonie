@@ -28,6 +28,8 @@ export const serviceChoisi = (v) => (v?.service === "nuit" || v?.nuit === true ?
  * sans `service` (anciens appels), jour par défaut.
  */
 export function controlerService({ nuit = false, site = "", situation = "", service } = {}) {
+  // Siège = administratif (14/12/2026) : ni jour / nuit à choisir, toujours de jour
+  if (String(site || "").trim() === "Siège LS") return null;
   if (service !== undefined) {
     if (serviceExige(situation) && !["jour", "nuit"].includes(service)) return MESSAGE_SERVICE;
     nuit = service === "nuit";

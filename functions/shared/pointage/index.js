@@ -434,7 +434,11 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
 }
 
 /** Le pointage du soir est-il attendu pour cette journée ? (situation du matin déclarée, hors malade / congé) */
-export const soirAttendu = (j) => !!situationDe(j?.situation)?.soir && ["declaree", "validee", "retournee"].includes(j?.etat);
+/** Situations du siège qui gardent une fin de journée : la journée quitte le siège (mixte, mission) */
+export const SOIR_AU_SIEGE = ["mixte", "mission"];
+/** Siège = administratif (14/12/2026) : pas de fin de journée, sauf journée mixte ou mission */
+export const soirAttendu = (j) => !!situationDe(j?.situation)?.soir && ["declaree", "validee", "retournee"].includes(j?.etat)
+  && (!estSiege(j?.site) || SOIR_AU_SIEGE.includes(j?.situation));
 /** Fin de journée pas encore pointée */
 export const soirOuvert = (j) => soirAttendu(j) && j?.soir?.etat !== "declaree";
 

@@ -683,8 +683,8 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
         )}
         <span className="block text-[11px] font-normal text-slate-500">Obligatoire pour tous, même au siège (« Siège LS »). Hors site : précisez où vous êtes.</span>
         <DemandeEntree refus={sansEntree} origine={assiste ? "pointage assisté" : "pointage"} onToast={onToast} />
-        {siteAffecte && <span className="block text-[11px] font-normal text-slate-500">Site d'affectation (Opérations) : {siteAffecte}</span>}
-        {siteAffecte && v.site && v.site !== siteAffecte && (
+        {siteAffecte && !siege && <span className="block text-[11px] font-normal text-slate-500">Site d'affectation (Opérations) : {siteAffecte}</span>}
+        {siteAffecte && v.site && !siege && v.site !== siteAffecte && (
           <span className="block text-xs font-bold text-amber-800">Différent de votre affectation : l'écart sera signalé à votre responsable.</span>
         )}
       </div>
@@ -712,9 +712,9 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       {s && s.libelle !== s.court && (
         <p className="mt-2 rounded-xl bg-ls-orange-50 border border-ls-orange-200 px-3 py-2 text-xs font-bold text-ls-orange-900 text-center">{siege && s.k === "sans_camion" ? "Au bureau (travail administratif)" : s.libelle}</p>
       )}
-      {siege && <p className="mt-2 text-[11px] text-slate-500 text-center">Au siège : personnel administratif, pas de camion à déclarer.</p>}
+      {siege && <p className="mt-2 text-[11px] text-slate-500 text-center">Au siège : personnel administratif. Ni camion, ni travail de nuit, ni fin de journée à pointer.</p>}
       </Etape>
-      {choixService && (
+      {choixService && !siege && (
         <div className="space-y-1.5">
           <span className="block text-xs font-bold text-[#0B1E45]">Travail de jour ou de nuit ? <span className="text-red-600">*</span></span>
           <div className={`grid ${nuitPossible ? "grid-cols-2" : "grid-cols-1"} gap-2`} role="group" aria-label="Travail de jour ou de nuit">
@@ -785,7 +785,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
           <input value={v.motifAssistance} onChange={(e) => set("motifAssistance", e.target.value)} placeholder="ex. Téléphone en panne" className={classeChamp} />
         </Champ>
       )}
-      {ecart && (
+      {ecart && !siege && (
         <div className={`rounded-2xl border-2 p-3 text-sm space-y-2 ${sansLocalisation ? "border-red-300 bg-red-50 text-red-900" : "border-amber-300 bg-amber-50 text-amber-900"}`}>
           <div className="flex items-start gap-2 font-bold"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /><span>Différent du planning de la RH : {ecart}. L'écart sera signalé au responsable.</span></div>
           {sansLocalisation && gps !== undefined && (
@@ -796,7 +796,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       <p className={`text-xs flex items-center gap-1.5 rounded-xl px-3 py-2 ${gps ? "bg-emerald-50 text-emerald-800" : gps === undefined ? "bg-slate-50 text-slate-500" : "bg-red-50 text-red-800 font-bold"}`}>
         <MapPin className="w-3.5 h-3.5 shrink-0" /> {gps === undefined ? "Position en cours…" : gps ? `Position enregistrée (± ${Math.round(gps.precision || 0)} m)` : "Position non disponible : la localisation est obligatoire pour pointer"}
       </p>
-      {sansLocalisation && !ecart && (
+      {sansLocalisation && (!ecart || siege) && (
         <button type="button" onClick={relocaliser} className="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md flex items-center justify-center gap-2"><MapPin className="w-4 h-4" /> Activer / réessayer la localisation</button>
       )}
       {s && erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
