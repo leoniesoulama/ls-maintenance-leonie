@@ -20,6 +20,7 @@ import { verifierCodePersonnel, definirCodePersonnel } from "./code-personnel.js
 import { verifierNouveauSite } from "./shared/sites.js";
 import { estDemandeEntrainement, PREFIXE_ENTRAINEMENT } from "./shared/caisse/entrainement.js";
 import { avancesTropRecentes, texteAvancesRecentes } from "./shared/caisse/avances.js";
+import { MAX_BLOC, typePaiement, libelleType, refusDansBloc, sortieDemande, numeroBloc } from "./shared/caisse/bloc-paiement.js";
 import {
   ROLES, fusionnerConfig, validerConfig, cleCompteur, formaterNumero, moisDe, ErreurMetier,
   creerDemande as transitionCreer, valider, refuser, refuserPaiement, payerAcompte, resteAPayer, acomptesDe, montantSaisi, demanderInfos, repondreInfos, deciderSansRecu, justificatifsEnRetard, texteRetardJustificatif, payer, joindreRecuPaiement, joindreJustificatif, modifier, annuler,
@@ -273,7 +274,7 @@ const payerDemande = async (request) => {
 };
 // Le total sort du compte du mode de paiement (Wave, espèces, banque). Un paiement Wave est refusé si le
 // solde Wave connu ne le permet pas (point 6) ; la validation, elle, n'est jamais bloquée par le solde.
-async function payerApresCode(request, u) {
+async function payerApresCode(request, u, { bloc = "" } = {}) {
   const id = String(request.data?.id || "");
   if (!id) throw new ErreurCaisse("invalid-argument", "Demande manquante.");
   const config = await lireConfig();
@@ -294,11 +295,87 @@ async function payerApresCode(request, u) {
     const d = avecEtat(metier(() => payer(snap.data(), u, config, {
       now, mode, ref: texte(request.data?.ref, 120), photo: photoPropre(request.data?.photo, now),
     })));
+    if (bloc) {
+      d.paiement = { ...d.paiement, bloc };
+      d.histo[d.histo.length - 1] = { ...d.histo.at(-1), note: [d.histo.at(-1).note, `Bloc de paiement ${bloc}`].filter(Boolean).join(" · ") };
+    }
     tx.set(ref, d);
     tx.set(refSolde(compte), { montant: FieldValue.increment(-total), majLe: FieldValue.serverTimestamp() }, { merge: true });
-    ecrireMouvement(tx, { type: "paiement", compte, montant: -total, at: now, par: signature(u), demande: resumeDemande(id, d), ...(acomptesDe(snap.data()).length ? { note: "Paiement du reste (après acomptes)" } : {}) });
-    return { id, num: d.num, statut: d.statut };
+    const notes = [acomptesDe(snap.data()).length ? "Paiement du reste (après acomptes)" : "", bloc ? `Bloc ${bloc}` : ""].filter(Boolean).join(" · ");
+    ecrireMouvement(tx, { type: "paiement", compte, montant: -total, at: now, par: signature(u), demande: resumeDemande(id, d), ...(bloc ? { bloc } : {}), ...(notes ? { note: notes } : {}) });
+    return { id, num: d.num, statut: d.statut, total };
   });
+}
+
+/**
+ * Paiement d'un bloc (Mme SOULAMA, 14/12/2026 : « par bloc de paiement et par type de paiement ») : un seul type de
+ * paiement par bloc (Wave, espèces, chèque…), 50 demandes au plus, un seul code personnel. Le bloc reçoit son numéro
+ * BP-AAMM-NNN (blocs_paiement/{num}) ; chaque demande est payée dans sa propre transaction, avec les mêmes contrôles
+ * qu'une à une, et porte le numéro du bloc. Une demande refusée n'empêche pas les autres. Wave : refusé d'entrée si le
+ * solde Wave connu ne couvre pas tout le bloc.
+ */
+async function payerBlocDemandes(request) {
+  const payeur = await profilPayeur(request);
+  await verifierCodePersonnel(payeur.uid, request.data?.code);
+  const ids = [...new Set((Array.isArray(request.data?.ids) ? request.data.ids : []).map(String).filter(Boolean))];
+  if (!ids.length) throw new ErreurCaisse("invalid-argument", "Aucune demande dans le bloc.");
+  if (ids.length > MAX_BLOC) throw new ErreurCaisse("invalid-argument", `${MAX_BLOC} demandes au plus par bloc.`);
+  const type = typePaiement(request.data?.type || request.data?.mode);
+  const lues = await Promise.all(ids.map((id) => db().doc(`demandes/${id}`).get()));
+  const erreurs = [];
+  const aPayerIci = [];
+  for (const [i, s] of lues.entries()) {
+    const d = s.exists ? { id: s.id, ...s.data() } : null;
+    const refus = refusDansBloc(d, type);
+    if (refus) erreurs.push({ id: ids[i], num: d?.num || "", message: refus });
+    else aPayerIci.push(d);
+  }
+  if (!aPayerIci.length) throw new ErreurCaisse("failed-precondition", erreurs[0]?.message || "Aucune demande à payer dans ce bloc.");
+  const totalBloc = aPayerIci.reduce((t, d) => t + sortieDemande(d), 0);
+  if (type === "wave") {
+    const s = await refSolde("wave").get();
+    if (s.exists && soldeWaveInsuffisant(Number(s.data().montant), totalBloc)) {
+      throw new ErreurCaisse("failed-precondition",
+        `Solde Wave insuffisant (${new Intl.NumberFormat("fr-FR").format(s.data().montant)} F) pour ce bloc de ${new Intl.NumberFormat("fr-FR").format(totalBloc)} F : approvisionnez le compte Wave ou retirez des demandes.`);
+    }
+  }
+  // Numéro du bloc, réservé avant les paiements
+  const now = Date.now();
+  const mois = new Date(now).toISOString().slice(0, 7);
+  const refCompteur = db().doc(`compteurs/BP-${mois}`);
+  const num = await db().runTransaction(async (tx) => {
+    const c = await tx.get(refCompteur);
+    const n = ((c.exists && c.data().n) || 0) + 1;
+    const numero = numeroBloc(mois, n);
+    tx.set(refCompteur, { n, at: FieldValue.serverTimestamp() });
+    tx.set(db().doc(`blocs_paiement/${numero}`), { num: numero, type, libelle: libelleType(type), statut: "en_cours", at: now, par: signature(payeur), ids: aPayerIci.map((d) => d.id) });
+    return numero;
+  });
+  const payees = [];
+  for (const d of aPayerIci) {
+    try {
+      const r = await payerApresCode({ ...request, data: { id: d.id, mode: d.mode, ref: request.data?.ref, photo: request.data?.photo } }, payeur, { bloc: num });
+      payees.push({ id: d.id, num: r.num, total: r.total });
+    } catch (e) {
+      erreurs.push({ id: d.id, num: d.num || "", message: e.message || "Erreur" });
+    }
+  }
+  const total = payees.reduce((t, p) => t + (Number(p.total) || 0), 0);
+  await db().doc(`blocs_paiement/${num}`).set({
+    statut: payees.length ? (erreurs.length ? "partiel" : "paye") : "echec", payees, erreurs, total, ref: texte(request.data?.ref, 120),
+    photo: photoPropre(request.data?.photo, now), finLe: Date.now(),
+  }, { merge: true });
+  return { num, payees, erreurs, total };
+}
+
+/** Derniers blocs de paiement (caisse habilitée, RAF, Direction, support) — lus par commande, aucune règle à publier */
+async function listerBlocsPaiement(request) {
+  const u = await utilisateurAvecPayeur(request);
+  if (!u.payeur && !u.support && !u.roles.some((r) => ["RAF", "DG"].includes(r))) {
+    throw new ErreurCaisse("permission-denied", "Réservé à la caisse habilitée à payer, à la RAF et à la Direction.");
+  }
+  const s = await db().collection("blocs_paiement").orderBy("at", "desc").limit(40).get();
+  return { blocs: s.docs.map((x) => ({ id: x.id, ...x.data() })) };
 }
 
 /**
@@ -781,7 +858,7 @@ const retournerPneusAuDepot = (request) => deplacerPneus(request, (pneu, config)
   retourAuDepot(pneu, { depot: config.depot, motif: texte(request.data?.motif) }));
 
 export const COMMANDES_CAISSE = {
-  creerDemande, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, payerDemande, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
+  creerDemande, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
   recalculerEtatsDemandes, completerMouvements, migrerValidationFinale, ajusterCircuitsN1Rh, definirCodeCaisse: definirCodePersonnel, reinitialiserCodeCaisse, habiliterPayeur,
   modifierDemande, annulerDemande, enregistrerConfigCaisse, enregistrerPersonnel, ajouterPersonne: ajouterPersonneCaisse, modifierPersonne: modifierPersonneCaisse,
   approvisionnerCaisse, definirSoldeCaisse, modifierSites, presencesNourriture,

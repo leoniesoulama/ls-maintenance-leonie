@@ -101,3 +101,58 @@ export const ligneBloc = (l) => [l.num, l.intitule, l.nom, l.wave, arrondi(l.mon
 export function texteBloc(lignes = []) {
   return [COLONNES_BLOC, ...lignes.map(ligneBloc)].map((r) => r.map((v) => String(v ?? "").replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
 }
+
+// =============================================================
+// Blocs par type de paiement et paiement d'un bloc (Mme SOULAMA, 14/12/2026 : « par bloc de paiement et par type de
+// paiement »). Un bloc ne contient qu'un type : Wave (tout le mobile money), Espèces, Chèque, Virement…
+// Le bloc se paie en une fois, avec un seul code personnel : chaque demande est payée séparément (mêmes contrôles
+// qu'une à une) et porte le n° du bloc (BP-AAMM-NNN).
+// =============================================================
+export const MAX_BLOC = 50;
+const sansAccent = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+/** Type de paiement d'un mode : « wave » pour tout le mobile money, sinon le mode lui-même (sans accents ni casse) */
+export function typePaiement(mode) {
+  if (estMobileMoney(mode)) return "wave";
+  const m = sansAccent(mode).toLowerCase().trim();
+  if (/espece/.test(m)) return "especes";
+  if (/cheque/.test(m)) return "cheque";
+  if (/virement/.test(m)) return "virement";
+  return m || "autre";
+}
+export const LIBELLES_TYPE = { wave: "Wave", especes: "Espèces", cheque: "Chèque", virement: "Virement" };
+export const libelleType = (t, mode = "") => LIBELLES_TYPE[t] || texte(mode) || "Autre";
+const ORDRE_TYPES = ["wave", "especes", "cheque", "virement"];
+
+/** Les demandes à payer, rangées par type de paiement : [{ type, libelle, demandes, total }] (Wave d'abord) */
+export function blocsParType(demandes = []) {
+  const par = new Map();
+  for (const d of demandes.filter(aPayer)) {
+    const t = typePaiement(d.mode);
+    if (!par.has(t)) par.set(t, { type: t, libelle: libelleType(t, d.mode), demandes: [], total: 0 });
+    const b = par.get(t);
+    b.demandes.push(d);
+    b.total += montantPaye(d) > 0 ? resteAPayer(d) : arrondi(d.total);
+  }
+  const rang = (t) => (ORDRE_TYPES.includes(t) ? ORDRE_TYPES.indexOf(t) : 99);
+  return [...par.values()].sort((a, b) => rang(a.type) - rang(b.type) || a.libelle.localeCompare(b.libelle, "fr"));
+}
+
+/** Ce qui sort de la caisse pour une demande (reste après acomptes, sinon total frais compris) */
+export const sortieDemande = (d) => (montantPaye(d) > 0 ? resteAPayer(d) : arrondi(d.total));
+
+/**
+ * Contrôle d'une demande avant de la payer dans un bloc : à payer, du même type de paiement que le bloc.
+ * Renvoie un message, ou "" si la demande peut être payée.
+ */
+export function refusDansBloc(d, type) {
+  if (!d) return "Demande introuvable.";
+  if (estDemandeEntrainement(d)) return "Demande d'entraînement : jamais payée.";
+  if (d.paiement) return "Déjà payée.";
+  if (d.statut !== "valide") return "Pas encore validée.";
+  if (typePaiement(d.mode) !== type) return `Mode « ${texte(d.mode) || "?"} » : elle n'est pas dans ce bloc (${libelleType(type)}).`;
+  return "";
+}
+
+/** Numéro d'un bloc : BP-AAMM-NNN */
+export const numeroBloc = (mois, n) => `BP-${String(mois).slice(2, 4)}${String(mois).slice(5, 7)}-${String(n).padStart(3, "0")}`;

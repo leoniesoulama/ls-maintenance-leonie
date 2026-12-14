@@ -257,7 +257,7 @@ export async function exporterFicheDemande(d, { config, auteur, autres = [] }) {
         e.fait ? formatDateHeure(e.fait.at) : "", e.fait?.note || "",
       ]),
       ["Paiement", d.paiement ? d.paiement.by?.nom || "" : "", d.paiement ? formatDateHeure(d.paiement.at) : "",
-        d.paiement ? [d.paiement.mode, d.paiement.ref && `réf. ${d.paiement.ref}`].filter(Boolean).join(" · ") : ""],
+        d.paiement ? [d.paiement.mode, d.paiement.ref && `réf. ${d.paiement.ref}`, d.paiement.bloc && `bloc ${d.paiement.bloc}`].filter(Boolean).join(" · ") : ""],
     ],
   });
   // Paiement partiel (SAF, 23/10/2026) : acomptes, déjà payé, reste

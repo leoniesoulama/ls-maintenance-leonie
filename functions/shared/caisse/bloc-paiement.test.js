@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { aPayer, lignesPaiement, blocPaiement, regrouperParNumero, totauxBloc, texteBloc } from "./bloc-paiement.js";
+import { aPayer, lignesPaiement, blocPaiement, regrouperParNumero, totauxBloc, texteBloc, typePaiement, blocsParType, refusDansBloc, numeroBloc, sortieDemande } from "./bloc-paiement.js";
 
 const W = "Mobile money (Wave)";
 const ration = { id: "r", num: "LS-2612-002", statut: "valide", type: "ration", typeNom: "Ration", mode: W, site: "Tongon", montant: 10000, frais: 100, total: 10100,
@@ -45,5 +45,21 @@ describe("bloc de paiement (14/12/2026)", () => {
     const t = texteBloc(lignesPaiement(ration));
     expect(t.split("\n")[0]).toMatch(/^N° demande\tIntitulé\tBénéficiaire\tN° Wave\tMontant/);
     expect(t.split("\n")[1]).toBe("LS-2612-002\t12/12 · KONE ALI · Chauffeur\tKONE ALI\t0707000001\t5000\tMobile money (Wave)\tTongon");
+  });
+  it("blocs par type de paiement : Wave d'abord, un type par bloc ; contrôle avant paiement", () => {
+    expect(typePaiement("Mobile money (Wave)")).toBe("wave");
+    expect(typePaiement("Espèces")).toBe("especes");
+    expect(typePaiement("Chèque")).toBe("cheque");
+    expect(typePaiement("Virement bancaire")).toBe("virement");
+    const b = blocsParType([carburant, ration, groupe, { ...carburant, id: "y", num: "LS-2612-009", mode: "Chèque", total: 5000 }]);
+    expect(b.map((x) => x.libelle)).toEqual(["Wave", "Espèces", "Chèque"]);
+    expect(b[0].demandes.map((d) => d.id)).toEqual(["r", "g"]);
+    expect(b[0].total).toBe(13130);
+    expect(refusDansBloc(ration, "wave")).toBe("");
+    expect(refusDansBloc(carburant, "wave")).toMatch(/pas dans ce bloc/);
+    expect(refusDansBloc({ ...ration, paiement: { at: 1 } }, "wave")).toBe("Déjà payée.");
+    expect(refusDansBloc({ ...ration, statut: "attente" }, "wave")).toMatch(/validée/);
+    expect(sortieDemande({ ...carburant, acomptes: [{ montant: 30000 }] })).toBe(50000);
+    expect(numeroBloc("2026-12", 7)).toBe("BP-2612-007");
   });
 });

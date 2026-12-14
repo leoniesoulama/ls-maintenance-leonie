@@ -267,7 +267,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
           })}
           <Etape n={(d.circuit || []).length + 1} etat={d.paiement ? "fait" : d.statut === "valide" ? "encours" : ""} titre="Paiement"
             qui={[d.executantNom, d.mode].filter(Boolean).join(" · ")}
-            detail={d.paiement ? `Payé par ${d.paiement.by?.nom || "—"} · ${formatDateHeure(d.paiement.at)}${d.paiement.ref ? ` · réf. ${d.paiement.ref}` : ""}` : ""} />
+            detail={d.paiement ? `Payé par ${d.paiement.by?.nom || "—"} · ${formatDateHeure(d.paiement.at)}${d.paiement.ref ? ` · réf. ${d.paiement.ref}` : ""}${d.paiement.bloc ? ` · bloc ${d.paiement.bloc}` : ""}` : ""} />
           <Etape n={(d.circuit || []).length + 2} etat={aRecuPaiement(d) ? "fait" : d.paiement && d.statut === "valide" ? "encours" : ""}
             titre="Reçu de paiement (caisse)" qui={aRecuPaiement(d) ? "" : "reçu, ou preuve de transfert Wave / bancaire"}
             detail={d.paiement?.photo ? "Joint au paiement" : signe(d.recuPaiement || d.recu)} />
