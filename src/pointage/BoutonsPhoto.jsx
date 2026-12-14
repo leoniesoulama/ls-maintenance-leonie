@@ -13,7 +13,7 @@ export default function BoutonsPhoto({ photo, galerie, onChoix, avis = "Photo de
         </label>
         <label className={cls}>
           <ImageIcon className="w-5 h-5" /> {photo && galerie ? "Changer" : "Galerie"}
-          <input type="file" accept="image/*" hidden onChange={(e) => { onChoix(e.target.files?.[0], true); e.target.value = ""; }} />
+          <input type="file" accept="image/*" data-galerie="" hidden onChange={(e) => { onChoix(e.target.files?.[0], true); e.target.value = ""; }} />
         </label>
       </div>
       {photo && galerie && avis && <p className="text-[11px] text-amber-800">{avis}</p>}

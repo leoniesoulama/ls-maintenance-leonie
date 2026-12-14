@@ -6,6 +6,10 @@ import MiseAJour, { MessageMiseAJourFaite } from "./MiseAJour";
 import "@fontsource-variable/montserrat";
 import "./index.css";
 import { ENVIRONNEMENT } from "./firebase";
+import { installerCameraDirecte } from "./cameraDirecte";
+
+// Photo prise dans l'application, sans ouvrir l'appareil photo du téléphone (v443)
+installerCameraDirecte();
 
 // Service worker : l'application installée sur un téléphone peut rester ouverte
 // des jours. On vérifie régulièrement s'il existe une nouvelle version ; quand

@@ -843,7 +843,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
           <BoutonPhoto icone={Camera} label="Prendre une photo" onClick={() => choisirPhoto("Justificatif", camera)} />
           <BoutonPhoto icone={ImagePlus} label="Depuis la galerie" onClick={() => choisirPhoto("Justificatif", fichier)} />
         </div>
-        <input ref={fichier} type="file" accept="image/*" multiple hidden onChange={(e) => { ajouterPhotos(e.target.files); e.target.value = ""; }} />
+        <input ref={fichier} type="file" accept="image/*" multiple data-galerie="" hidden onChange={(e) => { ajouterPhotos(e.target.files); e.target.value = ""; }} />
         <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { ajouterPhotos(e.target.files); e.target.value = ""; }} />
         {choixSource && (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setChoixSource(null)}>
