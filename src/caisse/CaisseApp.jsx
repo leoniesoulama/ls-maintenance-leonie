@@ -11,7 +11,7 @@ import {
   Check, Receipt, Camera, Loader2, WifiOff, Wallet, Bell, CheckSquare, Square, History,
   CheckCircle2, FileWarning, CreditCard, X, MapPin, Layers, RotateCcw, Truck, User, Hourglass, ChevronDown, FileText, Coins, Car, Image as ImageIcon, XCircle, Circle,
 } from "lucide-react";
-import { CadreCaisseAA, accesCaisseAA, ADRESSE_CAISSE_AA } from "../caisseaa/CaisseAA";
+import { CadreCaisseAA, accesAbidjanaise, adresseAbidjanaise, libelleAbidjanaise } from "../caisseaa/CaisseAA";
 import { EnTeteModule, EnTetePageModerne, BarreBas, ValeurAjustee, Chargement, ChargementZone } from "../habillage";
 import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
@@ -277,12 +277,12 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         )}
         {vue === "pneus" && <Pneus {...contexte} />}
         {/* Caisse AA (14/12/2026) : la caisse de L'Abidjanaise, pour ses validations, sans quitter l'appli LS */}
-        {vue === "aa" && accesCaisseAA(session) && (<>
+        {vue === "aa" && accesAbidjanaise(session) && (<>
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-black text-[#0B1E45]">Caisse de L'Abidjanaise</h2>
-            <a href={ADRESSE_CAISSE_AA} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-ls-blue-700 underline">Nouvelle fenêtre</a>
+            <h2 className="text-lg font-black text-[#0B1E45]">{libelleAbidjanaise(session) === "Abidjanaise" ? "Chèques de L'Abidjanaise" : "Caisse de L'Abidjanaise"}</h2>
+            <a href={adresseAbidjanaise(session)} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-ls-blue-700 underline">Nouvelle fenêtre</a>
           </div>
-          <CadreCaisseAA className="h-[calc(100dvh-230px)] min-h-[420px] rounded-2xl border border-slate-200 shadow-sm overflow-hidden" />
+          <CadreCaisseAA src={adresseAbidjanaise(session)} className="h-[calc(100dvh-230px)] min-h-[420px] rounded-2xl border border-slate-200 shadow-sm overflow-hidden" />
         </>)}
         {vue === "param" && utilisateur.payeur && <MonCodeCaisse utilisateur={utilisateur} onToast={onToast} />}
         {vue === "param" && <Parametres {...contexte} personnel={personnel} sitesAjoutes={sitesAjoutes} lectureSeule={!estDG && !session.support} ajoutPersonne={droitAjoutPersonne({ ...utilisateur, support: session.support }, cfgOps)} />}
@@ -293,7 +293,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         { id: "nouvelle", Icone: Plus, libelle: "Nouvelle", actif: vue === "nouvelle", central: true, onClick: () => { setModif(null); aller("nouvelle"); } },
         ...(ongletSuperviseur ? [{ id: "superviseur", Icone: Hourglass, libelle: "En attente", actif: vue === "superviseur" || (vue === "detail" && retourVue === "superviseur"), onClick: () => aller("superviseur") }] : []),
         ...(voitOperations ? [{ id: "operations", Icone: CalendarDays, libelle: "Opérations", actif: vue === "operations" || vue === "solde", onClick: () => aller("operations") }] : []),
-        ...(accesCaisseAA(session) ? [{ id: "aa", Icone: Wallet, libelle: "Caisse AA", actif: vue === "aa", onClick: () => aller("aa") }] : []),
+        ...(accesAbidjanaise(session) ? [{ id: "aa", Icone: Wallet, libelle: libelleAbidjanaise(session), actif: vue === "aa", onClick: () => aller("aa") }] : []),
         { id: "pneus", Icone: CircleDot, libelle: "Pneus", actif: vue === "pneus", onClick: () => aller("pneus") },
         { id: "param", Icone: Settings, libelle: "Paramètres", actif: vue === "param", onClick: () => aller("param") },
       ]} />

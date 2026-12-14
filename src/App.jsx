@@ -72,6 +72,7 @@ const OperationsApp = lazy(() => import("./operations/OperationsApp"));
 const FlotteApp = lazy(() => import("./flotte/FlotteApp"));
 const ParametresApp = lazy(() => import("./parametres/ParametresApp"));
 const CaisseAA = lazy(() => import("./caisseaa/CaisseAA"));
+import { estChequesAA } from "./caisseaa/acces";
 // Accueil par profil et espace chauffeur (v400, Mme SOULAMA, 12/12/2026)
 const EspaceTerrain = lazy(() => import("./terrain/EspaceTerrain"));
 // Module Coursier (14/12/2026) : demandes de course pour tous ; les coursiers n'ont que la Caisse et ce module
@@ -1285,7 +1286,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 439 — 14/12/2026`;
+  const VERSION = `VERSION 440 — 14/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1341,7 +1342,7 @@ export default function App() {
       // Paramètres (12/12/2026) : le responsable désigné par la Direction, la Direction, le support
       estGestionnaireParametres(session, configParametres) && "parametres",
       // Caisse AA (14/12/2026) : la caisse de L'Abidjanaise dans l'appli LS, pour la Direction
-      session.roleCaisse === "DG" && !session.support && "caisseaa",
+      (session.roleCaisse === "DG" && !session.support || estChequesAA(session)) && "caisseaa",
       // Planning du personnel (dossier RH du 31/10/2026) : les gestionnaires le tiennent, tout compte le consulte et voit « Mon planning »
       "planning",
       // Mon dossier RH : le salarié avec un mot de passe personnel (les gestionnaires RH passent par le module RH)
