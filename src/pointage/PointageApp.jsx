@@ -712,7 +712,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       {s && s.libelle !== s.court && (
         <p className="mt-2 rounded-xl bg-ls-orange-50 border border-ls-orange-200 px-3 py-2 text-xs font-bold text-ls-orange-900 text-center">{siege && s.k === "sans_camion" ? "Au bureau (travail administratif)" : s.libelle}</p>
       )}
-      {siege && <p className="mt-2 text-[11px] text-slate-500 text-center">Au siège : personnel administratif. Ni camion, ni travail de nuit, ni fin de journée à pointer.</p>}
+      {siege && <p className="mt-2 text-[11px] text-slate-500 text-center">Au siège : personnel administratif. Ni camion, ni travail de nuit, ni fin de journée à pointer. Une photo ou la localisation suffit.</p>}
       </Etape>
       {choixService && !siege && (
         <div className="space-y-1.5">
@@ -773,7 +773,14 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       )}
       {s?.k === "malade" && <p className="text-xs text-slate-500">Ne donnez aucun détail médical ici : le justificatif suit la procédure RH.</p>}
 
-      {s?.photo && (s.vehicule || !(administratif || siege)) && (
+      {siege && s && (
+        <div className="space-y-2">
+          <span className="block text-xs font-bold text-slate-600">Photo ou localisation <span className="font-normal text-slate-500">(l’un des deux suffit au siège)</span></span>
+          <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />
+          {apercu && <img src={apercu} alt="" className="w-full max-h-56 object-contain rounded-lg bg-slate-100" />}
+        </div>
+      )}
+      {!siege && s?.photo && (s.vehicule || !administratif) && (
         <div className="space-y-2">
           <span className="block text-xs font-bold text-slate-600">{s.vehicule ? "Photo du compteur" : "Photo sur place"}<span className="text-red-600"> *</span></span>
           <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />
@@ -793,14 +800,14 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
           )}
         </div>
       )}
-      <p className={`text-xs flex items-center gap-1.5 rounded-xl px-3 py-2 ${gps ? "bg-emerald-50 text-emerald-800" : gps === undefined ? "bg-slate-50 text-slate-500" : "bg-red-50 text-red-800 font-bold"}`}>
-        <MapPin className="w-3.5 h-3.5 shrink-0" /> {gps === undefined ? "Position en cours…" : gps ? `Position enregistrée (± ${Math.round(gps.precision || 0)} m)` : "Position non disponible : la localisation est obligatoire pour pointer"}
+      <p className={`text-xs flex items-center gap-1.5 rounded-xl px-3 py-2 ${gps ? "bg-emerald-50 text-emerald-800" : siege && photo ? "bg-amber-50 text-amber-800" : gps === undefined ? "bg-slate-50 text-slate-500" : "bg-red-50 text-red-800 font-bold"}`}>
+        <MapPin className="w-3.5 h-3.5 shrink-0" /> {gps === undefined ? "Position en cours…" : gps ? `Position enregistrée (± ${Math.round(gps.precision || 0)} m)` : (siege ? (photo ? "Position non disponible : la photo suffit au siège" : "Position non disponible : au siège, prenez une photo ou activez la localisation") : "Position non disponible : la localisation est obligatoire pour pointer")}
       </p>
       {sansLocalisation && (!ecart || siege) && (
         <button type="button" onClick={relocaliser} className="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md flex items-center justify-center gap-2"><MapPin className="w-4 h-4" /> Activer / réessayer la localisation</button>
       )}
       {s && erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
-      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || sansLocalisation || !!sansEntree}
+      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && photo)) || !!sansEntree}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
         {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />} {envoi || "Enregistrer"}
       </button>

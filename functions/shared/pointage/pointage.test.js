@@ -154,7 +154,7 @@ describe("service de nuit (08/11/2026)", () => {
 describe("pointage pour tous (12/12/2026)", () => {
   const GPS = { lat: 5.36, lng: -4.0 };
   it("localisation obligatoire pour tous, même en pointage assisté", () => {
-    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", motif: "Attente", photo: PHOTO })).toContain(MESSAGE_GPS_OBLIGATOIRE);
+    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Attente", photo: PHOTO })).toContain(MESSAGE_GPS_OBLIGATOIRE);
     expect(controlerDeclaration({ site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pas de téléphone" }, { assiste: true })).toContain(MESSAGE_GPS_OBLIGATOIRE);
     expect(controlerDeclaration({ site: "Tongon", situation: "repos", photo: PHOTO, gps: GPS })).toEqual([]);
   });
@@ -166,6 +166,17 @@ describe("pointage pour tous (12/12/2026)", () => {
     expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", motif: "Attente", gps: GPS }, { administratif: true })).toEqual([]);
     expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Attente", gps: GPS }, { administratif: true })).toEqual([]);
     expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Attente", gps: GPS })[0]).toMatch(/Photo/);
+  });
+});
+
+describe("Siège : photo ou localisation (14/12/2026)", () => {
+  const GPS = { lat: 5.36, lng: -4.0 };
+  it("l'un des deux suffit, aucun des deux est refusé", async () => {
+    const { MESSAGE_SIEGE_PREUVE } = await import("./index.js");
+    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", photo: PHOTO })).toEqual([]);
+    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", gps: GPS })).toEqual([]);
+    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion" })).toEqual([MESSAGE_SIEGE_PREUVE]);
+    expect(controlerDeclaration({ site: "Tongon", situation: "repos", photo: PHOTO })).toContain(MESSAGE_GPS_OBLIGATOIRE);
   });
 });
 

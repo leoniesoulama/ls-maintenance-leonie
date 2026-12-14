@@ -194,7 +194,7 @@ async function declarerSituation(request) {
   const ecart = ecartPlanning(await casesDesMois([date.slice(0, 7)]), membre.nom, date, s?.k, site);
   // Décisions de David du 09/11/2026 : en cas d'écart avec le planning, la localisation du téléphone est obligatoire,
   // sauf en pointage assisté (le responsable pointe pour une autre personne)
-  if (!assiste && localisationManquante(ecart, gpsPropre(v.gps))) refus(`${ecart}. ${MESSAGE_LOCALISATION_ECART}`, "failed-precondition");
+  if (!assiste && !estSiege(site) && localisationManquante(ecart, gpsPropre(v.gps))) refus(`${ecart}. ${MESSAGE_LOCALISATION_ECART}`, "failed-precondition");
   const refJour = db().doc(`pointage_jours/${idJour(date, cle)}`);
   const refCompteur = s?.vehicule ? db().doc(`pointage_compteurs/${cleVehicule(details.vehicule)}`) : null;
   const now = Date.now();

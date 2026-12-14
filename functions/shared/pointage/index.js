@@ -399,6 +399,8 @@ export const dernierSite = (jours) => (jours || []).find((j) => j.site)?.site ||
  */
 /** Réorganisation du 12/12/2026 : localisation obligatoire pour tous ; « Hors site » toujours précisé */
 export const MESSAGE_GPS_OBLIGATOIRE = "Localisation obligatoire pour pointer : activez la localisation du téléphone, puis réessayez.";
+/** Siège (14/12/2026, Mme SOULAMA) : une photo OU la localisation, l'une des deux suffit */
+export const MESSAGE_SIEGE_PREUVE = "Au siège : prenez une photo ou activez la localisation du téléphone (l'un des deux suffit).";
 export const MESSAGE_PRECISION_HORS_SITE = "Hors site : précisez où vous êtes (ville, garage, client, trajet).";
 export const gpsValide = (g) => g != null && g.lat != null && g.lng != null && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng))
   && Math.abs(Number(g.lat)) <= 90 && Math.abs(Number(g.lng)) <= 180;
@@ -409,8 +411,9 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
   if (!s) return ["Choisir la situation du jour."];
   if (!String(v.site || "").trim()) e.push("Indiquer le site où vous êtes aujourd'hui (le siège, un site ou « Hors site »).");
   if (String(v.site || "").trim() === "Hors site" && String(v.precisionSite || "").trim().length < 3) e.push(MESSAGE_PRECISION_HORS_SITE);
-  if (!gpsValide(v.gps)) e.push(MESSAGE_GPS_OBLIGATOIRE);
   const siege = estSiege(v.site);
+  if (siege) { if (!gpsValide(v.gps) && !v.photo) e.push(MESSAGE_SIEGE_PREUVE); }
+  else if (!gpsValide(v.gps)) e.push(MESSAGE_GPS_OBLIGATOIRE);
   if (siege && !SITUATIONS_SIEGE.includes(s.k)) return [...e, MESSAGE_SIEGE_CAMION];
   if (siege) administratif = true;
   if (s.vehicule) {
