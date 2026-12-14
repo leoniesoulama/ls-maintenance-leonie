@@ -2,14 +2,15 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
 import { HoteDialogues } from "./Dialogues";
+import MiseAJour, { MessageMiseAJourFaite } from "./MiseAJour";
 import "@fontsource-variable/montserrat";
 import "./index.css";
 import { ENVIRONNEMENT } from "./firebase";
 
 // Service worker : l'application installée sur un téléphone peut rester ouverte
 // des jours. On vérifie régulièrement s'il existe une nouvelle version ; quand
-// elle est prête, App affiche un bandeau « Mettre à jour » (pas de rechargement
-// automatique, pour ne pas perdre une saisie en cours).
+// elle est prête, la fenêtre MiseAJour propose « Mettre à jour » sur tous les écrans
+// (pas de rechargement automatique, pour ne pas perdre une saisie en cours).
 // Ancien cache des photos (jusqu'à la v33) : pouvait garder une photo ratée indéfiniment
 if ("caches" in window) caches.delete("firebase-storage-cache").catch(() => {});
 
@@ -42,5 +43,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     )}
     <App />
     <HoteDialogues />
+    <MiseAJour />
+    <MessageMiseAJourFaite />
   </React.StrictMode>
 );

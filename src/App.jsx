@@ -689,7 +689,6 @@ export default function App() {
   // Synthèse des notifications (demande de Mme SOULAMA du 21/10/2026)
   const [notifsOuvert, setNotifsOuvert] = useState(false);
   const [pendingPhotos, setPendingPhotos] = useState(0);
-  const [majDisponible, setMajDisponible] = useState(() => !!window.__lsMajDisponible);
   const [notifStatut, setNotifStatut] = useState(() =>
     typeof Notification === "undefined" ? "unsupported" : Notification.permission);
   const [pushToken, setPushToken] = useState(() => {
@@ -739,11 +738,6 @@ export default function App() {
   // v374 : listes de camions déjà affichées mises à jour quand le registre change
   const [, setVersionParc] = useState(0);
   useEffect(() => surChangementParc(() => setVersionParc((v) => v + 1)), []);
-  useEffect(() => {
-    const onMaj = () => setMajDisponible(true);
-    window.addEventListener("ls-maj-disponible", onMaj);
-    return () => window.removeEventListener("ls-maj-disponible", onMaj);
-  }, []);
 
   // Compte les photos en attente d'envoi
   const refreshPending = async () => {
@@ -1291,7 +1285,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 437 — 14/12/2026`;
+  const VERSION = `VERSION 438 — 14/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1481,15 +1475,6 @@ export default function App() {
         <SyntheseNotifications session={session} onToast={showToast} onClose={() => setNotifsOuvert(false)} />
       )}
 
-      {majDisponible && (
-        <div className="sticky top-0 z-40 bg-fuchsia-600 text-white px-4 py-2.5 flex items-center gap-3 shadow-lg">
-          <span className="flex-1 text-sm font-bold">Nouvelle version de l'application disponible.</span>
-          <button onClick={() => window.location.reload()}
-            className="px-3 py-1.5 rounded-xl bg-white text-fuchsia-700 font-black text-sm">
-            Mettre à jour
-          </button>
-        </div>
-      )}
 
       <TachesContexte.Provider value={{ peutAgir: (e) => peutAgirSurTache(e, me, isAdmin), onModifier: ouvrirModification, onDetail: (e) => setFicheId(e.id) }}>
       <main className="pb-24 max-w-5xl mx-auto">
