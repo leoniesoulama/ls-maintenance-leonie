@@ -13,6 +13,8 @@ import {
 } from "./shared/coursiers/index.js";
 import { horloge } from "./shared/pointage/index.js";
 import { prevenir } from "./arrivees.js";
+import { lireCoursesAbidjanaise } from "./abidjanaise.js";
+import { coursesAbidjanaise, MESSAGE_COURSE_ABIDJANAISE } from "./shared/coursiers/abidjanaise.js";
 
 const db = () => getFirestore();
 const PREFIXE_PHOTO = "photos/courses/";
@@ -55,14 +57,21 @@ async function lireCourses(maintenant = Date.now()) {
   return [...ouvertes, ...recentes];
 }
 
+/** Courses de LS + courses « à faire » de l'appli de l'Abidjanaise pour les mêmes coursiers (lecture seule) */
+async function toutesLesCourses(coursiers, maintenant) {
+  const [ls, abj] = await Promise.all([lireCourses(maintenant), lireCoursesAbidjanaise()]);
+  return { courses: [...ls, ...coursesAbidjanaise(abj.docs, coursiers)], abidjanaise: abj.ok };
+}
+
 /** Courses ouvertes de tous + les courses closes des 14 derniers jours ; charges des coursiers */
 async function listerCourses(request) {
   const u = connecte(request);
   const maintenant = Date.now();
-  const [coursiers, courses] = await Promise.all([lireCoursiers(), lireCourses(maintenant)]);
+  const coursiers = await lireCoursiers();
+  const { courses, abidjanaise } = await toutesLesCourses(coursiers, maintenant);
   const charges = chargesCoursiers(coursiers, courses, horloge(maintenant).date);
   return {
-    courses, charges, aujourdhui: horloge(maintenant).date,
+    courses, charges, aujourdhui: horloge(maintenant).date, abidjanaise,
     moi: { uid: u.uid, coursier: estCoursier(u) || coursiers.some((c) => c.uid === u.uid), direction: estDirectionCourses(u), presence: peutConfirmerPresenceCoursier(u) },
   };
 }
@@ -77,7 +86,7 @@ async function demanderCourse(request) {
   if (erreurs.length) refus(erreurs[0], "invalid-argument");
   const coursiers = await lireCoursiers();
   if (!coursiers.length) refus("Aucun coursier n'a de compte actif : prévenez la Direction.");
-  const courses = await lireCourses(maintenant);
+  const { courses } = await toutesLesCourses(coursiers, maintenant);
   const charges = chargesCoursiers(coursiers, courses, aujourdhui);
   // Sans choix du demandeur : le coursier qui va déjà dans cette zone aujourd'hui, sinon le moins chargé (14/12/2026)
   const deZone = c.coursier ? "" : coursierDeZone(courses, cleZone(c), aujourdhui, coursiers.map((x) => x.uid));
@@ -117,6 +126,7 @@ async function demanderCourse(request) {
 async function agirCourse(request) {
   const u = connecte(request);
   const v = request.data || {};
+  if (String(v.id || "").startsWith("abj-")) refus(MESSAGE_COURSE_ABIDJANAISE);
   const ref = db().doc(`courses/${String(v.id || "")}`);
   const maintenant = Date.now();
   const aujourdhui = horloge(maintenant).date;

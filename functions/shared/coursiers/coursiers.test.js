@@ -90,3 +90,30 @@ describe("Coursiers : zones, transfert, présence au siège (14/12/2026)", () =>
     expect(p.map((x) => [x.nom, x.etat])).toEqual([["DJAKI KOFFI BRAHIMAN", "declaree"], ["TRAORE NAMORY", "absent"]]);
   });
 });
+
+import { coursierLsPour, coursesAbidjanaise, objetRest } from "./abidjanaise.js";
+describe("Courses de l'appli de l'Abidjanaise (14/12/2026)", () => {
+  const ls = [{ uid: "c1", nom: "DJAKI KOFFI BRAHIMAN" }, { uid: "c2", nom: "SANGARE MOHAMED" }, { uid: "c3", nom: "TRAORE NAMORY" }];
+  it("rapproche « KOFFI Djaki » de DJAKI KOFFI BRAHIMAN ; un coursier inconnu de LS n'est pas compté", () => {
+    expect(coursierLsPour("KOFFI Djaki", ls)?.uid).toBe("c1");
+    expect(coursierLsPour("OUATTARA Aziz", ls)).toBe(null);
+    expect(coursierLsPour("Koffi", ls)).toBe(null);
+  });
+  it("seules les courses à faire comptent ; elles s'ajoutent à la charge et ne se gèrent pas dans LS", () => {
+    const docs = [
+      { id: "a", data: { statut: "a_faire", coursierNom: "KOFFI Djaki", lieu: "SUNU Assurances", objet: "Déposer le dossier", date: "2026-12-14", priorite: "urgent", demandePar: { nom: "Charbelle" } } },
+      { id: "b", data: { statut: "faite", coursierNom: "KOFFI Djaki", lieu: "X", objet: "y", date: "2026-12-14" } },
+      { id: "c", data: { statut: "a_faire", coursierNom: "OUATTARA Aziz", lieu: "X", objet: "y", date: "2026-12-14" } },
+    ];
+    const abj = coursesAbidjanaise(docs, ls);
+    expect(abj).toHaveLength(1);
+    expect(abj[0]).toMatchObject({ id: "abj-a", source: "abidjanaise", coursier: { uid: "c1" }, urgence: "urgente" });
+    expect(libelleCourse(abj[0])).toBe("Course Abidjanaise → SUNU Assurances");
+    expect(actionsCourse(abj[0], { uid: "c1", nom: "DJAKI" })).toEqual([]);
+    const ch = chargesCoursiers(ls, [...abj, course({ coursier: { uid: "c1" } })], J);
+    expect(ch.find((x) => x.uid === "c1")).toMatchObject({ charge: 2, abidjanaise: 1 });
+  });
+  it("lit les valeurs de l'API REST", () => {
+    expect(objetRest({ a: { stringValue: "x" }, n: { integerValue: "3" }, m: { mapValue: { fields: { nom: { stringValue: "Y" } } } } })).toEqual({ a: "x", n: 3, m: { nom: "Y" } });
+  });
+});

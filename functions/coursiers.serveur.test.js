@@ -75,6 +75,8 @@ vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 vi.mock("firebase-functions/v2/firestore", () => ({ onDocumentWritten: (o, f) => f }));
 
 vi.mock("./journal-notifications.js", () => ({ journaliser: async () => {} }));
+let abidjanaise = { ok: true, docs: [] };
+vi.mock("./abidjanaise.js", () => ({ lireCoursesAbidjanaise: async () => abidjanaise }));
 const { COMMANDES_COURSIERS: C } = await import("./coursiers.js");
 const req = (uid, data, c = null) => ({ auth: { uid, nom: uid.toUpperCase(), token: { actif: true, c } }, data });
 const demande = (o = {}) => ({ motif: "Dépôt de courrier", zone: "Plateau", destination: "Plateau - Banques", objet: "Courrier pour la BICICI", ...o });
@@ -82,7 +84,7 @@ const PHOTO = { path: "photos/courses/x.jpg", url: "https://firebasestorage.goog
 const GPS = { lat: 5.3, lng: -4.0 };
 
 beforeEach(() => {
-  base.clear(); envoyes.length = 0;
+  base.clear(); envoyes.length = 0; abidjanaise = { ok: true, docs: [] };
   ecrire("utilisateurs/c1", { nom: "DJAKI", roleCaisse: "COURSIER" });
   // Poste « Coursier » avec un autre rôle Caisse : reconnu comme coursier
   ecrire("utilisateurs/c2", { nom: "SANGARE", roleCaisse: "SUP", poste: "Coursier" });
@@ -174,3 +176,22 @@ describe("Coursiers : même zone, transfert, présence au siège (14/12/2026)", 
     await expect(C.confirmerPresenceCoursier({ auth: { uid: "agent", nom: "AGENT", token: { actif: true } }, data: { id: "2026-12-14_u:c1" } })).rejects.toMatchObject({ code: "permission-denied" });
   });
 });
+
+describe("Coursiers : courses de l'appli de l'Abidjanaise", () => {
+  it("comptées dans la charge de DJAKI (KOFFI Djaki), le moins chargé est choisi d'office, rien ne se gère dans LS", async () => {
+    abidjanaise = { ok: true, docs: [1, 2, 3].map((i) => ({ id: `x${i}`, data: { statut: "a_faire", coursierNom: "KOFFI Djaki", lieu: "NSIA", objet: "Dépôt", date: "2026-12-14" } })) };
+    ecrire("utilisateurs/c1", { nom: "DJAKI KOFFI BRAHIMAN", roleCaisse: "COURSIER" });
+    const l = await C.listerCourses(req("agent", {}));
+    expect(l.abidjanaise).toBe(true);
+    expect(l.charges.find((x) => x.uid === "c1")).toMatchObject({ charge: 3, abidjanaise: 3 });
+    const r = await C.demanderCourse(req("agent", demande({ zone: "Plateau" })));
+    expect(base.get(`courses/${r.id}`).data.coursier.uid).toBe("c2");
+    await expect(C.agirCourse(req("c1", { id: "abj-x1", action: "demarrer" }))).rejects.toMatchObject({ code: "failed-precondition" });
+  });
+  it("base de l'Abidjanaise injoignable : LS continue sans ces courses", async () => {
+    abidjanaise = { ok: false, docs: [] };
+    const l = await C.listerCourses(req("agent", {}));
+    expect(l.abidjanaise).toBe(false);
+  });
+});
+

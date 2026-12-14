@@ -68,6 +68,7 @@ function CarteCourse({ c, onOuvrir, montrerCoursier = true }) {
       {c.transfert?.vers && estOuverte(c) && <p className="text-[11px] font-bold text-purple-800 bg-purple-50 border border-purple-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />Transfert proposé à {c.transfert.vers.nom} : en attente de sa réponse</p>}
       <div className="flex flex-wrap gap-1.5 text-[11px]">
         <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 flex items-center gap-1"><User className="w-3 h-3" />Demandée par <b className="mot-entier">{c.demandeur?.nom}</b></span>
+        {c.source === "abidjanaise" && <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black flex items-center gap-1"><Building2 className="w-3 h-3" />Abidjanaise</span>}
         {libelleZone(c) && <span className="px-2 py-0.5 rounded-full bg-ls-orange-50 text-ls-orange-700 flex items-center gap-1"><Navigation className="w-3 h-3" /><b className="mot-entier">{libelleZone(c)}</b></span>}
         {montrerCoursier && <span className="px-2 py-0.5 rounded-full bg-ls-blue-50 text-ls-blue-800 flex items-center gap-1"><Bike className="w-3 h-3" /><b className="mot-entier">{c.coursier?.nom}</b></span>}
         {c.fini?.moyen && <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 flex items-center gap-1"><Check className="w-3 h-3" />{MOYENS_COURSE[c.fini.moyen]}</span>}
@@ -89,6 +90,7 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin }) {
     <Fenetre titre={`Course ${c.num}`} Icone={Bike} sous={libelleCourse(c)} onClose={onClose}>
       <div className="space-y-3">
         <div className="flex flex-wrap gap-1.5 items-center"><EtiquetteStatut c={c} />{c.urgence === "urgente" && <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-red-100 text-red-700">Urgente</span>}</div>
+        {c.source === "abidjanaise" && <p className="rounded-xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Building2 className="w-4 h-4 shrink-0" />Course de l'appli de L'Abidjanaise{c.coursierAbidjanaise ? ` (coursier « ${c.coursierAbidjanaise} »)` : ""} : comptée dans la charge du coursier, elle se commence et se termine dans l'appli de l'Abidjanaise.</p>}
         {c.transfert?.vers && estOuverte(c) && <p className="rounded-xl border-2 border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-purple-900 flex gap-2"><ArrowRightLeft className="w-4 h-4 shrink-0" />{c.transfert.de?.nom} propose cette course à {c.transfert.vers.nom} : en attente de sa réponse (oui ou non).</p>}
         {c.alerteCharge && estOuverte(c) && <p className="rounded-xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{c.alerteCharge}</p>}
         <div className="space-y-1.5">
@@ -231,7 +233,7 @@ function TuileCoursier({ x, choisi, onClick, conseille }) {
       <span className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-black text-white shrink-0 ${rouge ? "bg-red-500" : "bg-gradient-to-br from-ls-blue-700 to-ls-blue-500"}`}>{initiales(x.nom)}</span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-black text-[#0B1E45] mot-entier">{x.nom}</span>
-        <span className={`block text-[11px] font-bold ${rouge ? "text-red-700" : "text-slate-500"}`}>{x.charge} à faire{x.enCours ? ` · ${x.enCours} en route` : ""}{rouge ? " · trop chargé" : conseille ? " · le moins chargé" : ""}</span>
+        <span className={`block text-[11px] font-bold ${rouge ? "text-red-700" : "text-slate-500"}`}>{x.charge} à faire{x.abidjanaise ? ` (dont ${x.abidjanaise} Abidjanaise)` : ""}{x.enCours ? ` · ${x.enCours} en route` : ""}{rouge ? " · trop chargé" : conseille ? " · le moins chargé" : ""}</span>
       </span>
       {choisi && <Check className="w-5 h-5 text-ls-orange-600 shrink-0" />}
     </button>
@@ -315,7 +317,7 @@ function DemandeCourse({ donnees, onEnvoyee, onToast }) {
       </Carte>
       <Carte titre="Coursier" Icone={Bike}>
         <div className="space-y-2">
-          <p className="text-[11px] text-slate-500">Le coursier qui va déjà dans la zone est choisi d'office, sinon le moins chargé. Un coursier est trop chargé à partir de {SEUIL_CHARGE} courses à faire.</p>
+          <p className="text-[11px] text-slate-500">Le coursier qui va déjà dans la zone est choisi d'office, sinon le moins chargé. Un coursier est trop chargé à partir de {SEUIL_CHARGE} courses à faire, celles de l'Abidjanaise comprises.</p>
           {coursierZone && !v.coursier && <p className="rounded-xl border-2 border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 flex gap-2"><Navigation className="w-4 h-4 shrink-0" />{coursierZone.nom} va déjà à {libelleZone(c)} : la course lui est confiée et faite à la suite.</p>}
           {charges.length === 0 && <p className="text-sm text-red-700 font-bold">Aucun coursier n'a de compte actif : prévenez la Direction.</p>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -346,6 +348,9 @@ function TableauCoursiers({ donnees, onOuvrir }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {charges.map((x) => <TuileCoursier key={x.uid} x={x} choisi={filtre === x.uid} onClick={() => setFiltre(filtre === x.uid ? "" : x.uid)} />)}
       </div>
+      <p className={`rounded-xl px-3 py-2 text-[11px] font-bold flex items-center gap-1.5 ${donnees.abidjanaise === false ? "bg-amber-50 border border-amber-200 text-amber-900" : "bg-slate-50 border border-slate-200 text-slate-600"}`}>
+        <Building2 className="w-3.5 h-3.5 shrink-0" />{donnees.abidjanaise === false ? "Les courses de l'appli de l'Abidjanaise n'ont pas pu être lues : la charge affichée ne compte que LS." : "La charge de chaque coursier compte aussi ses courses à faire dans l'appli de l'Abidjanaise."}
+      </p>
       {tropCharges.length > 0 && !filtre && (
         <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-800">
           Trop chargé : {tropCharges.map((x) => x.nom).join(", ")}. Pour une nouvelle course, préférez un autre coursier.

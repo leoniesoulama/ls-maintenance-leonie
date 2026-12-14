@@ -137,6 +137,7 @@ export function chargesCoursiers(coursiers = [], courses = [], aujourdhui = "") 
       aFaire: ouvertes.filter((c) => c.statut === "a_faire").length,
       enCours: ouvertes.filter((c) => c.statut === "en_cours").length,
       urgentes: ouvertes.filter((c) => c.urgence === "urgente").length,
+      abidjanaise: ouvertes.filter((c) => c.source === "abidjanaise").length,
       faitesJour: siens.filter((c) => c.statut === "faite" && String(c.fini?.date || "") === aujourdhui).length,
       charge, tropCharge: charge >= SEUIL_CHARGE,
     };
@@ -208,6 +209,8 @@ export function actionsCourse(c, u) {
   const coursier = c.coursier?.uid === u.uid;
   const demandeur = c.demandeur?.uid === u.uid;
   const direction = estDirectionCourses(u);
+  // Course de l'appli de l'Abidjanaise : comptée dans la charge, gérée dans l'autre appli
+  if (c.source === "abidjanaise") return [];
   const enTransfert = !!c.transfert?.vers?.uid;
   const a = [];
   if (c.statut === "a_faire" && !enTransfert && (coursier || direction)) a.push("demarrer");
