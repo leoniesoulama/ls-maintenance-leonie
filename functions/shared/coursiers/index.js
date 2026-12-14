@@ -50,6 +50,20 @@ export const ZONES_COURSE = [
 ];
 export const ZONES = ZONES_COURSE.flatMap((g) => g.zones);
 const sansAccents = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+/** Zone devinée d'un lieu écrit à la main (courses de l'Abidjanaise sans zone) : le nom de zone le plus long trouvé */
+export function zoneDepuisTexte(t) {
+  const x = ` ${sansAccents(t)} `;
+  if (!x.trim()) return "";
+  const alias = { "8e tranche / Engrais": ["8e tranche", "8eme tranche", "engrais"], "Deux Plateaux": ["2 plateaux", "deux plateaux"], "Zone 4": ["zone 4", "zone iv"], "Port d'Abidjan": ["port autonome", "port d abidjan"], "Aéroport": ["aeroport"] };
+  let best = ""; let lg = 0;
+  for (const z of ZONES) {
+    if (z === ZONE_AUTRE) continue;
+    for (const m of [sansAccents(z), ...(alias[z] || [])]) {
+      if (m && x.includes(` ${m} `) && m.length > lg) { best = z; lg = m.length; }
+    }
+  }
+  return best;
+}
 /** Zone d'une course pour la regrouper (anciennes courses sans zone : leur lieu) */
 export const cleZone = (c) => (c?.zone ? (c.zone === ZONE_AUTRE ? `autre:${sansAccents(c.precisionZone)}` : c.zone) : c?.destination ? `lieu:${c.destination === "Autre lieu" ? sansAccents(c.precisionLieu) : c.destination}` : "");
 export const libelleZone = (c) => (c?.zone ? (c.zone === ZONE_AUTRE ? c.precisionZone || ZONE_AUTRE : c.zone) : "");
@@ -72,10 +86,24 @@ export const STATUTS_COURSE = {
   a_faire: { libelle: "À faire", couleur: "#2F75B5" },
   en_cours: { libelle: "En route", couleur: "#ED7D31" },
   faite: { libelle: "Faite", couleur: "#00B050" },
+  en_attente: { libelle: "En attente sur place", couleur: "#B7791F" },
   echec: { libelle: "Non faite", couleur: "#C00000" },
   annulee: { libelle: "Annulée", couleur: "#808080" },
 };
-export const OUVERTS = ["a_faire", "en_cours"];
+export const OUVERTS = ["a_faire", "en_cours", "en_attente"];
+/**
+ * Mise en attente (Mme SOULAMA, 14/12/2026 : « le coursier arrive à l'endroit mais ne peut pas encore effectuer la
+ * course ; il doit pouvoir mettre en attente et aller faire une autre course ; l'appli doit lui demander la cause »)
+ */
+export const CAUSES_ATTENTE = {
+  absent: "La personne à voir est absente",
+  ferme: "Bureau fermé ou pause",
+  pas_pret: "Le document ou le paiement n'est pas prêt",
+  file: "Trop d'attente sur place",
+  rendez_vous: "On m'a dit de repasser plus tard",
+  autre: "Autre cause (à préciser)",
+};
+export const texteAttente = (a) => (a ? (a.cause === "autre" ? a.precision || CAUSES_ATTENTE.autre : CAUSES_ATTENTE[a.cause] || "") + (a.cause !== "autre" && a.precision ? ` (${a.precision})` : "") + (a.repasser ? ` · repasser vers ${a.repasser}` : "") : "");
 export const estOuverte = (c) => OUVERTS.includes(c?.statut);
 
 const texte = (x, n) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -136,6 +164,7 @@ export function chargesCoursiers(coursiers = [], courses = [], aujourdhui = "") 
       uid: p.uid, nom: p.nom,
       aFaire: ouvertes.filter((c) => c.statut === "a_faire").length,
       enCours: ouvertes.filter((c) => c.statut === "en_cours").length,
+      enAttente: ouvertes.filter((c) => c.statut === "en_attente").length,
       urgentes: ouvertes.filter((c) => c.urgence === "urgente").length,
       abidjanaise: ouvertes.filter((c) => c.source === "abidjanaise").length,
       faitesJour: siens.filter((c) => c.statut === "faite" && String(c.fini?.date || "") === aujourdhui).length,
@@ -160,16 +189,41 @@ export function alerteTropCharge(choisi, charges = []) {
 }
 
 /**
- * Ordre de la liste d'un coursier : en route, puis ses courses de la même zone (« la mettre tout de suite à la suite de la
- * course, même si elle est enregistrée plus tard »), puis urgentes, puis par date et heure limite, puis la plus ancienne
+ * Ordre de la liste (Mme SOULAMA, 14/12/2026 : « triés par zone ») : la course en route, celles en attente sur place,
+ * puis les courses à faire regroupées par zone — d'abord la zone où le coursier se trouve déjà, puis les zones qui ont
+ * une course urgente, puis par date ; dans une zone : urgentes, date, heure limite, la plus ancienne.
  */
 export function trierCourses(liste = []) {
-  const enRoute = new Set(liste.filter((c) => c.statut === "en_cours" && cleZone(c)).map((c) => `${c.coursier?.uid}|${cleZone(c)}`));
-  const memeZone = (c) => enRoute.has(`${c.coursier?.uid}|${cleZone(c)}`);
-  const rang = (c) => (c.statut === "en_cours" ? 0 : c.statut === "a_faire" ? (memeZone(c) ? 1 : c.urgence === "urgente" ? 2 : 3) : 4);
+  const ici = new Set(liste.filter((c) => ["en_cours", "en_attente"].includes(c.statut) && cleZone(c)).map((c) => `${c.coursier?.uid}|${cleZone(c)}`));
+  const memeZone = (c) => ici.has(`${c.coursier?.uid}|${cleZone(c)}`);
+  const ouvertesAFaire = liste.filter((c) => c.statut === "a_faire");
+  const infoZone = new Map();
+  for (const c of ouvertesAFaire) {
+    const k = cleZone(c) || "~";
+    const i = infoZone.get(k) || { urgente: false, date: "9999", heure: "99" };
+    if (c.urgence === "urgente") i.urgente = true;
+    const d = String(c.date || "9999");
+    if (d < i.date || (d === i.date && String(c.heureLimite || "99") < i.heure)) { i.date = d; i.heure = String(c.heureLimite || "99"); }
+    infoZone.set(k, i);
+  }
+  const rang = (c) => (c.statut === "en_cours" ? 0 : c.statut === "en_attente" ? 1 : c.statut === "a_faire" ? (memeZone(c) ? 2 : 3) : 4);
+  const cleTri = (c) => { const k = cleZone(c) || "~"; const i = infoZone.get(k) || {}; return `${i.urgente ? 0 : 1}|${i.date}|${i.heure}|${k}`; };
   return [...liste].sort((a, b) => rang(a) - rang(b)
-    || (estOuverte(a) ? String(a.date || "").localeCompare(String(b.date || "")) || String(a.heureLimite || "99").localeCompare(String(b.heureLimite || "99")) || (a.creeLe || 0) - (b.creeLe || 0)
+    || (a.statut === "a_faire" && b.statut === "a_faire" ? cleTri(a).localeCompare(cleTri(b)) : 0)
+    || (estOuverte(a) ? (a.urgence === "urgente" ? 0 : 1) - (b.urgence === "urgente" ? 0 : 1) || String(a.date || "").localeCompare(String(b.date || "")) || String(a.heureLimite || "99").localeCompare(String(b.heureLimite || "99")) || (a.creeLe || 0) - (b.creeLe || 0)
       : (b.majLe || b.creeLe || 0) - (a.majLe || a.creeLe || 0)));
+}
+
+/** Liste triée découpée par zone pour l'affichage : [{ zone, libelle, courses }] (zone vide = « Zone non précisée ») */
+export function parZone(liste = []) {
+  const groupes = [];
+  for (const c of trierCourses(liste)) {
+    const k = cleZone(c);
+    const g = groupes[groupes.length - 1];
+    if (g && g.zone === k) g.courses.push(c);
+    else groupes.push({ zone: k, libelle: libelleZone(c) || (c.destination ? (c.destination === "Autre lieu" ? c.precisionLieu : c.destination) : "") || "Zone non précisée", courses: [c] });
+  }
+  return groupes;
 }
 
 const pourAujourdhui = (c, aujourdhui) => !aujourdhui || String(c.date || "") <= aujourdhui;
@@ -182,7 +236,7 @@ const pourAujourdhui = (c, aujourdhui) => !aujourdhui || String(c.date || "") <=
 export function coursierDeZone(courses = [], zone, aujourdhui = "", uids = null) {
   if (!zone) return "";
   const ok = (c) => cleZone(c) === zone && (!uids || uids.includes(c.coursier?.uid)) && pourAujourdhui(c, aujourdhui);
-  return (courses.find((c) => c.statut === "en_cours" && ok(c)) || courses.find((c) => c.statut === "a_faire" && ok(c)))?.coursier?.uid || "";
+  return (courses.find((c) => ["en_cours", "en_attente"].includes(c.statut) && ok(c)) || courses.find((c) => c.statut === "a_faire" && ok(c)))?.coursier?.uid || "";
 }
 
 /**
@@ -203,6 +257,12 @@ export function prochaineDansZone(courses = [], course, uid) {
   return trierCourses(courses.filter((c) => c.id !== course.id && c.statut === "a_faire" && c.coursier?.uid === uid && !c.transfert?.vers && cleZone(c) === zone))[0] || null;
 }
 
+/** Après une mise en attente : la prochaine course de la même zone, sinon la première course à faire du coursier */
+export function suivanteApresAttente(courses = [], course, uid) {
+  return prochaineDansZone(courses, course, uid)
+    || trierCourses(courses.filter((c) => c.id !== course.id && c.statut === "a_faire" && c.coursier?.uid === uid && !c.transfert?.vers))[0] || null;
+}
+
 /** Actions possibles sur une course pour une personne */
 export function actionsCourse(c, u) {
   if (!c || !u) return [];
@@ -214,13 +274,14 @@ export function actionsCourse(c, u) {
   const enTransfert = !!c.transfert?.vers?.uid;
   const a = [];
   if (c.statut === "a_faire" && !enTransfert && (coursier || direction)) a.push("demarrer");
-  if (c.statut === "en_cours" && (coursier || direction)) a.push("terminer", "echec");
+  if (c.statut === "en_cours" && (coursier || direction)) a.push("terminer", "attendre", "echec");
+  if (c.statut === "en_attente" && (coursier || direction)) a.push("reprendre", "terminer", "echec");
   // Le coursier transfère à un autre coursier, qui accepte ou refuse (Mme SOULAMA, 14/12/2026)
   if (c.statut === "a_faire" && coursier && !enTransfert) a.push("transferer");
   if (c.statut === "a_faire" && enTransfert && c.transfert.vers.uid === u.uid) a.push("accepter", "refuser");
   if (c.statut === "a_faire" && enTransfert && (coursier || direction)) a.push("retirer_transfert");
   if (c.statut === "a_faire" && (demandeur || direction)) a.push("reaffecter", "annuler");
-  if (c.statut === "en_cours" && direction) a.push("annuler");
+  if (["en_cours", "en_attente"].includes(c.statut) && direction) a.push("annuler");
   return [...new Set(a)];
 }
 
@@ -232,6 +293,20 @@ export function agirSurCourse(c, action, u, donnees = {}, now = Date.now(), aujo
   const par = { uid: u.uid, nom: u.nom };
   const note = texte(donnees.note, 300);
   if (action === "demarrer") return { maj: { statut: "en_cours", depart: { at: now, par } }, histo: { at: now, par, action: "Course commencée (en route)" } };
+  if (action === "attendre") {
+    // La cause est toujours demandée ; « Autre » doit être précisée
+    const cause = CAUSES_ATTENTE[donnees.cause] ? donnees.cause : "";
+    if (!cause) throw new Error("Indiquer la cause de l'attente.");
+    const precision = texte(donnees.precision, 200);
+    if (cause === "autre" && precision.length < 4) throw new Error("Préciser la cause de l'attente.");
+    const repasser = /^\d{2}:\d{2}$/.test(String(donnees.repasser || "")) ? donnees.repasser : "";
+    const attente = { cause, precision, repasser, at: now, par, ...(donnees.gps ? { gps: donnees.gps } : {}) };
+    return {
+      maj: { statut: "en_attente", attente, attentes: [...(c.attentes || []), attente] },
+      histo: { at: now, par, action: `Mise en attente : ${texteAttente(attente)}` },
+    };
+  }
+  if (action === "reprendre") return { maj: { statut: "en_cours", attente: null, repris: { at: now, par } }, histo: { at: now, par, action: "Course reprise (de retour sur place)" } };
   const moyen = MOYENS_COURSE[donnees.moyen] ? donnees.moyen : "";
   const parLeCoursier = c.coursier?.uid === u.uid;
   if (action === "terminer") {
@@ -241,7 +316,7 @@ export function agirSurCourse(c, action, u, donnees = {}, now = Date.now(), aujo
     if (parLeCoursier && !donnees.gps) throw new Error("Activez la localisation du téléphone pour confirmer la course sur place.");
     const remisA = texte(donnees.remisA, 120);
     return {
-      maj: { statut: "faite", fini: { at: now, date: aujourdhui, par, remisA, note, moyen, ...(donnees.photo ? { photo: donnees.photo } : {}), ...(donnees.gps ? { gps: donnees.gps } : {}) } },
+      maj: { statut: "faite", attente: null, fini: { at: now, date: aujourdhui, par, remisA, note, moyen, ...(donnees.photo ? { photo: donnees.photo } : {}), ...(donnees.gps ? { gps: donnees.gps } : {}) } },
       histo: { at: now, par, action: `Course faite (${MOYENS_COURSE[moyen].toLowerCase()})${remisA ? `, remis à ${remisA}` : ""}`, note },
     };
   }
@@ -249,7 +324,7 @@ export function agirSurCourse(c, action, u, donnees = {}, now = Date.now(), aujo
   if (action === "echec") {
     if (!moyen) throw new Error("Indiquer comment le coursier s'est déplacé (moto, taxi, avec le superviseur, véhicule).");
     if (motif.length < 4) throw new Error("Indiquer pourquoi la course n'a pas pu être faite.");
-    return { maj: { statut: "echec", fini: { at: now, date: aujourdhui, par, motif, moyen, ...(donnees.gps ? { gps: donnees.gps } : {}) } }, histo: { at: now, par, action: `Course non faite (${MOYENS_COURSE[moyen].toLowerCase()})`, motif } };
+    return { maj: { statut: "echec", attente: null, fini: { at: now, date: aujourdhui, par, motif, moyen, ...(donnees.gps ? { gps: donnees.gps } : {}) } }, histo: { at: now, par, action: `Course non faite (${MOYENS_COURSE[moyen].toLowerCase()})`, motif } };
   }
   if (action === "transferer") {
     const vers = donnees.coursier;
@@ -268,7 +343,7 @@ export function agirSurCourse(c, action, u, donnees = {}, now = Date.now(), aujo
   }
   if (action === "annuler") {
     if (motif.length < 4) throw new Error("Indiquer le motif de l'annulation.");
-    return { maj: { statut: "annulee", annulation: { at: now, par, motif } }, histo: { at: now, par, action: "Course annulée", motif } };
+    return { maj: { statut: "annulee", attente: null, annulation: { at: now, par, motif } }, histo: { at: now, par, action: "Course annulée", motif } };
   }
   if (action === "reaffecter") {
     const nouveau = donnees.coursier;

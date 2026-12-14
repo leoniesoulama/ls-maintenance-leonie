@@ -202,6 +202,8 @@ export { onCompteVersPersonnel, comptesPersonnelHoraire } from "./personnel-comp
 export { onPersonnelComptesTerrain, comptesTerrainHoraire } from "./terrain.js";
 // Arrivée d'une nouvelle personne : rappels ÉPI au HSE, ordinateur / téléphone aux RH (12/12/2026)
 export { onArriveePersonnel } from "./arrivees.js";
+// Courses de LS des coursiers communs recopiées dans l'appli de l'Abidjanaise (14/12/2026)
+export { onCourseLsVersAbidjanaise, coursesVersAbidjanaise } from "./coursiers-miroir.js";
 // Inspection quotidienne des véhicules par le HSE (13/12/2026) : rappel à 9 h et 14 h des véhicules encore sans fiche
 export { rappelInspectionsHse } from "./hse-inspections.js";
 export { onPointageJourBons, alertesBons, resumeBonsFinance } from "./bons.js";

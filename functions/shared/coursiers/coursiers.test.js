@@ -38,7 +38,7 @@ describe("Module Coursier (14/12/2026)", () => {
     expect(actionsCourse(course(), coursierU)).toEqual(["demarrer", "transferer"]);
     expect(actionsCourse(course(), { uid: "a" })).toEqual(["reaffecter", "annuler"]);
     expect(actionsCourse(course({ statut: "en_cours" }), { uid: "a" })).toEqual([]);
-    expect(actionsCourse(course({ statut: "en_cours" }), coursierU)).toEqual(["terminer", "echec"]);
+    expect(actionsCourse(course({ statut: "en_cours" }), coursierU)).toEqual(["terminer", "attendre", "echec"]);
     expect(() => agirSurCourse(course({ statut: "en_cours" }), "echec", coursierU, { moyen: "moto" })).toThrow(/pourquoi/);
     expect(() => agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { remisA: "x" })).toThrow(/comment/);
     expect(() => agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { moyen: "taxi", gps: { lat: 5 } })).toThrow(/photo/);
@@ -115,5 +115,60 @@ describe("Courses de l'appli de l'Abidjanaise (14/12/2026)", () => {
   });
   it("lit les valeurs de l'API REST", () => {
     expect(objetRest({ a: { stringValue: "x" }, n: { integerValue: "3" }, m: { mapValue: { fields: { nom: { stringValue: "Y" } } } } })).toEqual({ a: "x", n: 3, m: { nom: "Y" } });
+  });
+});
+
+import { parZone, zoneDepuisTexte, suivanteApresAttente, texteAttente, OUVERTS } from "./index.js";
+import { membreAbidjanaisePour, courseVersAbidjanaise, courseDepuisAbidjanaise, versRest, objetRest as objetRest2 } from "./abidjanaise.js";
+
+describe("Courses : mise en attente, tri par zone, copie vers l'Abidjanaise (14/12/2026)", () => {
+  const coursier = { uid: "c1", nom: "DJAKI" };
+  it("mise en attente : cause obligatoire, puis reprise ou fin ; comptée dans la charge", () => {
+    const c = course({ statut: "en_cours" });
+    expect(actionsCourse(c, coursier)).toEqual(expect.arrayContaining(["terminer", "attendre", "echec"]));
+    expect(() => agirSurCourse(c, "attendre", coursier, {}, 1, J)).toThrow(/cause/);
+    expect(() => agirSurCourse(c, "attendre", coursier, { cause: "autre", precision: "x" }, 1, J)).toThrow(/Préciser/);
+    const r = agirSurCourse(c, "attendre", coursier, { cause: "absent", repasser: "15:00" }, 1, J);
+    expect(r.maj.statut).toBe("en_attente");
+    expect(texteAttente(r.maj.attente)).toBe("La personne à voir est absente · repasser vers 15:00");
+    const att = { ...c, ...r.maj };
+    expect(actionsCourse(att, coursier)).toEqual(expect.arrayContaining(["reprendre", "terminer", "echec"]));
+    expect(agirSurCourse(att, "reprendre", coursier, {}, 2, J).maj).toMatchObject({ statut: "en_cours", attente: null });
+    expect(OUVERTS).toContain("en_attente");
+    expect(chargesCoursiers([coursier], [att], J)[0]).toMatchObject({ charge: 1, enAttente: 1 });
+  });
+  it("tri par zone : en route, en attente, zone où il se trouve, zones urgentes, puis les autres ; groupes par zone", () => {
+    const L = [
+      course({ id: "a", zone: "Yopougon", date: J }),
+      course({ id: "b", zone: "Plateau", statut: "en_cours" }),
+      course({ id: "c", zone: "Riviera", date: J }),
+      course({ id: "d", zone: "Yopougon", date: J, urgence: "urgente" }),
+      course({ id: "e", zone: "Plateau", date: J }),
+      course({ id: "f", zone: "Riviera", date: J }),
+      course({ id: "g", zone: "Angré", statut: "en_attente" }),
+    ];
+    expect(trierCourses(L).map((c) => c.id)).toEqual(["b", "g", "e", "d", "a", "c", "f"]);
+    expect(parZone(L).map((g) => `${g.libelle}:${g.courses.length}`)).toEqual(["Plateau:1", "Angré:1", "Plateau:1", "Yopougon:2", "Riviera:2"]);
+  });
+  it("après une attente : prochaine course de la même zone, sinon la première à faire", () => {
+    const att = course({ id: "x", zone: "Plateau", statut: "en_attente" });
+    expect(suivanteApresAttente([att, course({ id: "y", zone: "Riviera" })], att, "c1").id).toBe("y");
+    expect(suivanteApresAttente([att, course({ id: "y", zone: "Riviera" }), course({ id: "z", zone: "Plateau" })], att, "c1").id).toBe("z");
+  });
+  it("zone devinée d'un lieu écrit à la main", () => {
+    expect(zoneDepuisTexte("NSIA siège, Plateau avenue Chardy")).toBe("Plateau");
+    expect(zoneDepuisTexte("Client Riviera Palmeraie")).toBe("Riviera Palmeraie");
+    expect(zoneDepuisTexte("SGBCI 2 plateaux vallons")).toBe("Deux Plateaux");
+    expect(zoneDepuisTexte("Chez le client")).toBe("");
+    expect(courseDepuisAbidjanaise("1", { statut: "en_attente", lieu: "Banque Marcory", attente: { cause: "ferme" } }, coursier)).toMatchObject({ zone: "Marcory", statut: "en_attente", attente: { cause: "ferme" } });
+  });
+  it("copie d'une course de LS chez l'Abidjanaise : coursier commun seulement", () => {
+    const equipe = [{ k: "m_djaki", nom: "KOFFI Djaki", role: "COURSIER" }, { k: "m_aziz", nom: "OUATTARA Aziz", role: "COURSIER" }, { k: "m_x", nom: "KOFFI Djaki", role: "COMPTA" }];
+    expect(membreAbidjanaisePour("DJAKI KOFFI BRAHIMAN", equipe)?.k).toBe("m_djaki");
+    expect(membreAbidjanaisePour("SANGARE MOHAMED", equipe)).toBeNull();
+    const d = courseVersAbidjanaise(course({ num: "CO-2612-004", statut: "en_attente", attente: { cause: "pas_pret", at: 5 }, objet: "Déposer la déclaration", urgence: "urgente", date: J }), equipe[0], 9);
+    expect(d).toMatchObject({ source: "ls", num: "CO-2612-004", coursier: "m_djaki", zone: "Plateau", lieu: "Plateau · CNPS", objet: "CNPS : Déposer la déclaration", statut: "en_attente", priorite: "urgent", demandePar: { nom: "AGENT (LS)" } });
+    expect(d.attente.texte).toBe("Le document ou le paiement n'est pas prêt");
+    expect(objetRest2(versRest(d).mapValue.fields)).toEqual(d);
   });
 });

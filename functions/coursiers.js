@@ -9,7 +9,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import {
   estCoursier, estDirectionCourses, nettoyerCourse, controlerCourse, chargesCoursiers, coursierConseille, alerteTropCharge,
   agirSurCourse, numeroCourse, libelleCourse, OUVERTS, ROLE_COURSIER, posteCoursier, cleZone, libelleZone, coursierDeZone,
-  aRegrouper, prochaineDansZone, peutConfirmerPresenceCoursier, presencesCoursiers, estJourneeCoursier,
+  aRegrouper, prochaineDansZone, suivanteApresAttente, texteAttente, peutConfirmerPresenceCoursier, presencesCoursiers, estJourneeCoursier,
 } from "./shared/coursiers/index.js";
 import { horloge } from "./shared/pointage/index.js";
 import { prevenir } from "./arrivees.js";
@@ -122,7 +122,7 @@ async function demanderCourse(request) {
   return { id: ref.id, num, coursier: choisi.nom, alerte, memeZone: !!deZone };
 }
 
-/** Commencer, terminer, non faite, annuler, confier à un autre coursier */
+/** Commencer, mettre en attente, reprendre, terminer, non faite, annuler, confier à un autre coursier */
 async function agirCourse(request) {
   const u = connecte(request);
   const v = request.data || {};
@@ -152,6 +152,7 @@ async function agirCourse(request) {
     demarrer: [[course.demandeur?.uid], { titre: "Votre course est en route", corps: `${lib} : ${course.coursier?.nom} est parti.` }],
     terminer: [[course.demandeur?.uid], { titre: "Votre course est faite", corps: `${lib}${res.maj.fini?.remisA ? ` · remis à ${res.maj.fini.remisA}` : ""}` }],
     echec: [[course.demandeur?.uid], { titre: "Course non faite", corps: `${lib} : ${res.maj.fini?.motif}` }],
+    attendre: [[course.demandeur?.uid], { titre: "Course en attente sur place", corps: `${lib} : ${texteAttente(res.maj.attente)}. ${course.coursier?.nom} fait une autre course et reviendra.` }],
     annuler: [[course.coursier?.uid, course.demandeur?.uid].filter((x) => x !== u.uid), { titre: "Course annulée", corps: `${lib} : ${res.maj.annulation?.motif}` }],
     reaffecter: [[nouveau?.uid], { titre: "Nouvelle course à faire", corps: `${lib} · demandée par ${course.demandeur?.nom}` }],
     transferer: [[nouveau?.uid], { titre: "Course à accepter ou refuser", corps: `${course.coursier?.nom} vous propose ${lib}. Répondez oui ou non dans le module Coursiers.` }],
@@ -169,8 +170,9 @@ async function agirCourse(request) {
   if (v.action === "demarrer") regroupees = await regrouperZone({ id: ref.id, ...course }, u, maintenant, aujourdhui);
   // Fin de course : la prochaine course du coursier dans la même zone est proposée tout de suite
   let suivante = null;
-  if (v.action === "terminer" || v.action === "echec") {
-    const p = prochaineDansZone(await lireCourses(maintenant), { id: ref.id, ...course }, course.coursier?.uid);
+  if (v.action === "terminer" || v.action === "echec" || v.action === "attendre") {
+    const liste = await lireCourses(maintenant);
+    const p = v.action === "attendre" ? suivanteApresAttente(liste, { id: ref.id, ...course }, course.coursier?.uid) : prochaineDansZone(liste, { id: ref.id, ...course }, course.coursier?.uid);
     if (p) suivante = { id: p.id, num: p.num, libelle: libelleCourse(p) };
   }
   return { ok: true, statut: res.maj.statut || course.statut, regroupees, suivante };

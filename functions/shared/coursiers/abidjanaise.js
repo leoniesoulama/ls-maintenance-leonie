@@ -6,6 +6,8 @@
 // Elles sont lues en lecture seule par le serveur de LS, ajoutées à la charge du coursier, jamais modifiées ici.
 // =============================================================
 
+import { ZONES, ZONE_AUTRE, zoneDepuisTexte, libelleCourse, texteAttente, CAUSES_ATTENTE } from "./index.js";
+
 const sansAccents = (x) => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const mots = (n) => sansAccents(n).split(" ").filter((m) => m.length > 1);
 
@@ -39,11 +41,21 @@ export function coursierLsPour(nomAbj, coursiersLs = []) {
   return trouves.length === 1 ? trouves[0] : null;
 }
 
-/** Course de l'Abidjanaise mise au format du module Coursiers de LS (lecture seule, statut « à faire » seulement) */
+/** Statuts encore ouverts dans l'appli de l'Abidjanaise (à faire, en attente sur place) */
+export const OUVERTS_ABJ = ["a_faire", "en_attente"];
+
+/** Course de l'Abidjanaise mise au format du module Coursiers de LS (lecture seule) */
 export function courseDepuisAbidjanaise(id, d, coursier) {
+  const zone = ZONES.includes(d.zone) ? d.zone : zoneDepuisTexte(d.lieu);
+  const attente = d.statut === "en_attente" && d.attente ? {
+    cause: CAUSES_ATTENTE[d.attente.cause] ? d.attente.cause : "autre", precision: String(d.attente.precision || ""),
+    repasser: String(d.attente.repasser || ""), at: Number(d.attente.at) || 0,
+  } : null;
   return {
     id: `abj-${id}`, source: "abidjanaise", lectureSeule: true,
-    num: "Abidjanaise", statut: "a_faire",
+    num: "Abidjanaise", statut: d.statut === "en_attente" ? "en_attente" : "a_faire",
+    zone, precisionZone: zone === ZONE_AUTRE ? String(d.precisionZone || "") : "",
+    ...(attente ? { attente } : {}),
     motif: d.type === "recup" ? "Récupération d'un paiement" : "Course Abidjanaise",
     destination: "Autre lieu", precisionLieu: String(d.lieu || "Lieu non précisé"),
     objet: String(d.objet || ""), date: String(d.date || ""), heureLimite: String(d.heure || ""),
@@ -61,7 +73,7 @@ export function courseDepuisAbidjanaise(id, d, coursier) {
 export function coursesAbidjanaise(docs = [], coursiersLs = []) {
   const out = [];
   for (const { id, data } of docs) {
-    if (!data || data.statut !== "a_faire") continue;
+    if (!data || !OUVERTS_ABJ.includes(data.statut)) continue;
     const c = coursierLsPour(data.coursierNom, coursiersLs);
     if (c) out.push(courseDepuisAbidjanaise(id, data, c));
   }
@@ -69,3 +81,49 @@ export function coursesAbidjanaise(docs = [], coursiersLs = []) {
 }
 
 export const MESSAGE_COURSE_ABIDJANAISE = "Cette course vient de l'appli de L'Abidjanaise : elle se gère dans cette appli.";
+
+// =============================================================
+// Sens inverse (Mme SOULAMA, 14/12/2026 : « les deux entreprises doivent voir les courses de Koffi ») : chaque course
+// de LS d'un coursier commun est recopiée dans la base de l'Abidjanaise, collection `courses_ls` (un document par
+// course de LS, même identifiant), en lecture seule pour l'appli de l'Abidjanaise.
+// =============================================================
+
+/** Membre de l'équipe de l'Abidjanaise (poste Coursier) correspondant à un coursier de LS, sinon null */
+export function membreAbidjanaisePour(nomLs, equipe = []) {
+  const coursiers = equipe.filter((m) => m && m.k && m.nom && m.role === "COURSIER");
+  const trouves = coursiers.filter((m) => coursierLsPour(m.nom, [{ uid: m.k, nom: nomLs }]));
+  return trouves.length === 1 ? trouves[0] : null;
+}
+
+const STATUT_VERS_ABJ = { a_faire: "a_faire", en_cours: "en_route", en_attente: "en_attente", faite: "faite", echec: "non_faite", annulee: "annulee" };
+
+/** Document `courses_ls/{id}` écrit dans la base de l'Abidjanaise pour une course de LS */
+export function courseVersAbidjanaise(c, membre, maintenant = Date.now()) {
+  const lieu = c.destination === "Autre lieu" ? c.precisionLieu || "" : c.destination || "";
+  const zone = c.zone === ZONE_AUTRE ? c.precisionZone || ZONE_AUTRE : c.zone || "";
+  const heure = (at) => (at ? new Date(at).toISOString().slice(11, 16) : "");
+  return {
+    source: "ls", num: String(c.num || ""),
+    coursier: membre.k, coursierNom: membre.nom,
+    zone, lieu: [zone, lieu].filter(Boolean).join(" · ") || "Lieu à préciser",
+    objet: [libelleCourse(c).split(" → ")[0], c.objet].filter(Boolean).join(" : "),
+    date: String(c.date || ""), heure: String(c.heureLimite || ""),
+    priorite: c.urgence === "urgente" ? "urgent" : "normal",
+    contact: String(c.contact || ""), tel: String(c.telephone || ""),
+    statut: STATUT_VERS_ABJ[c.statut] || "a_faire",
+    attente: c.statut === "en_attente" && c.attente ? { cause: c.attente.cause, texte: texteAttente(c.attente), at: c.attente.at || 0 } : null,
+    faiteHeure: c.statut === "faite" ? heure(c.fini?.at) : "",
+    demandePar: { nom: `${c.demandeur?.nom || "LS"} (LS)` },
+    majLe: maintenant,
+  };
+}
+
+/** Champ JavaScript → valeur Firestore (API REST) */
+export function versRest(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === "boolean") return { booleanValue: v };
+  if (typeof v === "number") return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(versRest) } };
+  if (typeof v === "object") return { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, versRest(x)])) } };
+  return { stringValue: String(v) };
+}

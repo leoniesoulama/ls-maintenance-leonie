@@ -5,7 +5,7 @@
 // clé web publique de cette appli), puis lit les courses « à faire ». Jamais bloquant : en cas d'échec, LS continue
 // sans ces courses (`ok: false`).
 // =============================================================
-import { objetRest } from "./shared/coursiers/abidjanaise.js";
+import { objetRest, versRest, OUVERTS_ABJ } from "./shared/coursiers/abidjanaise.js";
 
 const PROJET = "abidjanaise-fae0f";
 const CLE_WEB = "AIzaSyAGQHaDAO5BSsgj9jgTJ92O4ZYr2Y9iYPo"; // clé web publique de l'appli de l'Abidjanaise (pas un secret)
@@ -14,11 +14,11 @@ const MARGE_JETON_MS = 5 * 60000;
 
 let jeton = null; // { id, rafraichir, expire }
 
-async function appel(url, corps, entetes = {}) {
+async function appel(url, corps, entetes = {}, methode = "POST") {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), DELAI_MS);
   try {
-    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...entetes }, body: JSON.stringify(corps), signal: ctrl.signal });
+    const r = await fetch(url, { method: methode, headers: { "Content-Type": "application/json", ...entetes }, ...(corps === undefined ? {} : { body: JSON.stringify(corps) }), signal: ctrl.signal });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j?.error?.message || `HTTP ${r.status}`);
     return j;
@@ -47,7 +47,7 @@ export async function lireCoursesAbidjanaise() {
     const reponse = await appel(`https://firestore.googleapis.com/v1/projects/${PROJET}/databases/(default)/documents:runQuery`, {
       structuredQuery: {
         from: [{ collectionId: "courses" }],
-        where: { fieldFilter: { field: { fieldPath: "statut" }, op: "EQUAL", value: { stringValue: "a_faire" } } },
+        where: { fieldFilter: { field: { fieldPath: "statut" }, op: "IN", value: { arrayValue: { values: OUVERTS_ABJ.map((x) => ({ stringValue: x })) } } } },
         limit: 500,
       },
     }, { Authorization: `Bearer ${id}` });
@@ -60,5 +60,28 @@ export async function lireCoursesAbidjanaise() {
   }
 }
 
-/** Pour les tests : oublier le jeton gardé */
-export const oublierJetonAbidjanaise = () => { jeton = null; };
+const DOCS = `https://firestore.googleapis.com/v1/projects/${PROJET}/databases/(default)/documents`;
+let equipe = null; // { liste, lu }
+
+/** Équipe de l'Abidjanaise (settings/config.equipe), gardée 10 minutes */
+export async function equipeAbidjanaise(maintenant = Date.now()) {
+  if (equipe && maintenant - equipe.lu < 10 * 60000) return equipe.liste;
+  const id = await jetonAbidjanaise(maintenant);
+  const d = await appel(`${DOCS}/settings/config`, undefined, { Authorization: `Bearer ${id}` }, "GET");
+  equipe = { liste: Array.isArray(objetRest(d.fields).equipe) ? objetRest(d.fields).equipe : [], lu: maintenant };
+  return equipe.liste;
+}
+
+/** Écrit (ou retire, `champs` null) la copie d'une course de LS dans la base de l'Abidjanaise : `courses_ls/{id}` */
+export async function ecrireCourseLsChezAbidjanaise(idCourse, champs) {
+  const id = await jetonAbidjanaise();
+  const url = `${DOCS}/courses_ls/${encodeURIComponent(idCourse)}`;
+  if (!champs) {
+    await appel(url, undefined, { Authorization: `Bearer ${id}` }, "DELETE").catch((e) => { if (!/NOT_FOUND|404/.test(e.message)) throw e; });
+    return;
+  }
+  await appel(url, { fields: Object.fromEntries(Object.entries(champs).map(([k, v]) => [k, versRest(v)])) }, { Authorization: `Bearer ${id}` }, "PATCH");
+}
+
+/** Pour les tests : oublier le jeton et l'équipe gardés */
+export const oublierJetonAbidjanaise = () => { jeton = null; equipe = null; };
