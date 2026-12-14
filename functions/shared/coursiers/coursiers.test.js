@@ -4,6 +4,7 @@ import {
   modulesDuCoursier, numeroCourse, libelleCourse, estCoursier, coursierDeZone, aRegrouper, prochaineDansZone, cleZone,
   estJourneeCoursier, peutConfirmerPresenceCoursier, presencesCoursiers,
 } from "./index.js";
+import { apresHeureFin, courseHorsService, lendemain, questionDue, reponseService, refusFinService, etatsService, conseilleSoir } from "./service.js";
 
 const J = "2026-12-14";
 const course = (o = {}) => ({ statut: "a_faire", coursier: { uid: "c1", nom: "DJAKI" }, demandeur: { uid: "a", nom: "AGENT" }, motif: "CNPS", zone: "Plateau", destination: "CNPS", ...o });
@@ -38,7 +39,7 @@ describe("Module Coursier (14/12/2026)", () => {
     expect(actionsCourse(course(), coursierU)).toEqual(["demarrer", "transferer"]);
     expect(actionsCourse(course(), { uid: "a" })).toEqual(["reaffecter", "annuler"]);
     expect(actionsCourse(course({ statut: "en_cours" }), { uid: "a" })).toEqual([]);
-    expect(actionsCourse(course({ statut: "en_cours" }), coursierU)).toEqual(["terminer", "attendre", "echec"]);
+    expect(actionsCourse(course({ statut: "en_cours" }), coursierU)).toEqual(["terminer", "chercher_ailleurs", "attendre", "echec"]);
     expect(() => agirSurCourse(course({ statut: "en_cours" }), "echec", coursierU, { moyen: "moto" })).toThrow(/pourquoi/);
     expect(() => agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { remisA: "x" })).toThrow(/comment/);
     expect(() => agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { moyen: "taxi", gps: { lat: 5 } })).toThrow(/photo/);
@@ -186,5 +187,67 @@ describe("Départ d'une course (correctif v436)", () => {
     expect(lieuDepart(ancienne)).toBe("Siège LS");
     expect(heureDepart(ancienne)).toBe(5);
     expect(agirSurCourse(course({ depart: { at: 5 } }), "demarrer", { uid: "c1", nom: "DJAKI" }, {}, 7, J).maj.depart).toBe("Siège LS");
+  });
+});
+
+describe("Coursiers : chercher ailleurs, fin de service, course du soir (14/12/2026)", () => {
+  const coursierU = { uid: "c1", nom: "DJAKI" };
+  it("pas trouvé ici : nouvel endroit et zone, l'ancien est gardé, autant de fois que nécessaire", () => {
+    const c = course({ statut: "en_cours", motif: "Achat de pièces", destination: "Fournisseur de pièces", zone: "Adjamé" });
+    expect(() => agirSurCourse(c, "chercher_ailleurs", coursierU, { zone: "Treichville" })).toThrow(/nouvel endroit/);
+    expect(() => agirSurCourse(c, "chercher_ailleurs", coursierU, { lieu: "Rue 12" })).toThrow(/zone/);
+    const r1 = agirSurCourse(c, "chercher_ailleurs", coursierU, { lieu: "Garage Kone, rue 12", zone: "Treichville", note: "Pas en stock" }, 1000);
+    expect(r1.maj).toMatchObject({ statut: "en_cours", destination: "Autre lieu", precisionLieu: "Garage Kone, rue 12", zone: "Treichville" });
+    expect(r1.maj.recherches).toEqual([expect.objectContaining({ lieu: "Fournisseur de pièces", zone: "Adjamé", note: "Pas en stock" })]);
+    expect(r1.histo.action).toBe("Pas trouvé à Fournisseur de pièces · Adjamé : recherche à Garage Kone, rue 12 · Treichville");
+    // Depuis une attente, et une deuxième fois : la liste s'allonge
+    const c2 = { ...c, ...r1.maj, statut: "en_attente", attente: { cause: "ferme" } };
+    expect(actionsCourse(c2, coursierU)).toContain("chercher_ailleurs");
+    const r2 = agirSurCourse(c2, "chercher_ailleurs", coursierU, { lieu: "Zone 4 Auto", zone: "Autre zone", precisionZone: "Zone 4 bis" }, 2000);
+    expect(r2.maj).toMatchObject({ statut: "en_cours", attente: null, zone: "Autre zone", precisionZone: "Zone 4 bis" });
+    expect(r2.maj.recherches).toHaveLength(2);
+    expect(libelleCourse({ ...c2, ...r2.maj })).toBe("Achat de pièces → Zone 4 bis · Zone 4 Auto");
+  });
+  it("heures : hors service après 18 h pour le jour même ; lendemain", () => {
+    expect(apresHeureFin(Date.parse("2026-12-14T17:59:00Z"))).toBe(false);
+    expect(apresHeureFin(Date.parse("2026-12-14T18:00:00Z"))).toBe(true);
+    expect(courseHorsService("2026-12-14", Date.parse("2026-12-14T19:00:00Z"))).toBe(true);
+    expect(courseHorsService("2026-12-15", Date.parse("2026-12-14T19:00:00Z"))).toBe(false);
+    expect(courseHorsService("2026-12-14", Date.parse("2026-12-14T11:00:00Z"))).toBe(false);
+    expect(lendemain("2026-12-31")).toBe("2027-01-01");
+  });
+  it("fin de service : à partir de 18 h ; question chaque heure tant que la réponse est non", () => {
+    const u = coursierU;
+    const h = (x) => Date.parse(`2026-12-14T${x}:00Z`);
+    expect(refusFinService(null, h("17:30"))).toMatch(/18 h/);
+    expect(() => reponseService(null, true, u, h("17:30"))).toThrow(/18 h/);
+    expect(questionDue(null, h("17:59"))).toBe(false);
+    expect(questionDue(null, h("18:00"))).toBe(true);
+    const non = reponseService(null, false, u, h("18:05"));
+    expect(questionDue(non, h("18:30"))).toBe(false);
+    expect(questionDue(non, h("19:05"))).toBe(true);
+    // Notification : pas deux fois dans l'heure
+    expect(questionDue({ derniereQuestion: h("18:00") }, h("18:45"), { notification: true })).toBe(false);
+    expect(questionDue({ derniereQuestion: h("18:00") }, h("19:00"), { notification: true })).toBe(true);
+    const oui = reponseService(non, true, u, h("19:10"), "bouton");
+    expect(oui.fin).toMatchObject({ at: h("19:10"), origine: "bouton" });
+    expect(oui.reponses).toHaveLength(2);
+    expect(questionDue(oui, h("21:00"))).toBe(false);
+    expect(() => reponseService(oui, true, u, h("21:00"))).toThrow(/déjà/);
+    const etats = etatsService([{ uid: "c1", ...oui }]);
+    expect(etats.c1).toMatchObject({ fin: true, heure: "19 h 10" });
+    expect(conseilleSoir([{ uid: "c1" }, { uid: "c2" }], etats).uid).toBe("c2");
+  });
+  it("course du soir : le coursier accepte, ou refuse et elle passe au lendemain", () => {
+    const c = course({ horsService: { demande: 1, reponse: null } });
+    expect(actionsCourse(c, coursierU)).toEqual(["accepter_soir", "refuser_soir"]);
+    expect(actionsCourse(c, { uid: "a" })).toEqual(["reaffecter", "annuler"]);
+    expect(actionsCourse(c, { uid: "x" })).toEqual([]);
+    const ok = agirSurCourse(c, "accepter_soir", coursierU, {}, 5);
+    expect(ok.maj.horsService).toMatchObject({ reponse: "acceptee", demande: 1 });
+    expect(actionsCourse({ ...c, ...ok.maj }, coursierU)).toContain("demarrer");
+    const non = agirSurCourse(c, "refuser_soir", coursierU, { motif: "Déjà rentré", demain: "2026-12-15" }, 5);
+    expect(non.maj).toMatchObject({ date: "2026-12-15", horsService: { reponse: "refusee", motif: "Déjà rentré" } });
+    expect(non.histo.action).toMatch(/reportée au 15\/12\/2026/);
   });
 });

@@ -267,6 +267,16 @@ export function suivanteApresAttente(courses = [], course, uid) {
     || trierCourses(courses.filter((c) => c.id !== course.id && c.statut === "a_faire" && c.coursier?.uid === uid && !c.transfert?.vers))[0] || null;
 }
 
+/** Course demandée après 18 h, en attente de la réponse du coursier */
+export const soirEnAttente = (c) => !!c?.horsService && !c.horsService.reponse;
+
+/** Endroit actuel d'une course (lieu, zone) : pour l'historique de la recherche */
+export const endroitDe = (c) => ({
+  lieu: c.destination === "Autre lieu" ? c.precisionLieu || "" : c.destination || "",
+  zone: c.zone || "", precisionZone: c.zone === ZONE_AUTRE ? c.precisionZone || "" : "",
+});
+const texteEndroit = (e) => [e.lieu, e.zone === ZONE_AUTRE ? e.precisionZone || ZONE_AUTRE : e.zone].filter(Boolean).join(" · ") || "lieu non précisé";
+
 /** Actions possibles sur une course pour une personne */
 export function actionsCourse(c, u) {
   if (!c || !u) return [];
@@ -282,9 +292,16 @@ export function actionsCourse(c, u) {
   }
   const enTransfert = !!c.transfert?.vers?.uid;
   const a = [];
+  // Course demandée hors service (après 18 h) : le coursier accepte de la faire ce soir ou la refuse (reportée à demain)
+  if (c.statut === "a_faire" && soirEnAttente(c)) {
+    if (coursier || direction) a.push("accepter_soir", "refuser_soir");
+    if (demandeur || direction) a.push("reaffecter", "annuler");
+    return [...new Set(a)];
+  }
   if (c.statut === "a_faire" && !enTransfert && (coursier || direction)) a.push("demarrer");
-  if (c.statut === "en_cours" && (coursier || direction)) a.push("terminer", "attendre", "echec");
-  if (c.statut === "en_attente" && (coursier || direction)) a.push("reprendre", "terminer", "echec");
+  // Recherche d'une pièce : « pas trouvé ici, je cherche ailleurs » (lieu et zone), autant de fois que nécessaire
+  if (c.statut === "en_cours" && (coursier || direction)) a.push("terminer", "chercher_ailleurs", "attendre", "echec");
+  if (c.statut === "en_attente" && (coursier || direction)) a.push("reprendre", "terminer", "chercher_ailleurs", "echec");
   // Le coursier transfère à un autre coursier, qui accepte ou refuse (Mme SOULAMA, 14/12/2026)
   if (c.statut === "a_faire" && coursier && !enTransfert) a.push("transferer");
   if (c.statut === "a_faire" && enTransfert && c.transfert.vers.uid === u.uid) a.push("accepter", "refuser");
@@ -314,6 +331,34 @@ export function agirSurCourse(c, action, u, donnees = {}, now = Date.now(), aujo
     return {
       maj: { statut: "en_attente", attente, attentes: [...(c.attentes || []), attente] },
       histo: { at: now, par, action: `Mise en attente : ${texteAttente(attente)}` },
+    };
+  }
+  if (action === "chercher_ailleurs") {
+    // Pas trouvé à cet endroit : le coursier indique le nouvel endroit et sa zone ; l'ancien est gardé dans `recherches`
+    const lieu = texte(donnees.lieu, 200);
+    const zone = ZONES.includes(donnees.zone) ? donnees.zone : "";
+    const precisionZone = zone === ZONE_AUTRE ? texte(donnees.precisionZone, 120) : "";
+    if (lieu.length < 2) throw new Error("Indiquer le nouvel endroit où chercher (magasin, quartier…).");
+    if (!zone) throw new Error("Choisir la zone du nouvel endroit.");
+    if (zone === ZONE_AUTRE && precisionZone.length < 3) throw new Error("Préciser la zone du nouvel endroit.");
+    const avant = endroitDe(c);
+    const etape = { ...avant, at: now, par, note, ...(donnees.gps ? { gps: donnees.gps } : {}) };
+    const nouvel = { lieu, zone, precisionZone };
+    return {
+      maj: { statut: "en_cours", attente: null, destination: "Autre lieu", precisionLieu: lieu, zone, precisionZone, recherches: [...(c.recherches || []), etape] },
+      histo: { at: now, par, action: `Pas trouvé à ${texteEndroit(avant)} : recherche à ${texteEndroit(nouvel)}`, note },
+    };
+  }
+  if (action === "accepter_soir") {
+    return { maj: { horsService: { ...c.horsService, reponse: "acceptee", at: now, par } }, histo: { at: now, par, action: "Course du soir acceptée par le coursier (hors service)" } };
+  }
+  if (action === "refuser_soir") {
+    const motif = texte(donnees.motif, 200);
+    const demain = donnees.demain || "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(demain)) throw new Error("Date du lendemain inconnue.");
+    return {
+      maj: { horsService: { ...c.horsService, reponse: "refusee", at: now, par, motif }, date: demain },
+      histo: { at: now, par, action: `Course du soir refusée par le coursier : reportée au ${demain.split("-").reverse().join("/")}`, motif },
     };
   }
   if (action === "reprendre") return { maj: { statut: "en_cours", attente: null, repris: { at: now, par } }, histo: { at: now, par, action: "Course reprise (de retour sur place)" } };

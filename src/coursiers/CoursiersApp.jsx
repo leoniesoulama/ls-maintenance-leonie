@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Bike, Send, ListChecks, Inbox, Users, CalendarCheck, MapPin, Clock, AlertTriangle, Play, CheckCircle2, XCircle,
   Repeat, Ban, Phone, User, FileText, Zap, Loader2, RefreshCw, History, Check, Navigation, Car, Bus, UserCheck,
-  ArrowRightLeft, ThumbsUp, ThumbsDown, Building2, Image as ImageIcon, Pause, CornerDownLeft,
+  ArrowRightLeft, ThumbsUp, ThumbsDown, Building2, Image as ImageIcon, Pause, CornerDownLeft, Search, Moon, LogOut, CalendarClock,
 } from "lucide-react";
 import { ref as refStockage, uploadBytes, getDownloadURL } from "firebase/storage";
 import { storage } from "../firebase";
@@ -27,8 +27,9 @@ import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   MOTIFS_COURSE, LIEUX_COURSE, STATUTS_COURSE, SEUIL_CHARGE, nettoyerCourse, controlerCourse, alerteTropCharge,
   libelleCourse, trierCourses, actionsCourse, estOuverte, estCoursier, ZONES_COURSE, ZONE_AUTRE, MOYENS_COURSE, cleZone,
-  libelleZone, coursierDeZone, CAUSES_ATTENTE, texteAttente, parZone, lieuDepart, heureDepart,
+  libelleZone, coursierDeZone, CAUSES_ATTENTE, texteAttente, parZone, lieuDepart, heureDepart, soirEnAttente,
 } from "../../functions/shared/coursiers/index.js";
+import { HEURE_FIN_SERVICE, MESSAGE_HORS_SERVICE, apresHeureFin, courseHorsService, lendemain } from "../../functions/shared/coursiers/service.js";
 
 const ICONES_MOYEN = { moto: Bike, taxi: Car, superviseur: UserCheck, vehicule: Bus };
 
@@ -66,6 +67,8 @@ function CarteCourse({ c, onOuvrir, montrerCoursier = true }) {
       </div>
       {c.objet && <p className="text-xs text-slate-700 line-clamp-2">{c.objet}</p>}
       {c.statut === "en_attente" && c.attente && <p className="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><Pause className="w-3.5 h-3.5 shrink-0" />En attente depuis {heure(c.attente.at).slice(-5)} : {texteAttente(c.attente)}</p>}
+      {soirEnAttente(c) && estOuverte(c) && <p className="text-[11px] font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><Moon className="w-3.5 h-3.5 shrink-0" />Demandée après {HEURE_FIN_SERVICE} h : le coursier doit accepter ou refuser</p>}
+      {(c.recherches || []).length > 0 && estOuverte(c) && <p className="text-[11px] font-bold text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><Search className="w-3.5 h-3.5 shrink-0" />Recherche : {c.recherches.length + 1}e endroit ({c.recherches.length} sans résultat)</p>}
       {c.transfert?.vers && estOuverte(c) && <p className="text-[11px] font-bold text-purple-800 bg-purple-50 border border-purple-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />Transfert proposé à {c.transfert.vers.nom} : en attente de sa réponse</p>}
       <div className="flex flex-wrap gap-1.5 text-[11px]">
         <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 flex items-center gap-1"><User className="w-3 h-3" />Demandée par <b className="mot-entier">{c.demandeur?.nom}</b></span>
@@ -79,7 +82,7 @@ function CarteCourse({ c, onOuvrir, montrerCoursier = true }) {
 }
 
 /** Fiche d'une course : détails, historique, actions selon la personne */
-function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente }) {
+function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChercher }) {
   const actions = actionsCourse(c, moi);
   const [reaffecter, setReaffecter] = useState(false); // false | "reaffecter" | "transferer"
   const [nouveau, setNouveau] = useState("");
@@ -96,6 +99,17 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente }) {
           : `Course de l'appli de L'Abidjanaise${c.coursierAbidjanaise ? ` (coursier « ${c.coursierAbidjanaise} »)` : ""} : le coursier la confirme ici (faite, en attente) ; l'appli de l'Abidjanaise est mise à jour.`}</p>}
         {c.statut === "en_attente" && c.attente && <p className="rounded-xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Pause className="w-4 h-4 shrink-0" />En attente sur place depuis {heure(c.attente.at)} : {texteAttente(c.attente)}. Le coursier fait une autre course et revient.</p>}
         {(c.attentes || []).length > 1 && <p className="text-[11px] text-slate-500">Mise en attente {c.attentes.length} fois.</p>}
+        {soirEnAttente(c) && estOuverte(c) && <p className="rounded-xl border-2 border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 flex gap-2"><Moon className="w-4 h-4 shrink-0" />Course demandée après {HEURE_FIN_SERVICE} h, hors service : le demandeur dit qu'elle ne peut pas attendre demain. {c.coursier?.nom} doit l'accepter ou la refuser (si refus, elle passe à demain).</p>}
+        {c.horsService?.reponse && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Moon className="w-3.5 h-3.5" />Course du soir {c.horsService.reponse === "acceptee" ? "acceptée" : "refusée et reportée"} par {c.horsService.par?.nom || "le coursier"}{c.horsService.motif ? ` : ${c.horsService.motif}` : ""}.</p>}
+        {(c.recherches || []).length > 0 && (
+          <div className="rounded-xl border-2 border-sky-200 bg-sky-50 px-3 py-2 space-y-1">
+            <p className="text-xs font-black text-sky-900 flex items-center gap-1.5"><Search className="w-4 h-4" />Endroits déjà visités sans trouver ({c.recherches.length})</p>
+            {c.recherches.map((r, i) => (
+              <p key={i} className="text-[11px] text-sky-900"><span className="font-chiffres">{heure(r.at)}</span> · <b className="mot-entier">{[r.lieu, r.zone === ZONE_AUTRE ? r.precisionZone || ZONE_AUTRE : r.zone].filter(Boolean).join(" · ") || "lieu non précisé"}</b>{r.note ? ` : ${r.note}` : ""}</p>
+            ))}
+            <p className="text-[11px] font-bold text-sky-900">Endroit actuel : {[c.destination === "Autre lieu" ? c.precisionLieu : c.destination, libelleZone(c)].filter(Boolean).join(" · ")}</p>
+          </div>
+        )}
         {c.transfert?.vers && estOuverte(c) && <p className="rounded-xl border-2 border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-purple-900 flex gap-2"><ArrowRightLeft className="w-4 h-4 shrink-0" />{c.transfert.de?.nom} propose cette course à {c.transfert.vers.nom} : en attente de sa réponse (oui ou non).</p>}
         {c.alerteCharge && estOuverte(c) && <p className="rounded-xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{c.alerteCharge}</p>}
         <div className="space-y-1.5">
@@ -138,11 +152,14 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente }) {
         ) : actions.length > 0 && (
           <div className="grid grid-cols-2 gap-2">
             {actions.includes("demarrer") && <button onClick={() => onAgir(c, "demarrer")} className="col-span-2 py-3 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black flex items-center justify-center gap-2"><Play className="w-4 h-4" />Je pars faire la course</button>}
+            {actions.includes("accepter_soir") && <button onClick={() => onAgir(c, "accepter_soir")} className="py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2"><ThumbsUp className="w-4 h-4" />Oui, je la fais ce soir</button>}
+            {actions.includes("refuser_soir") && <button onClick={() => onAgir(c, "refuser_soir")} className="py-3 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white font-black flex items-center justify-center gap-2"><CalendarClock className="w-4 h-4" />Non, demain</button>}
             {actions.includes("accepter") && <button onClick={() => onAgir(c, "accepter")} className="py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2"><ThumbsUp className="w-4 h-4" />Oui, je la prends</button>}
             {actions.includes("refuser") && <button onClick={() => onAgir(c, "refuser")} className="py-3 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white font-black flex items-center justify-center gap-2"><ThumbsDown className="w-4 h-4" />Non</button>}
             {actions.includes("reprendre") && <button onClick={() => onAgir(c, "reprendre")} className="col-span-2 py-3 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black flex items-center justify-center gap-2"><CornerDownLeft className="w-4 h-4" />Je suis de retour sur place</button>}
             {actions.includes("terminer") && <button onClick={() => onFin(c, "terminer")} className="py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2"><CheckCircle2 className="w-4 h-4" />Course faite</button>}
             {actions.includes("echec") && <button onClick={() => onFin(c, "echec")} className="py-3 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white font-black flex items-center justify-center gap-2"><XCircle className="w-4 h-4" />Pas faite</button>}
+            {actions.includes("chercher_ailleurs") && <button onClick={() => onChercher(c)} className="col-span-2 py-2.5 rounded-xl border-2 border-sky-300 bg-sky-50 text-sky-900 font-black text-sm flex items-center justify-center gap-1.5"><Search className="w-4 h-4" />Pas trouvé ici : chercher à un autre endroit</button>}
             {actions.includes("attendre") && <button onClick={() => onAttente(c)} className="col-span-2 py-2.5 rounded-xl border-2 border-amber-300 bg-amber-50 text-amber-900 font-black text-sm flex items-center justify-center gap-1.5"><Pause className="w-4 h-4" />Mettre en attente (je ne peux pas encore la faire)</button>}
             {actions.includes("transferer") && autres.length > 0 && <button onClick={() => { setNouveau(""); setReaffecter("transferer"); }} className="py-2.5 rounded-xl border-2 border-purple-200 text-purple-800 font-bold text-sm flex items-center justify-center gap-1.5"><ArrowRightLeft className="w-4 h-4" />Transférer</button>}
             {actions.includes("retirer_transfert") && <button onClick={() => onAgir(c, "retirer_transfert")} className="py-2.5 rounded-xl border-2 border-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center gap-1.5"><XCircle className="w-4 h-4" />Retirer le transfert</button>}
@@ -278,16 +295,64 @@ function FenetreAttente({ c, onClose, onValider }) {
   );
 }
 
+/**
+ * Recherche d'une pièce (Mme SOULAMA, 14/12/2026) : « au lieu de mettre fait, rechercher un autre endroit » : le coursier
+ * indique où il va chercher (endroit et zone), autant de fois que nécessaire jusqu'à ce qu'il trouve.
+ */
+function FenetreChercher({ c, onClose, onValider }) {
+  const [lieu, setLieu] = useState("");
+  const [zone, setZone] = useState("");
+  const [precisionZone, setPrecisionZone] = useState("");
+  const [note, setNote] = useState("");
+  const [gps, setGps] = useState(undefined);
+  const [envoi, setEnvoi] = useState(false);
+  useEffect(() => { positionPonctuelle(15000).then(setGps); }, []);
+  const manque = lieu.trim().length < 2 ? "Indiquez le nouvel endroit où chercher." : !zone ? "Choisissez la zone du nouvel endroit." : zone === ZONE_AUTRE && precisionZone.trim().length < 3 ? "Précisez la zone." : "";
+  const valider = async () => {
+    if (manque) return;
+    setEnvoi(true);
+    try { await onValider({ lieu, zone, precisionZone, note, gps: gps || null }); } finally { setEnvoi(false); }
+  };
+  const ici = [c.destination === "Autre lieu" ? c.precisionLieu : c.destination, libelleZone(c)].filter(Boolean).join(" · ") || "l'endroit prévu";
+  return (
+    <Fenetre titre="Chercher à un autre endroit" Icone={Search} sous={`${c.num} · ${libelleCourse(c)}`} onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-sm text-slate-700">Pas trouvé à <b>{ici}</b>. Indiquez où vous allez chercher maintenant : la course continue et le demandeur est prévenu. Vous pourrez recommencer autant de fois que nécessaire, puis touchez « Course faite » quand vous avez trouvé.</p>
+        <Champ label="Ce qu'on vous a dit ici (facultatif)">
+          <input value={note} onChange={(e) => setNote(e.target.value)} className={classeChamp} placeholder="ex. plus en stock, prix trop élevé…" />
+        </Champ>
+        <Champ label="Nouvel endroit" requis Icone={MapPin}>
+          <input value={lieu} onChange={(e) => setLieu(e.target.value)} className={classeChamp} placeholder="ex. Garage Koné, rue 12 ; marché d'Adjamé…" />
+        </Champ>
+        <Champ label="Zone du nouvel endroit" requis Icone={Navigation}>
+          <Select value={zone} onChange={(e) => setZone(e.target.value)} recherche className={classeChamp} icone={Navigation} titre="Zone">
+            <option value="">Choisir la zone…</option>
+            {ZONES_COURSE.map((g) => <optgroup key={g.commune} label={g.commune}>{g.zones.map((z) => <option key={z}>{z}</option>)}</optgroup>)}
+          </Select>
+        </Champ>
+        {zone === ZONE_AUTRE && <Champ label="Précisez la zone" requis><input value={precisionZone} onChange={(e) => setPrecisionZone(e.target.value)} className={classeChamp} /></Champ>}
+        {manque && <p className="text-xs font-bold text-red-700">{manque}</p>}
+        <button onClick={valider} disabled={envoi || !!manque}
+          className="w-full py-3.5 rounded-2xl text-white font-black flex items-center justify-center gap-2 bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 disabled:from-slate-300 disabled:to-slate-300">
+          {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Search className="w-5 h-5" />}J'y vais
+        </button>
+      </div>
+    </Fenetre>
+  );
+}
+
 /** Tuile d'un coursier avec sa charge */
 function TuileCoursier({ x, choisi, onClick, conseille }) {
   const rouge = x.tropCharge;
+  const fini = x.finService;
   return (
     <button type="button" onClick={onClick}
-      className={`rounded-2xl border-2 p-2.5 text-left flex items-center gap-2.5 transition ${choisi ? "border-ls-orange-500 bg-ls-orange-50 shadow-md" : rouge ? "border-red-200 bg-red-50" : "border-slate-200 bg-white"}`}>
-      <span className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-black text-white shrink-0 ${rouge ? "bg-red-500" : "bg-gradient-to-br from-ls-blue-700 to-ls-blue-500"}`}>{initiales(x.nom)}</span>
+      className={`rounded-2xl border-2 p-2.5 text-left flex items-center gap-2.5 transition ${choisi ? "border-ls-orange-500 bg-ls-orange-50 shadow-md" : fini ? "border-slate-300 bg-slate-100" : rouge ? "border-red-200 bg-red-50" : "border-slate-200 bg-white"}`}>
+      <span className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-black text-white shrink-0 ${fini ? "bg-slate-400" : rouge ? "bg-red-500" : "bg-gradient-to-br from-ls-blue-700 to-ls-blue-500"}`}>{initiales(x.nom)}</span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-black text-[#0B1E45] mot-entier">{x.nom}</span>
         <span className={`block text-[11px] font-bold ${rouge ? "text-red-700" : "text-slate-500"}`}>{x.charge} à faire{x.abidjanaise ? ` (dont ${x.abidjanaise} Abidjanaise)` : ""}{x.enCours ? ` · ${x.enCours} en route` : ""}{x.enAttente ? ` · ${x.enAttente} en attente` : ""}{rouge ? " · trop chargé" : conseille ? " · le moins chargé" : ""}</span>
+        {fini && <span className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700 text-white text-[10px] font-black"><LogOut className="w-3 h-3" />Fin de service{x.heureFin ? ` à ${x.heureFin}` : ""}</span>}
       </span>
       {choisi && <Check className="w-5 h-5 text-ls-orange-600 shrink-0" />}
     </button>
@@ -303,18 +368,27 @@ function DemandeCourse({ donnees, onEnvoyee, onToast }) {
   const charges = donnees.charges || [];
   const c = nettoyerCourse(v, donnees.aujourdhui);
   // Un coursier va déjà dans cette zone aujourd'hui : la course lui est confiée d'office (14/12/2026)
-  const deZone = coursierDeZone(donnees.courses || [], cleZone(c), donnees.aujourdhui, charges.map((x) => x.uid));
-  const parDefaut = deZone || charges[0]?.uid;
+  // Après 18 h pour aujourd'hui : coursiers hors service ; d'abord ceux qui n'ont pas déclaré leur fin de service
+  const soir = courseHorsService(c.date, Date.now());
+  const enService = soir ? charges.filter((x) => !x.finService) : charges;
+  const deZone = coursierDeZone(donnees.courses || [], cleZone(c), donnees.aujourdhui, enService.map((x) => x.uid));
+  const parDefaut = deZone || (enService[0] || charges[0])?.uid;
+  const [questionSoir, setQuestionSoir] = useState(false);
   const choisi = charges.find((x) => x.uid === (v.coursier || parDefaut));
   const coursierZone = charges.find((x) => x.uid === deZone);
   const alerte = alerteTropCharge(choisi, charges);
   const erreurs = controlerCourse(c, donnees.aujourdhui);
-  const envoyer = async () => {
+  const envoyer = async (choix = null) => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
+    // Après 18 h : « le coursier est hors service, cette course ne peut-elle pas attendre demain ? »
+    if (soir && !choix) { setQuestionSoir(true); return; }
+    setQuestionSoir(false);
+    const aEnvoyer = choix === "demain" ? { ...v, date: lendemain(donnees.aujourdhui) } : choix === "soir" ? { ...v, ceSoir: true } : v;
     setEnvoi(true);
     try {
-      const r = await appeler("demanderCourse", v);
-      onToast(r.alerte ? `${r.num} envoyée à ${r.coursier}. ${r.alerte}` : `${r.num} envoyée à ${r.coursier}`, r.alerte ? "info" : "ok");
+      const r = await appeler("demanderCourse", aEnvoyer);
+      if (r.soir) onToast(`${r.num} envoyée à ${r.coursier}, qui doit accepter ou refuser (hors service). Vous serez prévenu.`, "info");
+      else onToast(`${r.num} ${choix === "demain" ? "prévue pour demain, " : ""}envoyée à ${r.coursier}${r.alerte ? `. ${r.alerte}` : ""}`, r.alerte ? "info" : "ok");
       setV(vide); onEnvoyee();
     } catch (e) { onToast(messageErreur(e), "err"); } finally { setEnvoi(false); }
   };
@@ -380,8 +454,19 @@ function DemandeCourse({ donnees, onEnvoyee, onToast }) {
           {alerte && <p className="rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2 text-sm font-bold text-red-800 flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0" />{alerte}</p>}
         </div>
       </Carte>
+      {soir && <p className="rounded-xl border-2 border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 flex gap-2"><Moon className="w-4 h-4 shrink-0" />Il est plus de {HEURE_FIN_SERVICE} h : les coursiers sont hors service. Si la course ne peut pas attendre demain, le coursier devra l'accepter.</p>}
       {erreurs.length > 0 && <p className="text-xs font-bold text-red-700">{erreurs[0]}</p>}
-      <button onClick={envoyer} disabled={envoi || erreurs.length > 0 || !charges.length}
+      {questionSoir && (
+        <Fenetre titre="Le coursier est hors service" Icone={Moon} onClose={() => setQuestionSoir(false)}>
+          <div className="space-y-3">
+            <p className="text-sm font-bold text-slate-800">{MESSAGE_HORS_SERVICE}</p>
+            <p className="text-xs text-slate-600">Si elle ne peut pas attendre, elle est envoyée à {choisi?.nom || "un coursier"}, qui accepte ou refuse. En cas de refus, elle passe à demain.</p>
+            <button onClick={() => envoyer("demain")} className="w-full py-3 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-2"><CalendarClock className="w-4 h-4" />Oui, elle peut attendre demain</button>
+            <button onClick={() => envoyer("soir")} className="w-full py-3 rounded-xl border-2 border-red-200 bg-red-50 text-red-800 font-black flex items-center justify-center gap-2"><Zap className="w-4 h-4" />Non, elle ne peut pas attendre : l'envoyer au coursier</button>
+          </div>
+        </Fenetre>
+      )}
+      <button onClick={() => envoyer()} disabled={envoi || erreurs.length > 0 || !charges.length}
         className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
         {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />} Envoyer la demande
       </button>
@@ -533,8 +618,28 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
   const [finCourse, setFinCourse] = useState(null); // { c, action }
   const [attente, setAttente] = useState(null); // course à mettre en attente
   const [suivante, setSuivante] = useState(null);
+  const [chercher, setChercher] = useState(null); // course où chercher ailleurs
+  const [questionFin, setQuestionFin] = useState(null); // null | "question" | "course" | "bouton"
+  const [repondu, setRepondu] = useState(0);
+  // Fin de service (à partir de 18 h) : question à l'ouverture tant qu'il n'a pas fini (puis chaque heure s'il répond non)
+  useEffect(() => {
+    if (coursier && donnees?.moi?.question && !questionFin && Date.now() - repondu > 60000) setQuestionFin("question");
+  }, [donnees]);
+  const repondreFin = async (oui, origine) => {
+    try {
+      const r = await appeler("repondreFinService", { oui, origine });
+      setQuestionFin(null); setRepondu(Date.now());
+      onToast(oui ? `Fin de service enregistrée à ${r.heure}. Tout le monde voit que vous avez arrêté.${r.ouvertes ? ` Vos ${r.ouvertes} course(s) encore ouverte(s) restent à faire.` : ""} Bonne soirée !` : "D'accord : on vous redemandera dans une heure.");
+      await charger();
+    } catch (e) { onToast(messageErreur(e), "err"); }
+  };
   const agir = async (c, action, extra = {}) => {
     let donneesAction = { id: c.id, action, ...extra };
+    if (action === "refuser_soir") {
+      const motif = await demanderTexte("Pourquoi ne pouvez-vous pas la faire ce soir ? (facultatif) La course passe à demain.", { titre: "Course du soir", ok: "Reporter à demain", min: 0 });
+      if (motif === null) return;
+      donneesAction.motif = motif;
+    }
     if (action === "refuser") {
       const motif = await demanderTexte("Pourquoi refusez-vous la course ? (facultatif)", { titre: "Refuser le transfert", ok: "Refuser", min: 0 });
       if (motif === null) return;
@@ -549,10 +654,12 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
       const r = await appeler("agirCourse", donneesAction);
       const regroupees = r?.regroupees?.length ? ` · ${r.regroupees.length} course(s) de la même zone ajoutée(s) à votre trajet` : "";
       if (r?.abidjanaise) onToast({ terminer: "Course faite : enregistrée dans l'appli de L'Abidjanaise", attendre: "Course en attente : enregistrée dans l'appli de L'Abidjanaise", reprendre: "Course reprise" }[action] || "Fait");
-      else onToast(({ demarrer: "Bonne route !", terminer: "Course faite : le demandeur est prévenu", echec: "Le demandeur est prévenu", annuler: "Course annulée", reaffecter: "Course confiée à l'autre coursier", transferer: "Transfert proposé : en attente de sa réponse", accepter: "Course acceptée : elle est à vous", refuser: "Transfert refusé", retirer_transfert: "Transfert retiré", attendre: "Course en attente : le demandeur est prévenu", reprendre: "Course reprise" }[action] || "Fait") + regroupees);
-      setFinCourse(null); setAttente(null);
+      else onToast(({ demarrer: "Bonne route !", terminer: "Course faite : le demandeur est prévenu", echec: "Le demandeur est prévenu", annuler: "Course annulée", reaffecter: "Course confiée à l'autre coursier", transferer: "Transfert proposé : en attente de sa réponse", accepter: "Course acceptée : elle est à vous", refuser: "Transfert refusé", retirer_transfert: "Transfert retiré", attendre: "Course en attente : le demandeur est prévenu", reprendre: "Course reprise", chercher_ailleurs: "Bonne recherche : le demandeur est prévenu", accepter_soir: "Course acceptée : le demandeur est prévenu", refuser_soir: "Course reportée à demain : le demandeur est prévenu" }[action] || "Fait") + regroupees);
+      setFinCourse(null); setAttente(null); setChercher(null);
       await charger();
       if (r?.suivante) { setOuverte(null); setSuivante({ ...r.suivante, apresAttente: action === "attendre" }); }
+      // Course faite le soir : « pouvez-vous maintenant clôturer votre journée ? »
+      else if (r?.demanderFin) { setOuverte(null); setQuestionFin("course"); }
     } catch (e) { onToast(messageErreur(e), "err"); }
   };
 
@@ -583,6 +690,9 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
           action={!["pointage", "presence"].includes(vue) ? <button onClick={charger} className="py-2.5 rounded-2xl border-2 border-slate-200 bg-white font-bold text-sm text-slate-700 flex items-center justify-center gap-2"><RefreshCw className="w-4 h-4" />Actualiser</button> : null} />
         {!donnees && !["pointage", "presence"].includes(vue) ? <ChargementZone texte="Lecture des courses…" /> : (
           <>
+            {vue === "miennes" && (donnees?.moi?.finService
+              ? <p className="rounded-2xl border-2 border-slate-300 bg-slate-100 px-3 py-2.5 text-sm font-black text-slate-700 flex items-center gap-2"><LogOut className="w-5 h-5" />Fin de service enregistrée{donnees.moi.heureFin ? ` à ${donnees.moi.heureFin}` : ""}. Bonne soirée !</p>
+              : apresHeureFin(Date.now()) && <button onClick={() => setQuestionFin("bouton")} className="w-full py-3 rounded-2xl bg-gradient-to-r from-slate-700 to-slate-600 text-white font-black flex items-center justify-center gap-2"><LogOut className="w-5 h-5" />Je suis en fin de service</button>)}
             {vue === "miennes" && <Liste courses={miennes} onOuvrir={setOuverte} montrerCoursier={false} zones vide="Aucune course pour vous. Vous serez prévenu à chaque nouvelle demande." />}
             {vue === "tableau" && <TableauCoursiers donnees={donnees} onOuvrir={setOuverte} />}
             {vue === "demander" && <DemandeCourse donnees={donnees} onToast={onToast} onEnvoyee={() => { charger(); setVue("demandes"); }} />}
@@ -595,10 +705,24 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
         )}
       </main>
       <BarreBas items={items} />
-      {fiche && !finCourse && !attente && <FicheCourse onAttente={setAttente} c={fiche} moi={moi} charges={donnees?.charges || []} onClose={() => setOuverte(null)} onAgir={async (c, a, x) => { await agir(c, a, x); }}
+      {fiche && !finCourse && !attente && !chercher && <FicheCourse onAttente={setAttente} onChercher={setChercher} c={fiche} moi={moi} charges={donnees?.charges || []} onClose={() => setOuverte(null)} onAgir={async (c, a, x) => { await agir(c, a, x); }}
         onFin={(c, action) => setFinCourse({ c, action })} />}
       {finCourse && <FenetreFin c={finCourse.c} action={finCourse.action} moi={moi} onClose={() => setFinCourse(null)} onValider={(x) => agir(finCourse.c, finCourse.action, x)} />}
       {attente && <FenetreAttente c={attente} onClose={() => setAttente(null)} onValider={(x) => agir(attente, "attendre", x)} />}
+      {chercher && <FenetreChercher c={chercher} onClose={() => setChercher(null)} onValider={(x) => agir(chercher, "chercher_ailleurs", x)} />}
+      {questionFin && !fiche && !finCourse && !attente && !chercher && !suivante && (
+        <Fenetre titre={questionFin === "course" ? "Clôturer votre journée ?" : questionFin === "bouton" ? "Fin de service" : "Avez-vous fini de travailler ?"} Icone={LogOut}
+          onClose={() => { if (questionFin === "question") repondreFin(false, "question"); else setQuestionFin(null); }}>
+          <div className="space-y-3">
+            <p className="text-sm font-bold text-slate-800">{questionFin === "course" ? "Course enregistrée. Pouvez-vous maintenant clôturer votre journée ?" : questionFin === "bouton" ? "Confirmez-vous que vous avez fini de travailler pour aujourd'hui ?" : `Il est plus de ${HEURE_FIN_SERVICE} h. Avez-vous fini de travailler ?`}</p>
+            <p className="text-xs text-slate-600">Si oui, tout le monde verra que vous avez arrêté. Si non, on vous redemandera dans une heure.</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={() => repondreFin(false, questionFin)} className="py-3 rounded-xl border-2 border-slate-200 font-black text-sm text-slate-700">Non, pas encore</button>
+              <button onClick={() => repondreFin(true, questionFin)} className="py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black text-sm flex items-center justify-center gap-1.5"><Check className="w-4 h-4" />Oui, j'ai fini</button>
+            </div>
+          </div>
+        </Fenetre>
+      )}
       {suivante && (
         <Fenetre titre={suivante.apresAttente ? "Faites une autre course en attendant" : "Course suivante dans la même zone"} Icone={Navigation} onClose={() => setSuivante(null)}>
           <div className="space-y-3">

@@ -91,7 +91,12 @@ const demande = (o = {}) => ({ motif: "Dépôt de courrier", zone: "Plateau", de
 const PHOTO = { path: "photos/courses/x.jpg", url: "https://firebasestorage.googleapis.com/x" };
 const GPS = { lat: 5.3, lng: -4.0 };
 
+// Heure fixe en journée (les courses du soir ont leurs propres tests)
+const fixer = (iso) => vi.setSystemTime(new Date(iso));
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  fixer("2026-12-14T10:00:00Z");
   base.clear(); envoyes.length = 0; abidjanaise = { ok: true, docs: [] }; majsAbj.length = 0;
   ecrire("utilisateurs/c1", { nom: "DJAKI", roleCaisse: "COURSIER" });
   // Poste « Coursier » avec un autre rôle Caisse : reconnu comme coursier
@@ -229,3 +234,61 @@ describe("Coursiers : courses de l'appli de l'Abidjanaise", () => {
   });
 });
 
+
+describe("Coursiers : chercher ailleurs, fin de service, course du soir (14/12/2026)", () => {
+  it("pas trouvé ici : le coursier cherche ailleurs, le demandeur est prévenu", async () => {
+    const { id } = await C.demanderCourse(req("agent", demande({ coursier: "c1", motif: "Achat de pièces", zone: "Adjamé" })));
+    await C.agirCourse(req("c1", { id, action: "demarrer" }));
+    envoyes.length = 0;
+    await C.agirCourse(req("c1", { id, action: "chercher_ailleurs", lieu: "Garage Kone", zone: "Treichville", note: "Rupture" }));
+    const c = base.get(`courses/${id}`).data;
+    expect(c).toMatchObject({ statut: "en_cours", zone: "Treichville", precisionLieu: "Garage Kone" });
+    expect(c.recherches).toHaveLength(1);
+    expect(envoyes.some((m) => m.tokens.includes("jeton-agent") && m.data.titre === "Recherche en cours ailleurs")).toBe(true);
+  });
+  it("après 18 h : course du jour refusée sans confirmation ; sinon le coursier accepte ou refuse (reportée à demain)", async () => {
+    fixer("2026-12-14T19:00:00Z");
+    await expect(C.demanderCourse(req("agent", demande({ coursier: "c1" })))).rejects.toMatchObject({ message: expect.stringMatching(/hors service/) });
+    // Pour demain : pas de question
+    const d = await C.demanderCourse(req("agent", demande({ coursier: "c1", date: "2026-12-15" })));
+    expect(base.get(`courses/${d.id}`).data.horsService).toBeUndefined();
+    envoyes.length = 0;
+    const r = await C.demanderCourse(req("agent", { ...demande({ coursier: "c1" }), ceSoir: true }));
+    expect(r.soir).toBe(true);
+    expect(base.get(`courses/${r.id}`).data.horsService).toMatchObject({ reponse: null });
+    expect(envoyes.some((m) => m.tokens.includes("jeton-c1") && m.data.titre === "Course demandée ce soir (hors service)")).toBe(true);
+    await expect(C.agirCourse(req("c1", { id: r.id, action: "demarrer" }))).rejects.toMatchObject({ code: "failed-precondition" });
+    await C.agirCourse(req("c1", { id: r.id, action: "refuser_soir", motif: "Déjà rentré" }));
+    expect(base.get(`courses/${r.id}`).data).toMatchObject({ date: "2026-12-15", horsService: { reponse: "refusee" } });
+    expect(envoyes.some((m) => m.tokens.includes("jeton-agent") && m.data.titre === "Course reportée à demain")).toBe(true);
+    const r2 = await C.demanderCourse(req("agent", { ...demande({ coursier: "c1" }), ceSoir: true }));
+    await C.agirCourse(req("c1", { id: r2.id, action: "accepter_soir" }));
+    await C.agirCourse(req("c1", { id: r2.id, action: "demarrer" }));
+    // Course faite le soir : on demande au coursier s'il peut clôturer sa journée
+    const f = await C.agirCourse(req("c1", { id: r2.id, action: "terminer", moyen: "moto", photo: PHOTO, gps: GPS }));
+    expect(f.demanderFin).toBe(true);
+  });
+  it("fin de service : question à 18 h, chaque heure si non ; oui = visible de tous ; le soir, l'autre coursier est choisi", async () => {
+    const { questionsFinService } = await import("./coursiers.js");
+    fixer("2026-12-14T17:00:00Z");
+    await expect(C.repondreFinService(req("c1", { oui: true }))).rejects.toMatchObject({ message: expect.stringMatching(/18 h/) });
+    expect((await questionsFinService(Date.now())).envoyees).toBe(0);
+    fixer("2026-12-14T18:00:00Z");
+    expect((await questionsFinService(Date.now())).envoyees).toBe(2);
+    expect((await questionsFinService(Date.now() + 15 * 60000)).envoyees).toBe(0);
+    expect((await C.listerCourses(req("c1", {}))).moi.question).toBe(true);
+    await C.repondreFinService(req("c1", { oui: false }));
+    expect((await C.listerCourses(req("c1", {}))).moi.question).toBe(false);
+    fixer("2026-12-14T19:05:00Z");
+    expect((await questionsFinService(Date.now())).envoyees).toBe(2);
+    const r = await C.repondreFinService(req("c1", { oui: true, origine: "bouton" }));
+    expect(r).toMatchObject({ fin: true, heure: "19 h 05" });
+    const l = await C.listerCourses(req("agent", {}));
+    expect(l.charges.find((x) => x.uid === "c1")).toMatchObject({ finService: true, heureFin: "19 h 05" });
+    expect((await questionsFinService(Date.now() + 3600000)).envoyees).toBe(1);
+    await expect(C.repondreFinService(req("agent", { oui: true }))).rejects.toMatchObject({ code: "permission-denied" });
+    // Course du soir sans choix : SANGARE (encore en service) plutôt que DJAKI
+    const s = await C.demanderCourse(req("agent", { ...demande(), ceSoir: true }));
+    expect(base.get(`courses/${s.id}`).data.coursier.uid).toBe("c2");
+  });
+});

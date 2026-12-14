@@ -14,6 +14,10 @@ import {
 import { horloge } from "./shared/pointage/index.js";
 import { prevenir } from "./arrivees.js";
 import { lireCoursesAbidjanaise, lireCourseAbidjanaise, majCourseAbidjanaise } from "./abidjanaise.js";
+import {
+  apresHeureFin, courseHorsService, lendemain, idService, questionDue, reponseService, etatsService, conseilleSoir, enFinDeService,
+  MESSAGE_CONFIRMER_SOIR, heureLisible, jourDe,
+} from "./shared/coursiers/service.js";
 import { coursesAbidjanaise, MESSAGE_COURSE_ABIDJANAISE, coursierLsPour, courseDepuisAbidjanaise, OUVERTS_ABJ, champsVersAbidjanaise } from "./shared/coursiers/abidjanaise.js";
 
 const db = () => getFirestore();
@@ -57,6 +61,12 @@ async function lireCourses(maintenant = Date.now()) {
   return [...ouvertes, ...recentes];
 }
 
+/** Fins de service déclarées du jour : coursiers_service/{date}_{uid} */
+async function lireServices(date) {
+  const s = await db().collection("coursiers_service").where("date", "==", date).get();
+  return s.docs.map((d) => d.data());
+}
+
 /** Courses de LS + courses « à faire » de l'appli de l'Abidjanaise pour les mêmes coursiers (lecture seule) */
 async function toutesLesCourses(coursiers, maintenant) {
   const [ls, abj] = await Promise.all([lireCourses(maintenant), lireCoursesAbidjanaise()]);
@@ -69,10 +79,19 @@ async function listerCourses(request) {
   const maintenant = Date.now();
   const coursiers = await lireCoursiers();
   const { courses, abidjanaise } = await toutesLesCourses(coursiers, maintenant);
-  const charges = chargesCoursiers(coursiers, courses, horloge(maintenant).date);
+  const aujourdhui = horloge(maintenant).date;
+  const docs = await lireServices(aujourdhui);
+  const services = etatsService(docs);
+  const charges = chargesCoursiers(coursiers, courses, aujourdhui).map((x) => ({ ...x, finService: services[x.uid]?.fin || false, heureFin: services[x.uid]?.heure || "" }));
+  const estCoursierMoi = estCoursier(u) || coursiers.some((c) => c.uid === u.uid);
+  const monService = docs.find((d) => d.uid === u.uid) || null;
   return {
-    courses, charges, aujourdhui: horloge(maintenant).date, abidjanaise,
-    moi: { uid: u.uid, coursier: estCoursier(u) || coursiers.some((c) => c.uid === u.uid), direction: estDirectionCourses(u), presence: peutConfirmerPresenceCoursier(u) },
+    courses, charges, aujourdhui, abidjanaise,
+    soir: { apres18: apresHeureFin(maintenant), demain: lendemain(aujourdhui) },
+    moi: {
+      uid: u.uid, coursier: estCoursierMoi, direction: estDirectionCourses(u), presence: peutConfirmerPresenceCoursier(u),
+      ...(estCoursierMoi ? { finService: enFinDeService(monService), heureFin: heureLisible(monService?.fin?.at), question: questionDue(monService, maintenant) } : {}),
+    },
   };
 }
 
@@ -88,9 +107,14 @@ async function demanderCourse(request) {
   if (!coursiers.length) refus("Aucun coursier n'a de compte actif : prévenez la Direction.");
   const { courses } = await toutesLesCourses(coursiers, maintenant);
   const charges = chargesCoursiers(coursiers, courses, aujourdhui);
-  // Sans choix du demandeur : le coursier qui va déjà dans cette zone aujourd'hui, sinon le moins chargé (14/12/2026)
-  const deZone = c.coursier ? "" : coursierDeZone(courses, cleZone(c), aujourdhui, coursiers.map((x) => x.uid));
-  const choisi = c.coursier ? charges.find((x) => x.uid === c.coursier) : charges.find((x) => x.uid === deZone) || coursierConseille(charges);
+  // Après 18 h pour le jour même : le demandeur a confirmé que la course ne peut pas attendre demain
+  const soir = courseHorsService(c.date, maintenant);
+  if (soir && request.data?.ceSoir !== true) refus(MESSAGE_CONFIRMER_SOIR);
+  const etats = soir ? etatsService(await lireServices(aujourdhui)) : {};
+  // Sans choix du demandeur : le coursier qui va déjà dans cette zone aujourd'hui, sinon le moins chargé (14/12/2026) ;
+  // le soir, d'abord un coursier qui n'a pas déclaré sa fin de service
+  const deZone = c.coursier ? "" : coursierDeZone(courses, cleZone(c), aujourdhui, coursiers.filter((x) => !etats[x.uid]?.fin).map((x) => x.uid));
+  const choisi = c.coursier ? charges.find((x) => x.uid === c.coursier) : charges.find((x) => x.uid === deZone) || (soir ? conseilleSoir(charges, etats) : coursierConseille(charges));
   if (!choisi) refus("Ce coursier n'est pas (ou plus) coursier.", "invalid-argument");
   const alerte = alerteTropCharge(choisi, charges);
   const compteur = db().doc(`compteurs/CO-${aujourdhui.slice(0, 7)}`);
@@ -108,11 +132,19 @@ async function demanderCourse(request) {
       coursier: { uid: choisi.uid, nom: choisi.nom },
       choixAuto: !c.coursier,
       creeLe: maintenant, majLe: maintenant,
+      ...(soir ? { horsService: { demande: maintenant, reponse: null, finService: !!etats[choisi.uid]?.fin } } : {}),
       ...(alerte ? { alerteCharge: alerte } : {}),
       histo: [{ at: maintenant, par: { uid: u.uid, nom: u.nom }, action: `Course demandée, confiée à ${choisi.nom}${c.coursier ? "" : deZone ? ` (va déjà à ${libelleZone(c)})` : " (le moins chargé)"}` }],
     });
   });
   const course = { ...c, num };
+  if (soir) {
+    await prevenir([choisi.uid], {
+      titre: "Course demandée ce soir (hors service)",
+      corps: `${num} · ${libelleCourse(course)} · ${u.nom} dit qu'elle ne peut pas attendre demain. Acceptez ou refusez dans le module Coursiers.`, tag: `course-${ref.id}`,
+    }, "coursiers").catch(() => {});
+    return { id: ref.id, num, coursier: choisi.nom, alerte, memeZone: !!deZone, soir: true };
+  }
   await prevenir([choisi.uid], {
     titre: c.urgence === "urgente" ? "Course URGENTE à faire" : "Nouvelle course à faire",
     corps: `${num} · ${libelleCourse(course)} · demandée par ${u.nom}${c.heureLimite ? ` · avant ${c.heureLimite}` : ""}`, tag: `course-${ref.id}`,
@@ -143,7 +175,7 @@ async function agirCourse(request) {
     const s = await tx.get(ref);
     if (!s.exists) refus("Course introuvable.", "not-found");
     course = s.data();
-    try { res = agirSurCourse(course, v.action, u, { ...v, coursier: nouveau, photo, gps }, maintenant, aujourdhui); }
+    try { res = agirSurCourse(course, v.action, u, { ...v, coursier: nouveau, photo, gps, demain: lendemain(aujourdhui) }, maintenant, aujourdhui); }
     catch (e) { refus(e.message, "failed-precondition"); }
     tx.update(ref, { ...res.maj, majLe: maintenant, histo: [...(course.histo || []), res.histo] });
   });
@@ -159,9 +191,15 @@ async function agirCourse(request) {
     accepter: [[course.transfert?.de?.uid, course.demandeur?.uid], { titre: "Transfert accepté", corps: `${lib} : ${course.transfert?.vers?.nom} fera la course.` }],
     refuser: [[course.transfert?.de?.uid], { titre: "Transfert refusé", corps: `${lib} : ${course.transfert?.vers?.nom} ne peut pas la prendre${res.histo?.motif ? ` (${res.histo.motif})` : ""}. Elle reste à vous.` }],
     retirer_transfert: [[course.transfert?.vers?.uid], { titre: "Transfert retiré", corps: `${lib} : la course reste à ${course.coursier?.nom}.` }],
+    chercher_ailleurs: [[course.demandeur?.uid], { titre: "Recherche en cours ailleurs", corps: `${lib} : pas trouvé à l'endroit prévu, ${course.coursier?.nom} cherche à ${res.maj.precisionLieu} (${res.maj.zone === "Autre zone" ? res.maj.precisionZone : res.maj.zone}).` }],
+    accepter_soir: [[course.demandeur?.uid], { titre: "Course du soir acceptée", corps: `${lib} : ${course.coursier?.nom} fera la course ce soir.` }],
+    refuser_soir: [[course.demandeur?.uid], { titre: "Course reportée à demain", corps: `${lib} : ${course.coursier?.nom} ne peut pas la faire ce soir${res.histo?.motif ? ` (${res.histo.motif})` : ""}. Elle est reportée à demain.` }],
   };
   const [uids, msg] = messages[v.action] || [[], null];
   if (msg) await prevenir(uids.filter(Boolean), { ...msg, tag: `course-${ref.id}` }, "coursiers").catch(() => {});
+  if (v.action === "reaffecter" && course.horsService && !course.horsService.reponse) {
+    await prevenir([nouveau.uid], { titre: "Course demandée ce soir (hors service)", corps: `${lib} : acceptez ou refusez dans le module Coursiers.`, tag: `course-${ref.id}` }, "coursiers").catch(() => {});
+  }
   if (v.action === "reaffecter" && course.coursier?.uid && course.coursier.uid !== u.uid) {
     await prevenir([course.coursier.uid], { titre: "Course retirée", corps: `${lib} : confiée à ${nouveau.nom}.`, tag: `course-${ref.id}` }, "coursiers").catch(() => {});
   }
@@ -175,7 +213,62 @@ async function agirCourse(request) {
     const p = v.action === "attendre" ? suivanteApresAttente(liste, { id: ref.id, ...course }, course.coursier?.uid) : prochaineDansZone(liste, { id: ref.id, ...course }, course.coursier?.uid);
     if (p) suivante = { id: p.id, num: p.num, libelle: libelleCourse(p) };
   }
-  return { ok: true, statut: res.maj.statut || course.statut, regroupees, suivante };
+  return { ok: true, statut: res.maj.statut || course.statut, regroupees, suivante, demanderFin: await finADemander(u, course, v.action, maintenant) };
+}
+
+/** Après une course faite le soir par le coursier lui-même : lui demander s'il peut clôturer sa journée */
+async function finADemander(u, course, action, maintenant) {
+  if (!["terminer", "echec"].includes(action) || course.coursier?.uid !== u.uid || !apresHeureFin(maintenant)) return false;
+  const s = await db().doc(`coursiers_service/${idService(jourDe(maintenant), u.uid)}`).get();
+  return !enFinDeService(s.exists ? s.data() : null);
+}
+
+/**
+ * « Avez-vous fini de travailler ? » : oui = fin de service (tout le monde la voit) ; non = la question revient dans
+ * une heure. Seul le coursier répond pour lui-même (la Direction peut le faire pour lui en donnant `uid`).
+ */
+async function repondreFinService(request) {
+  const u = connecte(request);
+  const maintenant = Date.now();
+  const coursiers = await lireCoursiers();
+  const cible = request.data?.uid && estDirectionCourses(u) ? coursiers.find((c) => c.uid === request.data.uid) : coursiers.find((c) => c.uid === u.uid);
+  if (!cible) refus("Réservé aux coursiers.", "permission-denied");
+  const date = jourDe(maintenant);
+  const ref = db().doc(`coursiers_service/${idService(date, cible.uid)}`);
+  const oui = request.data?.oui === true;
+  const origine = ["question", "bouton", "course"].includes(request.data?.origine) ? request.data.origine : "question";
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const doc = s.exists ? s.data() : null;
+    let champs;
+    try { champs = reponseService(doc, oui, u, maintenant, origine); } catch (e) { refus(e.message); }
+    tx.set(ref, { uid: cible.uid, nom: cible.nom, date, ...champs }, { merge: true });
+  });
+  if (oui) {
+    // Tout le monde voit sa fin de service ; ses courses encore ouvertes restent à faire (demain)
+    const ouvertes = (await db().collection("courses").where("statut", "in", OUVERTS).get()).docs.filter((d) => d.data().coursier?.uid === cible.uid).length;
+    return { ok: true, fin: true, heure: heureLisible(maintenant), ouvertes };
+  }
+  return { ok: true, fin: false };
+}
+
+/**
+ * Planificateur (toutes les 15 min, à partir de 18 h) : demande à chaque coursier qui n'a pas déclaré sa fin de service
+ * s'il a fini de travailler ; s'il a répondu non, la question revient une heure après.
+ */
+export async function questionsFinService(maintenant = Date.now()) {
+  if (!apresHeureFin(maintenant)) return { envoyees: 0 };
+  const date = jourDe(maintenant);
+  const coursiers = await lireCoursiers();
+  const docs = new Map((await lireServices(date)).map((d) => [d.uid, d]));
+  let envoyees = 0;
+  for (const c of coursiers) {
+    if (!questionDue(docs.get(c.uid), maintenant, { notification: true })) continue;
+    await db().doc(`coursiers_service/${idService(date, c.uid)}`).set({ uid: c.uid, nom: c.nom, date, derniereQuestion: maintenant }, { merge: true });
+    await prevenir([c.uid], { titre: "Avez-vous fini de travailler ?", corps: "Il est plus de 18 h. Ouvrez le module Coursiers et répondez : si oui, votre fin de service sera enregistrée.", tag: `fin-service-${date}` }, "coursiers").catch(() => {});
+    envoyees++;
+  }
+  return { envoyees };
 }
 
 /**
@@ -211,7 +304,7 @@ async function agirCourseAbidjanaise(u, v) {
     const p = v.action === "attendre" ? suivanteApresAttente(liste, ici, coursier.uid) : prochaineDansZone(liste, ici, coursier.uid);
     if (p && p.id !== course.id) suivante = { id: p.id, num: p.num, libelle: libelleCourse(p) };
   }
-  return { ok: true, statut: champs.statut === "a_faire" ? "a_faire" : champs.statut, regroupees: [], suivante, abidjanaise: true };
+  return { ok: true, statut: champs.statut === "a_faire" ? "a_faire" : champs.statut, regroupees: [], suivante, abidjanaise: true, demanderFin: await finADemander(u, course, v.action, maintenant) };
 }
 
 /** Au départ d'un coursier : ses collègues pas encore partis lui laissent les courses de la même zone confiées d'office */
@@ -278,4 +371,4 @@ async function confirmerPresenceCoursier(request) {
   return { ok: true };
 }
 
-export const COMMANDES_COURSIERS = { listerCourses, demanderCourse, agirCourse, presenceCoursiers, confirmerPresenceCoursier };
+export const COMMANDES_COURSIERS = { listerCourses, demanderCourse, agirCourse, presenceCoursiers, confirmerPresenceCoursier, repondreFinService };
