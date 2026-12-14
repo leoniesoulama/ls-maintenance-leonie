@@ -19,6 +19,7 @@ import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_
   demandeRegroupable, lotAvecAjout, demandeAvecAjout, MESSAGE_DEJA_VALIDEE } from "./shared/rations/index.js";
 import { fusionnerConfig, avecEtat, estMobileMoney, cleCompteur, formaterNumero, modesPermis, MESSAGE_RATION_WAVE } from "./shared/caisse/index.js";
 import { fusionnerConfigPointage, estResponsableNomme, horloge } from "./shared/pointage/index.js";
+import { peutValiderSite, messageValidateur, validateursDuSite } from "./shared/pointage/validateurs.js";
 import { indexPlanning, clePlanning } from "./shared/planning/index.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { exigerDeverrouillage, verifierCodePersonnel } from "./code-personnel.js";
@@ -49,9 +50,13 @@ async function droitsDe(u) {
   const ops = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
   const direction = u.c === "DG" && !u.support;
   const nomme = estResponsableNomme(u.nom);
+  const general = !nomme && pointage.superviseurUids.includes(u.uid);
   return {
-    // La RH ne prépare pas les rations (13/12/2026) : les superviseurs du site
-    preparer: direction || u.support || (!nomme && pointage.superviseurUids.includes(u.uid)),
+    // La RH ne prépare pas les rations (13/12/2026) : les superviseurs du site ; valideur désigné par site (14/12/2026)
+    preparer: direction || u.support || general || pointage.validateurUids.includes(u.uid),
+    // Envoi des rations d'un site : son valideur désigné (la Direction le supplée), sinon tout responsable du Pointage
+    preparerSite: (site) => peutValiderSite({ uid: u.uid, direction: direction || u.support, general }, pointage, site),
+    messageSite: (site) => messageValidateur(pointage, site),
     rh: nomme || direction || u.support,
     ops: ["OPS", "N1"].includes(u.c) || ops.responsables.some((x) => x.uid === u.uid),
     direction,
@@ -106,8 +111,9 @@ async function apercuRations(request) {
   const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
   // Un numéro Wave par personne (13/12/2026) : celui déjà connu est proposé, le superviseur le vérifie
   const annuaire = droits.preparer ? await lireAnnuaireWaves() : null;
-  return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: avecWavesConnus(r.droits, annuaire).map(avecActions), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparer, baremes,
-    regroupables: droits.preparer ? await demandesRegroupables(r.site || request.data?.site) : [] };
+  return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: avecWavesConnus(r.droits, annuaire).map(avecActions), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparerSite(r.site || request.data?.site), baremes,
+    valideurs: validateursDuSite(fusionnerConfigPointage((await db().doc("pointage_config/config").get()).data()), r.site || request.data?.site).map((x) => x.nom),
+    regroupables: droits.preparerSite(r.site || request.data?.site) ? await demandesRegroupables(r.site || request.data?.site) : [] };
 }
 
 /** Demandes de ration du Pointage du site encore au niveau de la demande (aucune validation) : on peut y ajouter (13/12/2026) */
@@ -141,10 +147,12 @@ async function exceptionRation(request) {
 /** Lot du site et de la période : photographie des droits et demande de ration dans la Caisse, dans la même transaction */
 async function soumettreLotRations(request) {
   const u = utilisateur(request);
-  if (!(await droitsDe(u)).preparer) refus("Réservé aux responsables du pointage.", "permission-denied");
+  const droitsU = await droitsDe(u);
+  if (!droitsU.preparer) refus("Réservé aux responsables du pointage.", "permission-denied");
   await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const v = request.data || {};
   const { site, du, au, r: brut } = await calcul(v);
+  if (!droitsU.preparerSite(site)) refus(droitsU.messageSite(site), "permission-denied");
   // Rations du jour par oui / non (12/12/2026) : les journées dites « non » ne partent pas et ne sont pas engagées
   const { droits: gardees, exclus } = retirerDuLot(brut, v.exclus);
   if (!brut.droits.length) refus("Aucun droit à envoyer sur cette période.");

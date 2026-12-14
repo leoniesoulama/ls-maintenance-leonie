@@ -20,6 +20,8 @@ import {
   User, Loader2, Camera, MapPin, Check, X, Users, Settings, CalendarCheck, Bell, Undo2, UserCheck, AlertTriangle, ClipboardList, Coins, Search,
   Truck, HardHat, Clock, Shuffle, Gauge, MessageSquare, ArrowRightLeft, CalendarDays, ChevronLeft, ChevronRight, ChevronDown,
   Pencil, Trash2, CheckCircle2, AlertCircle, SlidersHorizontal, Headphones, ClipboardCheck, Coffee, Thermometer, Palmtree, Plane, HelpCircle, Sun, Moon, Power, ShieldCheck, UserPlus, Save, Inbox } from "lucide-react";
+import { Plus } from "lucide-react";
+import { peutValiderSite, sitesValidesPar } from "../../functions/shared/pointage/validateurs.js";
 import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
 import { CaseConfirmation } from "../hse/habillageHse";
@@ -127,7 +129,10 @@ export default function PointageApp({ session, onMenu, onToast }) {
   const sitesPermis = useMemo(() => sitesVisiblesPointage(session, cfgOps, { habiliteUids: configRH?.habiliteUids || [] }), [session, cfgOps, configRH]);
   // Équipe du jour : toujours visible pour la Direction / le support ; pour les superviseurs, une fois en service
   const activites = !!metierDe(session) || peutValiderActivites(session) || peutAssisterActivites(session);
-  const rations = admin || (!!config?.actif && (responsable || ROLES_RATIONS.includes(session.roleCaisse)));
+  // Valideur désigné d'un ou plusieurs sites (Mme SOULAMA, 14/12/2026) : confirme les pointages et envoie les rations de ses sites
+  const valideur = (config?.validateurUids || []).includes(session.uid);
+  const peutValider = (site) => peutValiderSite({ uid: session.uid, direction: admin, general: responsable }, config || {}, site);
+  const rations = admin || (!!config?.actif && (responsable || valideur || ROLES_RATIONS.includes(session.roleCaisse)));
   // Demande de David du 09/11/2026 : l'Équipe du jour d'abord (écran d'arrivée), puis Ma journée, les Activités, les Rations
   // « Mon site » (Mme SOULAMA, 13/12/2026) : écran d'arrivée des superviseurs (sites attribués) ; RH et Direction : après l'Équipe du jour
   const equipeVue = admin || lecteur || (responsable && config?.actif);
@@ -144,7 +149,7 @@ export default function PointageApp({ session, onMenu, onToast }) {
   const vueActive = vues.includes(vue) ? vue : vues[0] || null;
   // Équipe du jour et Réglages : code personnel à chaque ouverture du module (Direction et support dispensés)
   const [ouvert, setOuvert] = useState(!!session.support || session.roleCaisse === "DG");
-  const verrou = (vueActive === "equipe" || vueActive === "monsite" || vueActive === "reglages" || (vueActive === "rations" && responsable)) && !ouvert;
+  const verrou = (vueActive === "equipe" || vueActive === "monsite" || vueActive === "reglages" || (vueActive === "rations" && (responsable || valideur))) && !ouvert;
   const [enLigne, setEnLigne] = useState(navigator.onLine);
   useEffect(() => {
     const maj = () => setEnLigne(navigator.onLine);
@@ -176,8 +181,8 @@ export default function PointageApp({ session, onMenu, onToast }) {
             {participants.length > 0 && !config.actif ? <><b>Pointage arrêté.</b> Cochez « Pointage en service » dans Réglages, puis « Enregistrer les réglages ».</> : null}
           </div>
         )}
-        {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
-        {!verrou && vueActive === "monsite" && <EquipeDuJour key="monsite" monSite session={session} admin={admin || lecteur} lecture={lecteur} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
+        {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || lecteur} lecture={lecteur} peutValider={peutValider} sitesValides={valideur ? sitesValidesPar(config, session.uid) : []} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
+        {!verrou && vueActive === "monsite" && <EquipeDuJour key="monsite" monSite session={session} admin={admin || lecteur} lecture={lecteur} peutValider={peutValider} sitesValides={valideur ? sitesValidesPar(config, session.uid) : []} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
         {vueActive === "bons" && <BonsTravail session={session} onToast={onToast} />}
         {vueActive === "entrees" && <EntreesSite session={session} onToast={onToast} enTete={false} siteDefaut={sitePrefere()} />}
         {!verrou && enLigne && vueActive === "rations" && <Rations session={session} sites={sites} sitesPilotes={config.sitesPilotes} preset={presetRation} onToast={onToast} />}
@@ -830,7 +835,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
 const motsDe = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
 export const nomCorrespond = (nom, texte) => { const n = motsDe(nom).join(""); return motsDe(texte).every((m) => n.includes(m)); };
 
-function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, participants: tousLesParticipants, sites, onToast, monSite = false, onDemandeRation = null }) {
+function EquipeDuJour({ session, admin, lecture = false, peutValider = () => true, sitesValides = [], sitesPermis = null, participants: tousLesParticipants, sites, onToast, monSite = false, onDemandeRation = null }) {
   // Calendrier (proposition d'un superviseur du 08/11/2026) : voir un autre jour, fermer le service de nuit de la veille
   const aujourdhui = horloge().date;
   const [date, setDate] = useState(aujourdhui);
@@ -920,7 +925,7 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
   const demanderRation = (site) => { dejaDemande.current.add(`${site}|${date}`); setQuestionRation({ site, date }); };
   // Mon site : quand la dernière personne attendue vient d'être pointée, l'application pose la question (une fois par site et par jour)
   useEffect(() => {
-    if (!onDemandeRation || lecture || !monSite || !vms || !pointesIci || !siteMS) return;
+    if (!onDemandeRation || !monSite || !vms || !pointesIci || !siteMS || !peutValider(siteMS)) return;
     if (vms.chiffres.manquants === 0 && !dejaDemande.current.has(`${siteMS}|${date}`)) demanderRation(siteMS);
   }, [vms?.chiffres?.manquants, pointesIci]);
   const [aModifier, setAModifier] = useState(null);
@@ -933,7 +938,8 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
   const carte = (m) => {
             const j = parCle.get(m.cle);
             const etat = j?.etat || "attendu";
-            const peutDecider = j && ["declaree", "retournee"].includes(etat) && !(j.uid && j.uid === session.uid);
+            // Valideur du site (14/12/2026) : seul lui confirme sur son site ; la Direction le supplée
+            const peutDecider = j && ["declaree", "retournee"].includes(etat) && !(j.uid && j.uid === session.uid) && peutValider(j.site);
             const teinte = { validee: ["border-l-emerald-500", "bg-emerald-500"], declaree: ["border-l-amber-400", "bg-amber-400"], retournee: ["border-l-red-500", "bg-red-500"], non_renseignee: ["border-l-red-500", "bg-red-500"] }[etat] || ["border-l-slate-300", "bg-slate-400"];
             const [IconeSit, fondSit] = LOOK_SITUATION[j?.situation] || [];
             const alertesCarte = [
@@ -1010,6 +1016,10 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
                     <button onClick={() => setASupprimer(j)} className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-red-200 hover:bg-red-50 text-red-700 text-xs font-bold"><Trash2 className="w-4 h-4" /> Supprimer</button>
                   </div>
                 )}
+                {lecture && peutDecider && <div className="flex gap-2 flex-wrap pt-0.5">
+                  <button onClick={() => decider(j, "valider")} className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 text-white text-xs font-black shadow-sm"><Check className="w-4 h-4" /> Confirmer</button>
+                  <button onClick={() => setRetour(j)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-red-200 hover:bg-red-50 text-red-700 text-xs font-bold"><Undo2 className="w-4 h-4" /> Retourner</button>
+                </div>}
                 {lecture ? null : <div className="flex gap-2 flex-wrap pt-0.5">
                   {/* Une seule fois par jour (13/12/2026) : pas de « Pointer » sur une journée déjà pointée (sauf retournée) */}
                   {!journeePointee(j) && etat !== "validee" && (!passe || pointablePasse) && (
@@ -1026,7 +1036,8 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
   };
   return (
     <div className="space-y-4">
-      {lecture && <p className="text-xs rounded-lg bg-ls-blue-50 text-ls-blue-800 p-2">Consultation de tous les pointages (RH, service financier) : les pointages se font par les superviseurs et les personnes elles-mêmes.</p>}
+      {lecture && <p className="text-xs rounded-lg bg-ls-blue-50 text-ls-blue-800 p-2">Consultation de tous les pointages (RH, service financier) : les pointages se font par les superviseurs et les personnes elles-mêmes.{sitesValides.length ? <> Vous confirmez les pointages de : <b>{sitesValides.join(", ")}</b>.</> : null}</p>}
+      {!lecture && sitesValides.length > 0 && <p className="text-xs rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 p-2 flex items-start gap-1.5"><ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" /><span>Vous êtes le valideur des pointages et des rations de : <b>{sitesValides.join(", ")}</b>.</span></p>}
       {assistes.length > 0 && (
         <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 flex items-center gap-2">
           <span className="flex-1 min-w-0"><b>{assistes.length} pointage(s) assisté(s) à envoyer :</b> {assistes.map((e) => e.nomPersonne).join(", ")}</span>
@@ -1172,7 +1183,7 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
           title="Filtrer par site" className="shrink-0 flex items-center gap-1.5 px-3.5 py-3 rounded-2xl bg-white border border-slate-200 shadow-sm text-sm font-bold text-[#0B1E45]"><SlidersHorizontal className="w-5 h-5 text-ls-blue-700" /> Filtres</button>}
       </div>
       {!monSite && recherche.trim() && <p className="text-xs text-slate-600">{trouves.length ? `${trouves.length} personne(s) trouvée(s)` : `Aucun nom ne correspond à « ${recherche.trim()} »${filtreSite ? " pour ce filtre de site" : ""}.`}</p>}
-      {onDemandeRation && !lecture && (pointesIci > 0 || monSite) && (
+      {onDemandeRation && (siteRation ? peutValider(siteRation) : !lecture) && (pointesIci > 0 || monSite) && (
         <button type="button" onClick={() => (siteRation ? demanderRation(siteRation) : onToast("Choisissez d'abord le site (filtre « Site ») pour la demande de ration.", "err"))}
           className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black text-sm shadow-md">
           <ClipboardCheck className="w-5 h-5" /> J'ai terminé le pointage{siteRation ? ` de ${siteRation}` : ""}
@@ -1195,7 +1206,7 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
         </Fenetre>
       )}
       {questionRation && (
-        <QuestionRation question={questionRation} jours={jours || []} session={session}
+        <QuestionRation question={questionRation} jours={jours || []} session={session} peutValider={peutValider}
           onOui={() => { onDemandeRation?.(questionRation); setQuestionRation(null); }} onClose={() => setQuestionRation(null)} onToast={onToast} />
       )}
       {aModifier && <FenetreCorrection j={aModifier} sites={sites} onClose={() => setAModifier(null)} onToast={onToast} />}
@@ -1212,9 +1223,9 @@ function EquipeDuJour({ session, admin, lecture = false, sitesPermis = null, par
  * validation). Seules les journées confirmées ont droit à la ration : les journées encore « déclarées » peuvent être
  * confirmées ici, d'un geste (jamais sa propre journée).
  */
-export function QuestionRation({ question, jours, session, onOui, onClose, onToast }) {
+export function QuestionRation({ question, jours, session, peutValider = () => true, onOui, onClose, onToast }) {
   const { site, date } = question;
-  const aConfirmer = jours.filter((j) => j.site === site && j.date === date && j.etat === "declaree" && !(j.uid && j.uid === session.uid));
+  const aConfirmer = peutValider(site) ? jours.filter((j) => j.site === site && j.date === date && j.etat === "declaree" && !(j.uid && j.uid === session.uid)) : [];
   const confirmes = jours.filter((j) => j.site === site && j.date === date && j.etat === "validee").length;
   const [enCours, setEnCours] = useState(false);
   const confirmerTout = async () => {
@@ -1398,6 +1409,58 @@ function FenetreRetour({ j, onClose, onRetourner }) {
 
 // ---------------------------------------------------------------- Réglages (Direction)
 const initialesNom = (nom) => String(nom || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join("").toUpperCase();
+/**
+ * Valideur des pointages et des rations par site (Mme SOULAMA, 14/12/2026) : sur un site qui en a un, lui seul confirme
+ * les journées et envoie les rations ; la Direction le supplée ; les autres sites gardent tous les responsables.
+ */
+function ValideursSites({ c, setC, sites, utilisateurs }) {
+  const [site, setSite] = useState("");
+  const [uid, setUid] = useState("");
+  const v = c.validateursSites || {};
+  const lignes = Object.entries(v).filter(([, l]) => (l || []).length).sort(([a], [b]) => a.localeCompare(b, "fr"));
+  const maj = (s, l) => { const x = { ...v }; if (l.length) x[s] = l; else delete x[s]; setC({ ...c, validateursSites: x }); };
+  const ajouter = () => {
+    const u = utilisateurs.find((x) => x.uid === uid);
+    if (!site || !u) return;
+    const l = v[site] || [];
+    if (!l.some((x) => x.uid === u.uid)) maj(site, [...l, { uid: u.uid, nom: u.nom }]);
+    setUid("");
+  };
+  return (
+    <Carte titre="Valideurs par site (pointage et rations)" Icone={ShieldCheck}>
+      <p className="text-xs text-slate-500 -mt-1">Sur un site qui a un valideur, lui seul confirme les pointages et envoie les rations en Caisse ; la Direction peut le suppléer. Les autres superviseurs continuent de pointer. Un site sans valideur : tous les responsables.</p>
+      {lignes.length ? (
+        <ul className="space-y-1.5">
+          {lignes.map(([s, l]) => (
+            <li key={s} className="rounded-2xl border border-slate-200 bg-white p-2.5 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-sm font-black text-ls-blue-900 mot-entier min-w-[8rem]"><MapPin className="w-4 h-4 text-ls-orange-500 shrink-0" />{s}</span>
+              {l.map((x) => (
+                <span key={x.uid} className="inline-flex items-center gap-1.5 pl-1 pr-1 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold">
+                  <span className="w-6 h-6 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center">{initialesNom(x.nom)}</span>
+                  <span className="mot-entier">{x.nom}</span>
+                  <button type="button" onClick={() => maj(s, l.filter((y) => y.uid !== x.uid))} className="w-5 h-5 rounded-full hover:bg-emerald-200 flex items-center justify-center" aria-label={`Retirer ${x.nom} de ${s}`}><X className="w-3 h-3" /></button>
+                </span>
+              ))}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-3 text-xs text-slate-500 text-center">Aucun valideur désigné : tous les responsables confirment partout.</p>}
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+        <Select value={site} onChange={(e) => setSite(e.target.value)} className={classeChamp} aria-label="Site">
+          <option value="">Choisir le site…</option>
+          {sites.map((x) => <option key={x} value={x}>{x}</option>)}
+        </Select>
+        <Select value={uid} onChange={(e) => setUid(e.target.value)} className={classeChamp} aria-label="Valideur">
+          <option value="">Choisir le valideur…</option>
+          {utilisateurs.filter((u) => u.actif !== false).map((u) => <option key={u.uid} value={u.uid}>{u.nom}{u.poste ? ` — ${u.poste}` : ""}</option>)}
+        </Select>
+        <button type="button" disabled={!site || !uid} onClick={ajouter} className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"><Plus className="w-4 h-4" /> Ajouter</button>
+      </div>
+      <p className="text-[11px] text-slate-500">N’oubliez pas « Enregistrer les réglages » en bas de la page.</p>
+    </Carte>
+  );
+}
+
 function Reglages({ config, participants, attendus, onToast }) {
   const [sitesAjoutes, setSitesAjoutes] = useState([]);
   const [utilisateurs, setUtilisateurs] = useState([]);
@@ -1493,6 +1556,8 @@ function Reglages({ config, participants, attendus, onToast }) {
           {!c.superviseurs.length && <span className="w-full rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-bold flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" />Aucun responsable : personne ne pourra confirmer ni pointer pour les autres.</span>}
         </div>
       </Carte>
+
+      <ValideursSites c={c} setC={setC} sites={tousLesSites(sitesAjoutes)} utilisateurs={utilisateurs} />
 
       <Carte titre="RH : situations non renseignées">
         <p className="text-xs text-slate-500 -mt-1">Ces personnes reçoivent le point des situations non renseignées en fin de journée.</p>

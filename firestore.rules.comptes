@@ -190,7 +190,8 @@ service cloud.firestore {
           || request.auth.token.get('c', '') in ['DG', 'OPS'] || request.auth.token.get('t', false) == true
           || request.auth.token.get('name', '') in ['YTE FATIMAH KPILE']
           || request.auth.uid in get(/databases/$(database)/documents/rh_config/config).data.get('habiliteUids', [])
-          || request.auth.uid in get(/databases/$(database)/documents/ops_config/config).data.get('coordinateurUids', []))
+          || request.auth.uid in get(/databases/$(database)/documents/ops_config/config).data.get('coordinateurUids', [])
+          || request.auth.uid in get(/databases/$(database)/documents/pointage_config/config).data.get('validateurUids', []))
           && deverrouille('pointage')));
       allow write: if false;
     }

@@ -40,6 +40,15 @@ beforeEach(() => {
 });
 
 describe("lot de rations", () => {
+  it("valideur du site (14/12/2026) : à Tongon, seul le valideur désigné envoie les rations ; la Direction le supplée", async () => {
+    base.set("pointage_config/config", { superviseurs: [{ uid: "sup", nom: "SUP" }, { uid: "sup2", nom: "SUP2" }], validateursSites: { Tongon: [{ uid: "sup2", nom: "STONE" }] } });
+    const a = await C.apercuRations(req("sup", "SUP", periode));
+    expect(a).toMatchObject({ peutEnvoyer: false, valideurs: ["STONE"] });
+    await expect(C.soumettreLotRations(req("sup", "SUP", periode))).rejects.toThrow(/validés par STONE/);
+    expect((await C.apercuRations(req("sup2", "SUP", periode))).peutEnvoyer).toBe(true);
+    const r = await C.soumettreLotRations(req("sup2", "SUP", periode));
+    expect(r.lignes).toBe(2);
+  });
   it("oui / non (12/12/2026) : une journée à « Non » ne part pas et reste disponible", async () => {
     const a = await C.apercuRations(req("sup", "SUP", periode));
     const non = a.droits[0];

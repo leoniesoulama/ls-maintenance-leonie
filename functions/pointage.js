@@ -34,6 +34,7 @@ import {
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule } from "./shared/pointage/jour-nuit.js";
+import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur } from "./shared/pointage/validateurs.js";
 import { peutCorrigerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -50,7 +51,7 @@ import { bloquerSiSanction, lireSanctions } from "./sanctions-blocage.js";
 import { bloquerSiVehiculeHse } from "./hse-inspections.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
 import { periodeListe, nonPointes, messageListe } from "./shared/pointage/non-pointes.js";
-import { inscrit, MESSAGE_NON_INSCRIT } from "./shared/planning/index.js";
+import { inscrit, MESSAGE_NON_INSCRIT, cleSansOrdre } from "./shared/planning/index.js";
 import { droitDuJour } from "./shared/planning/grille.js";
 import { syntheseJourRH as syntheseJourRH_, comptesJour } from "./shared/pointage/synthese-rh.js";
 import { indexPlanning } from "./shared/planning/index.js";
@@ -77,8 +78,36 @@ function utilisateur(request) {
 // Coordinateurs des Opérations ajoutés aux responsables (05/11/2026)
 const lireConfig = async () => {
   const [p, o] = await Promise.all([db().doc("pointage_config/config").get(), db().doc("ops_config/config").get()]);
-  return avecCoordinateurs(fusionnerConfigPointage(p.data()), o.data());
+  const brut = p.exists && p.data()?.validateursSites === undefined ? { ...p.data(), validateursSites: await validateursInitiaux() } : p.data();
+  return avecCoordinateurs(fusionnerConfigPointage(brut), o.data());
 };
+
+/**
+ * Valideurs de départ (Mme SOULAMA, 14/12/2026), posés une seule fois dans pointage_config/config, puis réglables par la
+ * Direction dans Pointage > Réglages. Les noms restent côté serveur ; chaque nom est rattaché à son compte actif.
+ */
+const VALIDATEURS_INITIAUX = {
+  "Siège LS": ["YTE FATIMAH KPILE"],
+  "Tongon": ["ONDZIE PANA SERGE JAELY STONE"],
+  "Tongon Machine": ["SEKA ASSOH YANNICK MAX"],
+  "Gabiadji": ["SEKA ASSOH YANNICK MAX"],
+  "PFO Grand-Béréby": ["SEKA ASSOH YANNICK MAX"],
+  "PFO-Bouna": ["KAMARA JAMES IBRAHIM"],
+  "PFO Soubré": ["KAMARA JAMES IBRAHIM"],
+  "Hors site": ["TRAORE IBRAHIMA"],
+};
+export async function validateursInitiaux() {
+  const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, nom: d.data().nom, actif: d.data().actif }))
+    .filter((c) => c.actif !== false && c.nom);
+  const out = {};
+  for (const [site, noms] of Object.entries(VALIDATEURS_INITIAUX)) {
+    out[site] = noms.map((n) => comptes.filter((c) => cleSansOrdre(c.nom) === cleSansOrdre(n)))
+      .filter((l) => l.length === 1).map(([c]) => ({ uid: c.uid, nom: c.nom }));
+  }
+  const propre = nettoyerValidateurs(out);
+  await db().doc("pointage_config/config").set({ validateursSites: propre, validateurUids: validateurUids(propre) }, { merge: true });
+  return propre;
+}
 
 const PREFIXE_PHOTO = "photos/pointage/";
 const PREFIXE_URL = "https://firebasestorage.googleapis.com/";
@@ -360,7 +389,10 @@ async function decisionPointage(request) {
     const j = s.data();
     // Présence des coursiers au siège : confirmée seulement par Mme YTE (RH), depuis le module Coursiers (14/12/2026)
     if (estJourneeCoursier(j, coursiers) && !u.support) refus(MESSAGE_CONFIRMATION_COURSIER, "permission-denied");
-    if (!estResponsable(u, config)) refus("Réservé aux responsables.", "permission-denied");
+    // Valideur du site (Mme SOULAMA, 14/12/2026) ; la Direction le supplée ; ailleurs, tout responsable du Pointage
+    if (!peutValiderSite({ uid: u.uid, direction: u.admin, general: estResponsable(u, config) }, config, j.site)) {
+      refus(validateursDuSite(config, j.site).length ? messageValidateur(config, j.site) : "Réservé aux responsables.", "permission-denied");
+    }
     if (j.uid && j.uid === u.uid) refus("Vous ne pouvez pas confirmer votre propre journée.", "permission-denied");
     if (!["declaree", "retournee", "validee"].includes(j.etat)) refus("Aucune situation déclarée à confirmer.");
     const decision = { par: { uid: u.uid, nom: u.nom }, at: Date.now(), valide: valider, motif };
@@ -390,8 +422,10 @@ async function enregistrerConfigPointage(request) {
   const u = utilisateur(request);
   if (!u.admin) refus("Réservé à la Direction.", "permission-denied");
   await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
-  const c = fusionnerConfigPointage(request.data || {});
-  const service = periodeService(await lireConfig(), c.actif, horloge().date);
+  const avant = await lireConfig();
+  // Une ancienne version de l'écran n'envoie pas les valideurs par site : ils sont gardés
+  const c = fusionnerConfigPointage({ ...(request.data || {}), ...(request.data?.validateursSites === undefined ? { validateursSites: avant.validateursSites } : {}) });
+  const service = periodeService(avant, c.actif, horloge().date);
   await db().doc("pointage_config/config").set({ ...c, ...service, majLe: FieldValue.serverTimestamp(), majPar: { uid: u.uid, nom: u.nom } });
   // Responsables (superviseurs) : mot de passe personnel obligatoire (décision de David du 14/10/2026)
   const comptes = await exigerMotDePasse("pointage", c.superviseurUids);

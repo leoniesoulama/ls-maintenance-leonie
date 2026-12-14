@@ -279,6 +279,43 @@ describe("code personnel des responsables", () => {
   });
 });
 
+describe("valideur des pointages par site (Mme SOULAMA, 14/12/2026)", () => {
+  const jour = (site) => ({ date: "2026-10-14", cle: "n:yao-paul", nom: "YAO PAUL", uid: null, etat: "declaree", site, situation: "sans_camion", superviseurUids: [] });
+  const id = "2026-10-14_n:yao-paul";
+  beforeEach(() => {
+    const cfg = base.get("pointage_config/config");
+    base.set("pointage_config/config", { ...cfg, validateursSites: { Tongon: [{ uid: "sup2", nom: "SEKA" }], "Siège LS": [{ uid: "yte fatimah kpile", nom: "YTE FATIMAH KPILE" }] } });
+    base.set("deverrouillages/yte fatimah kpile", { pointage: { toMillis: () => Date.now() + 60000 } });
+  });
+  it("à Tongon, seul le valideur désigné confirme ; un autre superviseur est refusé avec le nom du valideur", async () => {
+    base.set(`pointage_jours/${id}`, jour("Tongon"));
+    await expect(COMMANDES_POINTAGE.decisionPointage(req("sup1", { id, decision: "valider" }))).rejects.toThrow(/validés par SEKA/);
+    await COMMANDES_POINTAGE.decisionPointage(req("sup2", { id, decision: "valider" }));
+    expect(base.get(`pointage_jours/${id}`).etat).toBe("validee");
+  });
+  it("au siège, Mme YTE (RH) confirme ; ailleurs elle reste en lecture ; la Direction supplée partout", async () => {
+    base.set(`pointage_jours/${id}`, jour("Siège LS"));
+    await expect(COMMANDES_POINTAGE.decisionPointage(req("sup1", { id, decision: "valider" }))).rejects.toThrow(/YTE FATIMAH KPILE/);
+    await COMMANDES_POINTAGE.decisionPointage(req("yte fatimah kpile", { id, decision: "valider" }));
+    expect(base.get(`pointage_jours/${id}`).etat).toBe("validee");
+    base.set(`pointage_jours/${id}`, jour("Nassian"));
+    await expect(COMMANDES_POINTAGE.decisionPointage(req("yte fatimah kpile", { id, decision: "valider" }))).rejects.toThrow(/responsable/i);
+    // Site sans valideur désigné : tout responsable du Pointage
+    await COMMANDES_POINTAGE.decisionPointage(req("sup1", { id, decision: "valider" }));
+    base.set(`pointage_jours/${id}`, jour("Tongon"));
+    await COMMANDES_POINTAGE.decisionPointage(req("dg1", { id, decision: "valider" }, "DG"));
+    expect(base.get(`pointage_jours/${id}`).etat).toBe("validee");
+  });
+  it("une ancienne version de l'écran des Réglages ne retire pas les valideurs", async () => {
+    await COMMANDES_POINTAGE.enregistrerConfigPointage(req("dg1", { actif: true, superviseurs: [{ uid: "sup1", nom: "ASSEKE" }] }, "DG"));
+    const c = base.get("pointage_config/config");
+    expect(c.validateursSites.Tongon[0].uid).toBe("sup2");
+    // Le valideur reste responsable du Pointage (lecture des journées, pointage assisté)
+    expect(c.superviseurUids).toEqual(expect.arrayContaining(["sup1", "sup2"]));
+    expect(c.superviseurUids).not.toContain("yte fatimah kpile");
+  });
+});
+
 describe("lien avec les Opérations (affectation)", () => {
   it("site déclaré différent de l'affectation → écart signalé dans la journée ; sans affectation, rien", async () => {
     base.set("ops_affectations/P_KOUASSI_JEAN", { statut: "actif", contexte: "Nassian" });

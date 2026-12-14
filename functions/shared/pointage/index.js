@@ -12,6 +12,7 @@
 // Le silence ne vaut jamais absence (NTF-06) : « non renseignée » reste une anomalie à traiter.
 
 import { clePlanning, cleSansOrdre } from "../planning/index.js";
+import { nettoyerValidateurs, validateurUids } from "./validateurs.js";
 
 /** Responsables du pointage par leur nom, pour tout le personnel (demandes de David du 02/11/2026) ; réglages : Direction seule */
 // Réorganisation du 12/12/2026 (Mme SOULAMA) : le pointage relève des RH ; Mme TANO et la caisse n'y ont plus accès
@@ -123,6 +124,14 @@ export function fusionnerConfigPointage(c) {
   x.superviseurs = (Array.isArray(x.superviseurs) ? x.superviseurs : [])
     .filter((s) => s?.uid && !vus.has(s.uid) && vus.add(s.uid))
     .map((s) => ({ uid: String(s.uid), nom: String(s.nom || "").trim().slice(0, 80) }));
+  // Valideurs par site (Mme SOULAMA, 14/12/2026) : ajoutés aux responsables du Pointage (sauf la RH nommée, lectrice)
+  x.validateursSites = nettoyerValidateurs(x.validateursSites);
+  for (const v of Object.values(x.validateursSites).flat()) {
+    if (vus.has(v.uid) || estResponsableNomme(v.nom)) continue;
+    vus.add(v.uid);
+    x.superviseurs.push({ uid: v.uid, nom: v.nom, validateur: true });
+  }
+  x.validateurUids = validateurUids(x.validateursSites);
   x.superviseurUids = x.superviseurs.map((s) => s.uid);
   x.rhUids = [...new Set((Array.isArray(x.rhUids) ? x.rhUids : []).map(String).filter(Boolean))];
   // Tous les sites en service (08/11/2026) : un ancien choix d'un seul site enregistré est ignoré

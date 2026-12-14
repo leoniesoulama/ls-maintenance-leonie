@@ -231,6 +231,9 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
           <Lignes titre="Pas encore pointées ou confirmées (pas de ration)" lignes={r.aConfirmer} baremes={r.baremes} onAction={avecMotif} />
           <Lignes titre="Sans droit" lignes={r.sansDroit} baremes={r.baremes} onAction={avecMotif} />
           <Lignes titre="Déjà dans un lot" lignes={r.dejaEngages} montant baremes={r.baremes} onAction={avecMotif} />
+          {!r.peutEnvoyer && (r.valideurs || []).length > 0 && gardees.length > 0 && (
+            <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">À <b>{site}</b>, les rations sont envoyées en Caisse par <b>{r.valideurs.join(" ou ")}</b>, valideur du site (la Direction peut le suppléer).</p>
+          )}
           {r.peutEnvoyer && gardees.length > 0 && (
             <Carte titre="Envoyer en Caisse">
               {(r.regroupables || []).length > 0 && (
