@@ -172,3 +172,16 @@ describe("Courses : mise en attente, tri par zone, copie vers l'Abidjanaise (14/
     expect(objetRest2(versRest(d).mapValue.fields)).toEqual(d);
   });
 });
+
+import { lieuDepart, heureDepart } from "./index.js";
+describe("Départ d'une course (correctif v436)", () => {
+  it("l'heure du départ ne remplace plus le lieu de départ ; anciennes courses lues sans planter", () => {
+    const r = agirSurCourse(course({ depart: "Siège LS" }), "demarrer", { uid: "c1", nom: "DJAKI" }, {}, 7, J);
+    expect(r.maj.depart).toBeUndefined();
+    expect(r.maj.parti.at).toBe(7);
+    const ancienne = course({ statut: "en_cours", depart: { at: 5, par: { nom: "X" } } });
+    expect(lieuDepart(ancienne)).toBe("Siège LS");
+    expect(heureDepart(ancienne)).toBe(5);
+    expect(agirSurCourse(course({ depart: { at: 5 } }), "demarrer", { uid: "c1", nom: "DJAKI" }, {}, 7, J).maj.depart).toBe("Siège LS");
+  });
+});

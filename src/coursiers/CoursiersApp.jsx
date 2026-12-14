@@ -27,7 +27,7 @@ import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   MOTIFS_COURSE, LIEUX_COURSE, STATUTS_COURSE, SEUIL_CHARGE, nettoyerCourse, controlerCourse, alerteTropCharge,
   libelleCourse, trierCourses, actionsCourse, estOuverte, estCoursier, ZONES_COURSE, ZONE_AUTRE, MOYENS_COURSE, cleZone,
-  libelleZone, coursierDeZone, CAUSES_ATTENTE, texteAttente, parZone,
+  libelleZone, coursierDeZone, CAUSES_ATTENTE, texteAttente, parZone, lieuDepart, heureDepart,
 } from "../../functions/shared/coursiers/index.js";
 
 const ICONES_MOYEN = { moto: Bike, taxi: Car, superviseur: UserCheck, vehicule: Bus };
@@ -98,7 +98,8 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente }) {
         {c.alerteCharge && estOuverte(c) && <p className="rounded-xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{c.alerteCharge}</p>}
         <div className="space-y-1.5">
           {ligne(FileText, "À faire :", c.objet)}
-          {ligne(MapPin, "Départ :", c.depart)}
+          {ligne(MapPin, "Départ :", lieuDepart(c))}
+          {ligne(Play, "Parti à :", heureDepart(c) ? heure(heureDepart(c)) : "")}
           {ligne(Navigation, "Zone :", libelleZone(c))}
           {ligne(MapPin, "Lieu :", c.destination === "Autre lieu" ? c.precisionLieu : c.destination)}
           {ligne(Clock, "Pour le :", `${dateFr(c.date)}${c.heureLimite ? ` avant ${c.heureLimite}` : ""}`)}

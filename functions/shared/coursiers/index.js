@@ -144,6 +144,10 @@ export function controlerCourse(c, aujourdhui = "") {
   return e;
 }
 
+/** Lieu de départ d'une course (texte) et heure du départ : anciennes courses où l'heure avait remplacé le lieu */
+export const lieuDepart = (c) => (typeof c?.depart === "string" && c.depart ? c.depart : "Siège LS");
+export const heureDepart = (c) => Number(c?.parti?.at || (c?.depart && typeof c.depart === "object" ? c.depart.at : 0)) || 0;
+
 /** Libellé court d'une course : « Dépôt de courrier → Plateau · Plateau - Banques » */
 export function libelleCourse(c) {
   const lieu = c.destination === "Autre lieu" ? c.precisionLieu || "" : c.destination || "";
@@ -292,7 +296,8 @@ export function agirSurCourse(c, action, u, donnees = {}, now = Date.now(), aujo
   if (!actionsCourse(c, u).includes(action)) throw new Error("Action impossible sur cette course.");
   const par = { uid: u.uid, nom: u.nom };
   const note = texte(donnees.note, 300);
-  if (action === "demarrer") return { maj: { statut: "en_cours", depart: { at: now, par } }, histo: { at: now, par, action: "Course commencée (en route)" } };
+  // `depart` est le lieu de départ (texte) : l'heure du départ va dans `parti` (avant la v436 elle écrasait `depart`)
+  if (action === "demarrer") return { maj: { statut: "en_cours", parti: { at: now, par }, ...(typeof c.depart === "object" && c.depart ? { depart: "Siège LS" } : {}) }, histo: { at: now, par, action: "Course commencée (en route)" } };
   if (action === "attendre") {
     // La cause est toujours demandée ; « Autre » doit être précisée
     const cause = CAUSES_ATTENTE[donnees.cause] ? donnees.cause : "";
