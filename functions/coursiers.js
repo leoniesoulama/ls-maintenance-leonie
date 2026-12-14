@@ -50,7 +50,7 @@ async function listerCourses(request) {
   const charges = chargesCoursiers(coursiers, courses, horloge(maintenant).date);
   return {
     courses, charges, aujourdhui: horloge(maintenant).date,
-    moi: { uid: u.uid, coursier: estCoursier(u), direction: estDirectionCourses(u) },
+    moi: { uid: u.uid, coursier: estCoursier(u) || coursiers.some((c) => c.uid === u.uid), direction: estDirectionCourses(u) },
   };
 }
 
