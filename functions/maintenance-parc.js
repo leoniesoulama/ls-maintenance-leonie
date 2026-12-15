@@ -201,6 +201,13 @@ async function notifierEtat({ apres, notification }) {
   const cfg = await lireCfgOps();
   const site = apres.site || HORS_SITE;
   const uids = [...operationsDuSite(cfg, site), ...(await uidsDG()), ...(notification === "retour" ? await uidsResponsablesMaintenance(cfg) : [])];
+  // Camion immobilisé (Mme SOULAMA, 15/12/2026) : aussi la Direction, les responsables des Opérations et de la
+  // Maintenance, Loïc et les membres de la Maintenance du site
+  if (notification !== "retour") {
+    const { destinatairesImmobilisation } = await import("./immobilisations.js");
+    const d = await destinatairesImmobilisation().catch(() => null);
+    if (d) uids.push(...d.centraux, ...(d.parSite.get(site) || []));
+  }
   const d = apres.episode?.debut ? dureeImmobilisation(apres.episode.debut) : null;
   const titre = notification === "retour" ? `✅ ${apres.immat} de nouveau opérationnel` : notification === "mise_a_jour" ? `🟠 ${apres.immat} : ${ETATS[apres.etat].nom}` : `🔴 ${apres.immat} indisponible : ${ETATS[apres.etat].nom}`;
   const corps = [site, d ? `J${d.jour}` : null, apres.motif || null].filter(Boolean).join(" · ");

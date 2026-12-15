@@ -14,6 +14,8 @@ import { BoutonRetour } from "../habillage";
 import { HORS_SITE } from "../../functions/shared/operations/index.js";
 import { syntheseAccueil, bornesAccueil, vehiculesDuPointage, synthesePointageJour } from "../../functions/shared/operations/accueil.js";
 import { suivrePresentsDuJour } from "../pointage/pointage-service";
+import { commandeOps } from "./operations-service";
+import { lancer } from "./ui-ops";
 import { ETATS as ETATS_MNT } from "../../functions/shared/maintenance/etats.js";
 import { Tuile } from "../hse/habillageHse";
 import Tableau from "../Tableau";
@@ -213,6 +215,13 @@ export function TableauSiteOps({ ctx, donnees, site, onPresents, onSite, onVue }
   }, [jours, site, date, ctx.actives, ctx.convois, ctx.personnes, donnees.parc]);
   const jour = quand === "hier" ? `d'hier (${date.slice(8, 10)}/${date.slice(5, 7)})` : "d'aujourd'hui";
   const [voir, setVoir] = useState("");
+  // Camions immobilisés (15/12/2026) : Maintenance + pointage des chauffeurs, avec le nombre de jours et la cause
+  const [immo, setImmo] = useState(null);
+  const chargerImmo = () => commandeOps("listerImmobilisations", {}).then((r) => setImmo(r.liste || [])).catch(() => setImmo(null));
+  useEffect(() => { chargerImmo(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const immoSite = (immo || []).filter((x) => !site || x.site === site);
+  const nbImmo = immo ? immoSite.length : s.immobilises;
+  const [envoi, setEnvoi] = useState(false);
   const vehicules = s.vehicules || [];
   const compte = (e) => vehicules.filter((v) => v.etat === e).length;
   const liste = voir ? vehicules.filter((v) => v.etat === voir) : [];
@@ -233,9 +242,29 @@ export function TableauSiteOps({ ctx, donnees, site, onPresents, onSite, onVue }
         <Tuile libelle="Personnes au travail" valeur={nf(s.travail)} Icone={HardHat} teinte="vert" onClick={onPresents} />
         <Tuile libelle="Personnes sans camion" valeur={nf(s.sansCamion)} Icone={UserX} teinte="ambre" onClick={onPresents} />
         <Tuile libelle="Camions au travail" valeur={nf(s.production)} Icone={Truck} teinte="bleu" actif={voir === "travail"} onClick={() => setVoir(voir === "travail" ? "" : "travail")} />
-        <Tuile libelle="Camions immobilisés" valeur={nf(s.immobilises)} Icone={Wrench} teinte="rose" alerte={s.immobilises > 0} actif={voir === "panne"} onClick={() => setVoir(voir === "panne" ? "" : "panne")} />
+        <Tuile libelle="Camions immobilisés" valeur={nf(nbImmo)} Icone={Wrench} teinte="rose" alerte={nbImmo > 0} actif={voir === "immo"} onClick={() => setVoir(voir === "immo" ? "" : "immo")} />
       </div>
-      <p className="text-[10.5px] text-slate-500">Personnes et camions au travail : pointage et convois du jour choisi. Immobilisés : état actuel de la Maintenance.</p>
+      <p className="text-[10.5px] text-slate-500">Personnes et camions au travail : pointage et convois du jour choisi. Immobilisés : aujourd'hui, d'après la Maintenance et le pointage des chauffeurs.</p>
+      {voir === "immo" && (
+        <div className="rounded-2xl border border-red-200 bg-red-50/40 p-2 space-y-1.5">
+          {immo === null && <p className="text-center text-xs text-slate-500 py-2">Lecture des immobilisations…</p>}
+          {immo && !immoSite.length && <p className="text-center text-xs text-slate-500 py-2">Aucun camion immobilisé.</p>}
+          {immoSite.map((x) => (
+            <div key={`${x.site}-${x.immat}`} className="rounded-xl bg-white border border-red-100 px-2.5 py-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <b className="font-mono text-slate-900">{x.immat}</b>
+              {!site && x.site && <span className="text-[11px] text-slate-500 flex items-center gap-1"><MapPin className="w-3 h-3" />{x.site}</span>}
+              <span className="ml-auto px-2 py-0.5 rounded-full text-[11px] font-black bg-red-100 text-red-800 font-chiffres">{x.jours} j</span>
+              <span className="basis-full text-[12px] text-slate-700">{x.cause}</span>
+              <span className="basis-full text-[10.5px] text-slate-500">Depuis le {x.depuis.split("-").reverse().join("/")} · {x.sources.map((y) => (y === "maintenance" ? "Maintenance" : "pointage du chauffeur")).join(" et ")}{x.chauffeur ? ` · ${x.chauffeur}` : ""}</span>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button onClick={() => onVue("maintenance")} className="flex-1 text-xs font-bold text-ls-blue-700 py-1.5">Voir les pannes ouvertes ›</button>
+            <button disabled={envoi} onClick={async () => { setEnvoi(true); await lancer(ctx.onToast, "envoyerImmobilisations", {}, "Liste envoyée à la Direction, aux Opérations et à la Maintenance"); setEnvoi(false); }}
+              className="flex-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white text-xs font-bold disabled:from-slate-300 disabled:to-slate-300">Envoyer la liste maintenant</button>
+          </div>
+        </div>
+      )}
       <div>
         <div className="text-xs font-black text-slate-600 mb-1.5 flex items-center gap-1.5"><Truck className="w-3.5 h-3.5" />Véhicules affectés : {nf(s.camions)}</div>
         <div className="grid grid-cols-3 gap-2 auto-rows-fr">
