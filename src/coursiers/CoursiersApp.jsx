@@ -86,7 +86,9 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChe
   const actions = actionsCourse(c, moi);
   const [reaffecter, setReaffecter] = useState(false); // false | "reaffecter" | "transferer"
   const [nouveau, setNouveau] = useState("");
-  const autres = charges.filter((x) => x.uid !== c.coursier?.uid);
+  // Coursier de l'Abidjanaise (sans compte LS) : confié seulement par la personne autorisée, jamais par transfert (v451)
+  const autresTous = charges.filter((x) => x.uid !== c.coursier?.uid && (!x.externe || x.choisissable));
+  const autres = reaffecter === "transferer" ? autresTous.filter((x) => !x.externe) : autresTous;
   const ligne = (Icone, libelle, valeur) => valeur ? (
     <div className="flex items-start gap-2 text-sm"><Icone className="w-4 h-4 text-ls-blue-600 shrink-0 mt-0.5" /><span className="text-slate-500 shrink-0">{libelle}</span><b className="text-slate-800 mot-entier">{valeur}</b></div>
   ) : null;
@@ -97,6 +99,7 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChe
         {c.source === "abidjanaise" && <p className="rounded-xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Building2 className="w-4 h-4 shrink-0" />{c.recup
           ? `Récupération d'argent de l'appli de L'Abidjanaise${c.coursierAbidjanaise ? ` (coursier « ${c.coursierAbidjanaise} »)` : ""} : elle se confirme dans l'appli de l'Abidjanaise.`
           : `Course de l'appli de L'Abidjanaise${c.coursierAbidjanaise ? ` (coursier « ${c.coursierAbidjanaise} »)` : ""} : le coursier la confirme ici (faite, en attente) ; l'appli de l'Abidjanaise est mise à jour.`}</p>}
+        {c.source !== "abidjanaise" && c.coursier?.uid?.startsWith("abj-ext-") && <p className="rounded-xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Building2 className="w-4 h-4 shrink-0" />{c.coursier.nom} est coursier de L'Abidjanaise : il fait et confirme cette course dans l'appli de l'Abidjanaise ; elle se met à jour ici toute seule.{c.retourRefus?.message ? ` Dernière action refusée : ${c.retourRefus.message}` : ""}</p>}
         {c.statut === "en_attente" && c.attente && <p className="rounded-xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Pause className="w-4 h-4 shrink-0" />En attente sur place depuis {heure(c.attente.at)} : {texteAttente(c.attente)}. Le coursier fait une autre course et revient.</p>}
         {(c.attentes || []).length > 1 && <p className="text-[11px] text-slate-500">Mise en attente {c.attentes.length} fois.</p>}
         {soirEnAttente(c) && estOuverte(c) && <p className="rounded-xl border-2 border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 flex gap-2"><Moon className="w-4 h-4 shrink-0" />Course demandée après {HEURE_FIN_SERVICE} h, hors service : le demandeur dit qu'elle ne peut pas attendre demain. {c.coursier?.nom} doit l'accepter ou la refuser (si refus, elle passe à demain).</p>}
@@ -126,6 +129,7 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChe
           {ligne(CheckCircle2, "Remis à :", c.fini?.remisA)}
           {ligne(Bike, "Fait :", c.fini?.moyen ? MOYENS_COURSE[c.fini.moyen] : "")}
           {c.fini?.gps && <div className="flex items-center gap-2 text-sm"><MapPin className="w-4 h-4 text-emerald-600" /><a target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${c.fini.gps.lat},${c.fini.gps.lng}`} className="font-bold text-emerald-700 underline">Position à la fin de la course</a></div>}
+          {c.fini?.photo?.source === "abidjanaise" && <p className="text-[11px] font-bold text-slate-500">Photo et position prises dans l'appli de L'Abidjanaise (pointage du coursier).</p>}
           {c.fini?.photo?.url && <a href={c.fini.photo.url} target="_blank" rel="noreferrer" className="block"><img src={c.fini.photo.url} alt="Photo de la course" className="w-full max-h-56 object-cover rounded-xl border border-slate-200" /></a>}
           {ligne(XCircle, "Pas faite :", c.statut === "echec" ? c.fini?.motif : "")}
           {ligne(Ban, "Annulée :", c.annulation?.motif)}
@@ -161,9 +165,9 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChe
             {actions.includes("echec") && <button onClick={() => onFin(c, "echec")} className="py-3 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white font-black flex items-center justify-center gap-2"><XCircle className="w-4 h-4" />Pas faite</button>}
             {actions.includes("chercher_ailleurs") && <button onClick={() => onChercher(c)} className="col-span-2 py-2.5 rounded-xl border-2 border-sky-300 bg-sky-50 text-sky-900 font-black text-sm flex items-center justify-center gap-1.5"><Search className="w-4 h-4" />Pas trouvé ici : chercher à un autre endroit</button>}
             {actions.includes("attendre") && <button onClick={() => onAttente(c)} className="col-span-2 py-2.5 rounded-xl border-2 border-amber-300 bg-amber-50 text-amber-900 font-black text-sm flex items-center justify-center gap-1.5"><Pause className="w-4 h-4" />Mettre en attente (je ne peux pas encore la faire)</button>}
-            {actions.includes("transferer") && autres.length > 0 && <button onClick={() => { setNouveau(""); setReaffecter("transferer"); }} className="py-2.5 rounded-xl border-2 border-purple-200 text-purple-800 font-bold text-sm flex items-center justify-center gap-1.5"><ArrowRightLeft className="w-4 h-4" />Transférer</button>}
+            {actions.includes("transferer") && autresTous.some((x) => !x.externe) && <button onClick={() => { setNouveau(""); setReaffecter("transferer"); }} className="py-2.5 rounded-xl border-2 border-purple-200 text-purple-800 font-bold text-sm flex items-center justify-center gap-1.5"><ArrowRightLeft className="w-4 h-4" />Transférer</button>}
             {actions.includes("retirer_transfert") && <button onClick={() => onAgir(c, "retirer_transfert")} className="py-2.5 rounded-xl border-2 border-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center gap-1.5"><XCircle className="w-4 h-4" />Retirer le transfert</button>}
-            {actions.includes("reaffecter") && autres.length > 0 && <button onClick={() => { setNouveau(""); setReaffecter("reaffecter"); }} className="py-2.5 rounded-xl border-2 border-ls-blue-200 text-ls-blue-800 font-bold text-sm flex items-center justify-center gap-1.5"><Repeat className="w-4 h-4" />Autre coursier</button>}
+            {actions.includes("reaffecter") && autresTous.length > 0 && <button onClick={() => { setNouveau(""); setReaffecter("reaffecter"); }} className="py-2.5 rounded-xl border-2 border-ls-blue-200 text-ls-blue-800 font-bold text-sm flex items-center justify-center gap-1.5"><Repeat className="w-4 h-4" />Autre coursier</button>}
             {actions.includes("annuler") && <button onClick={() => onAgir(c, "annuler")} className="py-2.5 rounded-xl border-2 border-red-200 text-red-700 font-bold text-sm flex items-center justify-center gap-1.5"><Ban className="w-4 h-4" />Annuler</button>}
           </div>
         )}
@@ -351,6 +355,7 @@ function TuileCoursier({ x, choisi, onClick, conseille }) {
       <span className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-black text-white shrink-0 ${fini ? "bg-slate-400" : rouge ? "bg-red-500" : "bg-gradient-to-br from-ls-blue-700 to-ls-blue-500"}`}>{initiales(x.nom)}</span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-black text-[#0B1E45] mot-entier">{x.nom}</span>
+        {x.externe && <span className="block text-[10px] font-black text-amber-700">Coursier de L'Abidjanaise{x.choisissable ? "" : " · choisi seulement par M. OUATTARA (caisse)"}</span>}
         <span className={`block text-[11px] font-bold ${rouge ? "text-red-700" : "text-slate-500"}`}>{x.charge} à faire{x.abidjanaise ? ` (dont ${x.abidjanaise} Abidjanaise)` : ""}{x.enCours ? ` · ${x.enCours} en route` : ""}{x.enAttente ? ` · ${x.enAttente} en attente` : ""}{rouge ? " · trop chargé" : conseille ? " · le moins chargé" : ""}</span>
         {fini && <span className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700 text-white text-[10px] font-black"><LogOut className="w-3 h-3" />Fin de service{x.heureFin ? ` à ${x.heureFin}` : ""}</span>}
       </span>
@@ -365,18 +370,20 @@ function DemandeCourse({ donnees, onEnvoyee, onToast }) {
   const [v, setV] = useState(vide);
   const [envoi, setEnvoi] = useState(false);
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
-  const charges = donnees.charges || [];
+  // Coursiers qu'on peut choisir ; un coursier de l'Abidjanaise n'est jamais proposé d'office (v451)
+  const charges = (donnees.charges || []).filter((x) => !x.externe || x.choisissable);
+  const auto = charges.filter((x) => !x.externe);
   const c = nettoyerCourse(v, donnees.aujourdhui);
   // Un coursier va déjà dans cette zone aujourd'hui : la course lui est confiée d'office (14/12/2026)
   // Après 18 h pour aujourd'hui : coursiers hors service ; d'abord ceux qui n'ont pas déclaré leur fin de service
   const soir = courseHorsService(c.date, Date.now());
-  const enService = soir ? charges.filter((x) => !x.finService) : charges;
+  const enService = soir ? auto.filter((x) => !x.finService) : auto;
   const deZone = coursierDeZone(donnees.courses || [], cleZone(c), donnees.aujourdhui, enService.map((x) => x.uid));
-  const parDefaut = deZone || (enService[0] || charges[0])?.uid;
+  const parDefaut = deZone || (enService[0] || auto[0])?.uid;
   const [questionSoir, setQuestionSoir] = useState(false);
   const choisi = charges.find((x) => x.uid === (v.coursier || parDefaut));
   const coursierZone = charges.find((x) => x.uid === deZone);
-  const alerte = alerteTropCharge(choisi, charges);
+  const alerte = alerteTropCharge(choisi, auto);
   const erreurs = controlerCourse(c, donnees.aujourdhui);
   const envoyer = async (choix = null) => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
@@ -447,9 +454,9 @@ function DemandeCourse({ donnees, onEnvoyee, onToast }) {
         <div className="space-y-2">
           <p className="text-[11px] text-slate-500">Le coursier qui va déjà dans la zone est choisi d'office, sinon le moins chargé. Un coursier est trop chargé à partir de {SEUIL_CHARGE} courses à faire, celles de l'Abidjanaise comprises.</p>
           {coursierZone && !v.coursier && <p className="rounded-xl border-2 border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 flex gap-2"><Navigation className="w-4 h-4 shrink-0" />{coursierZone.nom} va déjà à {libelleZone(c)} : la course lui est confiée et faite à la suite.</p>}
-          {charges.length === 0 && <p className="text-sm text-red-700 font-bold">Aucun coursier n'a de compte actif : prévenez la Direction.</p>}
+          {auto.length === 0 && <p className="text-sm text-red-700 font-bold">Aucun coursier n'a de compte actif : prévenez la Direction.</p>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {charges.map((x, i) => <TuileCoursier key={x.uid} x={x} conseille={i === 0} choisi={(v.coursier || parDefaut) === x.uid} onClick={() => set("coursier", v.coursier === x.uid ? "" : x.uid)} />)}
+            {charges.map((x) => <TuileCoursier key={x.uid} x={x} conseille={x.uid === auto[0]?.uid} choisi={(v.coursier || parDefaut) === x.uid} onClick={() => set("coursier", v.coursier === x.uid ? "" : x.uid)} />)}
           </div>
           {alerte && <p className="rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2 text-sm font-bold text-red-800 flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0" />{alerte}</p>}
         </div>

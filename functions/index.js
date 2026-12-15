@@ -205,7 +205,7 @@ export { onArriveePersonnel } from "./arrivees.js";
 // Courses de LS des coursiers communs recopiées dans l'appli de l'Abidjanaise (14/12/2026)
 export { onCourseLsVersAbidjanaise, coursesVersAbidjanaise } from "./coursiers-miroir.js";
 // Fin de service des coursiers : question « Avez-vous fini de travailler ? » à partir de 18 h, chaque heure (14/12/2026)
-export { questionsFinServiceCoursiers } from "./coursiers-planif.js";
+export { questionsFinServiceCoursiers, retoursCoursesAbidjanaise } from "./coursiers-planif.js";
 // Inspection quotidienne des véhicules par le HSE (13/12/2026) : rappel à 9 h et 14 h des véhicules encore sans fiche
 export { rappelInspectionsHse } from "./hse-inspections.js";
 export { onPointageJourBons, alertesBons, resumeBonsFinance } from "./bons.js";

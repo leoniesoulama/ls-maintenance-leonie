@@ -76,10 +76,12 @@ vi.mock("firebase-functions/v2/firestore", () => ({ onDocumentWritten: (o, f) =>
 
 vi.mock("./journal-notifications.js", () => ({ journaliser: async () => {} }));
 let abidjanaise = { ok: true, docs: [] };
+let gerees = [];
 const majsAbj = [];
 vi.mock("./abidjanaise.js", () => ({
   lireCoursesAbidjanaise: async () => abidjanaise,
   lireCourseAbidjanaise: async (id) => abidjanaise.docs.find((d) => d.id === id)?.data || null,
+  lireCoursesLsGereesAbidjanaise: async () => gerees,
   majCourseAbidjanaise: async (id, champs) => {
     majsAbj.push({ id, champs });
     const d = abidjanaise.docs.find((x) => x.id === id); if (d) Object.assign(d.data, champs);
@@ -97,7 +99,7 @@ const fixer = (iso) => vi.setSystemTime(new Date(iso));
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   fixer("2026-12-14T10:00:00Z");
-  base.clear(); envoyes.length = 0; abidjanaise = { ok: true, docs: [] }; majsAbj.length = 0;
+  base.clear(); envoyes.length = 0; abidjanaise = { ok: true, docs: [] }; majsAbj.length = 0; gerees = [];
   ecrire("utilisateurs/c1", { nom: "DJAKI", roleCaisse: "COURSIER" });
   // Poste « Coursier » avec un autre rôle Caisse : reconnu comme coursier
   ecrire("utilisateurs/c2", { nom: "SANGARE", roleCaisse: "SUP", poste: "Coursier" });
@@ -118,7 +120,9 @@ describe("Module Coursier (serveur)", () => {
     expect(base.get(`courses/${r2.id}`).data.coursier.uid).not.toBe(c.coursier.uid);
     const l = await C.listerCourses(req("agent", {}));
     expect(l.courses).toHaveLength(2);
-    expect(l.charges.map((x) => x.charge)).toEqual([1, 1]);
+    expect(l.charges.filter((x) => !x.externe).map((x) => x.charge)).toEqual([1, 1]);
+    // M. OUATTARA Aziz (coursier de l'Abidjanaise) est visible, mais ne peut pas être choisi par cet agent (v451)
+    expect(l.charges.find((x) => x.externe)).toMatchObject({ nom: "OUATTARA Aziz", choisissable: false });
   });
   it("coursier trop chargé : l'agent est prévenu avec le moins chargé ; contrôles", async () => {
     for (let i = 0; i < 4; i++) await C.demanderCourse(req("agent", demande({ coursier: "c1" })));
@@ -290,5 +294,50 @@ describe("Coursiers : chercher ailleurs, fin de service, course du soir (14/12/2
     // Course du soir sans choix : SANGARE (encore en service) plutôt que DJAKI
     const s = await C.demanderCourse(req("agent", { ...demande(), ceSoir: true }));
     expect(base.get(`courses/${s.id}`).data.coursier.uid).toBe("c2");
+  });
+});
+
+describe("Coursier de l'Abidjanaise sans compte LS (v451)", () => {
+  const AZIZ = "abj-ext-m_aziz";
+  const ouattara = (data) => ({ auth: { uid: "ouat", nom: "OUATTARA MAGA KOFFI PATRICK", token: { actif: true, c: "CAISSE" } }, data });
+  it("choisi seulement par M. OUATTARA (caisse), jamais d'office, jamais par transfert ; pas de notification LS", async () => {
+    await expect(C.demanderCourse(req("agent", demande({ coursier: AZIZ })))).rejects.toMatchObject({ code: "permission-denied" });
+    for (let i = 0; i < 3; i++) {
+      const r = await C.demanderCourse(req("agent", demande({ zone: ["Plateau", "Yopougon", "Abobo"][i] })));
+      expect(base.get(`courses/${r.id}`).data.coursier.uid).not.toBe(AZIZ);
+    }
+    envoyes.length = 0;
+    const r = await C.demanderCourse(ouattara(demande({ coursier: AZIZ, zone: "Marcory" })));
+    expect(base.get(`courses/${r.id}`).data.coursier).toEqual({ uid: AZIZ, nom: "OUATTARA Aziz" });
+    expect(envoyes).toHaveLength(0);
+    expect((await C.listerCourses(ouattara({}))).charges.find((x) => x.uid === AZIZ)).toMatchObject({ charge: 1, choisissable: true });
+    // Transfert d'un coursier de LS vers lui : refusé ; « autre coursier » par un agent : refusé
+    const r2 = await C.demanderCourse(req("agent", demande({ coursier: "c1" })));
+    await expect(C.agirCourse(req("c1", { id: r2.id, action: "transferer", coursier: AZIZ }))).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(C.agirCourse(req("agent", { id: r2.id, action: "reaffecter", coursier: AZIZ }))).rejects.toMatchObject({ code: "permission-denied" });
+  });
+  it("ses actions dans l'appli de l'Abidjanaise sont appliquées une seule fois ; une action incomplète est refusée", async () => {
+    const { appliquerRetoursAbidjanaise } = await import("./coursiers.js");
+    ecrire("push_tokens/j-ouat", { uid: "ouat", token: "jeton-ouat" });
+    const r = await C.demanderCourse(ouattara(demande({ coursier: AZIZ })));
+    const t = Date.now();
+    const par = { k: "m_aziz", nom: "OUATTARA Aziz" };
+    gerees = [{ id: r.id, data: { gestion: "abidjanaise", retours: [
+      { id: "r1", action: "attendre", at: t + 1000, cause: "absent", par },
+      { id: "r2", action: "reprendre", at: t + 2000, par },
+      { id: "r3", action: "terminer", at: t + 3000, moyen: "moto", remisA: "Accueil", gps: { lat: 5.3, lng: -4, acc: 12 }, pointage: "p1", par },
+    ] } }];
+    envoyes.length = 0;
+    expect(await appliquerRetoursAbidjanaise()).toEqual({ appliques: 3, refuses: 0 });
+    const c = base.get(`courses/${r.id}`).data;
+    expect(c).toMatchObject({ statut: "faite", retoursAbj: ["r1", "r2", "r3"], fini: { moyen: "moto", remisA: "Accueil", photo: { source: "abidjanaise", pointage: "p1" } } });
+    expect(c.histo.some((h) => /appli de L'Abidjanaise par OUATTARA Aziz/.test(h.note || ""))).toBe(true);
+    expect(envoyes.some((m) => m.tokens.includes("jeton-ouat") && m.data?.titre === "Votre course est faite")).toBe(true);
+    expect(await appliquerRetoursAbidjanaise()).toEqual({ appliques: 0, refuses: 0 });
+    // Fin sans moyen : refusée et gardée pour l'appli de l'Abidjanaise
+    const r2 = await C.demanderCourse(ouattara(demande({ coursier: AZIZ })));
+    gerees = [{ id: r2.id, data: { retours: [{ id: "x1", action: "terminer", at: t + 5000, gps: { lat: 5, lng: -4 }, pointage: "p2", par }] } }];
+    expect(await appliquerRetoursAbidjanaise()).toEqual({ appliques: 0, refuses: 1 });
+    expect(base.get(`courses/${r2.id}`).data).toMatchObject({ statut: "a_faire", retourRefus: { id: "x1", message: expect.stringMatching(/moto, taxi/) } });
   });
 });

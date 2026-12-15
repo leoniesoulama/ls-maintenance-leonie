@@ -285,7 +285,7 @@ export function actionsCourse(c, u) {
   const direction = estDirectionCourses(u);
   // Course de l'appli de l'Abidjanaise : le coursier la confirme aussi dans LS (v439), sauf les récupérations d'argent
   if (c.source === "abidjanaise") {
-    if (c.recup || !(coursier || direction)) return [];
+    if (c.recup || c.lectureSeule || !(coursier || direction)) return [];
     if (c.statut === "a_faire") return ["terminer", "attendre"];
     if (c.statut === "en_attente") return ["reprendre", "terminer"];
     return [];

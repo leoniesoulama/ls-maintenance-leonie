@@ -80,7 +80,23 @@ export async function ecrireCourseLsChezAbidjanaise(idCourse, champs) {
     await appel(url, undefined, { Authorization: `Bearer ${id}` }, "DELETE").catch((e) => { if (!/NOT_FOUND|404/.test(e.message)) throw e; });
     return;
   }
-  await appel(url, { fields: Object.fromEntries(Object.entries(champs).map(([k, v]) => [k, versRest(v)])) }, { Authorization: `Bearer ${id}` }, "PATCH");
+  // Seuls les champs écrits par LS sont remplacés : les `retours` saisis dans l'appli de l'Abidjanaise restent (v451)
+  const masque = Object.keys(champs).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
+  await appel(`${url}?${masque}`, { fields: Object.fromEntries(Object.entries(champs).map(([k, v]) => [k, versRest(v)])) }, { Authorization: `Bearer ${id}` }, "PATCH");
+}
+
+/** Copies `courses_ls` gérées dans l'appli de l'Abidjanaise (coursier sans compte LS) : [{ id, data }] (v451) */
+export async function lireCoursesLsGereesAbidjanaise() {
+  const id = await jetonAbidjanaise();
+  const reponse = await appel(`${DOCS}:runQuery`, {
+    structuredQuery: {
+      from: [{ collectionId: "courses_ls" }],
+      where: { fieldFilter: { field: { fieldPath: "gestion" }, op: "EQUAL", value: { stringValue: "abidjanaise" } } },
+      limit: 500,
+    },
+  }, { Authorization: `Bearer ${id}` });
+  return (Array.isArray(reponse) ? reponse : []).filter((x) => x.document)
+    .map((x) => ({ id: x.document.name.split("/").pop(), data: objetRest(x.document.fields) }));
 }
 
 /** Une course de l'Abidjanaise (`courses/{id}`), ou null si elle n'existe pas */

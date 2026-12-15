@@ -37,7 +37,8 @@ describe("Lecture des courses de l'appli de l'Abidjanaise", () => {
     const c = { num: "CO-2612-001", statut: "a_faire", zone: "Plateau", destination: "CNPS", motif: "CNPS", coursier: { uid: "u1", nom: "DJAKI KOFFI BRAHIMAN" }, demandeur: { nom: "AGENT" } };
     expect(await recopierCourse("abc", c, null)).toBe("ecrite");
     const patch = globalThis.fetch.mock.calls.find(([u, o]) => o.method === "PATCH");
-    expect(patch[0]).toMatch(/courses_ls\/abc$/);
+    expect(patch[0]).toMatch(/courses_ls\/abc\?updateMask/);
+    expect(patch[0]).not.toMatch(/fieldPaths=retours(&|$)/);
     expect(JSON.parse(patch[1].body).fields.coursier.stringValue).toBe("m_djaki");
     expect(await recopierCourse("abc", { ...c, coursier: { uid: "u2", nom: "SANGARE MOHAMED" } }, c)).toBe("retiree");
     expect(appels.some((a) => a.startsWith("DELETE") && a.endsWith("courses_ls/abc"))).toBe(true);

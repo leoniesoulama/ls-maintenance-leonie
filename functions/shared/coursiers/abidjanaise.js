@@ -6,7 +6,15 @@
 // Elles sont lues en lecture seule par le serveur de LS, ajoutées à la charge du coursier, jamais modifiées ici.
 // =============================================================
 
-import { ZONES, ZONE_AUTRE, zoneDepuisTexte, libelleCourse, texteAttente, CAUSES_ATTENTE } from "./index.js";
+import { ZONES, ZONE_AUTRE, zoneDepuisTexte, libelleCourse, texteAttente, CAUSES_ATTENTE, MOYENS_COURSE, agirSurCourse } from "./index.js";
+
+/**
+ * Coursier de l'Abidjanaise sans compte LS (M. OUATTARA Aziz, Mme SOULAMA, 15/12/2026) : il apparaît dans le module
+ * Coursiers de LS avec un identifiant qui commence par ce préfixe ; les courses de LS qu'on lui confie sont gérées
+ * dans l'appli de l'Abidjanaise (copie `courses_ls`, `gestion: "abidjanaise"`), qui renvoie ses actions (`retours`).
+ */
+export const PREFIXE_EXTERNE = "abj-ext-";
+export const estCoursierExterne = (x) => String(x?.uid || "").startsWith(PREFIXE_EXTERNE);
 
 const sansAccents = (x) => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const mots = (n) => sansAccents(n).split(" ").filter((m) => m.length > 1);
@@ -52,7 +60,7 @@ export function courseDepuisAbidjanaise(id, d, coursier) {
     repasser: String(d.attente.repasser || ""), at: Number(d.attente.at) || 0,
   } : null;
   return {
-    id: `abj-${id}`, source: "abidjanaise", lectureSeule: d.type === "recup", recup: d.type === "recup",
+    id: `abj-${id}`, source: "abidjanaise", lectureSeule: d.type === "recup" || estCoursierExterne(coursier), recup: d.type === "recup",
     num: "Abidjanaise", statut: d.statut === "en_attente" ? "en_attente" : "a_faire",
     zone, precisionZone: zone === ZONE_AUTRE ? String(d.precisionZone || "") : "",
     ...(attente ? { attente } : {}),
@@ -147,8 +155,68 @@ export function courseVersAbidjanaise(c, membre, maintenant = Date.now()) {
     attente: c.statut === "en_attente" && c.attente ? { cause: c.attente.cause, texte: texteAttente(c.attente), at: c.attente.at || 0 } : null,
     faiteHeure: c.statut === "faite" ? heure(c.fini?.at) : "",
     demandePar: { nom: `${c.demandeur?.nom || "LS"} (LS)` },
+    // Coursier sans compte LS : il gère la course dans l'appli de l'Abidjanaise (v451)
+    gestion: estCoursierExterne(c.coursier) ? "abidjanaise" : "ls",
+    refusRetour: c.retourRefus?.message ? String(c.retourRefus.message) : "",
+    retoursPris: Array.isArray(c.retoursAbj) ? c.retoursAbj.length : 0,
     majLe: maintenant,
   };
+}
+
+// =============================================================
+// v451 : actions faites dans l'appli de l'Abidjanaise par un coursier sans compte LS, sur une course de LS
+// (`courses_ls/{id}.retours` : [{ id, action, at, par: { k, nom }, cause, precision, repasser, moyen, remisA, note,
+// gps: { lat, lng, acc }, pointage }]). Le serveur de LS les applique dans l'ordre, une seule fois chacune.
+// =============================================================
+export const ACTIONS_RETOUR = ["demarrer", "attendre", "reprendre", "terminer", "echec"];
+
+/** Retours pas encore appliqués à la course de LS, dans l'ordre */
+export function retoursAAppliquer(doc, course) {
+  const pris = new Set(course?.retoursAbj || []);
+  return (Array.isArray(doc?.retours) ? doc.retours : [])
+    .filter((r) => r && r.id && !pris.has(String(r.id)))
+    .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+}
+
+const txt = (x, n) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+
+/** Données d'un retour mises au format de `agirSurCourse` */
+export function donneesRetour(r = {}) {
+  const lat = Number(r.gps?.lat); const lng = Number(r.gps?.lng);
+  const gps = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+    ? { lat, lng, precision: Number.isFinite(Number(r.gps?.acc)) ? Math.round(Number(r.gps.acc)) : null } : null;
+  return {
+    cause: CAUSES_ATTENTE[r.cause] ? r.cause : "", precision: txt(r.precision, 200),
+    repasser: /^\d{2}:\d{2}$/.test(String(r.repasser || "")) ? r.repasser : "",
+    moyen: MOYENS_COURSE[r.moyen] ? r.moyen : "", remisA: txt(r.remisA, 120), note: txt(r.note, 300), motif: txt(r.motif, 200),
+    gps,
+    // La photo reste dans l'appli de l'Abidjanaise (pointage du coursier) : LS garde la référence
+    photo: r.pointage ? { source: "abidjanaise", pointage: String(r.pointage), at: Number(r.at) || 0 } : null,
+  };
+}
+
+/**
+ * Applique un retour à la course de LS : le coursier est l'auteur ; une course « à faire » est d'abord mise en route.
+ * @returns { maj, histos } ou lève une erreur (message lisible)
+ */
+export function appliquerRetour(course, r, aujourdhui = "") {
+  if (!ACTIONS_RETOUR.includes(r?.action)) throw new Error("Action inconnue.");
+  const at = Number(r.at) || Date.now();
+  const u = { uid: course.coursier?.uid, nom: course.coursier?.nom };
+  const qui = txt(r.par?.nom, 80);
+  const d = donneesRetour(r);
+  let c = { ...course };
+  const histos = [];
+  const marque = (h) => ({ ...h, note: [h.note, `saisi dans l'appli de L'Abidjanaise${qui ? ` par ${qui}` : ""}`].filter(Boolean).join(" · ") });
+  if (c.statut === "a_faire" && r.action !== "demarrer") {
+    const dep = agirSurCourse(c, "demarrer", u, {}, at, aujourdhui);
+    c = { ...c, ...dep.maj }; histos.push(marque(dep.histo));
+  }
+  const res = agirSurCourse(c, r.action, u, d, at, aujourdhui);
+  c = { ...c, ...res.maj }; histos.push(marque(res.histo));
+  const { histo: _h, ...maj } = c;
+  for (const k of Object.keys(maj)) if (maj[k] === course[k]) delete maj[k];
+  return { maj, histos };
 }
 
 /** Champ JavaScript → valeur Firestore (API REST) */
