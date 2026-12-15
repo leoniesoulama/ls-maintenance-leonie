@@ -4,7 +4,7 @@
 // Une porte ouvre la liste de ses écrans (une ligne d'explication et un compteur chacun). Rien n'est retiré : toutes les
 // vues de l'ancien accueil (16 tuiles, 10 chiffres, activité par site) restent accessibles depuis une porte.
 // =============================================================
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Route, ListChecks, FileText, LineChart, Fuel, Wallet, Users, Send, Flag, ArrowRightLeft, ShieldCheck, MapPinned, Truck, AlertTriangle,
   Wrench, ShoppingCart, Boxes, LayoutDashboard, BarChart3, Bell, Settings, ClipboardList, Check, FolderOpen, CalendarDays, DoorOpen,
@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import { BoutonRetour } from "../habillage";
 import { HORS_SITE } from "../../functions/shared/operations/index.js";
-import { syntheseAccueil, bornesAccueil, vehiculesDuPointage } from "../../functions/shared/operations/accueil.js";
+import { syntheseAccueil, bornesAccueil, vehiculesDuPointage, synthesePointageJour } from "../../functions/shared/operations/accueil.js";
+import { suivrePresentsDuJour } from "../pointage/pointage-service";
 import { ETATS as ETATS_MNT } from "../../functions/shared/maintenance/etats.js";
 import { Tuile } from "../hse/habillageHse";
 import Tableau from "../Tableau";
@@ -151,7 +152,7 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onPrese
         {/* Pointage → Opérations (13/12/2026) : pointés du jour affiché, confirmés ou en attente de validation du superviseur */}
         {chiffre(nf(s.pointes), `Pointés ${jourPointe(ctx.datePointage)}`, `${nf(s.pointesConfirmes)} confirmé(s) · ${nf(s.pointesEnAttente)} en attente`, "text-rose-700", onPresents)}
       </div>
-      <TableauSiteOps s={s} site={filtre.site} jour={jourPointe(ctx.datePointage)} onPresents={onPresents} onSite={ctx.setSiteGlobal} onVue={onVue} />
+      <TableauSiteOps ctx={ctx} donnees={donnees} site={filtre.site} onPresents={onPresents} onSite={ctx.setSiteGlobal} onVue={onVue} />
       {!aFaire.length ? (
         <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
       ) : (
@@ -193,7 +194,24 @@ const ETATS_VEH = {
   panne: { libelle: "En panne / immobilisés", Icone: Wrench, teinte: "rose", puce: "bg-red-100 text-red-800" },
   disponible: { libelle: "Disponibles (sans travail)", Icone: Truck, teinte: "bleu", puce: "bg-ls-blue-100 text-ls-blue-800" },
 };
-export function TableauSiteOps({ s, site, jour, onPresents, onSite, onVue }) {
+/**
+ * Tableau de bord du site (Mme SOULAMA, 15/12/2026) : « le nombre de personnes en travail, sans camion, de camions en
+ * travail et immobilisés, basé sur le jour d'avant, avec la possibilité de voir le jour même ». Le pointage et les convois
+ * sont ceux du jour choisi ; l'état « immobilisé » est l'état actuel de la Maintenance (elle ne garde pas l'état d'hier).
+ */
+const isoJour = (decalage) => new Date(Date.now() + decalage * 86400000).toISOString().slice(0, 10);
+export function TableauSiteOps({ ctx, donnees, site, onPresents, onSite, onVue }) {
+  const [quand, setQuand] = useState("hier");
+  const date = quand === "hier" ? isoJour(-1) : isoJour(0);
+  const [jours, setJours] = useState(undefined);
+  const uid = ctx.u?.uid;
+  useEffect(() => { setJours(undefined); return uid ? suivrePresentsDuJour(date, uid, setJours) : undefined; }, [date, uid]);
+  const s = useMemo(() => {
+    const j = Array.isArray(jours) ? jours : [];
+    return syntheseAccueil({ contexte: site, du: date, au: date, actives: ctx.actives, parc: donnees.parc || [], convois: ctx.convois, personnes: ctx.personnes,
+      pointage: { parSite: synthesePointageJour(j) }, vehiculesPointes: vehiculesDuPointage(j) });
+  }, [jours, site, date, ctx.actives, ctx.convois, ctx.personnes, donnees.parc]);
+  const jour = quand === "hier" ? `d'hier (${date.slice(8, 10)}/${date.slice(5, 7)})` : "d'aujourd'hui";
   const [voir, setVoir] = useState("");
   const vehicules = s.vehicules || [];
   const compte = (e) => vehicules.filter((v) => v.etat === e).length;
@@ -205,6 +223,19 @@ export function TableauSiteOps({ s, site, jour, onPresents, onSite, onVue }) {
         <span className="w-10 h-10 rounded-2xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center shrink-0"><LayoutDashboard className="w-5 h-5" /></span>
         <span className="min-w-0 mot-entier">Tableau de bord · {site || "tous les sites"}<span className="block text-[11px] font-semibold text-slate-500">Véhicules et personnes {jour}</span></span>
       </h2>
+      <div className="flex gap-1 rounded-full bg-slate-100 p-1 w-fit">
+        {[["hier", "Hier"], ["jour", "Aujourd'hui"]].map(([k, l]) => (
+          <button key={k} onClick={() => setQuand(k)} className={`px-4 py-1.5 rounded-full text-xs font-bold ${quand === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-slate-600"}`}>{l}</button>
+        ))}
+      </div>
+      {jours === undefined && <p className="text-[11px] text-slate-500">Chargement du pointage…</p>}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 auto-rows-fr">
+        <Tuile libelle="Personnes au travail" valeur={nf(s.travail)} Icone={HardHat} teinte="vert" onClick={onPresents} />
+        <Tuile libelle="Personnes sans camion" valeur={nf(s.sansCamion)} Icone={UserX} teinte="ambre" onClick={onPresents} />
+        <Tuile libelle="Camions au travail" valeur={nf(s.production)} Icone={Truck} teinte="bleu" actif={voir === "travail"} onClick={() => setVoir(voir === "travail" ? "" : "travail")} />
+        <Tuile libelle="Camions immobilisés" valeur={nf(s.immobilises)} Icone={Wrench} teinte="rose" alerte={s.immobilises > 0} actif={voir === "panne"} onClick={() => setVoir(voir === "panne" ? "" : "panne")} />
+      </div>
+      <p className="text-[10.5px] text-slate-500">Personnes et camions au travail : pointage et convois du jour choisi. Immobilisés : état actuel de la Maintenance.</p>
       <div>
         <div className="text-xs font-black text-slate-600 mb-1.5 flex items-center gap-1.5"><Truck className="w-3.5 h-3.5" />Véhicules affectés : {nf(s.camions)}</div>
         <div className="grid grid-cols-3 gap-2 auto-rows-fr">

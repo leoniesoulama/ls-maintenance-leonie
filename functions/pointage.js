@@ -58,7 +58,7 @@ import { sanctionLe } from "./shared/rh/sanctions.js";
 import { periodeListe, nonPointes, messageListe } from "./shared/pointage/non-pointes.js";
 import { inscrit, MESSAGE_NON_INSCRIT, cleSansOrdre, clePlanning } from "./shared/planning/index.js";
 import { droitDuJour } from "./shared/planning/grille.js";
-import { syntheseJourRH as syntheseJourRH_, comptesJour } from "./shared/pointage/synthese-rh.js";
+import { syntheseJourRH as syntheseJourRH_, comptesJour, joursTravaillesRH, avecJoursTravailles, JOURS_ROTATION_RH } from "./shared/pointage/synthese-rh.js";
 import { indexPlanning } from "./shared/planning/index.js";
 import { accesRH } from "./shared/rh/index.js";
 import { lireCoursiers } from "./coursiers.js";
@@ -585,7 +585,11 @@ async function syntheseJourRH(request) {
   ]);
   const r = syntheseJourRH_({ date, participants, jours: jours.map((j) => ({ ...j, site: siteActuel(j.site) })), enConge: [...enConge], index: indexPlanning(planningDocs), cases, affectations });
   r.lignes = r.lignes.map((l) => ({ ...l, site: l.site === "Site non connu" ? l.site : siteActuel(l.site) }));
-  return { date, aujourdhui: horloge().date, ...r, ...comptesJour(r.lignes), lignes: r.lignes };
+  // Rotation (15/12/2026) : jours travaillés des 30 derniers jours, pour classer qui travaille le plus et le moins
+  const debut = new Date(Date.parse(`${date}T12:00:00Z`) - (JOURS_ROTATION_RH - 1) * 86400000).toISOString().slice(0, 10);
+  const recents = await db().collection("pointage_jours").where("date", ">=", debut).where("date", "<=", date).get().then((x) => x.docs.map((d) => d.data()));
+  r.lignes = avecJoursTravailles(r.lignes, joursTravaillesRH(recents, debut, date));
+  return { date, aujourdhui: horloge().date, ...r, ...comptesJour(r.lignes), lignes: r.lignes, debut30: debut };
 }
 
 /** Reprise de la file du téléphone : ce que le serveur ne peut pas retenir reste sur la journée, pour le responsable */

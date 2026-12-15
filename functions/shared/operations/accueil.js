@@ -43,7 +43,7 @@ export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = []
   const auPointage = new Set((vehiculesPointes || []).filter(Boolean).map((v) => cleVehiculeOps(v)));
   const posteDe = new Map(personnes.map((p) => [p.cle, p]));
 
-  const ligneSite = (site) => ({ site, camions: 0, sousTraitants: 0, engins: 0, production: 0, disponibles: 0, immobilises: 0, personnel: 0, chauffeurs: 0, malades: 0, pointes: 0, confirmes: 0, enAttente: 0, chauffeursPointes: 0, tonnage: 0, location: 0, heures: 0, ca: 0, caInconnu: false, convois: 0, blManquants: 0, travail: 0, repos: 0, conges: 0, autres: 0 });
+  const ligneSite = (site) => ({ site, camions: 0, sousTraitants: 0, engins: 0, production: 0, disponibles: 0, immobilises: 0, personnel: 0, chauffeurs: 0, malades: 0, pointes: 0, confirmes: 0, enAttente: 0, chauffeursPointes: 0, tonnage: 0, location: 0, heures: 0, ca: 0, caInconnu: false, convois: 0, blManquants: 0, travail: 0, sansCamion: 0, repos: 0, conges: 0, autres: 0 });
   const sites = new Map();
   const de = (site) => { const k = site || HORS_SITE; if (!sites.has(k)) sites.set(k, ligneSite(k)); return sites.get(k); };
 
@@ -77,7 +77,7 @@ export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = []
     l.confirmes += n.confirmes || 0;
     l.enAttente += n.enAttente ?? Math.max(0, (n.declares || 0) - (n.confirmes || 0) - (n.retournes || 0));
     l.chauffeursPointes += n.chauffeurs || 0;
-    l.travail += n.travail || 0; l.repos += n.repos || 0; l.conges += n.conges || 0; l.autres += n.autres || 0;
+    l.travail += n.travail || 0; l.sansCamion += n.sansCamion || 0; l.repos += n.repos || 0; l.conges += n.conges || 0; l.autres += n.autres || 0;
   }
   for (const c of cv.filter((x) => duSite(x.contexte))) {
     const l = de(c.contexte); l.convois++;
@@ -124,7 +124,7 @@ export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = []
     convois: somme("convois"), tonnage: Math.round(somme("tonnage") * 10) / 10, location: somme("location"), heures: somme("heures"), ca: somme("ca"), caIncomplet: lignesSites.some((l) => l.caInconnu),
     blManquants: somme("blManquants"), anomalies: anomaliesOuvertes, sites: lignesSites,
     // Personnes du jour par situation (pointage) et personnes affectées pas encore pointées
-    travail: somme("travail"), repos: somme("repos"), conges: somme("conges"), autres: somme("autres"),
+    travail: somme("travail"), sansCamion: somme("sansCamion"), repos: somme("repos"), conges: somme("conges"), autres: somme("autres"),
     nonPointes: lignesSites.reduce((t, l) => t + Math.max(0, l.personnel - l.pointes), 0),
     vehicules: listeVehicules.sort((a, b) => ["panne", "travail", "disponible"].indexOf(a.etat) - ["panne", "travail", "disponible"].indexOf(b.etat) || String(a.nom).localeCompare(String(b.nom))),
   };
@@ -158,11 +158,11 @@ export function synthesePointageJour(jours = []) {
   for (const j of jours) {
     if (!j.situation) continue;
     const site = siteActuel(j.site || j.affectationOps?.siteAffecte || "") || "Non indiqué";
-    const n = (parSite[site] ||= { declares: 0, travail: 0, repos: 0, malades: 0, conges: 0, autres: 0, confirmes: 0, enAttente: 0, retournes: 0, chauffeurs: 0 });
+    const n = (parSite[site] ||= { declares: 0, travail: 0, sansCamion: 0, repos: 0, malades: 0, conges: 0, autres: 0, confirmes: 0, enAttente: 0, retournes: 0, chauffeurs: 0 });
     n.declares++;
     const e = etatPointe(j);
     if (e === "confirme") n.confirmes++; else if (e === "retourne") n.retournes++; else n.enAttente++;
-    if (SITUATIONS_TRAVAIL.includes(j.situation)) { n.travail++; if (estConducteur(j)) n.chauffeurs++; }
+    if (SITUATIONS_TRAVAIL.includes(j.situation)) { n.travail++; if (j.situation === "sans_camion") n.sansCamion++; if (estConducteur(j)) n.chauffeurs++; }
     else if (j.situation === "repos") n.repos++;
     else if (j.situation === "malade") n.malades++;
     else if (j.situation === "conge") n.conges++;

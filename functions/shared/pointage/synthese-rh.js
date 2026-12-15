@@ -69,3 +69,37 @@ export function comptesJour(lignes = []) {
   const sites = Object.keys(parSite).sort((a, b) => (a === SANS_SITE) - (b === SANS_SITE) || a.localeCompare(b));
   return { compte, parSite, sites };
 }
+
+// ---------------------------------------------------------------- Rotation (Mme SOULAMA, 15/12/2026)
+// « Voir les personnes sur le site, en repos, au travail, celles qui travaillent le plus et le moins » : jours travaillés
+// sur les 30 derniers jours, d'après les journées pointées (déclarées ou confirmées) : travail, mission (1), demi-journée (0,5).
+export const JOURS_ROTATION_RH = 30;
+const cleMots = (nom) => String(nom || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().split(" ").filter(Boolean).sort().join(" ");
+/** Map (clé de la journée et nom sans ordre des mots) → jours travaillés entre `debut` et `fin` compris */
+export function joursTravaillesRH(jours = [], debut, fin) {
+  const parCle = new Map();
+  const parNom = new Map();
+  const vus = new Set();
+  for (const j of jours) {
+    if (!aPointeLe(j) || j.etat === "retournee" || j.date < debut || j.date > fin) continue;
+    const travail = categorieJournee(j) === "travail" || j.situation === "mission";
+    if (!travail) continue;
+    const nom = cleMots(j.nom);
+    const cle = `${nom || j.cle}|${j.date}`;
+    if (vus.has(cle)) continue; // une seule journée par personne et par jour
+    vus.add(cle);
+    const part = j.situation === "demi_journee" ? 0.5 : 1;
+    if (j.cle) parCle.set(j.cle, (parCle.get(j.cle) || 0) + part);
+    if (nom) parNom.set(nom, (parNom.get(nom) || 0) + part);
+  }
+  return { parCle, parNom };
+}
+/** Ajoute `jours30` à chaque ligne de la synthèse du jour */
+export function avecJoursTravailles(lignes = [], { parCle, parNom }) {
+  return lignes.map((l) => ({ ...l, jours30: parCle.get(l.cle) ?? parNom.get(cleMots(l.nom)) ?? 0 }));
+}
+/** Classement de la rotation : `plus` (du plus au moins) ou `moins` (du moins au plus), à nombre égal par nom */
+export function classerParJours(lignes = [], sens = "plus") {
+  const f = sens === "moins" ? 1 : -1;
+  return [...lignes].sort((a, b) => f * ((a.jours30 || 0) - (b.jours30 || 0)) || String(a.nom).localeCompare(String(b.nom)));
+}

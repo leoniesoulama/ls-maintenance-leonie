@@ -33,3 +33,23 @@ describe("Situation du jour pour la RH", () => {
     expect(comptesJour([{ site: "X", categorie: "repos" }]).compte.repos).toBe(1);
   });
 });
+
+describe("Rotation de la RH (15/12/2026)", async () => {
+  const { joursTravaillesRH, avecJoursTravailles, classerParJours } = await import("./synthese-rh.js");
+  it("compte les jours travaillés sur la période, une fois par jour, mots du nom dans n'importe quel ordre", () => {
+    const jours = [
+      { cle: "u:a", nom: "KONE ALI", date: "2026-12-10", situation: "en_fonction_camion", etat: "validee" },
+      { cle: "n:ALI KONE", nom: "ALI KONE", date: "2026-12-10", situation: "sans_camion", etat: "declaree" },
+      { cle: "u:a", nom: "KONE ALI", date: "2026-12-11", situation: "demi_journee", etat: "validee" },
+      { cle: "u:a", nom: "KONE ALI", date: "2026-12-12", situation: "repos", etat: "validee" },
+      { cle: "u:a", nom: "KONE ALI", date: "2026-12-13", situation: "mission", etat: "retournee" },
+      { cle: "u:b", nom: "BAMBA", date: "2026-12-12", situation: "mission", etat: "validee" },
+      { cle: "u:b", nom: "BAMBA", date: "2026-11-01", situation: "mission", etat: "validee" },
+    ];
+    const m = joursTravaillesRH(jours, "2026-11-16", "2026-12-15");
+    const l = avecJoursTravailles([{ cle: "u:a", nom: "KONE ALI" }, { cle: "x", nom: "ALI KONE" }, { cle: "u:b", nom: "BAMBA" }, { cle: "z", nom: "SANS" }], m);
+    expect(l.map((x) => x.jours30)).toEqual([1.5, 1.5, 1, 0]);
+    expect(classerParJours(l, "plus").map((x) => x.nom)).toEqual(["ALI KONE", "KONE ALI", "BAMBA", "SANS"]);
+    expect(classerParJours(l, "moins")[0].nom).toBe("SANS");
+  });
+});
