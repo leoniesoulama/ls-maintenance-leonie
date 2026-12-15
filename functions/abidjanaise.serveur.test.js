@@ -1,6 +1,6 @@
 // Lecture des courses de l'Abidjanaise : connexion anonyme puis requête, jeton gardé, jamais bloquant
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { lireCoursesAbidjanaise, oublierJetonAbidjanaise, ecrireCourseLsChezAbidjanaise } from "./abidjanaise.js";
+import { lireCoursesAbidjanaise, oublierJetonAbidjanaise, ecrireCourseLsChezAbidjanaise, allegerCourseAbj } from "./abidjanaise.js";
 import { recopierCourse } from "./coursiers-miroir.js";
 
 const appels = [];
@@ -23,26 +23,6 @@ describe("Lecture des courses de l'appli de l'Abidjanaise", () => {
     await lireCoursesAbidjanaise();
     expect(appels.filter((u) => u.includes("signUp"))).toHaveLength(1);
   });
-  it("« Quota exceeded » (429) : plus aucun appel pendant 10 minutes (v453)", async () => {
-    globalThis.fetch = vi.fn(async (url) => {
-      appels.push(url);
-      if (url.includes("accounts:signUp")) return reponse({ idToken: "T", refreshToken: "R", expiresIn: "3600" });
-      return { ok: false, status: 429, json: async () => ({ error: { message: "Quota exceeded." } }) };
-    });
-    expect(await lireCoursesAbidjanaise()).toEqual({ ok: false, docs: [] });
-    const n = appels.length;
-    expect(await lireCoursesAbidjanaise()).toEqual({ ok: false, docs: [] });
-    expect(appels.length).toBe(n);
-  });
-  it("liste gardée 90 secondes pour tous les écrans ouverts (v453)", async () => {
-    globalThis.fetch = vi.fn(async (url) => {
-      appels.push(url);
-      if (url.includes("accounts:signUp")) return reponse({ idToken: "T", refreshToken: "R", expiresIn: "3600" });
-      return reponse([]);
-    });
-    await lireCoursesAbidjanaise(); await lireCoursesAbidjanaise(); await lireCoursesAbidjanaise();
-    expect(appels.filter((u) => u.includes("runQuery"))).toHaveLength(1);
-  });
   it("refus ou panne : rien de bloquant", async () => {
     globalThis.fetch = vi.fn(async () => reponse({ error: { message: "PERMISSION_DENIED" } }, false));
     expect(await lireCoursesAbidjanaise()).toEqual({ ok: false, docs: [] });
@@ -64,5 +44,31 @@ describe("Lecture des courses de l'appli de l'Abidjanaise", () => {
     expect(appels.some((a) => a.startsWith("DELETE") && a.endsWith("courses_ls/abc"))).toBe(true);
     expect(await recopierCourse("def", { ...c, coursier: { uid: "u2", nom: "SANGARE MOHAMED" } }, { ...c, coursier: { uid: "u2", nom: "SANGARE MOHAMED" } })).toBe("ignoree");
     await ecrireCourseLsChezAbidjanaise("abc", null);
+  });
+});
+
+// v453 : la base de l'Abidjanaise refuse le serveur (quota) : une lecture toutes les 2 minutes, pause de 10 minutes après un refus
+describe("Lecture ménagée de la base de l'Abidjanaise (v453)", () => {
+  it("une seule lecture toutes les 2 minutes", async () => {
+    globalThis.fetch = vi.fn(async (url) => (url.includes("signUp") ? reponse({ idToken: "T", refreshToken: "R", expiresIn: "3600" })
+      : reponse([{ document: { name: "x/courses/a", fields: { statut: { stringValue: "a_faire" } } } }])));
+    const t = 1_000_000_000_000;
+    await lireCoursesAbidjanaise(t);
+    await lireCoursesAbidjanaise(t + 60000);
+    expect(globalThis.fetch.mock.calls.filter(([u]) => u.includes("runQuery"))).toHaveLength(1);
+    await lireCoursesAbidjanaise(t + 3 * 60000);
+    expect(globalThis.fetch.mock.calls.filter(([u]) => u.includes("runQuery"))).toHaveLength(2);
+  });
+  it("quota dépassé : pas de nouvel essai pendant 10 minutes", async () => {
+    globalThis.fetch = vi.fn(async (url) => (url.includes("signUp") ? reponse({ idToken: "T", refreshToken: "R", expiresIn: "3600" })
+      : { ok: false, status: 429, json: async () => ({ error: { message: "Quota exceeded." } }) }));
+    const t = 1_000_000_000_000;
+    expect(await lireCoursesAbidjanaise(t)).toEqual({ ok: false, docs: [] });
+    await lireCoursesAbidjanaise(t + 5 * 60000);
+    expect(globalThis.fetch.mock.calls.filter(([u]) => u.includes("runQuery"))).toHaveLength(1);
+  });
+  it("copie allégée : pas de photo ni de champ inconnu", () => {
+    expect(allegerCourseAbj({ statut: "a_faire", lieu: "CIAPOL", photo: "data:...", demandePar: { nom: "A", tel: "0" } }))
+      .toEqual({ statut: "a_faire", lieu: "CIAPOL", demandePar: { nom: "A" } });
   });
 });

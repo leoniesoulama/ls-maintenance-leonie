@@ -13,7 +13,7 @@ import {
 } from "./shared/coursiers/index.js";
 import { horloge } from "./shared/pointage/index.js";
 import { prevenir } from "./arrivees.js";
-import { lireCoursesAbidjanaise, lireCourseAbidjanaise, majCourseAbidjanaise, lireCoursesLsGereesAbidjanaise } from "./abidjanaise.js";
+import { lireCoursesAbidjanaise, lireCourseAbidjanaise, majCourseAbidjanaise, lireCoursesLsGereesAbidjanaise, enregistrerCopieAbidjanaise } from "./abidjanaise.js";
 import {
   apresHeureFin, courseHorsService, lendemain, idService, questionDue, reponseService, etatsService, conseilleSoir, enFinDeService,
   MESSAGE_CONFIRMER_SOIR, heureLisible, jourDe,
@@ -460,4 +460,15 @@ export async function appliquerRetoursAbidjanaise(maintenant = Date.now()) {
   return { appliques, refuses };
 }
 
-export const COMMANDES_COURSIERS = { listerCourses, demanderCourse, agirCourse, presenceCoursiers, confirmerPresenceCoursier, repondreFinService };
+/**
+ * v453 : quand la base de l'Abidjanaise refuse le serveur (quota), le téléphone d'un coursier ou de la Direction la lit
+ * directement et envoie ici les courses ouvertes, pour que tout LS (charges, choix du coursier) les voie.
+ */
+async function copieCoursesAbidjanaise(request) {
+  const u = connecte(request);
+  const coursiers = await lireCoursiers();
+  if (!estDirectionCourses(u) && !estCoursier(u) && !coursiers.some((c) => c.uid === u.uid)) refus("Réservé aux coursiers et à la Direction.", "permission-denied");
+  return { ok: true, n: await enregistrerCopieAbidjanaise(request.data?.docs) };
+}
+
+export const COMMANDES_COURSIERS = { listerCourses, demanderCourse, agirCourse, presenceCoursiers, confirmerPresenceCoursier, repondreFinService, copieCoursesAbidjanaise };

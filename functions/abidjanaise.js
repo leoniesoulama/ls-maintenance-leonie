@@ -13,22 +13,13 @@ const DELAI_MS = 6000;
 const MARGE_JETON_MS = 5 * 60000;
 
 let jeton = null; // { id, rafraichir, expire }
-// v453 (15/12/2026) : l'API REST de l'Abidjanaise a répondu « Quota exceeded » (429). Après un tel refus, plus aucun
-// appel pendant 10 minutes (les téléphones lisent alors eux-mêmes, src/coursiers/abidjanaise-client.js), et la liste
-// des courses est gardée 90 secondes pour tous les écrans ouverts au lieu d'être relue à chaque actualisation.
-const PAUSE_QUOTA_MS = 10 * 60000;
-const GARDE_LISTE_MS = 90000;
-let pauseJusqua = 0;
-let liste = null; // { docs, lu }
 
 async function appel(url, corps, entetes = {}, methode = "POST") {
-  if (Date.now() < pauseJusqua) throw new Error("Quota exceeded (pause)");
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), DELAI_MS);
   try {
     const r = await fetch(url, { method: methode, headers: { "Content-Type": "application/json", ...entetes }, ...(corps === undefined ? {} : { body: JSON.stringify(corps) }), signal: ctrl.signal });
     const j = await r.json().catch(() => ({}));
-    if (r.status === 429) pauseJusqua = Date.now() + PAUSE_QUOTA_MS;
     if (!r.ok) throw new Error(j?.error?.message || `HTTP ${r.status}`);
     return j;
   } finally { clearTimeout(t); }
@@ -49,26 +40,85 @@ async function jetonAbidjanaise(maintenant = Date.now()) {
   return jeton.id;
 }
 
-/** Courses « à faire » de l'Abidjanaise : [{ id, data }] ; { ok: false } si la base ne répond pas */
-export async function lireCoursesAbidjanaise() {
-  if (liste && Date.now() - liste.lu < GARDE_LISTE_MS) return { ok: true, docs: liste.docs };
+// v453 (Mme SOULAMA, 15/12/2026 : « Koffi ne voit pas les courses de l'Abidjanaise », « ça doit être visible depuis LS ») :
+// la base de l'Abidjanaise refusait la lecture du serveur (« Quota exceeded ») parce que chaque écran ouvert la relisait
+// toutes les 45 s. Une seule lecture toutes les 2 minutes pour tout le monde, gardée dans `config/coursesAbidjanaise` ;
+// en cas de refus, la dernière lecture (12 h au plus) est rendue et le serveur se tait 10 minutes.
+const CACHE_MS = 2 * 60000;
+const PAUSE_MS = 10 * 60000;
+const GARDE_MS = 12 * 3600000;
+const CHAMPS_GARDES = ["coursier", "coursierNom", "statut", "type", "date", "heure", "lieu", "zone", "precisionZone", "objet",
+  "priorite", "contact", "tel", "attente", "createdAt", "demandePar"];
+let memo = null; // { docs, lu }
+let pauseJusqua = 0;
+
+/** Course allégée pour la copie partagée (seulement ce que LS affiche ; pas de photo) */
+export function allegerCourseAbj(data = {}) {
+  const out = {};
+  for (const k of CHAMPS_GARDES) {
+    const v = data[k];
+    if (v === undefined) continue;
+    if (k === "demandePar") out[k] = { nom: String(v?.nom || "") };
+    else if (typeof v === "string") out[k] = v.slice(0, 1000);
+    else out[k] = v;
+  }
+  return out;
+}
+
+const refCopie = async () => {
+  const { getFirestore } = await import("firebase-admin/firestore");
+  return getFirestore().doc("config/coursesAbidjanaise");
+};
+const depuisCopie = (copie, maintenant) => (copie?.docs && maintenant - Number(copie.lu || 0) < GARDE_MS
+  ? { ok: true, docs: copie.docs, lu: copie.lu, ancien: true } : { ok: false, docs: [] });
+
+async function lireDirect() {
+  const id = await jetonAbidjanaise();
+  const reponse = await appel(`https://firestore.googleapis.com/v1/projects/${PROJET}/databases/(default)/documents:runQuery`, {
+    structuredQuery: {
+      from: [{ collectionId: "courses" }],
+      where: { fieldFilter: { field: { fieldPath: "statut" }, op: "IN", value: { arrayValue: { values: OUVERTS_ABJ.map((x) => ({ stringValue: x })) } } } },
+      limit: 500,
+    },
+  }, { Authorization: `Bearer ${id}` });
+  return (Array.isArray(reponse) ? reponse : []).filter((x) => x.document)
+    .map((x) => ({ id: x.document.name.split("/").pop(), data: objetRest(x.document.fields) }));
+}
+
+/** Courses « à faire » de l'Abidjanaise : [{ id, data }] ; { ok: false } si la base ne répond pas et qu'aucune copie récente n'existe */
+export async function lireCoursesAbidjanaise(maintenant = Date.now()) {
+  if (memo && maintenant - memo.lu < CACHE_MS) return { ok: true, docs: memo.docs };
+  let ref = null; let copie = null;
+  try { ref = await refCopie(); const s = await ref.get(); copie = s.exists ? s.data() : null; } catch { ref = null; }
+  if (copie?.docs && maintenant - Number(copie.lu || 0) < CACHE_MS) {
+    memo = { docs: copie.docs, lu: Number(copie.lu) };
+    return { ok: true, docs: copie.docs };
+  }
+  if (maintenant < Math.max(pauseJusqua, Number(copie?.pauseJusqua || 0))) return depuisCopie(copie, maintenant);
   try {
-    const id = await jetonAbidjanaise();
-    const reponse = await appel(`https://firestore.googleapis.com/v1/projects/${PROJET}/databases/(default)/documents:runQuery`, {
-      structuredQuery: {
-        from: [{ collectionId: "courses" }],
-        where: { fieldFilter: { field: { fieldPath: "statut" }, op: "IN", value: { arrayValue: { values: OUVERTS_ABJ.map((x) => ({ stringValue: x })) } } } },
-        limit: 500,
-      },
-    }, { Authorization: `Bearer ${id}` });
-    const docs = (Array.isArray(reponse) ? reponse : []).filter((x) => x.document)
-      .map((x) => ({ id: x.document.name.split("/").pop(), data: objetRest(x.document.fields) }));
-    liste = { docs, lu: Date.now() };
+    const docs = (await lireDirect()).map(({ id, data }) => ({ id, data: allegerCourseAbj(data) }));
+    memo = { docs, lu: maintenant };
+    if (ref) await ref.set({ docs, lu: maintenant, pauseJusqua: 0 }).catch(() => {});
     return { ok: true, docs };
   } catch (e) {
     console.warn("Abidjanaise : courses illisibles", e?.message || e);
-    return { ok: false, docs: [] };
+    if (/quota|exhausted|429/i.test(String(e?.message || ""))) {
+      pauseJusqua = maintenant + PAUSE_MS;
+      if (ref) await ref.set({ pauseJusqua, refus: String(e?.message || "").slice(0, 200), refusLe: maintenant }, { merge: true }).catch(() => {});
+    }
+    return depuisCopie(copie, maintenant);
   }
+}
+
+/** Écrit dans la copie partagée des courses lues directement par un téléphone (la base refuse le serveur) */
+export async function enregistrerCopieAbidjanaise(docs, maintenant = Date.now()) {
+  const liste = (Array.isArray(docs) ? docs : []).slice(0, 300)
+    .filter((d) => d && typeof d.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.id) && d.data && OUVERTS_ABJ.includes(d.data.statut))
+    .map((d) => ({ id: d.id, data: allegerCourseAbj(d.data) }));
+  memo = { docs: liste, lu: maintenant };
+  const ref = await refCopie();
+  await ref.set({ docs: liste, lu: maintenant, source: "telephone" }, { merge: true });
+  return liste.length;
 }
 
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROJET}/databases/(default)/documents`;
@@ -131,4 +181,4 @@ export async function majCourseAbidjanaise(idCourse, champs) {
 }
 
 /** Pour les tests : oublier le jeton et l'équipe gardés */
-export const oublierJetonAbidjanaise = () => { jeton = null; equipe = null; liste = null; pauseJusqua = 0; };
+export const oublierJetonAbidjanaise = () => { jeton = null; equipe = null; memo = null; pauseJusqua = 0; };
