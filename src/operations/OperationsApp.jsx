@@ -47,7 +47,7 @@ export { accesOps };
 const ENTETES_OPS = {
   synthese: [LayoutDashboard, "Synthèse de la période", "Les chiffres de la période, l'activité de chaque site et les dernières opérations"],
   plus: [Ellipsis, "Plus", "Toutes les autres vues du module"],
-  personnel: [Users, "Affectation", "Départs, arrivées et affectations du personnel et des camions"],
+  personnel: [Users, "Rotation", "Départs, arrivées et personnel présent sur chaque site, camions compris"],
   exploitation: [Route, "Exploitation", "Convois, camion journalier, états des camions et équipes"],
   rapports: [BarChart3, "Rapports journaliers", "Rapports des sites et attestations de lecture"],
   alertes: [Bell, "Alertes", "Alertes d'exploitation et incidents des conducteurs"],
@@ -140,7 +140,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
     window.scrollTo(0, 0);
   };
   const navActive = vue === "accueil" ? "accueil" : ({ exploitation: ["convois", "journalier"].includes(sousExpl) ? "convois" : sousExpl === "camions" ? "suivi" : "", personnel: "sites" }[vue] ?? vue);
-  const NAV = [["accueil", Home, "Accueil"], ["convois", Route, "Convois"], ["sites", Users, "Affectation"], ["suivi", Truck, "Camions"], ["alertes", Bell, "Alertes"]];
+  const NAV = [["accueil", Home, "Accueil"], ["convois", Route, "Convois"], ["sites", Users, "Rotation"], ["suivi", Truck, "Camions"], ["alertes", Bell, "Alertes"]];
   const retour = () => aller("accueil");
   return (
     <div className="min-h-screen bg-slate-50 pb-24">
@@ -233,7 +233,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
           <GrilleOnglets colonnes={3} actif={sousVue} onChange={setSousVue} onglets={[
             { id: "departs", libelle: "Départs", Icone: Send, teinte: "orange", badge: pres.filter((p) => p.etat === "prevu").length },
             { id: "arrivees", libelle: "Arrivées", Icone: Flag, teinte: "vert" },
-            { id: "affectations", libelle: "Affectations", Icone: ArrowRightLeft, teinte: "bleu" },
+            { id: "affectations", libelle: "Rotation", Icone: ArrowRightLeft, teinte: "bleu" },
           ]} />
         )}
         {vue === "personnel" && sousVue === "departs" && <Departs {...ctx} />}
@@ -503,14 +503,22 @@ function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast
     return <span className="px-2 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-900 text-[10.5px] font-black whitespace-nowrap">Pointé · en attente de validation{ailleurs}</span>;
   };
   const peut = peutEcrireSur(u, cfg, contexte);
+  // Rotation (Mme SOULAMA, 15/12/2026) : filtrer par site et n'afficher que les membres présents sur le site ;
+  // une personne affectée ici mais pointée aujourd'hui sur un autre site est mise de côté (bouton pour la revoir)
+  const [tous, setTous] = useState(false);
+  const ailleurs = (a) => { const j = pointes.get(cleMotsPointage(a.nom)); return !!j && !!siteJour(j) && siteJour(j) !== contexte; };
+  const personnelIci = ici.filter((a) => a.type === "personne");
+  const horsSite = personnelIci.filter(ailleurs);
+  const personnelVu = tous ? personnelIci : personnelIci.filter((a) => !ailleurs(a));
+  const nbSite = (c) => actives.filter((a) => a.contexte === c && a.type === "personne").length;
   return (
     <div className="space-y-4">
-      <Bloc Icone={MapPin} titre="Site" teinte="bleu">
-        <Select value={contexte} onChange={(e) => setContexte(e.target.value)} className={classeChamp} aria-label="Site">
-          {contextes.map((c) => <option key={c} value={c}>{c}{ecriture.includes(c) ? " ✎" : ""}</option>)}
+      <Bloc Icone={MapPin} titre="Site de la rotation" teinte="bleu">
+        <Select value={contexte} onChange={(e) => setContexte(e.target.value)} className={classeChamp} aria-label="Site" icone={MapPin}>
+          {contextes.map((c) => <option key={c} value={c}>{c} · {nbSite(c)} pers.{ecriture.includes(c) ? " ✎" : ""}</option>)}
         </Select>
         <div className="grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-rose-50 border border-rose-100 px-3 py-2"><div className="text-[10.5px] font-bold text-rose-700">Personnel</div><div className="text-xl font-black text-rose-800 font-chiffres tabular-nums">{ici.filter((a) => a.type === "personne").length}</div></div>
+          <div className="rounded-xl bg-rose-50 border border-rose-100 px-3 py-2"><div className="text-[10.5px] font-bold text-rose-700">Personnel sur le site</div><div className="text-xl font-black text-rose-800 font-chiffres tabular-nums">{personnelVu.length}</div></div>
           <div className="rounded-xl bg-ls-blue-50 border border-ls-blue-100 px-3 py-2"><div className="text-[10.5px] font-bold text-ls-blue-700">Camions et engins</div><div className="text-xl font-black text-ls-blue-800 font-chiffres tabular-nums">{ici.filter((a) => a.type === "vehicule").length}</div></div>
         </div>
       </Bloc>
@@ -521,15 +529,21 @@ function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast
           <button onClick={() => setAction({ sorte: "affecter", type: "vehicule", st: true })} className="col-span-2 py-3.5 rounded-2xl bg-gradient-to-br from-ls-orange-600 to-ls-orange-400 text-white font-black text-sm flex items-center justify-center gap-1.5 shadow-md"><Plus className="w-4 h-4" /> Ajouter un camion sous-traitant (ST)</button>
         </div>
       )}
-      <Carte titre={`Personnel — ${contexte} (${ici.filter((a) => a.type === "personne").length})`} Icone={Users} teinte="rose">
-        {ici.filter((a) => a.type === "personne").map((a) => (
+      <Carte titre={`Personnel sur ${contexte} (${personnelVu.length})`} Icone={Users} teinte="rose">
+        {horsSite.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <span className="flex-1 min-w-0">{tous ? `${horsSite.length} personne(s) affectée(s) ici ont pointé sur un autre site aujourd'hui (affichées).` : `${horsSite.length} personne(s) affectée(s) ici ont pointé sur un autre site aujourd'hui : masquée(s).`}</span>
+            <button onClick={() => setTous(!tous)} className="px-3 py-1.5 rounded-full bg-white border border-amber-300 font-bold">{tous ? "Seulement le site" : "Les afficher"}</button>
+          </div>
+        )}
+        {personnelVu.map((a) => (
           <LigneRessource key={a.cle} carte a={a} jours={joursDeSejour(a.depuis)} pointage={badgePointage(a)}
             actions={<>
               {estDirectionOps(u) && <button onClick={() => setAction({ sorte: "date", a })} title="Corriger la date d'arrivée (Direction)" className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 text-xs font-bold">📅</button>}
               {peut && <button onClick={() => setAction({ sorte: "sortie", a })} aria-label="Sortie" className="p-2 rounded-xl text-slate-500 hover:bg-slate-100"><LogOut className="w-4 h-4" /></button>}
             </>} />
         ))}
-        {!ici.some((a) => a.type === "personne") && <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox aria-hidden className="w-4 h-4 text-slate-400 shrink-0" />Personne d'affecté.</p>}
+        {!personnelVu.length && <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox aria-hidden className="w-4 h-4 text-slate-400 shrink-0" />Personne sur ce site.</p>}
       </Carte>
       {pointesSansAffectation.length > 0 && (
         <Carte titre={`Pointés sur ${contexte} sans affectation (${pointesSansAffectation.length})`} Icone={Users} teinte="orange">

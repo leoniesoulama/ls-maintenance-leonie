@@ -67,7 +67,7 @@ export function AccueilOps({ ctx, filtre, donnees, onVue, onPanne, sansTuiles = 
     ["03", "Camion journalier", "Production à la journée (hors Tongon)", ListChecks, "from-blue-600 to-blue-700", () => onVue("journalier")],
     ["04", "Déclarer une panne", "Signalement rapide", AlertTriangle, "from-red-600 to-red-700", onPanne],
     ["05", "Suivi en temps réel", "Positions & statuts camions", MapPinned, "from-orange-500 to-orange-600", () => onVue("suivi")],
-    ["06", "Affectation", "Personnel & camions : arrivées, présences", Users, "from-purple-600 to-purple-700", () => onVue("chauffeurs")],
+    ["06", "Rotation", "Personnel & camions : arrivées, présences", Users, "from-purple-600 to-purple-700", () => onVue("chauffeurs")],
     ["07", "Production & rentabilité", "Tonnage, CA, objectifs", LineChart, "from-teal-600 to-emerald-700", () => onVue("production")],
     ["08", "BL & documents", "Suivi, manquants, validation", FileText, "from-blue-600 to-indigo-700", () => onVue("bl")],
     ["09", "Entretien & maintenance", "Liaisons pannes / opérations", Wrench, "from-rose-700 to-red-800", () => onVue("maintenance")],

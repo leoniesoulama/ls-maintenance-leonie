@@ -47,7 +47,7 @@ function entreesPorte(porte, { onVue, onPanne, peutRH, peutRegler, compteurs }) 
     ],
     personnel: [
       ["entrees", "Entrées sur site", DoorOpen, "entrees", "Superviseur, puis coordinateur et RH : qui entre sur quel site", 0],
-      ["sites", "Affectations par site", ArrowRightLeft, "sites", "Qui est sur chaque site : personnel, camions, engins", 0],
+      ["sites", "Rotation par site", ArrowRightLeft, "sites", "Qui est sur chaque site : personnel, camions, engins", 0],
       ["departs", "Départs", Send, "chauffeurs", "Pré-enregistrer et faire partir un chauffeur", c.departs],
       ["arrivees", "Arrivées", Flag, "arrivees", "Confirmer l'arrivée sur le site d'accueil", c.arrivees],
       ["equipes", "Équipes du jour", ClipboardList, "equipes", "Maintenance et HSE présents sur chaque site", 0],
