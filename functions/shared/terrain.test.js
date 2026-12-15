@@ -50,20 +50,20 @@ describe("demandes de l'espace chauffeur", () => {
   const exec = executantParDefaut([{ uid: "r", nom: "TANO", roleCaisse: "RAF", payeur: true }, { uid: "z", nom: "ZIGRE", roleCaisse: "CAISSE", payeur: true }, { uid: "o", nom: "OUATTARA", roleCaisse: "CAISSE", payeur: false }]);
   it("exécutant : caisse habilitée d'abord", () => expect(exec).toEqual({ uid: "z", nom: "ZIGRE" }));
   it("transport : une ligne de trajet, circuit N1 → RH → RAF → SOULAMA", () => {
-    const { v } = demandeTransport({ trajet: "Tongon → Abidjan (repos)", site: "Tongon", montant: "15000", wave: "07 00 00 00 01" }, { nom: u.nom, date: "2026-12-12", executant: exec });
+    const { v } = demandeTransport({ trajet: "Tongon → Abidjan (repos)", sens: "repos", site: "Tongon", montant: "15000", wave: "07 00 00 00 01" }, { nom: u.nom, date: "2026-12-12", executant: exec });
     const d = creerDemande(v, u, config, { now: Date.now(), num: "LS-2612-001", photos: [] });
-    expect(d.groupe).toEqual([{ lib: "Tongon → Abidjan (repos)", nom: "KOUAME YAO", wave: "0700000001", montant: 15000 }]);
+    expect(d.groupe).toEqual([{ lib: "Tongon → Abidjan (repos)", sens: "repos", nom: "KOUAME YAO", wave: "0700000001", montant: 15000 }]);
     expect(d.circuit.map((e) => e.label)).toEqual(["Validation N1", "Validation RH (YTE FATIMAH KPILE)", "Validation RAF", "Validation finale M. ou Mme SOULAMA"]);
   });
   it("avance ou prêt : demande de la Caisse au nom du chauffeur", () => {
     const { v } = demandeAvance({ sorte: "pret", motif: "Frais de scolarité", montant: 50000, wave: "0700000001" }, { nom: u.nom, date: "2026-12-12", site: "Tongon", executant: exec });
     const d = creerDemande(v, u, config, { now: Date.now(), num: "LS-2612-002", photos: [] });
-    expect(d.type).toBe("avance");
+    expect(d.type).toBe("pret");
     expect(d.objet).toBe("Prêt : Frais de scolarité");
   });
   it("refus clairs", () => {
     expect(demandeTransport({ trajet: "x", site: "Tongon", montant: 1, wave: "0700000001" }, { nom: "A" }).erreur).toMatch(/trajet/);
-    expect(demandeTransport({ trajet: "Tongon → Abidjan", site: "Tongon", montant: 1, wave: "12" }, { nom: "A" }).erreur).toMatch(/Wave/);
+    expect(demandeTransport({ trajet: "Tongon → Abidjan", sens: "repos", site: "Tongon", montant: 1, wave: "12" }, { nom: "A" }).erreur).toMatch(/Wave/);
     expect(demandeAvance({ sorte: "avance", motif: "Besoin urgent", montant: 0, wave: "0700000001" }, { nom: "A" }).erreur).toMatch(/montant/);
   });
 });

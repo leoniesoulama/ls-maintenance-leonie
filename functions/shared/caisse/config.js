@@ -5,7 +5,7 @@ import { SITES } from "../sites.js";
 import { SEUIL_SOLDE_DEFAUT } from "./solde.js";
 
 // Prestation de service : rapport d'évolution du 15/10/2026 (ajoutée aux configurations déjà enregistrées)
-const TYPES_IMPOSES = ["salaire", "heures_sup", "repas", "avance", "sante", "transport_admin", "prestation"];
+const TYPES_IMPOSES = ["salaire", "heures_sup", "repas", "avance", "pret", "sante", "transport_admin", "prestation"];
 // Salaire : RAF puis Direction (Mme Koné ne valide plus aucune demande, décision du 12/10/2026)
 export const CIRCUIT_SALAIRE = [{ role: "RAF" }, { role: "DG" }];
 // Rations et transport du personnel (cahier SAF, point 7) : valideur N1 (TRAORE IBRAHIMA), puis RAF, puis Direction
@@ -46,6 +46,8 @@ export function fusionnerConfig(enregistree) {
     if (!c.types.some((x) => x.k === t.k)) c.types = [...c.types.slice(0, -1), JSON.parse(JSON.stringify(t)), c.types[c.types.length - 1]];
   }
   c.types = c.types.map((t) => (circuitImpose(t.k) ? { ...t, circuit: circuitImpose(t.k) } : t));
+  // Prêt et avance séparés (propositions du 15/12/2026) : l'ancien type « Prêt / avance sur salaire » devient l'avance
+  c.types = c.types.map((t) => (t.k === "avance" && /pr[eê]t/i.test(t.nom || "") ? { ...t, nom: "Avance sur salaire" } : t));
   // Rations : pièce justificative obligatoire (décision de la Direction, octobre 2026)
   c.types = c.types.map((t) => (t.k === "ration" ? { ...t, photo: true } : t));
   // Chèque : mode de paiement demandé par la Direction (octobre 2026), ajouté s'il manque

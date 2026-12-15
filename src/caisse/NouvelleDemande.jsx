@@ -23,7 +23,7 @@ import {
   estDemandeMaintenance, alerteAchatMaintenance, TEXTE_ALERTE_MAINTENANCE, COULEUR_ALERTE_MAINTENANCE,
   sorteLignes, enginsParLigne, nettoyerLigne, derniersWaves, wavesAvecTelephones, cleWave, estChauffeurRoute, nonChauffeursRoute, texteNonChauffeursRoute, camionsDesLignes, chauffeursDesLignes, NATURES_ADMIN, postesRation, correspondRecherche,
   achatsRepetes, texteRepetition,
-  personnesTransport, nomAvecFonction, chauffeurExige, chauffeurPropose, estServiceHse, postesHse, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
+  personnesTransport, SENS_TRAJET, sensDe, nomAvecFonction, chauffeurExige, chauffeurPropose, estServiceHse, postesHse, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
   justificatifsEnRetard, texteRetardJustificatif,
 } from "../../functions/shared/caisse/index.js";
 import { messageErreur } from "../session";
@@ -465,7 +465,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     // « Pas de camion » / « Malade » n'existent que pour les rations, « Pour le stock du site » pour les pièces
     const camions = (x.camions || []).filter((c) => !((k !== "ration" && CAS_SANS_CAMION.includes(c)) || (!estTypePieces(k) && estPourStock(c))));
     // Salaires, heures sup., avances : le fournisseur est l'entreprise elle-même
-    const fournisseur = !x.fournisseur && ["salaire", "heures_sup", "avance"].includes(k) ? "LS Logistic & Transport (personnel)" : x.fournisseur;
+    const fournisseur = !x.fournisseur && ["salaire", "heures_sup", "avance", "pret"].includes(k) ? "LS Logistic & Transport (personnel)" : x.fournisseur;
     return {
       ...x, type: k, camions, fournisseur, groupeActif: peutEtreGroupe(k) && x.groupeActif,
       service: serviceImpose || nt.service || x.service, lignes: memeForme ? x.lignes : [ligneVide(k, config)],
@@ -1772,40 +1772,72 @@ function EditeurGroupe({ groupe, personnes, mobile, onChange }) {
 /**
  * Transport du personnel (demande du SAF du 13/10/2026) : une ligne par trajet, dans l'ordre
  * 1. libellé (trajet et motif), 2. chauffeur (liste), 3. numéro Wave (10 chiffres), 4. montant ; tous obligatoires.
+ * Sens du trajet obligatoire (15/12/2026) : départ en repos, remontée sur site ou autre trajet. Pour une remontée, les
+ * chauffeurs en repos depuis 7 jours ou plus sont proposés d'abord, les moins sollicités en tête (jours travaillés du mois).
  */
 function EditeurTrajets({ groupe, personnes, onChange }) {
   const maj = (i, champs) => onChange(lignes.map((p, j) => (j === i ? { ...p, ...champs } : p)));
-  const lignes = groupe.length ? groupe : [{ lib: "", nom: "", wave: "", montant: "" }];
+  const lignes = groupe.length ? groupe : [{ lib: "", sens: "", nom: "", wave: "", montant: "" }];
   const total = lignes.reduce((s, p) => s + (Math.round(Number(p.montant)) || 0), 0);
   // Tout le personnel : chauffeurs, conducteurs d'engins et superviseurs d'abord (personnesTransport)
   const liste = personnesTransport(personnes);
   const manque = (v) => (String(v ?? "").trim() ? "" : "!border-red-400 !bg-red-50");
   const waveOk = (w) => waveValide(w);
+  // Candidats pour une remontée : chargés une fois, dès qu'une ligne est une remontée
+  const remontee = lignes.some((p) => p.sens === "remontee");
+  const [candidats, setCandidats] = useState(null);
+  useEffect(() => {
+    if (!remontee || candidats) return;
+    commandeCaisse("candidatsRemontee", { noms: liste.map((p) => p.nom) }).then((r) => setCandidats(r?.candidats || [])).catch(() => setCandidats([]));
+  }, [remontee]);
+  const listeRemontee = useMemo(() => {
+    if (!candidats?.length) return liste;
+    const parNom = new Map(liste.map((p) => [p.nom, p]));
+    return candidats.map((c) => ({
+      ...(parNom.get(c.nom) || { nom: c.nom }),
+      groupe: c.prioritaire ? "⭐ Prioritaires : 7 jours de repos ou plus" : c.enRepos ? "En repos depuis moins de 7 jours" : "Autres (pas en repos)",
+      poste: [c.enRepos ? `${c.joursRepos} j de repos` : "", `${String(c.joursTravailles).replace(".", ",")} j travaillés ce mois`].filter(Boolean).join(" · "),
+      site: "",
+    }));
+  }, [candidats, liste]);
   return (
     <div className="space-y-2">
-      <p className="text-xs text-slate-500">Une ligne par trajet. <b className="text-red-700">Libellé, chauffeur, numéro Wave (10 chiffres) et montant sont obligatoires.</b></p>
+      <p className="text-xs text-slate-500">Une ligne par trajet. <b className="text-red-700">Sens du trajet, libellé, chauffeur, numéro Wave (10 chiffres) et montant sont obligatoires.</b></p>
       {lignes.map((p, i) => (
-        <div key={i} className="rounded-xl border-2 border-slate-200 bg-slate-50 p-2.5 grid grid-cols-2 sm:grid-cols-[1fr_14rem_9rem_7rem_auto] gap-2 items-end">
-          <Champ label="1. Libellé" requis className="col-span-2 sm:col-span-1">
-            <input value={p.lib || ""} onChange={(e) => maj(i, { lib: e.target.value })} placeholder="ex. Transport Tongon → Abidjan pour repos"
-              className={`${classeSaisie} w-full ${manque(p.lib)}`} />
-          </Champ>
-          <Champ label="2. Chauffeur" requis className="col-span-2 sm:col-span-1">
-            <SelectPersonne valeur={p.nom || ""} personnes={liste} vide="Choisir le chauffeur" className={manque(p.nom)} onChange={(nom) => maj(i, { nom })} />
-          </Champ>
-          <Champ label="3. N° Wave" requis>
-            <input type="tel" inputMode="numeric" value={p.wave || ""} onChange={(e) => maj(i, { wave: e.target.value })} placeholder="07 07 12 34 56"
-              className={`${classeSaisie} w-full ${waveOk(p.wave) ? "" : "!border-red-400 !bg-red-50"}`} />
-          </Champ>
-          <Champ label="4. Montant" requis>
-            <input type="number" inputMode="numeric" min="0" step="1" value={p.montant ?? ""} onChange={(e) => maj(i, { montant: e.target.value })} placeholder="FCFA"
-              className={`${classeSaisie} w-full ${manque(p.montant)}`} />
-          </Champ>
-          <button type="button" onClick={() => onChange(lignes.filter((_, j) => j !== i))} aria-label="Retirer la ligne"
-            className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 justify-self-end"><X className="w-4 h-4" /></button>
+        <div key={i} className="rounded-xl border-2 border-slate-200 bg-slate-50 p-2.5 space-y-2">
+          <div className="space-y-1">
+            <span className="block text-xs font-bold text-[#0B1E45]">Sens du trajet <span className="text-red-600">*</span></span>
+            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Sens du trajet">
+              {SENS_TRAJET.map((x) => (
+                <button key={x.k} type="button" onClick={() => maj(i, { sens: x.k })} aria-pressed={p.sens === x.k}
+                  className={`rounded-xl border-2 py-2 text-[11px] sm:text-xs font-black ${p.sens === x.k ? "border-transparent bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : p.sens ? "border-slate-200 bg-white text-slate-700" : "border-red-300 bg-red-50 text-slate-700"}`}>{x.libelle}</button>
+              ))}
+            </div>
+            {p.sens === "repos" && <span className="block text-[11px] text-slate-500">Après le paiement, le chauffeur ne peut plus se pointer sur site jusqu’au paiement de sa remontée.</span>}
+            {p.sens === "remontee" && <span className="block text-[11px] text-slate-500">Les chauffeurs en repos depuis 7 jours ou plus sont proposés d’abord, les moins sollicités en tête. Le paiement ouvre une nouvelle rotation de 14 jours.</span>}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-[1fr_14rem_9rem_7rem_auto] gap-2 items-end">
+            <Champ label="1. Libellé" requis className="col-span-2 sm:col-span-1">
+              <input value={p.lib || ""} onChange={(e) => maj(i, { lib: e.target.value })} placeholder="ex. Transport Tongon → Abidjan pour repos"
+                className={`${classeSaisie} w-full ${manque(p.lib)}`} />
+            </Champ>
+            <Champ label="2. Chauffeur" requis className="col-span-2 sm:col-span-1">
+              <SelectPersonne valeur={p.nom || ""} personnes={p.sens === "remontee" ? listeRemontee : liste} vide={p.sens === "remontee" && candidats === null ? "Chargement des chauffeurs en repos…" : "Choisir le chauffeur"} className={manque(p.nom)} onChange={(nom) => maj(i, { nom })} />
+            </Champ>
+            <Champ label="3. N° Wave" requis>
+              <input type="tel" inputMode="numeric" value={p.wave || ""} onChange={(e) => maj(i, { wave: e.target.value })} placeholder="07 07 12 34 56"
+                className={`${classeSaisie} w-full ${waveOk(p.wave) ? "" : "!border-red-400 !bg-red-50"}`} />
+            </Champ>
+            <Champ label="4. Montant" requis>
+              <input type="number" inputMode="numeric" min="0" step="1" value={p.montant ?? ""} onChange={(e) => maj(i, { montant: e.target.value })} placeholder="FCFA"
+                className={`${classeSaisie} w-full ${manque(p.montant)}`} />
+            </Champ>
+            <button type="button" onClick={() => onChange(lignes.filter((_, j) => j !== i))} aria-label="Retirer la ligne"
+              className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 justify-self-end"><X className="w-4 h-4" /></button>
+          </div>
         </div>
       ))}
-      <button type="button" onClick={() => onChange([...lignes, { lib: "", nom: "", wave: "", montant: "" }])}
+      <button type="button" onClick={() => onChange([...lignes, { lib: "", sens: "", nom: "", wave: "", montant: "" }])}
         className="flex items-center gap-1 px-3 py-2 rounded-xl bg-ls-blue-50 text-ls-blue-700 font-bold text-sm"><Plus className="w-4 h-4" /> Ajouter un trajet</button>
       <p className="text-sm font-bold text-ls-blue-800">{groupe.length} ligne(s) · {formatF(total)}</p>
     </div>

@@ -37,6 +37,11 @@ export const libelleBon = (b) => `${b?.plaque || "?"} · ${jourFr(b?.date)} · $
  * un changement de camion dans la journée donne aussi un bon pour le second véhicule.
  */
 export function bonsDeJournee(j) {
+  // Second service d'un porte-char (15/12/2026) : ses bons à part (autre service, même date)
+  const seconds = j?.second?.situation ? bonsDeJournee({ ...j.second, date: j.date, site: j.second.site || j.site }) : [];
+  return [...bonsDuService(j), ...seconds.filter((b) => !bonsDuService(j).some((x) => x.cle === b.cle))];
+}
+function bonsDuService(j) {
   if (!j || j.etat !== "validee" || !situationDe(j.situation)?.vehicule) return [];
   const plaques = [j.details?.vehicule, j.soir?.changement?.vehicule].map((p) => String(p || "").trim().toUpperCase()).filter(Boolean);
   const vus = new Set();

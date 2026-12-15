@@ -13,6 +13,8 @@
 // Une demande rejetée ou annulée libère ses journées pour un nouveau lot. L'argent reste à la Caisse : le lot crée une demande de
 // ration qui suit son circuit (N1, RAF, validation finale) ; rien n'est payé ici. Une journée non remise est libérée à la clôture du lot.
 // =============================================================
+import { lireIndexRotations } from "./rotations.js";
+import { auDelaDeLaRotation, clePersonne as clePersonneRotation } from "./shared/pointage/rotation.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { siteActuel } from "./shared/sites.js";
 import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot, appliquerMontants, ligneDuLot, annuaireWaves, avecWavesConnus, appliquerWaves, MESSAGE_CONFIRMER_MONTANTS, doublonsAvecLot, texteDoublonsLot, demandePourJournee,
@@ -88,7 +90,10 @@ async function calcul(v) {
   const baremes = baremesDe((await refBaremes().get()).data());
   const sanctions = await lireSanctions();
   const sanctionDe = (nom, date) => sanctionLe(sanctions, nom, date);
-  return { site, du, au, baremes, r: calculerRations(jours, { site, du, au, posteDe, baremes, sanctionDe, ...(await etatDroits(du, au)) }) };
+  // Rotation des chauffeurs (15/12/2026) : au-delà de 14 jours de présence dans la rotation, plus de ration
+  const rotations = await lireIndexRotations({ au, joursAvant: Math.max(75, Math.round((Date.parse(au) - Date.parse(du)) / 864e5) + 60) });
+  const finRotation = (j) => auDelaDeLaRotation(rotations.get(clePersonneRotation(j.nom)), j.date);
+  return { site, du, au, baremes, r: calculerRations(jours, { site, du, au, posteDe, baremes, sanctionDe, finRotation, ...(await etatDroits(du, au)) }) };
 }
 
 /** Numéros Wave déjà connus dans l'application (lignes de ration, paiements groupés des 400 derniers jours) */

@@ -174,6 +174,36 @@ function SynthesePaie({ mois, gere, onExporter, onToast }) {
   );
 }
 
+/**
+ * Chauffeurs en repos (propositions du 15/12/2026, point 4) : transport de départ en repos payé, sans remontée payée.
+ * Après 7 jours de repos, ils sont prioritaires pour la remontée ; les moins sollicités du mois d'abord.
+ */
+function ChauffeursEnRepos({ noms, onFiche }) {
+  const [liste, setListe] = useState(null);
+  const cle = noms.join("|");
+  useEffect(() => {
+    if (!noms.length) return;
+    commandePlanning("candidatsRemontee", { noms }).then((r) => setListe((r?.candidats || []).filter((c) => c.enRepos))).catch(() => setListe([]));
+  }, [cle]);
+  if (!liste?.length) return null;
+  return (
+    <div className="rounded-3xl border border-amber-200 bg-amber-50/70 p-3 space-y-2 shadow-sm">
+      <p className="text-sm font-black text-[#0B1E45]">Chauffeurs en repos ({liste.length})</p>
+      <p className="text-[11px] text-slate-600">Transport de départ en repos payé. À partir de 7 jours de repos, ils sont proposés en premier pour la remontée sur site (les moins sollicités du mois d’abord).</p>
+      <ul className="space-y-1.5">
+        {liste.map((c) => (
+          <li key={c.cle}>
+            <button type="button" onClick={() => onFiche(c.nom)} className="w-full text-left rounded-xl bg-white border border-amber-200 px-3 py-2 flex items-center justify-between gap-2 hover:bg-amber-50">
+              <span className="min-w-0"><b className="mot-entier">{c.prioritaire ? "⭐ " : ""}{c.nom}</b><span className="block text-[11px] text-slate-500">{String(c.joursTravailles).replace(".", ",")} j travaillés ce mois{c.reposDepuis ? ` · repos depuis le ${c.reposDepuis.split("-").reverse().join("/")}` : ""}</span></span>
+              <span className={`shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-black ${c.prioritaire ? "bg-emerald-600 text-white" : "bg-amber-100 text-amber-900"}`}>{c.joursRepos} j de repos</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function PresenceRepos({ rangees, plan, mois, onFiche, onExporter, q, gere, onToast }) {
   const lignes = rangees.map((e) => {
     const cases = plan.get(e.cle) || {};
@@ -196,6 +226,7 @@ export function PresenceRepos({ rangees, plan, mois, onFiche, onExporter, q, ger
   return (
     <div className="space-y-3">
       <SynthesePaie mois={mois} gere={gere} onExporter={onExporter} onToast={onToast} />
+      <ChauffeursEnRepos noms={rangees.map((r) => r.nom)} onFiche={(nom) => { const r = rangees.find((x) => x.nom === nom); if (r) onFiche(r.cle); }} />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Tuile libelle="Jours de présence" valeur={somme("presence")} onClick={() => setOuvert("presence")} />
         <Tuile libelle="Jours de repos" valeur={somme("repos")} onClick={() => setOuvert("repos")} />

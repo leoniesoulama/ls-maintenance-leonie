@@ -111,7 +111,7 @@ describe("comptes terrain", () => {
 describe("espace chauffeur", () => {
   it("transport : demande de la Caisse au nom du chauffeur, exécutant = caisse habilitée", async () => {
     ecrire("utilisateurs/c1", { nom: "KOUAME YAO", terrain: true, actif: true, site: "Tongon" });
-    const r = await COMMANDES_TERRAIN.demanderTransportTerrain(req("c1", { trajet: "Tongon → Abidjan (repos)", site: "Tongon", montant: "15000", wave: "0700000001" }));
+    const r = await COMMANDES_TERRAIN.demanderTransportTerrain(req("c1", { trajet: "Tongon → Abidjan (repos)", sens: "repos", site: "Tongon", montant: "15000", wave: "0700000001" }));
     const d = base.get(`demandes/${r.id}`).data;
     expect(d).toMatchObject({ type: "transport", demandeur: expect.objectContaining({ uid: "c1", nom: "KOUAME YAO" }), executant: "zig" });
     expect(d.groupe[0]).toMatchObject({ nom: "KOUAME YAO", montant: 15000 });

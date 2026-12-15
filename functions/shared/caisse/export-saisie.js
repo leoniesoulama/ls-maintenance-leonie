@@ -65,6 +65,7 @@ const TABLE = {
   heures_sup: ["Heures supplémentaires / primes", "Heures supplémentaires / primes", "HEURE SUPPLEMENTAIRE"],
   repas: { Administration: ["Reception", "Frais de restauration bureau", "Frais de Restauration"], Maintenance: ["Reception", "Frais de restauration bureau", "Frais de Restauration"], "*": ["Ration personnel administratif", "Ration / restauration", "Personnel"] },
   avance: ["Avance sur salaire", "Avance sur salaire", "AVANCE SUR SALAIRE"],
+  pret: ["Prêt salarié", "Prêt salarié", "Prêt Salarié"],
   sante: { HSE: ["Frais médicaux", "Soins médicaux", "soins médicaux"], "*": null },
 };
 /** Poste de dépense HSE (module HSE, 04/11/2026) → [poste, catégorie, type] des listes du tableau de bord */

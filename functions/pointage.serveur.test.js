@@ -47,7 +47,7 @@ vi.mock("firebase-admin/messaging", () => ({
 }));
 vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 
-const { tournerRappels, tournerAlertesJours, tournerListeNonPointes, COMMANDES_POINTAGE } = await import("./pointage.js");
+const { tournerRappels, tournerAlertesJours, tournerListeNonPointes, tournerAlertesRotation, COMMANDES_POINTAGE } = await import("./pointage.js");
 
 const t = (h, m = 0) => Date.UTC(2026, 9, 14, h, m);
 const PHOTO = { id: "p", path: "photos/pointage/p.jpg", url: "https://firebasestorage.googleapis.com/p" };
@@ -489,5 +489,64 @@ describe("Tableau de bord RH : situation du jour (14/12/2026)", () => {
     await expect(COMMANDES_POINTAGE.syntheseJourRH({ auth: { uid: "chx", token: { actif: true, c: "SUP" } }, data: {} })).rejects.toMatchObject({ code: "permission-denied" });
     const raf = await COMMANDES_POINTAGE.syntheseJourRH({ auth: { uid: "raf", token: { actif: true, c: "RAF" } }, data: { date: "2026-10-13" } });
     expect(raf.date).toBe("2026-10-13");
+  });
+});
+
+describe("rotation des chauffeurs (15/12/2026)", () => {
+  const transport = (sens, at) => ({ type: "transport", statut: "paye", num: `LS-${sens}`, paiement: { at }, groupe: [{ nom: "JEAN KOUASSI", sens, montant: 15000 }] });
+  it("transport de départ en repos payé : plus de pointage sur site jusqu'à la remontée payée ; congé et malade possibles", async () => {
+    base.set("demandes/t1", transport("repos", Date.UTC(2026, 9, 12, 9)));
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO })))
+      .rejects.toThrow(/en repos depuis le 12\/10\/2026.*LS-repos/);
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Hors site", precisionSite: "Abidjan", situation: "conge" }));
+    expect(base.get("pointage_jours/2026-10-14_u:ch1")).toMatchObject({ situation: "conge" });
+    base.delete("pointage_jours/2026-10-14_u:ch1");
+    base.set("demandes/t2", transport("remontee", Date.UTC(2026, 9, 14, 7)));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }));
+    expect(base.get("pointage_jours/2026-10-14_u:ch1")).toMatchObject({ situation: "repos" });
+  });
+});
+
+describe("alerte 3 jours avant la fin de la rotation", () => {
+  it("au 11e jour : chauffeur, RH et superviseur du site, une seule fois", async () => {
+    base.set("pointage_config/config", { ...base.get("pointage_config/config"), rhUids: ["rh1"] });
+    base.set("ops_config/config", { superviseurs: [{ uid: "sup2", nom: "SEKA", sites: ["Tongon"] }] });
+    for (const uid of ["rh1"]) base.set(`push_tokens/${uid}`, { uid, token: `jeton-${uid}` });
+    for (let i = 0; i < 11; i++) {
+      const date = `2026-12-${String(16 + i).padStart(2, "0")}`;
+      base.set(`pointage_jours/${date}_u:ch1`, { date, cle: "u:ch1", uid: "ch1", nom: "KOUASSI JEAN", fonction: "CHAUFFEUR", site: "Tongon", etat: "validee", situation: "en_fonction_camion" });
+    }
+    const r = await tournerAlertesRotation(Date.UTC(2026, 11, 26, 7, 30));
+    expect(r).toMatchObject({ alertes: 1 });
+    const m = envoyes.at(-1);
+    expect(m.tokens.sort()).toEqual(["jeton-ch1", "jeton-rh1", "jeton-sup2"]);
+    expect(m.data.corps).toMatch(/KOUASSI JEAN : 11 jours de présence sur Tongon.*30\/12\/2026/);
+    const n = envoyes.length;
+    await tournerAlertesRotation(Date.UTC(2026, 11, 26, 7, 30));
+    expect(envoyes.length).toBe(n);
+  });
+});
+
+describe("double pointage des porte-chars (15/12/2026)", () => {
+  const matin = (o = {}) => ({ site: "Tongon", situation: "en_fonction_camion", service: "jour", vehicule: "1791LR01", compteur: 1000, photo: PHOTO, ...o });
+  const id = "pointage_jours/2026-10-14_u:ch1";
+  it("CHAUFFEUR PORTE-CHAR : jour puis nuit le même jour, enregistrés à part ; fin et confirmation du second à part", async () => {
+    base.set("pointage_equipes/tous", { membres: [{ cle: "u:ch1", nom: "KOUASSI JEAN", uid: "ch1", fonction: "CHAUFFEUR PORTE-CHAR" }] });
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", matin()));
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", matin({ service: "nuit", compteur: 1100 })))).rejects.toThrow(/une fois|déjà/i);
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", matin({ second: true, compteur: 1100 })))).rejects.toThrow(/second service est l'autre/);
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", matin({ second: true, service: "nuit", compteur: 1100 })));
+    expect(base.get(id)).toMatchObject({ service: "jour", situation: "en_fonction_camion", second: { service: "nuit", etat: "declaree", details: { vehicule: "1791LR01", compteur: 1100 } } });
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", matin({ second: true, service: "nuit", compteur: 1150 })))).rejects.toThrow(/déjà pointé/);
+    await COMMANDES_POINTAGE.declarerFinDeJournee(req("ch1", { second: true, compteurFin: 1250, photo: PHOTO }));
+    expect(base.get(id).second.soir).toMatchObject({ etat: "declaree", compteurFin: 1250 });
+    expect(base.get(id).soir).toBeUndefined();
+    await COMMANDES_POINTAGE.decisionPointage(req("sup1", { id: "2026-10-14_u:ch1", decision: "valider", second: true }));
+    expect(base.get(id)).toMatchObject({ etat: "declaree", second: { etat: "validee" } });
+  });
+  it("refusé pour une autre fonction", async () => {
+    base.set("pointage_equipes/tous", { membres: [{ cle: "u:ch1", nom: "KOUASSI JEAN", uid: "ch1", fonction: "APPRENTI CHAUFFEUR PORTE-CHAR" }] });
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", matin()));
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", matin({ second: true, service: "nuit", compteur: 1100 })))).rejects.toThrow(/CHAUFFEUR PORTE-CHAR/);
   });
 });

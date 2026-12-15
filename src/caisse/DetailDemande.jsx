@@ -15,6 +15,7 @@ import {
   annulationParDemandeur, codeCaisseValide, texteRepetition, compteDuMode, soldeWaveInsuffisant, enginDeLigne, doublonsRations,
   acomptesDe, montantPaye, resteAPayer, recusDe, montantSaisi, controlerAcompte, chauffeursDemande, libelleConcernes, nomAvecFonction,
   modesPermis, modeImpose,
+  sensDe,
 } from "../../functions/shared/caisse/index.js";
 import { ChampCode } from "./CodeCaisse";
 import { messageErreur } from "../session";
@@ -328,7 +329,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
         <Carte titre={d.groupe.some((p) => p.lib) ? `Détail du transport (${d.groupe.length} ligne${d.groupe.length > 1 ? "s" : ""})` : `Paiement groupé (${d.groupe.length} personnes)`} Icone={d.groupe.some((p) => p.lib) ? Truck : Users} classe={TEINTES_ETAPES.sarcelle}>
           <Tableau lignes={d.groupe} cle={(p, i) => i} largeurMin={d.groupe.some((p) => p.lib) ? 460 : 320}
             colonnes={[
-              ...(d.groupe.some((x) => x.lib) ? [{ titre: "Libellé", rendu: (p) => p.lib || "—" }] : []),
+              ...(d.groupe.some((x) => x.lib) ? [{ titre: "Libellé", rendu: (p) => <span>{p.lib || "—"}{sensDe(p.sens) && <span className={`ml-1.5 inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${p.sens === "repos" ? "bg-amber-100 text-amber-900" : p.sens === "remontee" ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{sensDe(p.sens).libelle}</span>}</span> }] : []),
               { titre: d.groupe.some((x) => x.lib) ? "Chauffeur" : "Personne", rendu: (p) => <span className="font-medium">{p.nom}</span> },
               { titre: "N° Wave", rendu: (p) => <span className="font-mono text-xs text-slate-600 whitespace-nowrap">{p.wave || "—"}</span> },
               { titre: "Montant", classe: "text-right", rendu: (p) => <b className="whitespace-nowrap">{formatF(p.montant)}</b> },

@@ -7,6 +7,7 @@
 // Logique pure, sans Firebase.
 // =============================================================
 import { cleMotsTries } from "./caisse/personnel.js";
+import { sensDe } from "./caisse/groupe.js";
 
 /** Catégories de la liste du personnel qui ont un compte « terrain » créé d'office */
 export const CATEGORIES_TERRAIN = ["CONDUITE POIDS LOURDS", "CONDUITE D'ENGINS", "MANUTENTION"];
@@ -78,13 +79,14 @@ export function demandeTransport(d = {}, { nom, date, executant }) {
   const montant = entier(d.montant);
   const wave = chiffres(d.wave);
   if (trajet.length < 5) return { erreur: "Indiquez le trajet (exemple : Tongon → Abidjan, repos)." };
+  if (!sensDe(d.sens)) return { erreur: "Choisissez : départ en repos, remontée sur site ou autre trajet." };
   if (!site) return { erreur: "Choisissez le site concerné." };
   const e = controlerArgent(montant, wave);
   if (e) return { erreur: e };
   return {
     v: {
       type: "transport", service: "Opération", site, sites: [site], date, objet: `Transport du personnel : ${trajet}`.slice(0, 200),
-      lignes: [], groupe: [{ lib: trajet, nom, wave, montant }], mode: "Mobile money (Wave)", benef: "", wave: "",
+      lignes: [], groupe: [{ lib: trajet, sens: d.sens, nom, wave, montant }], mode: "Mobile money (Wave)", benef: "", wave: "",
       fournisseur: nom, obs: String(d.motif || "").trim().slice(0, 300), demandeurNom: nom,
       executant: executant?.uid || "", executantNom: executant?.nom || "", origine: "espace_chauffeur",
     },
@@ -93,7 +95,7 @@ export function demandeTransport(d = {}, { nom, date, executant }) {
 
 export const SORTES_AVANCE = { avance: "Avance sur salaire", pret: "Prêt" };
 
-/** Demande de prêt ou d'avance : demande de la Caisse de type « avance » (Prêt / avance sur salaire) */
+/** Demande de prêt ou d'avance : demande de la Caisse de type « avance » (avance sur salaire) ou « pret » (prêt salarié, 15/12/2026) */
 export function demandeAvance(d = {}, { nom, date, site, executant }) {
   const sorte = Object.hasOwn(SORTES_AVANCE, d.sorte) ? d.sorte : "";
   const motif = String(d.motif || "").trim().slice(0, 300);
@@ -106,7 +108,7 @@ export function demandeAvance(d = {}, { nom, date, site, executant }) {
   const lieu = String(site || "").trim() || "Siège LS";
   return {
     v: {
-      type: "avance", service: "Administration", site: lieu, sites: [lieu], date, objet: `${SORTES_AVANCE[sorte]} : ${motif}`.slice(0, 200),
+      type: sorte === "pret" ? "pret" : "avance", service: "Administration", site: lieu, sites: [lieu], date, objet: `${SORTES_AVANCE[sorte]} : ${motif}`.slice(0, 200),
       lignes: [], groupe: [{ nom, wave, montant }], mode: "Mobile money (Wave)", benef: "", wave: "",
       fournisseur: nom, obs: motif, demandeurNom: nom,
       executant: executant?.uid || "", executantNom: executant?.nom || "", origine: "espace_chauffeur",

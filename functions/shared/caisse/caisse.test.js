@@ -614,16 +614,17 @@ describe("paiement groupé (plusieurs personnes et numéros)", () => {
 });
 
 describe("transport du personnel : une ligne par trajet (SAF, 13/10/2026)", () => {
-  const T = (o = {}) => ({ lib: "Transport Tongon → Abidjan pour repos", nom: "KOUASSI JEAN", wave: "07 07 12 34 56", montant: 15000, ...o });
+  const T = (o = {}) => ({ lib: "Transport Tongon → Abidjan pour repos", sens: "repos", nom: "KOUASSI JEAN", wave: "07 07 12 34 56", montant: 15000, ...o });
   const v = (groupe, mode = "Espèces") => ({ ...form({ type: "transport", mode }), groupe });
   it("libellé, chauffeur, numéro Wave et montant sur chaque ligne", () => {
-    const d = creerDemande(v([T(), T({ lib: "Transport Abidjan → Tongon retour de repos", nom: "YAO PAUL", wave: "0505987654" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] });
+    const d = creerDemande(v([T(), T({ lib: "Transport Abidjan → Tongon retour de repos", sens: "remontee", nom: "YAO PAUL", wave: "0505987654" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] });
     expect(d.lignes.map((l) => l.lib)).toEqual(["Transport Tongon → Abidjan pour repos — KOUASSI JEAN", "Transport Abidjan → Tongon retour de repos — YAO PAUL"]);
-    expect(d.groupe[0]).toEqual({ lib: "Transport Tongon → Abidjan pour repos", nom: "KOUASSI JEAN", wave: "0707123456", montant: 15000 });
+    expect(d.groupe[0]).toEqual({ lib: "Transport Tongon → Abidjan pour repos", sens: "repos", nom: "KOUASSI JEAN", wave: "0707123456", montant: 15000 });
     expect(d.total).toBe(30000);
   });
   it("chaque champ manquant bloque, numéro Wave exigé même hors mobile money", () => {
     expect(() => creerDemande(v([T({ lib: "" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow("libellé du trajet");
+    expect(() => creerDemande(v([T({ sens: "" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow("sens du trajet");
     expect(() => creerDemande(v([T({ nom: "" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow("chauffeur manquant");
     expect(() => creerDemande(v([T({ wave: "07 07 12" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow("numéro Wave");
     expect(() => creerDemande(v([T({ montant: 0 })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow(/montant/);
@@ -804,7 +805,7 @@ describe("circuit N1 → RH → RAF → SOULAMA : rations et transport des chauf
   const SORO = { uid: "soro", nom: "YTE FATIMAH KPILE", roles: ["SUP"] };
   const N1 = { uid: "n1", nom: "TRAORE IBRAHIMA", roles: ["N1"] };
   const KAMARA = { uid: "k", nom: "KAMARA JAMES IBRAHIM", roles: ["OPS"] };
-  const GROUPE = [{ lib: "Tongon → Abidjan", nom: "KOUAME YAO", wave: "0700000001", montant: 900000 }];
+  const GROUPE = [{ lib: "Tongon → Abidjan", sens: "repos", nom: "KOUAME YAO", wave: "0700000001", montant: 900000 }];
   const ration = (o = {}) => creerDemande(form(o), SUP, cfg, { now: NOW, num: "LS-2611-009", photos: [PHOTO] });
   const transport = (o = {}) => creerDemande(form({ type: "transport", groupe: GROUPE, ...o }), SUP, cfg, { now: NOW, num: "LS-2611-010", photos: [PHOTO] });
   const LABELS = ["Validation N1", "Validation RH (YTE FATIMAH KPILE)", "Validation RAF", "Validation finale M. ou Mme SOULAMA"];

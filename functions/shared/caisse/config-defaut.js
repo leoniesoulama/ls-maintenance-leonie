@@ -220,10 +220,19 @@ export const CONFIG_DEFAUT = {
     },
     {
       "k": "avance",
-      "nom": "Prêt / avance sur salaire",
+      "nom": "Avance sur salaire",
       "icon": "avance",
       "service": "Administration",
       "poste": "Avances sur salaire",
+      "photo": false,
+      "camion": false
+    },
+    {
+      "k": "pret",
+      "nom": "Prêt salarié",
+      "icon": "avance",
+      "service": "Administration",
+      "poste": "Prêt salarié",
       "photo": false,
       "camion": false
     },

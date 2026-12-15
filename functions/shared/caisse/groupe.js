@@ -3,12 +3,24 @@
 // supplémentaires, repas, avances, santé). Les lignes de la demande sont générées à partir
 // de cette liste, côté application comme côté serveur.
 
-export const TYPES_GROUPES = ["transport", "salaire", "heures_sup", "repas", "avance", "sante"];
+export const TYPES_GROUPES = ["transport", "salaire", "heures_sup", "repas", "avance", "pret", "sante"];
 export const peutEtreGroupe = (k) => TYPES_GROUPES.includes(k);
 // Transport du personnel (demande du SAF du 13/10/2026) : toujours une ligne par trajet, dans cet ordre :
 // libellé (trajet et motif), chauffeur (liste du personnel), numéro Wave (10 chiffres), montant ; tous obligatoires.
 export const TYPES_PAR_TRAJET = ["transport"];
 export const groupeParTrajet = (k) => TYPES_PAR_TRAJET.includes(k);
+/**
+ * Sens du trajet (propositions d'amélioration du 15/12/2026, choix de Mme SOULAMA) : obligatoire sur chaque ligne de
+ * transport. Le paiement d'un « départ en repos » bloque le pointage sur site jusqu'au paiement d'une « remontée sur
+ * site », qui ouvre une nouvelle rotation de 14 jours de présence (functions/shared/pointage/rotation.js).
+ */
+export const SENS_TRAJET = [
+  { k: "repos", libelle: "Départ en repos", court: "Repos" },
+  { k: "remontee", libelle: "Remontée sur site", court: "Remontée" },
+  { k: "autre", libelle: "Autre trajet", court: "Autre" },
+];
+export const sensDe = (k) => SENS_TRAJET.find((x) => x.k === k) || null;
+export const MESSAGE_SENS_TRAJET = "choisir le sens du trajet : départ en repos, remontée sur site ou autre trajet";
 
 /**
  * Personnes proposées dans un trajet (demande de Yannick SEKA, 17/10/2026 : conducteurs d'engins et superviseurs
@@ -38,6 +50,7 @@ export function nettoyerGroupe(liste) {
   return liste
     .map((p) => ({
       ...(String(p?.lib || "").trim() ? { lib: String(p.lib).replace(/\s+/g, " ").trim().slice(0, 160) } : {}),
+      ...(sensDe(p?.sens) ? { sens: p.sens } : {}),
       nom: String(p?.nom || "").replace(/\s+/g, " ").trim().slice(0, 80),
       wave: String(p?.wave || "").replace(/[^\d+]/g, "").slice(0, 16),
       montant: Math.max(0, Math.round(Number(String(p?.montant ?? "").replace(/[\s ]/g, "")) || 0)),

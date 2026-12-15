@@ -160,8 +160,13 @@ export function ficheJourPointage(j) {
       { titre: "Soir", lignes: [["État", j.soir?.etat],
         ...(j.soir?.changement ? [["Changement de camion", `${j.details?.vehicule || "?"} → ${j.soir.changement.vehicule}`], ["Compteur de l'ancien camion à la remise", j.soir.changement.compteurRemise], ["Compteur du nouveau camion à la prise", j.soir.changement.compteurPrise]] : []),
         ["Compteur de fin", j.soir?.compteurFin], ["Motif d'écart", j.soir?.motifEcart]] },
+      // Second service d'un porte-char (15/12/2026)
+      ...(j.second?.situation ? [{ titre: `Second service (${j.second.service === "nuit" ? "nuit" : "jour"})`, lignes: [["Situation", situationDe(j.second.situation)?.libelle || j.second.situation],
+        ["Site déclaré", j.second.site], ["Véhicule", j.second.details?.vehicule], ["Compteur de départ", j.second.details?.compteur], ["Compteur de fin", j.second.soir?.compteurFin],
+        ["État", j.second.etat], ["Décision", j.second.decision ? `${j.second.decision.par?.nom || ""}${j.second.decision.motif ? ` : ${j.second.decision.motif}` : ""}` : ""]] }] : []),
     ],
-    photos: [j.photo?.url && { url: j.photo.url, libelle: "Photo du matin" }, j.soir?.photo?.url && { url: j.soir.photo.url, libelle: "Photo du soir" }].filter(Boolean),
+    photos: [j.photo?.url && { url: j.photo.url, libelle: "Photo du matin" }, j.soir?.photo?.url && { url: j.soir.photo.url, libelle: "Photo du soir" },
+      j.second?.photo?.url && { url: j.second.photo.url, libelle: "Photo du second service" }, j.second?.soir?.photo?.url && { url: j.second.soir.photo.url, libelle: "Photo de fin du second service" }].filter(Boolean),
     nomFichier: `LS_pointage_${j.date}_${j.nom || ""}`,
   };
 }

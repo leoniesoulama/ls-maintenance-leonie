@@ -132,3 +132,26 @@ export function messageDejaPointe(j) {
     + "Une personne ne se pointe qu'une seule fois par jour, de jour ou de nuit. "
     + "En cas d'erreur : le responsable retourne la journée (elle pourra être refaite), ou la RAF / la Direction la corrige.";
 }
+
+/**
+ * Double pointage des porte-chars (propositions d'amélioration du 15/12/2026, point 9) : pour la fonction CHAUFFEUR
+ * PORTE-CHAR seulement, un service de jour ET un service de nuit peuvent être déclarés pour la même date de service,
+ * quand les deux ont été travaillés. Le second service est enregistré à part dans la journée (`second`), avec sa propre
+ * confirmation et sa propre fin de service ; la fonction est contrôlée à l'enregistrement.
+ */
+export const estPorteChar = (fonction) => /^\s*CHAUFFEURS?\s+PORTE[\s-]*CHARS?\s*$/i.test(String(fonction || ""));
+export const SITUATIONS_SECOND_SERVICE = ["en_fonction_camion", "sans_camion", "demi_journee", "mixte"];
+export const MESSAGE_SECOND_PORTE_CHAR = "Le second service (jour et nuit le même jour) est réservé à la fonction CHAUFFEUR PORTE-CHAR.";
+/** Contrôle du second service : null si possible, sinon le message */
+export function controlerSecondService({ fonction, jour, service, situation }) {
+  if (!estPorteChar(fonction)) return MESSAGE_SECOND_PORTE_CHAR;
+  if (!jour?.situation || jour.etat === "retournee") return "Déclarez d'abord le premier service de la journée.";
+  if (!["jour", "nuit"].includes(service)) return "Choisissez le service : travail de jour ou travail de nuit.";
+  if (service === (jour.service === "nuit" ? "nuit" : "jour")) return `Le service ${service === "nuit" ? "de nuit" : "de jour"} est déjà pointé : le second service est l'autre.`;
+  if (jour.second?.situation && jour.second.etat !== "retournee") return "Le second service de cette journée est déjà pointé.";
+  if (!SITUATIONS_SECOND_SERVICE.includes(situation)) return "Le second service est un service de travail (avec ou sans camion, demi-journée ou journée mixte).";
+  return null;
+}
+/** Second service ouvert à cette personne ce jour-là (pour proposer le bouton) */
+export const secondServicePossible = (jour) => !!jour?.situation && jour.etat !== "retournee" && estPorteChar(jour.fonction) && !(jour.second?.situation && jour.second.etat !== "retournee");
+export const autreService = (jour) => (jour?.service === "nuit" ? "jour" : "nuit");

@@ -8,6 +8,7 @@ import { calculerTotaux } from "../caisse/montants.js";
 import { nettoyerLigne, derniersWaves } from "../caisse/lignes.js";
 import { waveValide } from "../caisse/groupe.js";
 import { cleSansOrdre } from "../planning/index.js";
+import { RAISON_FIN_ROTATION } from "../pointage/rotation.js";
 
 /** Barèmes datés (REF-06) : un changement ajoute une ligne à venir, les journées passées gardent leur barème. Premier barème : décisions de David */
 export const BAREMES = [{ depuis: "2026-11-03", plein: 5000, reduit: 2500 }];
@@ -77,7 +78,7 @@ export function droitJour(j, { chauffeur = false, baremes = BAREMES } = {}) {
 const enginDe = (j) => j.details?.vehicule || (j.situation === "malade" ? "Malade" : "Pas de camion");
 
 /** Calcul d'un site sur une période ; `posteDe(nom)` : poste du planning ; `engages` : clés date_cle déjà dans un lot actif ; `corriges` : clé → montant */
-export function calculerRations(jours, { site, du, au, posteDe = () => "", engages = new Set(), baremes = BAREMES, corriges = new Map(), sanctionDe = () => null }) {
+export function calculerRations(jours, { site, du, au, posteDe = () => "", engages = new Set(), baremes = BAREMES, corriges = new Map(), sanctionDe = () => null, finRotation = () => false }) {
   const r = { droits: [], aConfirmer: [], sansDroit: [], dejaEngages: [], total: 0 };
   for (const j of jours) {
     if (j.site !== site || j.date < du || j.date > au) continue;
@@ -85,7 +86,9 @@ export function calculerRations(jours, { site, du, au, posteDe = () => "", engag
     const chauffeur = estChauffeur(j.fonction, poste);
     // Sanction validée par la Direction ce jour-là : aucun droit (David, 10/11/2026)
     const sanction = sanctionDe(j.nom, j.date);
-    const brut = sanction ? { sorte: "sans_droit", montant: 0, raison: `Sanction : ${sanction.libelle}` } : droitJour(j, { chauffeur, baremes });
+    const calcule = sanction ? { sorte: "sans_droit", montant: 0, raison: `Sanction : ${sanction.libelle}` } : droitJour(j, { chauffeur, baremes });
+    // Rotation (15/12/2026) : un chauffeur sort de la liste des rations au 15e jour de présence de sa rotation
+    const brut = chauffeur && calcule.sorte === "droit" && finRotation(j) ? { sorte: "sans_droit", montant: 0, raison: RAISON_FIN_ROTATION, rotation: true } : calcule;
     // Journée corrigée après paiement puis revenue au calcul : le montant décidé par la Finance prime sur le pointage
     const corrige = brut.sorte === "droit" ? corriges.get(`${j.date}_${j.cle}`) : undefined;
     const d = corrige === undefined ? brut : { ...brut, montant: corrige, raison: `${brut.raison} (montant corrigé)`, corrige: true };

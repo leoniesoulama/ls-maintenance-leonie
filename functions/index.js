@@ -30,7 +30,7 @@ export { onEntreeMaintenanceEcrite, onDemandeRepriseEcrite } from "./reprise-mai
 // Opérations : clôture dans la Maintenance d'une panne déclarée dans les Opérations
 export { onPanneOperationsEcrite, alertesOperations } from "./operations.js";
 // Pointage : rappels de la situation du jour (toutes les 15 minutes)
-export { rappelsPointage, alertesJoursPointage, onPointageJourEcrit, listeNonPointes } from "./pointage.js";
+export { rappelsPointage, alertesJoursPointage, onPointageJourEcrit, listeNonPointes, alertesRotationChauffeurs } from "./pointage.js";
 export { rappelsTachesActivite } from "./activites.js";
 // Planning : rempli avec le pointage, personnes pointées inscrites d'office (toutes les 30 minutes, 08/11/2026)
 export { planningDepuisPointage } from "./planning.js";

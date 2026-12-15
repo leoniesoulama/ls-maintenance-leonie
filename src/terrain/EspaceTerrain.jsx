@@ -20,6 +20,7 @@ import { appeler, messageErreur, suivreSitesAjoutes } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import { situationDe } from "../../functions/shared/pointage/index.js";
 import { EPI_SIGNALABLES, SORTES_AVANCE, MONTANT_MAX_TERRAIN } from "../../functions/shared/terrain.js";
+import { SENS_TRAJET } from "../../functions/shared/caisse/groupe.js";
 
 const F = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR")} F`;
 const dateFr = (d) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", timeZone: "UTC" }) : "");
@@ -184,6 +185,7 @@ function FormEpi({ sites, site: siteDefaut, onToast, onFini }) {
 
 function FormTransport({ session, sites, site: siteDefaut, onToast, onFini }) {
   const [trajet, setTrajet] = useState("");
+  const [sens, setSens] = useState("");
   const [site, setSite] = useState(siteDefaut);
   const [montant, setMontant] = useState("");
   const [wave, setWave] = useState(() => waveConnu(session.uid));
@@ -192,6 +194,14 @@ function FormTransport({ session, sites, site: siteDefaut, onToast, onFini }) {
   return (
     <Carte titre="Demander mon transport" Icone={Bus}>
       <p className="text-sm text-slate-600">La demande part dans la Caisse à votre nom : validation par les responsables, puis paiement sur votre Wave.</p>
+      <Champ label="Pourquoi ce trajet ?" requis>
+        <div className="grid grid-cols-3 gap-2">
+          {SENS_TRAJET.map((x) => (
+            <button key={x.k} type="button" onClick={() => setSens(x.k)}
+              className={`rounded-2xl border-2 py-2.5 text-xs font-black ${sens === x.k ? "border-ls-blue-500 bg-ls-blue-50 text-ls-blue-900" : "border-slate-200 bg-white text-slate-700"}`}>{x.libelle}</button>
+          ))}
+        </div>
+      </Champ>
       <Champ label="Trajet" requis><input value={trajet} onChange={(e) => setTrajet(e.target.value)} placeholder="Ex. Tongon → Abidjan (repos)" className={classeChamp} /></Champ>
       <ChoixSite sites={sites} value={site} onChange={setSite} />
       <ChampMontant value={montant} onChange={setMontant} />
@@ -199,7 +209,7 @@ function FormTransport({ session, sites, site: siteDefaut, onToast, onFini }) {
       <Champ label="Précision (facultatif)"><textarea value={motif} onChange={(e) => setMotif(e.target.value)} rows={2} className={classeChamp} /></Champ>
       <BoutonEnvoi enCours={enCours}
         onClick={async () => {
-          const r = await envoyer("demanderTransportTerrain", { trajet, site, montant, wave, motif }, "✅ Demande de transport envoyée");
+          const r = await envoyer("demanderTransportTerrain", { trajet, sens, site, montant, wave, motif }, "✅ Demande de transport envoyée");
           if (r) { garderWave(session.uid, wave); onFini(); }
         }}>
         Envoyer ma demande
@@ -226,7 +236,7 @@ function FormAvance({ session, site, onToast, onFini }) {
       <ChampMontant value={montant} onChange={setMontant} />
       <ChampWave value={wave} onChange={setWave} />
       <p className="text-xs text-slate-500">La demande est étudiée par la RAF puis par la Direction. Vous recevez la réponse dans « Mes jours et rations ».</p>
-      <p className="text-xs font-bold text-purple-800">Une seule demande d’avance ou de prêt tous les 2 mois.</p>
+      <p className="text-xs font-bold text-purple-800">{sorte === "pret" ? "Prêt : au moins 1 an d’ancienneté (date d’embauche du dossier RH)." : "Avance : 100 000 F au plus d’avances payées sur 3 mois ; une fois ce plafond atteint, plus de demande pendant 3 mois."}</p>
       <BoutonEnvoi enCours={enCours}
         onClick={async () => {
           const r = await envoyer("demanderAvanceTerrain", { sorte, motif, montant, wave, site }, "✅ Demande envoyée");

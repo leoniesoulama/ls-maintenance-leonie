@@ -50,7 +50,7 @@ import { sitePrefere } from "../sitePrefere";
 import { vueMonSite } from "../../functions/shared/pointage/mon-site.js";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
 import { jourAvecAttente } from "../../functions/shared/pointage/attente.js";
-import { nuitPermise, regleNuit, controlerService, serviceExige, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee, libelleHoraire, dateDuService } from "../../functions/shared/pointage/jour-nuit.js";
+import { nuitPermise, regleNuit, controlerService, serviceExige, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee, libelleHoraire, dateDuService, SITUATIONS_SECOND_SERVICE, secondServicePossible, autreService, estPorteChar } from "../../functions/shared/pointage/jour-nuit.js";
 import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage } from "../../functions/shared/pointage/correction.js";
 import { pointer, suivreAttente, synchroniserPointage } from "./attente-service";
 import { ENGINS, FAMILLES, getEngin, listeVivante } from "../data/parc";
@@ -314,6 +314,7 @@ export function MaJournee({ session, config, sites, administratif = false, onToa
   const finVeille = finDeVeillePossible() && soirOuvert(jourVeille) ? jourVeille : null;
   const [panne, setPanne] = useState(false);
   const [ficheJour, setFicheJour] = useState(null);
+  const [secondOuvert, setSecondOuvert] = useState(false);
 
   const activer = async () => {
     try { await activerPushTelephone({ uid: session.uid, nom: session.nom, sujets: ["pointage"] }); setNotif(true); onToast("✅ Rappels de pointage activés sur ce téléphone"); }
@@ -357,6 +358,24 @@ export function MaJournee({ session, config, sites, administratif = false, onToa
           <Info className="w-4 h-4 shrink-0 text-ls-blue-600" />Vous êtes pointé(e) pour aujourd'hui{jour?.service === "nuit" ? " (service de nuit)" : ""}. On ne se pointe qu'une fois par jour : en cas d'erreur, demandez à votre responsable de retourner la journée, vous pourrez alors la refaire.
         </p>
       ) : null}
+      {/* Porte-char (15/12/2026) : service de jour et service de nuit le même jour, enregistrés à part */}
+      {jour && etat !== "retournee" && (jour.second?.situation && jour.second.etat !== "retournee" ? (
+        <Carte titre={`Second service (${jour.second.service === "nuit" ? "nuit" : "jour"})`}>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-sm text-slate-800"><b>{situationDe(jour.second.situation)?.libelle}</b> — {resumeJour({ ...jour.second, date: jour.date })}</span>
+            <EtatJour etat={jour.second.etat} />
+          </div>
+          {soirAttendu(jour.second) && (jour.second.soir?.etat !== "declaree"
+            ? <FormFinDeJournee uid={session.uid} jour={{ ...jour.second, date: jour.date }} donnees={{ cle, second: true }} onToast={onToast} />
+            : <p className="text-xs text-emerald-700 font-bold">Fin du second service pointée.</p>)}
+        </Carte>
+      ) : secondServicePossible({ ...jour, fonction: jour.fonction || session.poste }) && (
+        secondOuvert
+          ? <FormSituation uid={session.uid} onToast={onToast} onFini={() => setSecondOuvert(false)} donnees={{ cle, second: true }} serviceImpose={autreService(jour)} sites={sites} nomPlanning={session.nom} siteParDefaut={jour.site} />
+          : <button onClick={() => setSecondOuvert(true)} className="w-full py-3 rounded-xl border-2 border-indigo-300 bg-indigo-50 text-indigo-900 font-bold text-sm flex items-center justify-center gap-2">
+              {autreService(jour) === "nuit" ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />} Déclarer mon second service ({autreService(jour) === "nuit" ? "nuit" : "jour"}, porte-char)
+            </button>
+      ))}
       {/* Avenant V94 (§2, T01) : la panne déclarée ici crée le ticket unique dans la Maintenance */}
       <button onClick={() => setPanne(true)} className="w-full py-3 rounded-xl border-2 border-red-300 bg-red-50 text-red-800 font-bold text-sm flex items-center justify-center gap-2">
         <AlertTriangle className="w-5 h-5" /> Déclarer une panne / un problème
@@ -614,8 +633,10 @@ function DernierReleve({ vehicule, saisie, peutCorriger, onToast }) {
  * Déclaration de la situation du jour. `donnees.cle` = personne pointée ; `assiste` = le responsable
  * pointe pour elle (motif obligatoire). Photo obligatoire (décision du 14/10/2026), GPS facultatif.
  */
-export function FormSituation({ uid, donnees, assiste = false, administratif = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", onToast, onFini }) {
-  const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", lieu: "", commentaire: "", motifAssistance: "", service: "" });
+export function FormSituation({ uid, donnees, assiste = false, administratif = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", onToast, onFini }) {
+  // Second service d'un porte-char (15/12/2026) : l'autre service, une situation de travail
+  const second = donnees?.second === true;
+  const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", lieu: "", commentaire: "", motifAssistance: "", service: serviceImpose || "" });
   const [photo, setPhoto] = useState(null);
   const [galerie, setGalerie] = useState(false);
   const [apercu, setApercu] = useState(null);
@@ -631,7 +652,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   const ecart = ecartPlanning(casesPlanning, nomPersonne || nomPlanning, datePassee || horloge().date, v.situation, v.site);
   // Service de nuit : Tongon, Fonondara (13/12/2026), Tongon Machine et PFO Soubré pour le porte-char (14/12/2026) ; jamais jour et nuit le même jour
   const nuitPossible = nuitPermise(v.site);
-  useEffect(() => { if (!nuitPossible && v.service === "nuit") set("service", ""); }, [nuitPossible]);
+  useEffect(() => { if (!nuitPossible && v.service === "nuit" && !serviceImpose) set("service", ""); }, [nuitPossible]);
   // « Travail de jour » ou « Travail de nuit » à choisir pour toute situation de travail (13/12/2026)
   const choixService = serviceExige(v.situation);
   // Nuit à PFO Soubré : porte-char seulement (14/12/2026) : famille du véhicule choisi
@@ -665,7 +686,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       setEnvoi("Enregistrement…");
       const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, assiste, nomPersonne });
       if (enAttente) onToast(assiste ? `📴 Situation de ${nomPersonne} gardée sur ce téléphone` : "📴 Situation gardée sur ce téléphone : envoi au retour du réseau");
-      else onToast(assiste ? `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}` : "✅ Situation du jour enregistrée");
+      else onToast(second ? "✅ Second service enregistré" : assiste ? `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}` : "✅ Situation du jour enregistrée");
       onFini?.({ site: v.site, date: datePassee || horloge().date, nuit: v.service === "nuit" });
     } catch (e) {
       onToast("❌ " + messageErreur(e), "err");
@@ -673,7 +694,8 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   };
 
   return (
-    <Carte titre={assiste ? `Pointer pour ${nomPersonne}` : "Déclarer ma situation"}>
+    <Carte titre={second ? `${assiste ? `${nomPersonne} : second` : "Mon second"} service (${serviceImpose === "nuit" ? "nuit" : "jour"})` : assiste ? `Pointer pour ${nomPersonne}` : "Déclarer ma situation"}>
+      {second && <p className="rounded-2xl border-2 border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">Porte-char : service de jour et service de nuit le même jour. Ce second service est enregistré à part, avec sa propre fin de service et sa propre confirmation.</p>}
       {datePassee && (
         <p className="rounded-2xl border-2 border-violet-300 bg-violet-50 px-3 py-2 text-sm font-bold text-violet-900 flex items-start gap-2">
           <CalendarDays className="w-5 h-5 shrink-0 text-violet-600" />Jour passé : pointage du {dateFr(datePassee)}, enregistré comme fait après coup par vous.
@@ -707,7 +729,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       <Etape n={2} titre="Situation du jour" fait={!!v.situation}>
       {/* Grille régulière 3 × 3 : tuiles de même taille, contenu centré ; le libellé complet du choix s'affiche dessous */}
       <div className="grid grid-cols-3 auto-rows-fr gap-2">
-        {situationsDuSite(v.site).map((x0) => {
+        {situationsDuSite(v.site).filter((x) => !second || SITUATIONS_SECOND_SERVICE.includes(x.k)).map((x0) => {
           // Au siège, « Sur site sans camion » s'appelle « Au bureau »
           const x = siege && x0.k === "sans_camion" ? { ...x0, court: "Au bureau", libelle: "Au bureau (travail administratif)" } : x0;
           const [I, fond] = siege && x.k === "sans_camion" ? [Briefcase, "bg-ls-blue-600"] : LOOK_SITUATION[x.k] || [HelpCircle, "bg-slate-500"];
@@ -732,9 +754,9 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       {choixService && !siege && (
         <div className="space-y-1.5">
           <span className="block text-xs font-bold text-[#0B1E45]">Travail de jour ou de nuit ? <span className="text-red-600">*</span></span>
-          <div className={`grid ${nuitPossible ? "grid-cols-2" : "grid-cols-1"} gap-2`} role="group" aria-label="Travail de jour ou de nuit">
+          <div className={`grid ${nuitPossible && !serviceImpose ? "grid-cols-2" : "grid-cols-1"} gap-2`} role="group" aria-label="Travail de jour ou de nuit">
             {[["jour", "Travail de jour", Sun, "from-amber-400 to-amber-500"], ["nuit", "Travail de nuit", Moon, "from-indigo-700 to-indigo-500"]]
-              .filter(([k]) => k === "jour" || nuitPossible).map(([k, l, I, deg]) => {
+              .filter(([k]) => (serviceImpose ? k === serviceImpose : k === "jour" || nuitPossible)).map(([k, l, I, deg]) => {
                 const pris = v.service === k;
                 return (
                   <button key={k} type="button" onClick={() => set("service", k)} aria-pressed={pris}
@@ -937,7 +959,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
   const [aSupprimer, setASupprimer] = useState(null);
 
   const decider = async (j, decision, motif = "") => {
-    try { const r = await commandePointage("decisionPointage", { id: j.id, decision, motif }); onToast(decision === "valider" ? `${j.nom} : confirmé${r?.ration ? ` · ration de ${Number(r.ration.montant || 0).toLocaleString("fr-FR")} F ajoutée à la demande ${r.ration.num}` : ""}` : `${j.nom} : retourné`); setRetour(null); }
+    try { const r = await commandePointage("decisionPointage", { id: j.id, decision, motif, ...(j.__second ? { second: true } : {}) }); onToast(decision === "valider" ? `${j.nom}${j.__second ? " (second service)" : ""} : confirmé${r?.ration ? ` · ration de ${Number(r.ration.montant || 0).toLocaleString("fr-FR")} F ajoutée à la demande ${r.ration.num}` : ""}` : `${j.nom} : retourné`); setRetour(null); }
     catch (e) { onToast("❌ " + messageErreur(e), "err"); }
   };
   const carte = (m) => {
@@ -1011,6 +1033,26 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                     {j.soir?.photo?.url && <button onClick={() => setZoom(j.soir.photo.url)} className="underline text-ls-blue-700">photo{j.soir.photo.galerie ? " (galerie)" : ""}</button>}
                     {ecartCompteur(j) !== null && <span className="text-slate-600">{ecartCompteur(j)} {j.details?.unite === "h" ? "h" : "km"}</span>}
                   </div>
+                )}
+                {/* Porte-char (15/12/2026) : second service du même jour, confirmé à part */}
+                {j?.second?.situation && (() => { const j2 = { ...j.second, date: j.date }; const peut2 = ["declaree", "retournee"].includes(j2.etat) && !(j.uid && j.uid === session.uid) && peutValider(j2.site || j.site); return (
+                  <div className="rounded-xl border-2 border-indigo-200 bg-indigo-50/60 p-2 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-indigo-900 flex items-center gap-1">{j2.service === "nuit" ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}Second service ({j2.service === "nuit" ? "nuit" : "jour"}) : {situationDe(j2.situation)?.court} {j2.details?.vehicule ? `· ${j2.details.vehicule}` : ""}</span>
+                      <EtatJour etat={j2.etat} />
+                    </div>
+                    {soirAttendu(j2) && <div className="flex items-center gap-2 text-xs"><EtatSoir etat={j2.soir?.etat || "attendu"} />{ecartCompteur(j2) !== null && <span className="text-slate-600">{ecartCompteur(j2)} {j2.details?.unite === "h" ? "h" : "km"}</span>}</div>}
+                    <div className="flex gap-2 flex-wrap">
+                      {!lecture && soirAttendu(j2) && j2.soir?.etat !== "declaree" && !passe && <button onClick={() => setAssisteSoir({ m, j: j2, second: true })} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-indigo-800 text-xs font-bold border border-indigo-200"><Moon className="w-4 h-4" /> Fin du second service</button>}
+                      {peut2 && <button onClick={() => decider({ ...j, __second: true }, "valider")} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-xs font-black"><Check className="w-4 h-4" /> Confirmer le second service</button>}
+                      {peut2 && <button onClick={() => setRetour({ ...j, __second: true })} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border-2 border-red-200 text-red-700 text-xs font-bold"><Undo2 className="w-4 h-4" /> Retourner</button>}
+                    </div>
+                  </div>
+                ); })()}
+                {!lecture && !passe && j && secondServicePossible({ ...j, fonction: j.fonction || m.fonction }) && (
+                  <button onClick={() => setAssiste({ ...m, second: true, serviceImpose: autreService(j), site: j.site })} className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold">
+                    {autreService(j) === "nuit" ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />} Pointer son second service ({autreService(j) === "nuit" ? "nuit" : "jour"}, porte-char)
+                  </button>
                 )}
                 {(j?.corrections || []).length > 0 && (() => { const c = j.corrections[j.corrections.length - 1]; return (
                   <p className="text-[11px] font-bold text-violet-800 flex items-start gap-1"><Pencil className="w-3 h-3 shrink-0 mt-0.5" />Modifié par {c.par?.nom} le {formatDateHeure(c.at)} · {c.motif}</p>
@@ -1201,13 +1243,13 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
       )}
       {assiste && (
         <Fenetre titre={`Pointage assisté — ${assiste.nom}`} onClose={() => setAssiste(null)}>
-          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle }} assiste administratif={estAdministratif(assiste)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : filtreSite && filtreSite !== "__aucun" ? filtreSite : "")}
+          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle, ...(assiste.second ? { second: true } : {}) }} serviceImpose={assiste.serviceImpose || ""} assiste administratif={estAdministratif(assiste)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : filtreSite && filtreSite !== "__aucun" ? filtreSite : "")}
             datePassee={passe ? date : ""} onToast={onToast} onFini={() => { setAssiste(null); setPointesIci((n) => n + 1); }} />
         </Fenetre>
       )}
       {assisteSoir && (
         <Fenetre titre={`Fin de ${assisteSoir.veille ? `service du ${dateFr(assisteSoir.j.date)}` : assisteSoir.datePassee ? `journée du ${dateFr(assisteSoir.datePassee)}` : "journée"} — ${assisteSoir.m.nom}`} onClose={() => setAssisteSoir(null)}>
-          <FormFinDeJournee jour={assisteSoir.j} donnees={{ cle: assisteSoir.m.cle, ...(assisteSoir.veille ? { veille: true } : {}), ...(assisteSoir.datePassee ? { datePassee: assisteSoir.datePassee } : {}) }} assiste nomPersonne={assisteSoir.m.nom} onToast={onToast} onFini={() => setAssisteSoir(null)} />
+          <FormFinDeJournee jour={assisteSoir.j} donnees={{ cle: assisteSoir.m.cle, ...(assisteSoir.second ? { second: true } : {}), ...(assisteSoir.veille ? { veille: true } : {}), ...(assisteSoir.datePassee ? { datePassee: assisteSoir.datePassee } : {}) }} assiste nomPersonne={assisteSoir.m.nom} onToast={onToast} onFini={() => setAssisteSoir(null)} />
         </Fenetre>
       )}
       {questionRation && (

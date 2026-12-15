@@ -3,7 +3,7 @@
 import { CONSTANTES } from "./config-defaut.js";
 import { circuitPour, plafondPrecedent } from "./circuit.js";
 import { estMobileMoney, modePermis, MESSAGE_RATION_WAVE } from "./montants.js";
-import { waveValide, groupeParTrajet } from "./groupe.js";
+import { waveValide, groupeParTrajet, sensDe, MESSAGE_SENS_TRAJET } from "./groupe.js";
 import { achatsDePieces } from "./historique.js";
 import { norm, formatF, formatDate, aujourdhui, decalerJours } from "./outils.js";
 import { controlerProformas, estDemandeMaintenance } from "./proformas.js";
@@ -136,7 +136,7 @@ export const estTypePieces = (k) => k === "pieces" || k === "pneu";
  * dans la Caisse ne peut donc pas être un achat de pièces / pneus, ni un achat du service Maintenance. Les rations,
  * transports et paiements du personnel du service restent dans la Caisse.
  */
-export const TYPES_PERSONNEL = ["ration", "transport", "transport_admin", "salaire", "heures_sup", "repas", "avance", "sante"];
+export const TYPES_PERSONNEL = ["ration", "transport", "transport_admin", "salaire", "heures_sup", "repas", "avance", "pret", "sante"];
 export const MESSAGE_ACHAT_PAR_LA_MAINTENANCE = "Achat de pièces, pneus ou consommables pour la Maintenance : la demande se crée dans Maintenance > Demandes d'achat. Elle arrive ici automatiquement, avec le même numéro. (La main-d'œuvre, le lavage et les prestations se demandent ici, dans la Caisse.)";
 // Formation du 19/10/2026 (point 14, décision de David du 21/10/2026) : les prestations, la main-d'œuvre, le lavage et
 // toute autre dépense de la Maintenance se demandent de nouveau dans la Caisse ; seuls les achats de pièces, de pneus
@@ -197,6 +197,7 @@ export function controlerDemande(v, ctx) {
     groupe.forEach((p, i) => {
       const n = `${trajets ? "Ligne" : "Personne"} ${i + 1}${p.nom ? ` (${p.nom})` : ""}`;
       if (trajets && String(p.lib || "").trim().length < 3) ko(`${n} : libellé du trajet manquant`);
+      if (trajets && !sensDe(p.sens)) ko(`${n} : ${MESSAGE_SENS_TRAJET}`);
       if (String(p.nom || "").trim().length < 3) ko(`${n} : ${trajets ? "chauffeur" : "nom"} manquant`);
       if ((trajets || estMobileMoney(v.mode)) && !waveValide(p.wave)) ko(`${n} : numéro Wave à 10 chiffres obligatoire`);
       if (!(p.montant > 0)) ko(`${n} : montant manquant`);

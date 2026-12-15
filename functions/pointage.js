@@ -33,7 +33,7 @@ import {
 } from "./shared/pointage/index.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
-import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule, dateDuService } from "./shared/pointage/jour-nuit.js";
+import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule, dateDuService, controlerSecondService } from "./shared/pointage/jour-nuit.js";
 import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur } from "./shared/pointage/validateurs.js";
 import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
@@ -48,6 +48,9 @@ import { exigerMotDePasse } from "./mot-de-passe.js";
 import { planningSiBlocage, casesDesMois } from "./planning.js";
 import { verifierEntree } from "./planning-entrees.js";
 import { bloquerSiSanction, lireSanctions } from "./sanctions-blocage.js";
+import { bloquerSiEnRepos, lireIndexRotations } from "./rotations.js";
+import { alertesFinRotation, texteAlerteRotation } from "./shared/pointage/rotation.js";
+import { estChauffeur } from "./shared/rations/index.js";
 import { bloquerSiVehiculeHse } from "./hse-inspections.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
 import { periodeListe, nonPointes, messageListe } from "./shared/pointage/non-pointes.js";
@@ -193,6 +196,7 @@ async function declarerSituation(request) {
     date = p.date; tropAncienne = false;
   }
   const idHorsLigne = texte(v.horsLigneId, 60);
+  const second = v.second === true;
   if (!config.actif) refus("Le pointage n'est pas encore en service.");
   if (tropAncienne) refus("Déclaration trop ancienne : à régulariser avec les RH.");
   // Service de nuit : seulement à Tongon et Fonondara, sur une situation de travail
@@ -215,6 +219,8 @@ async function declarerSituation(request) {
   if (!membre) refus("Cette personne n'est pas dans la liste des personnes attendues au pointage.");
   // Sanction validée (mise à pied, licenciement) : aucun pointage ce jour-là (David, 10/11/2026)
   await bloquerSiSanction([{ nom: membre.nom, date }]);
+  // Repos (15/12/2026) : transport de départ en repos payé → plus de pointage sur site jusqu'au paiement de la remontée
+  await bloquerSiEnRepos({ nom: membre.nom, situation: texte(v.situation, 40), u });
   // Véhicule bloqué par le HSE (refus validé par la Direction, 13/12/2026) : pas de pointage sur ce véhicule
   if (situationDe(v.situation)?.vehicule) await bloquerSiVehiculeHse([texte(v.vehicule, 40)]);
   // Décision de David du 08/11/2026 : le planning ne bloque plus le pointage (personne non planifiée ou en repos : pointable) ;
@@ -253,11 +259,16 @@ async function declarerSituation(request) {
   const refJour = db().doc(`pointage_jours/${idJour(date, cle)}`);
   const refCompteur = s?.vehicule ? db().doc(`pointage_compteurs/${cleVehicule(details.vehicule)}`) : null;
   const now = Date.now();
+  // Second service : la fonction est contrôlée à l'enregistrement (liste du pointage, sinon liste du personnel)
+  const fonctionSecond = second ? membre.fonction || ((await db().doc("caisse_config/personnel").get()).data()?.personnel || [])
+    .find((p) => cleSansOrdre(p?.nom) === cleSansOrdre(membre.nom))?.poste || "" : "";
   await db().runTransaction(async (tx) => {
     const jour = await tx.get(refJour);
     const compteur = refCompteur ? await tx.get(refCompteur) : null;
     const memeJour = (await tx.get(db().collection("pointage_jours").where("date", "==", date))).docs.map((d) => ({ id: d.id, ...d.data() }));
     if (idHorsLigne && (jour.data()?.horsLigneIds || []).includes(idHorsLigne)) return;
+    // Second service d'un porte-char (15/12/2026) : enregistré à part dans la même journée
+    if (second) return declarerSecondService(tx, { refJour, refCompteur, jour, compteur, membre: { ...membre, fonction: fonctionSecond }, v, details, s, site, photo, service, date, cle, u, assiste, passe, horsLigne, horlogeSuspecte, idHorsLigne, now });
     const etat = jour.exists ? jour.data().etat : "attendu";
     if (etat === "validee") refus("Cette journée est déjà confirmée par le responsable : demandez-lui une correction.");
     // Une seule fois par personne et par jour, de jour ou de nuit (13/12/2026) : même clé, ou même nom sous une autre clé.
@@ -307,6 +318,35 @@ async function declarerSituation(request) {
   return { ok: true, date };
 }
 
+/** Second service d'un porte-char : contrôles, compteur, écriture dans `second` (transaction en cours) */
+async function declarerSecondService(tx, { refJour, refCompteur, jour, compteur, membre, v, details, s, site, photo, service, date, cle, u, assiste, passe, horsLigne, horlogeSuspecte, idHorsLigne, now }) {
+  const j = jour.exists ? jour.data() : null;
+  const err = controlerSecondService({ fonction: membre.fonction, jour: j, service, situation: s?.k });
+  if (err) refus(err, "failed-precondition");
+  // Dernier relevé du véhicule : celui du jour s'il existe déjà (fin du premier service), sinon le précédent
+  const plusRecent = compteur?.exists && compteur.data().date > date;
+  const dernier = plusRecent || !compteur?.exists ? null : Number(compteur.data().valeur);
+  const dateDernier = plusRecent || !compteur?.exists ? "" : compteur.data().date;
+  const erreurs = controlerDeclaration({ ...v, ...details, site, photo, gps: gpsPropre(v.gps) }, {
+    dernierCompteur: Number.isFinite(dernier) ? dernier : null, dateDernier, date, assiste, administratif: estAdministratif(membre),
+  });
+  if (erreurs.length) refus(erreurs[0], "invalid-argument");
+  const auteur = { uid: u.uid, nom: u.nom };
+  tx.update(refJour, {
+    second: {
+      service, situation: s.k, site, details, photo: photo || null, gps: gpsPropre(v.gps), etat: "declaree", decision: null, soir: null,
+      precisionSite: site === "Hors site" ? texte(v.precisionSite, 120) : "",
+      declaration: { par: auteur, assiste, motifAssistance: assiste ? texte(v.motifAssistance, 200) : "", heureAppareil: Number(v.heureAppareil) || null, recuLe: now, horsLigne, horlogeSuspecte, ...(passe ? { apresCoup: true } : {}) },
+    },
+    histo: FieldValue.arrayUnion({ at: now, par: auteur, action: `Second service déclaré (${service === "nuit" ? "nuit" : "jour"}, porte-char)`, situation: s.k, ...(assiste ? { assiste: true, motif: texte(v.motifAssistance, 200) } : {}) }),
+    majLe: FieldValue.serverTimestamp(),
+    ...(idHorsLigne ? { horsLigneIds: FieldValue.arrayUnion(idHorsLigne) } : {}),
+  });
+  if (refCompteur && !plusRecent) {
+    tx.set(refCompteur, { vehicule: details.vehicule, valeur: details.compteur, unite: details.unite, date, cle, avant: Number.isFinite(dernier) ? dernier : null, dateAvant: dateDernier, second: true, majLe: FieldValue.serverTimestamp() });
+  }
+}
+
 /**
  * Pointage du soir (fin de journée, PNT-04 / VEH-02) : compteur de fin pour un véhicule (≥ départ ; même
  * valeur avec un motif), photo obligatoire. Par la personne, ou par un responsable en pointage assisté.
@@ -343,8 +383,11 @@ async function declarerFinDeJournee(request) {
   await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (idHorsLigne && (s.data()?.horsLigneIds || []).includes(idHorsLigne)) return;
-    if (!s.exists || !soirAttendu(s.data())) refus(veille ? "Aucune journée de la veille à fermer pour cette personne." : "Déclarez d'abord la situation du matin.");
-    const j = s.data();
+    // Second service d'un porte-char (15/12/2026) : sa propre fin de service
+    const enSecond = v.second === true;
+    if (enSecond && !s.data()?.second?.situation) refus("Aucun second service à fermer pour cette journée.");
+    const j = enSecond ? { ...s.data().second, date: s.data().date } : s.data();
+    if (!s.exists || !soirAttendu(j)) refus(veille ? "Aucune journée de la veille à fermer pour cette personne." : "Déclarez d'abord la situation du matin.");
     const vehicule = situationDe(j.situation)?.vehicule;
     // Changement de camion pendant la journée (13/11/2026) : le compteur de fin est celui du nouveau camion
     const changement = vehicule ? nettoyerChangement(v.changement) : null;
@@ -367,8 +410,8 @@ async function declarerFinDeJournee(request) {
       rappels: j.soir?.rappels || [], escalade: j.soir?.escalade || null,
     };
     tx.update(ref, {
-      soir,
-      histo: FieldValue.arrayUnion({ at: now, par: auteur, action: `${j.soir?.etat === "declaree" ? "Fin de journée corrigée" : "Fin de journée pointée"}${veille ? " le lendemain (service de nuit)" : ""}${horsLigne ? " (hors connexion)" : ""}${changement ? ` · changement de camion : ${j.details?.vehicule} → ${changement.vehicule}` : ""}${v.panne === true && vehicule && !changement ? " · camion en panne" : ""}`,
+      [enSecond ? "second.soir" : "soir"]: soir,
+      histo: FieldValue.arrayUnion({ at: now, par: auteur, action: `${enSecond ? "Second service : " : ""}${j.soir?.etat === "declaree" ? "Fin de journée corrigée" : "Fin de journée pointée"}${veille ? " le lendemain (service de nuit)" : ""}${horsLigne ? " (hors connexion)" : ""}${changement ? ` · changement de camion : ${j.details?.vehicule} → ${changement.vehicule}` : ""}${v.panne === true && vehicule && !changement ? " · camion en panne" : ""}`,
         ...(assiste ? { assiste: true, motif: soir.declaration.motifAssistance } : {}) }),
       majLe: FieldValue.serverTimestamp(),
       ...(idHorsLigne ? { horsLigneIds: FieldValue.arrayUnion(idHorsLigne) } : {}),
@@ -413,6 +456,16 @@ async function decisionPointage(request) {
     if (j.uid && j.uid === u.uid) refus("Vous ne pouvez pas confirmer votre propre journée.", "permission-denied");
     if (!["declaree", "retournee", "validee"].includes(j.etat)) refus("Aucune situation déclarée à confirmer.");
     const decision = { par: { uid: u.uid, nom: u.nom }, at: Date.now(), valide: valider, motif };
+    // Second service d'un porte-char (15/12/2026) : confirmé ou retourné à part
+    if (request.data?.second === true) {
+      if (!j.second?.situation) refus("Aucun second service à confirmer.");
+      tx.update(ref, {
+        "second.etat": valider ? "validee" : "retournee", "second.decision": decision,
+        histo: FieldValue.arrayUnion({ at: decision.at, par: decision.par, action: `Second service ${valider ? "confirmé" : "retourné"}`, motif }),
+        majLe: FieldValue.serverTimestamp(),
+      });
+      return;
+    }
     tx.update(ref, {
       etat: valider ? "validee" : "retournee", decision,
       histo: FieldValue.arrayUnion({ at: decision.at, par: decision.par, action: valider ? "Confirmée" : "Retournée", motif }),
@@ -420,7 +473,7 @@ async function decisionPointage(request) {
     });
   });
   // Confirmée par le superviseur après l'envoi des rations du site : ajoutée directement à la demande du jour (13/12/2026)
-  const ration = valider ? await ajouterRationApresConfirmation(u, id) : null;
+  const ration = valider && request.data?.second !== true ? await ajouterRationApresConfirmation(u, id) : null;
   return { ok: true, ...(ration ? { ration } : {}) };
 }
 
@@ -804,6 +857,36 @@ export async function tournerAlertesJours(maintenant = Date.now()) {
   return { alertes: vues.size, envois };
 }
 export const alertesJoursPointage = onSchedule({ schedule: "30 22 * * *", timeZone: "Africa/Abidjan", region: "europe-west1", timeoutSeconds: 300 }, () => tournerAlertesJours());
+
+/**
+ * Fin de rotation dans 3 jours (propositions du 15/12/2026, point 3) : au 11e jour de présence sur site de la rotation,
+ * le chauffeur, la RH et le superviseur du site sont prévenus (site, date prévue du départ en repos). Une seule fois par
+ * rotation (`pointage_rotations/{personne}_{début}`).
+ */
+export async function tournerAlertesRotation(maintenant = Date.now()) {
+  const config = await lireConfig();
+  if (!config.actif) return { alertes: 0 };
+  const { date } = horloge(maintenant);
+  const index = await lireIndexRotations({ au: date, joursAvant: 75 });
+  const alertes = alertesFinRotation(index, date, { estChauffeur: (x) => estChauffeur(x.fonction), maintenant });
+  if (!alertes.length) return { alertes: 0, envois: 0 };
+  const cfgOps = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, ...d.data() })).filter((x) => x.actif !== false);
+  const rh = [...await destinatairesRH(config), ...comptes.filter((x) => estResponsableNomme(x.nom)).map((x) => x.uid)];
+  let envois = 0;
+  for (const a of alertes) {
+    const ref = db().doc(`pointage_rotations/${a.cleAlerte}`);
+    if ((await ref.get()).exists) continue;
+    const site = siteActuel(a.site) || a.site;
+    const superviseurs = [...validateursDuSite(config, site).map((x) => x.uid), ...cfgOps.superviseurs.filter((x) => (x.sites || []).includes(site)).map((x) => x.uid)];
+    const chauffeur = a.uid || comptes.find((x) => cleSansOrdre(x.nom) === cleSansOrdre(a.nom))?.uid || null;
+    const destinataires = [...new Set([chauffeur, ...rh, ...superviseurs].filter(Boolean))];
+    await ref.set({ cle: a.cle, nom: a.nom, site, jours: a.jours, debut: a.debut, departPrevu: a.departPrevu, destinataires, at: maintenant });
+    envois += await envoyer(destinataires, { ...texteAlerteRotation({ ...a, site }), tag: `rotation-${a.cleAlerte}` });
+  }
+  return { alertes: alertes.length, envois };
+}
+export const alertesRotationChauffeurs = onSchedule({ schedule: "30 7 * * *", timeZone: "Africa/Abidjan", region: "europe-west1", timeoutSeconds: 300 }, () => tournerAlertesRotation());
 
 export const rappelsPointage = onSchedule(
   { schedule: "every 15 minutes", timeZone: "Africa/Abidjan", region: "europe-west1", timeoutSeconds: 300 },

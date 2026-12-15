@@ -19,7 +19,10 @@ import personnelInitial from "./shared/personnel-initial.json" with { type: "jso
 import { verifierCodePersonnel, definirCodePersonnel } from "./code-personnel.js";
 import { verifierNouveauSite } from "./shared/sites.js";
 import { estDemandeEntrainement, PREFIXE_ENTRAINEMENT } from "./shared/caisse/entrainement.js";
-import { avancesTropRecentes, texteAvancesRecentes } from "./shared/caisse/avances.js";
+import { lireIndexRotations } from "./rotations.js";
+import { auDelaDeLaRotation, clePersonne as clePersonneRotation } from "./shared/pointage/rotation.js";
+import { estChauffeur } from "./shared/rations/index.js";
+import { plafondAvance, textePlafondAvance, ancienneteInsuffisante, texteAnciennete } from "./shared/caisse/avances.js";
 import { MAX_BLOC, typePaiement, libelleType, refusDansBloc, sortieDemande, numeroBloc } from "./shared/caisse/bloc-paiement.js";
 import { estCarburant, vehiculesCarburant, relevesConnus, cleVehicule } from "./shared/caisse/carburant.js";
 import {
@@ -307,6 +310,7 @@ const payerDemande = async (request) => {
 async function payerApresCode(request, u, { bloc = "" } = {}) {
   const id = String(request.data?.id || "");
   if (!id) throw new ErreurCaisse("invalid-argument", "Demande manquante.");
+  await controlerAvanceAuPaiement(id);
   const config = await lireConfig();
   const ref = db().doc(`demandes/${id}`);
   return db().runTransaction(async (tx) => {
@@ -417,6 +421,7 @@ const payerAcompteDemande = async (request) => {
   await verifierCodePersonnel(payeur.uid, request.data?.code);
   const id = String(request.data?.id || "");
   if (!id) throw new ErreurCaisse("invalid-argument", "Demande manquante.");
+  await controlerAvanceAuPaiement(id);
   const config = await lireConfig();
   const ref = db().doc(`demandes/${id}`);
   return db().runTransaction(async (tx) => {
@@ -653,6 +658,10 @@ async function presencesDuPointage(dates) {
   const jours = brut.map((j) => ({ nom: j.nom, date: j.date, cle: j.cle, site: j.site || "", situation: j.situation || "", etat: j.etat || "attendu", fonction: j.fonction || "",
     // Fin de journée pointée le soir, camion en panne (12/12/2026) : ration exigée le soir, réduite si panne
     soirEtat: j.soir?.etat || "", panne: !!(j.soir?.panne || j.details?.motif === "Camion en panne") }));
+  // Rotation des chauffeurs (15/12/2026) : au-delà de 14 jours de présence dans la rotation, plus de ration
+  const au = [...ds].sort().pop();
+  const rotations = jours.some((j) => estChauffeur(j.fonction)) ? await lireIndexRotations({ au, joursAvant: 120 }) : new Map();
+  for (const j of jours) if (estChauffeur(j.fonction) && auDelaDeLaRotation(rotations.get(clePersonneRotation(j.nom)), j.date)) j.finRotation = true;
   const confirmes = jours.filter((j) => j.etat === "validee" && j.cle);
   const droits = await Promise.all(confirmes.map((j) => db().doc(`rations_droits/${j.date}_${j.cle}`).get()));
   const demandesLues = new Map();
@@ -675,12 +684,27 @@ async function presencesNourriture(request) {
   return presencesDuPointage(dates);
 }
 
-/** Avance ou prêt : 2 mois au moins depuis la dernière demande de la même personne (Mme SOULAMA, 12/12/2026) */
+/**
+ * Prêt et avance sur salaire (propositions du 15/12/2026) : un an d'ancienneté pour un prêt (dossier RH) ; plafond de
+ * 100 000 F d'avances payées sur 3 mois, puis 3 mois de blocage une fois le plafond atteint.
+ */
 async function controlerAvances(v, maintenant = Date.now(), id = "") {
+  if (v?.type === "pret") {
+    const salaries = (await db().collection("rh_salaries").get()).docs.map((x) => x.data());
+    const l = ancienneteInsuffisante(v, salaries, new Date(maintenant).toISOString().slice(0, 10));
+    if (l.length) throw new ErreurCaisse("failed-precondition", texteAnciennete(l));
+  }
   if (v?.type !== "avance") return;
   const autres = (await db().collection("demandes").where("type", "==", "avance").get()).docs.map((x) => ({ id: x.id, ...x.data() }));
-  const trop = avancesTropRecentes({ ...v, id }, autres, maintenant);
-  if (trop.length) throw new ErreurCaisse("failed-precondition", texteAvancesRecentes(trop));
+  const trop = plafondAvance({ ...v, id }, autres, maintenant);
+  if (trop.length) throw new ErreurCaisse("failed-precondition", textePlafondAvance(trop));
+}
+
+/** Au paiement d'une avance : le plafond est revérifié avec les avances payées entre-temps (seules les payées comptent) */
+async function controlerAvanceAuPaiement(id) {
+  const d = (await db().doc(`demandes/${id}`).get()).data();
+  if (d?.type !== "avance" || (Array.isArray(d.acomptes) && d.acomptes.length)) return;
+  await controlerAvances(d, Date.now(), id);
 }
 
 const modifierDemande = async (request) => {
