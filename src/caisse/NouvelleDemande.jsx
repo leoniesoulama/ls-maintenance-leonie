@@ -407,7 +407,9 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
   const nonInscrits = planning.pret && !entrainement ? refusNourriture(v, planning.index, casesPlanning) : [];
   // Ration et plat (processus de Mme SOULAMA, 08/11/2026) : seulement les personnes pointées et confirmées par le superviseur ce jour-là
   const pointage = exigePresence(f.type) && !entrainement;
-  const datesVoulues = pointage ? [...new Set([v.date, ...(Array.isArray(v.lignes) ? v.lignes : []).map((l) => l?.date)])]
+  // Dates lues sur le formulaire lui-même (v455) : une ligne où seule la date est choisie ne compte pas encore dans `v.lignes`,
+  // et la liste des noms restait vide (frais de route, rations) faute d'avoir chargé le pointage de cette date
+  const datesVoulues = pointage ? [...new Set([v.date, ...(Array.isArray(v.lignes) ? v.lignes : []).map((l) => l?.date), ...(Array.isArray(f.lignes) ? f.lignes : []).map((l) => l?.date)])]
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ""))).sort().slice(0, 30).join(",") : "";
   const [presences, setPresences] = useState({ pret: false, jours: [], engages: [], erreur: "" });
   // Relecture du pointage (08/11/2026) : une confirmation faite pendant que le formulaire est ouvert est prise en compte
