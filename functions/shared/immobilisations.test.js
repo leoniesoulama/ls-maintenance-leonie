@@ -34,3 +34,31 @@ describe("Camions immobilisés (15/12/2026)", () => {
     expect(texteImmobilisations([])).toBe("Aucun camion immobilisé.");
   });
 });
+
+describe("états de la Maintenance à vérifier (15/12/2026)", () => {
+  it("un camion en panne à la Maintenance mais pointé au travail ensuite n'est plus compté", async () => {
+    const { analyseImmobilisations } = await import("./immobilisations.js");
+    const parc = [
+      { cle: "AA609JV01", immat: "AA-609-JV01", site: "Tongon", etat: "panne", motif: "Pneu usé", episode: { debut: Date.parse("2026-10-18T08:00:00Z") } },
+      { cle: "AA410JT01", immat: "AA-410-JT01", site: "Tongon", etat: "arret", motif: "Accidenté", episode: { debut: Date.parse("2026-10-19T08:00:00Z") } },
+    ];
+    const jours = [
+      { date: "2026-12-14", etat: "validee", situation: "en_fonction_camion", nom: "KONE A", cle: "n:KONE A", site: "Tongon", details: { vehicule: "AA-609-JV01" } },
+    ];
+    const r = analyseImmobilisations({ parc, jours, aujourdhui: "2026-12-15" });
+    expect(r.liste.map((x) => x.immat)).toEqual(["AA-410-JT01"]);
+    expect(r.aVerifier).toHaveLength(1);
+    expect(r.aVerifier[0]).toMatchObject({ immat: "AA-609-JV01", dernierTravail: "2026-12-14", chauffeur: "KONE A" });
+  });
+  it("une panne déclarée au pointage après le travail garde le camion immobilisé", async () => {
+    const { analyseImmobilisations } = await import("./immobilisations.js");
+    const parc = [{ cle: "AA1", immat: "AA-1", site: "Tongon", etat: "panne", motif: "Moteur", episode: { debut: Date.parse("2026-12-01T08:00:00Z") } }];
+    const jours = [
+      { date: "2026-12-10", etat: "validee", situation: "en_fonction_camion", nom: "X", cle: "n:X", details: { vehicule: "AA-1" } },
+      { date: "2026-12-12", etat: "validee", situation: "en_fonction_camion", nom: "X", cle: "n:X", details: { vehicule: "AA-1" }, soir: { journee: { reponse: "panne", complete: false, empeche: true, motif: "Moteur" } } },
+    ];
+    const r = analyseImmobilisations({ parc, jours, aujourdhui: "2026-12-15" });
+    expect(r.liste.map((x) => x.immat)).toEqual(["AA-1"]);
+    expect(r.aVerifier).toHaveLength(0);
+  });
+});

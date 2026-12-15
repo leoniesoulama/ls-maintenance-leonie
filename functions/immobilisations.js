@@ -10,7 +10,7 @@
 import { getFirestore } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
-import { listeImmobilisations, texteImmobilisations, JOURS_POINTAGE_IMMOBILISATION } from "./shared/immobilisations.js";
+import { analyseImmobilisations, texteImmobilisations, texteAVerifier, JOURS_POINTAGE_IMMOBILISATION } from "./shared/immobilisations.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { MOTIF_PANNE, horloge } from "./shared/pointage/index.js";
@@ -34,8 +34,8 @@ function utilisateur(request) {
   return { uid: request.auth.uid, c: t.c || null, m: t.m || null, support: t.t === true };
 }
 
-/** Liste du jour : Maintenance (mnt_parc) + pointage des 21 derniers jours */
-export async function lireImmobilisations(aujourdhui = horloge().date) {
+/** Liste du jour : Maintenance (mnt_parc) + pointage des 21 derniers jours → { liste, aVerifier } */
+export async function lireAnalyseImmobilisations(aujourdhui = horloge().date) {
   await lireSitesConfig().catch(() => {});
   const debut = new Date(Date.parse(`${aujourdhui}T12:00:00Z`) - (JOURS_POINTAGE_IMMOBILISATION - 1) * 86400000).toISOString().slice(0, 10);
   const [parc, jours, registre] = await Promise.all([
@@ -44,8 +44,11 @@ export async function lireImmobilisations(aujourdhui = horloge().date) {
     db().doc("mnt_config/parc").get().then((s) => fusionnerRegistre(s.data()?.fiches || {})).catch(() => []),
   ]);
   const retires = new Set(registre.filter((e) => e.retire).map((e) => e.cle));
-  return listeImmobilisations({ parc, jours, aujourdhui, retires }).map((x) => ({ ...x, site: siteActuel(x.site) || x.site }));
+  const { liste, aVerifier } = analyseImmobilisations({ parc, jours, aujourdhui, retires });
+  const site = (x) => ({ ...x, site: siteActuel(x.site) || x.site });
+  return { liste: liste.map(site), aVerifier: aVerifier.map(site) };
 }
+export const lireImmobilisations = async (aujourdhui) => (await lireAnalyseImmobilisations(aujourdhui)).liste;
 
 /** Destinataires : { centraux: uids qui reçoivent tout, parSite: Map site → uids de la Maintenance du site } */
 export async function destinatairesImmobilisation() {
@@ -80,8 +83,10 @@ export async function destinatairesImmobilisation() {
 }
 
 /** Envoie la synthèse : tout aux destinataires centraux, le site à la Maintenance du site */
-export async function envoyerSynthese({ liste, aujourdhui = horloge().date, sauf = null } = {}) {
-  const l = liste || await lireImmobilisations(aujourdhui);
+export async function envoyerSynthese({ liste, aVerifier, aujourdhui = horloge().date, sauf = null } = {}) {
+  if (!liste) ({ liste, aVerifier } = await lireAnalyseImmobilisations(aujourdhui));
+  const l = liste;
+  const av = aVerifier || [];
   const { centraux, parSite } = await destinatairesImmobilisation();
   const date = aujourdhui.split("-").reverse().join("/");
   const titre = (n) => (n ? `🛑 ${n} camion${n > 1 ? "s" : ""} immobilisé${n > 1 ? "s" : ""}` : "✅ Aucun camion immobilisé");
@@ -94,14 +99,23 @@ export async function envoyerSynthese({ liste, aujourdhui = horloge().date, sauf
     const cible = [...uids].filter((x) => !deja.has(x) && x !== sauf);
     if (cible.length) envoyes += await envoyer(cible, { titre: `${titre(ici.length)} à ${site}`, corps: couperAuMot(`${date} — ${texteImmobilisations(ici)}`, 1500), tag: `immobilisations-${site}-${aujourdhui}` });
   }
-  await db().doc("config/immobilisations").set({ dernierEnvoi: aujourdhui, at: Date.now(), nombre: l.length }, { merge: true });
-  return { camions: l.length, envoyes };
+  // États de la Maintenance à mettre à jour : en panne pour la Maintenance, mais pointés au travail depuis
+  const titreAv = (n) => `🔧 ${n} état${n > 1 ? "s" : ""} de la Maintenance à mettre à jour`;
+  const corpsAv = (x) => couperAuMot(`${date} — En panne à la Maintenance mais pointés au travail par un chauffeur depuis : ${texteAVerifier(x)}. Mettez l'état à jour dans Maintenance > Tableau.`, 1500);
+  if (av.length) envoyes += await envoyer(centraux.filter((x) => x !== sauf), { titre: titreAv(av.length), corps: corpsAv(av), tag: `immo-verifier-${aujourdhui}` });
+  for (const [site, uids] of parSite) {
+    const ici = av.filter((x) => (siteActuel(x.site) || x.site) === site);
+    const cible = [...uids].filter((x) => !deja.has(x) && x !== sauf);
+    if (ici.length && cible.length) envoyes += await envoyer(cible, { titre: `${titreAv(ici.length)} à ${site}`, corps: corpsAv(ici), tag: `immo-verifier-${site}-${aujourdhui}` });
+  }
+  await db().doc("config/immobilisations").set({ dernierEnvoi: aujourdhui, at: Date.now(), nombre: l.length, aVerifier: av.length }, { merge: true });
+  return { camions: l.length, aVerifier: av.length, envoyes };
 }
 
 // ---------------------------------------------------------------- Commandes
 async function listerImmobilisations(request) {
   utilisateur(request);
-  return { aujourdhui: horloge().date, liste: await lireImmobilisations() };
+  return { aujourdhui: horloge().date, ...(await lireAnalyseImmobilisations()) };
 }
 async function envoyerImmobilisations(request) {
   const u = utilisateur(request);

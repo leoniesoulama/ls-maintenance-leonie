@@ -64,21 +64,47 @@ export function immobilisationsPointage(jours = []) {
   return res;
 }
 
-/**
- * Liste des camions immobilisés : [{ immat, site, depuis, jours, cause, sources: ["maintenance" | "pointage"], etat, chauffeur }]
- * `parc` = mnt_parc (Maintenance) ; `jours` = journées de pointage récentes ; `retires` = clés des engins retirés de la flotte.
- */
-export function listeImmobilisations({ parc = [], jours = [], aujourdhui, retires = new Set() }) {
+/** Dernier jour de travail vu au pointage par camion (journée « en fonction avec camion » sans panne ce jour-là) : Map clé → { date, chauffeur, site } */
+export function derniersTravaux(jours = []) {
+  const ev = evenementsPointage(jours);
+  const pannes = new Set(ev.filter((e) => e.type === "immobilise").map((e) => `${e.cle}|${e.date}`));
   const res = new Map();
+  for (const e of ev) {
+    if (e.type !== "travail" || pannes.has(`${e.cle}|${e.date}`)) continue;
+    const x = res.get(e.cle);
+    if (!x || x.date < e.date) res.set(e.cle, { date: e.date, chauffeur: e.chauffeur, site: e.site });
+  }
+  return res;
+}
+
+/**
+ * Camions immobilisés et états à vérifier.
+ * - `liste` : [{ immat, site, depuis, jours, cause, sources: ["maintenance" | "pointage"], etat, chauffeur }]
+ * - `aVerifier` : indisponibles à la Maintenance mais pointés au travail par un chauffeur après le début de la panne
+ *   (sans panne déclarée depuis) : l'état de la Maintenance n'a sans doute pas été remis à jour ; ils ne comptent
+ *   pas parmi les immobilisés. [{ immat, site, depuis, jours, cause, etat, dernierTravail, chauffeur }]
+ * `parc` = mnt_parc (Maintenance) ; `jours` = journées de pointage récentes ; `retires` = clés des engins retirés.
+ */
+export function analyseImmobilisations({ parc = [], jours = [], aujourdhui, retires = new Set() }) {
+  const res = new Map();
+  const aVerifier = [];
+  const travaux = derniersTravaux(jours);
+  const pannesPointage = immobilisationsPointage(jours);
   for (const m of parc) {
     if (m.retire || !estIndisponible(m.etat)) continue;
     const cle = m.cle || cleMateriel(m.immat);
     if (retires.has(cle)) continue;
     const debut = m.episode?.debut || m.depuis;
     const depuis = typeof debut === "number" ? jourDe(debut) : String(debut || aujourdhui).slice(0, 10);
-    res.set(cle, { immat: m.immat || cle, site: m.site || "", depuis, cause: m.motif || ETATS[m.etat]?.nom || "Indisponible", etat: m.etat, sources: ["maintenance"], chauffeur: "" });
+    const x = { immat: m.immat || cle, site: m.site || "", depuis, cause: m.motif || ETATS[m.etat]?.nom || "Indisponible", etat: m.etat, sources: ["maintenance"], chauffeur: "" };
+    const t = travaux.get(cle);
+    if (t && t.date > depuis && !pannesPointage.has(cle)) {
+      aVerifier.push({ ...x, jours: joursDepuis(depuis, aujourdhui), dernierTravail: t.date, chauffeur: t.chauffeur, site: x.site || t.site });
+      continue;
+    }
+    res.set(cle, x);
   }
-  for (const [cle, p] of immobilisationsPointage(jours)) {
+  for (const [cle, p] of pannesPointage) {
     if (retires.has(cle)) continue;
     const x = res.get(cle);
     if (x) {
@@ -90,8 +116,19 @@ export function listeImmobilisations({ parc = [], jours = [], aujourdhui, retire
       res.set(cle, { immat: p.immat, site: p.site, depuis: p.depuis, cause: p.cause, etat: "", sources: ["pointage"], chauffeur: p.chauffeur });
     }
   }
-  return [...res.values()].map((x) => ({ ...x, jours: joursDepuis(x.depuis, aujourdhui) }))
+  const liste = [...res.values()].map((x) => ({ ...x, jours: joursDepuis(x.depuis, aujourdhui) }))
     .sort((a, b) => b.jours - a.jours || String(a.site).localeCompare(String(b.site)) || String(a.immat).localeCompare(String(b.immat)));
+  aVerifier.sort((a, b) => String(a.site).localeCompare(String(b.site)) || String(a.immat).localeCompare(String(b.immat)));
+  return { liste, aVerifier };
+}
+
+/** Liste des camions immobilisés seule (voir analyseImmobilisations) */
+export const listeImmobilisations = (args) => analyseImmobilisations(args).liste;
+
+/** Texte des états à mettre à jour : « AA-1 (Tongon) : en panne depuis le 18/10, pointé au travail le 15/12 » */
+export function texteAVerifier(liste = []) {
+  const jj = (d) => `${String(d).slice(8, 10)}/${String(d).slice(5, 7)}`;
+  return liste.map((x) => `${x.immat}${x.site ? ` (${x.site})` : ""} : ${ETATS[x.etat]?.nom?.toLowerCase() || "indisponible"} depuis le ${jj(x.depuis)}, pointé au travail le ${jj(x.dernierTravail)}`).join(" ; ");
 }
 
 /** Texte de la notification : une ligne par camion « AA-123-BB (Tongon) : 5 j · cause » */

@@ -217,10 +217,13 @@ export function TableauSiteOps({ ctx, donnees, site, onPresents, onSite, onVue }
   const [voir, setVoir] = useState("");
   // Camions immobilisés (15/12/2026) : Maintenance + pointage des chauffeurs, avec le nombre de jours et la cause
   const [immo, setImmo] = useState(null);
-  const chargerImmo = () => commandeOps("listerImmobilisations", {}).then((r) => setImmo(r.liste || [])).catch(() => setImmo(null));
+  const [aVerifier, setAVerifier] = useState([]);
+  const chargerImmo = () => commandeOps("listerImmobilisations", {}).then((r) => { setImmo(r.liste || []); setAVerifier(r.aVerifier || []); }).catch(() => setImmo(null));
   useEffect(() => { chargerImmo(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const immoSite = (immo || []).filter((x) => !site || x.site === site);
   const nbImmo = immo ? immoSite.length : s.immobilises;
+  const aVerifierSite = aVerifier.filter((x) => !site || x.site === site);
+  const jj = (d) => String(d).split("-").reverse().join("/");
   const [envoi, setEnvoi] = useState(false);
   const vehicules = s.vehicules || [];
   const compte = (e) => vehicules.filter((v) => v.etat === e).length;
@@ -258,6 +261,20 @@ export function TableauSiteOps({ ctx, donnees, site, onPresents, onSite, onVue }
               <span className="basis-full text-[10.5px] text-slate-500">Depuis le {x.depuis.split("-").reverse().join("/")} · {x.sources.map((y) => (y === "maintenance" ? "Maintenance" : "pointage du chauffeur")).join(" et ")}{x.chauffeur ? ` · ${x.chauffeur}` : ""}</span>
             </div>
           ))}
+          {aVerifierSite.length > 0 && (
+            <details className="rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2">
+              <summary className="text-[12px] font-bold text-amber-900 cursor-pointer">{aVerifierSite.length} état{aVerifierSite.length > 1 ? "s" : ""} de la Maintenance à mettre à jour (non comptés)</summary>
+              <p className="text-[11px] text-amber-900 mt-1">En panne pour la Maintenance, mais un chauffeur les a pointés au travail depuis : la Maintenance doit remettre leur état à jour.</p>
+              <div className="mt-1.5 space-y-1">
+                {aVerifierSite.map((x) => (
+                  <div key={`v-${x.site}-${x.immat}`} className="rounded-lg bg-white border border-amber-100 px-2 py-1.5 text-[12px]">
+                    <b className="font-mono text-slate-900">{x.immat}</b>{!site && x.site ? <span className="text-slate-500"> · {x.site}</span> : null}
+                    <span className="block text-slate-600 mot-entier">En panne depuis le {jj(x.depuis)} ({x.cause}) · pointé au travail le {jj(x.dernierTravail)}{x.chauffeur ? ` par ${x.chauffeur}` : ""}</span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
           <div className="flex flex-wrap gap-2 pt-1">
             <button onClick={() => onVue("maintenance")} className="flex-1 text-xs font-bold text-ls-blue-700 py-1.5">Voir les pannes ouvertes ›</button>
             <button disabled={envoi} onClick={async () => { setEnvoi(true); await lancer(ctx.onToast, "envoyerImmobilisations", {}, "Liste envoyée à la Direction, aux Opérations et à la Maintenance"); setEnvoi(false); }}
