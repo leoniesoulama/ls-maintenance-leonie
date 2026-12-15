@@ -358,7 +358,7 @@ function TuileCoursier({ x, choisi, onClick, conseille }) {
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-black text-[#0B1E45] mot-entier">{x.nom}</span>
         {x.externe && <span className="block text-[10px] font-black text-amber-700">Coursier de L'Abidjanaise{x.choisissable ? "" : " · choisi seulement par M. OUATTARA (caisse)"}</span>}
-        <span className={`block text-[11px] font-bold ${rouge ? "text-red-700" : "text-slate-500"}`}>{x.charge} à faire{x.abidjanaise ? ` (dont ${x.abidjanaise} Abidjanaise)` : ""}{x.enCours ? ` · ${x.enCours} en route` : ""}{x.enAttente ? ` · ${x.enAttente} en attente` : ""}{rouge ? " · trop chargé" : conseille ? " · le moins chargé" : ""}</span>
+        <span className={`block text-[11px] font-bold ${rouge ? "text-red-700" : "text-slate-500"}`}>{x.charge} à faire{x.abidjanaise ? ` (dont ${x.abidjanaise} Abidjanaise)` : ""}{x.enCours ? ` · ${x.enCours} en route` : ""}{x.enAttente ? ` · ${x.enAttente} en attente` : ""}{x.faitesJour ? ` · ${x.faitesJour} faite(s) aujourd'hui` : ""}{rouge ? " · trop chargé" : conseille ? " · le moins chargé" : ""}</span>
         {fini && <span className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700 text-white text-[10px] font-black"><LogOut className="w-3 h-3" />Fin de service{x.heureFin ? ` à ${x.heureFin}` : ""}</span>}
       </span>
       {choisi && <Check className="w-5 h-5 text-ls-orange-600 shrink-0" />}
@@ -488,7 +488,12 @@ function TableauCoursiers({ donnees, onOuvrir }) {
   const [filtre, setFiltre] = useState("");
   const charges = donnees.charges || [];
   const ouvertes = trierCourses((donnees.courses || []).filter(estOuverte));
-  const voir = filtre ? ouvertes.filter((c) => c.coursier?.uid === filtre) : ouvertes;
+  // Courses terminées aujourd'hui (faites, non faites, annulées) : un coursier qui a tout fini reste visible (15/12/2026)
+  const finiesJour = (donnees.courses || []).filter((c) => !estOuverte(c) && (c.fini?.date === donnees.aujourdhui || (!c.fini && c.date === donnees.aujourdhui)))
+    .sort((x, y) => (y.fini?.at || y.annulation?.at || 0) - (x.fini?.at || x.annulation?.at || 0));
+  const toutes = [...ouvertes, ...finiesJour];
+  const voir = filtre ? toutes.filter((c) => c.coursier?.uid === filtre) : toutes;
+  const enCoursVus = voir.filter(estOuverte).length;
   const choisi = charges.find((x) => x.uid === filtre);
   const tropCharges = charges.filter((x) => x.tropCharge);
   return (
@@ -504,10 +509,10 @@ function TableauCoursiers({ donnees, onOuvrir }) {
           Trop chargé : {tropCharges.map((x) => x.nom).join(", ")}. Pour une nouvelle course, préférez un autre coursier.
         </p>
       )}
-      <Carte titre={`${choisi ? `Courses de ${choisi.nom}` : "Toutes les courses en cours"} · ${voir.length}`} Icone={ListChecks}>
+      <Carte titre={`${choisi ? `Courses de ${choisi.nom}` : "Toutes les courses du jour"} · ${enCoursVus} en cours · ${voir.length - enCoursVus} terminée(s)`} Icone={ListChecks}>
         {filtre && <button onClick={() => setFiltre("")} className="mb-2 text-xs font-bold text-ls-blue-700 underline">Voir les courses de tous les coursiers</button>}
         {voir.length ? <ListeParZone courses={voir} onOuvrir={onOuvrir} montrerCoursier={!filtre} />
-          : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500"><Inbox className="w-6 h-6 mx-auto text-slate-300 mb-1" />Aucune course en cours.</p>}
+          : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500"><Inbox className="w-6 h-6 mx-auto text-slate-300 mb-1" />Aucune course en cours ni terminée aujourd'hui.</p>}
       </Carte>
     </div>
   );
@@ -533,7 +538,7 @@ function ListeParZone({ courses, onOuvrir, montrerCoursier }) {
       ))}
       {closes.length > 0 && (
         <div className="space-y-2">
-          <p className="text-xs font-black text-slate-500">Courses terminées</p>
+          <p className="text-xs font-black text-slate-500">Courses terminées · {closes.length}</p>
           {closes.map((c) => <CarteCourse key={c.id} c={c} onOuvrir={onOuvrir} montrerCoursier={montrerCoursier} />)}
         </div>
       )}
