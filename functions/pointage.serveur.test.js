@@ -41,6 +41,7 @@ const db = {
 vi.mock("firebase-admin/firestore", () => ({
   getFirestore: () => db,
   FieldValue: { serverTimestamp: () => "maintenant", arrayUnion: (...x) => ({ __union: x }), delete: () => "__suppr" },
+  Timestamp: { fromMillis: (ms) => ({ ms, toMillis: () => ms }) },
 }));
 vi.mock("firebase-admin/messaging", () => ({
   getMessaging: () => ({ sendEachForMulticast: async (m) => { envoyes.push(m); return { successCount: m.tokens.length, responses: m.tokens.map(() => ({ success: true })) }; } }),
@@ -199,6 +200,24 @@ describe("planificateur du pointage (matin 8 h, soir 21 h)", () => {
     await COMMANDES_POINTAGE.declarerSituation({ ...req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }), data: { site: "Tongon", situation: "repos", photo: PHOTO, gps: GPS_TEST } });
     await tournerRappels(t(8, 30));
     expect(envoyes.some((e) => e.tokens.includes("jeton-ch1") && e.data.titre.includes("Rappel"))).toBe(false);
+  });
+  it("16/12 : journée complète confirmée le soir, kilométrage facultatif ; panne qui a bloqué la journée → ticket et notification à tout le monde", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 16, 18, 0)));
+    base.set("ops_config/config", { superviseurs: [{ uid: "sup2", nom: "SEKA", sites: ["Tongon"] }] });
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "en_fonction_camion", service: "jour", vehicule: "1791LR01", compteur: 120000, unite: "km", photo: PHOTO, gps: { lat: 9.6, lng: -5.4, precision: 20 } }));
+    await expect(COMMANDES_POINTAGE.declarerFinDeJournee(req("ch1", { photo: PHOTO }))).rejects.toThrow(/journée complète/);
+    envoyes.length = 0;
+    const r = await COMMANDES_POINTAGE.declarerFinDeJournee(req("ch1", { photo: PHOTO, journee: { reponse: "panne", motif: "Moteur", empeche: true } }));
+    expect(r.panneBloquante).toBe(true);
+    const j = base.get("pointage_jours/2026-12-16_u:ch1");
+    expect(j.soir).toMatchObject({ compteurFin: null, panne: true, journee: { complete: false, motif: "Moteur" } });
+    expect(envoyes.some((e) => /Panne/.test(e.data.titre))).toBe(true);
+    expect([...base.keys()].some((k) => k.startsWith("entries/") && base.get(k).type === "panne" && base.get(k).camion === "1791LR01")).toBe(true);
+    // Correction : panne sans effet sur la journée → plus de ration réduite, pas de nouvelle notification
+    envoyes.length = 0;
+    await COMMANDES_POINTAGE.declarerFinDeJournee(req("ch1", { photo: PHOTO, compteurFin: 120150, journee: { reponse: "panne", motif: "Moteur", empeche: false } }));
+    expect(base.get("pointage_jours/2026-12-16_u:ch1").soir).toMatchObject({ compteurFin: 120150, panne: false, journee: { complete: true } });
+    expect(envoyes.some((e) => /Panne/.test(e.data?.titre || ""))).toBe(false);
   });
   it("à 20 h : « non renseignée » (jamais une absence) et point aux responsables", async () => {
     await tournerRappels(t(20, 5));

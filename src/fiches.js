@@ -159,6 +159,7 @@ export function ficheJourPointage(j) {
         ["État", j.etat], ["Décision", j.decision ? `${j.decision.par?.nom || ""}${j.decision.motif ? ` : ${j.decision.motif}` : ""}` : ""], ["Affectation Opérations", j.affectationOps?.siteAffecte]] },
       { titre: "Soir", lignes: [["État", j.soir?.etat],
         ...(j.soir?.changement ? [["Changement de camion", `${j.details?.vehicule || "?"} → ${j.soir.changement.vehicule}`], ["Compteur de l'ancien camion à la remise", j.soir.changement.compteurRemise], ["Compteur du nouveau camion à la prise", j.soir.changement.compteurPrise]] : []),
+        ["Journée complète (bon)", j.soir?.journee ? (j.soir.journee.complete ? "Oui : bon attendu" : `Non : ${j.soir.journee.panne ? "panne" : "arrêt"} (${j.soir.journee.motif}${j.soir.journee.precision ? `, ${j.soir.journee.precision}` : ""})`) : ""],
         ["Compteur de fin", j.soir?.compteurFin], ["Motif d'écart", j.soir?.motifEcart]] },
       // Second service d'un porte-char (15/12/2026)
       ...(j.second?.situation ? [{ titre: `Second service (${j.second.service === "nuit" ? "nuit" : "jour"})`, lignes: [["Situation", situationDe(j.second.situation)?.libelle || j.second.situation],

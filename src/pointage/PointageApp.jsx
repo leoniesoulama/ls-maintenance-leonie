@@ -24,7 +24,7 @@ import { Plus } from "lucide-react";
 import { peutValiderSite, sitesValidesPar } from "../../functions/shared/pointage/validateurs.js";
 import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
-import { CaseConfirmation } from "../hse/habillageHse";
+import { CaseConfirmation, ChoixBoutons } from "../hse/habillageHse";
 import MesActivites from "./MesActivites";
 import Rations from "./Rations";
 import RemiseRations from "./RemiseRations";
@@ -36,6 +36,8 @@ import { habillagePointage } from "./HabillagePointage";
 import Logo from "../Logo";
 import { BarreBas, EnTeteModule, EnTetePage } from "../habillage";
 import BonsTravail from "../bons/BonsTravail";
+import Remplacements, { FenetreRemplacer } from "../remplacements/Remplacements";
+import { peutDesigner } from "../../functions/shared/remplacements.js";
 import VerrouModule from "../VerrouModule";
 import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
@@ -43,6 +45,7 @@ import {
   SITUATIONS, MOTIFS_SANS_CAMION, ETATS_JOUR, situationsDuSite, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
   cadenceRappels, resumeJour, bilanEquipe, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
+  QUESTION_JOURNEE, QUESTION_EMPECHE, REPONSES_JOURNEE, MOTIFS_PANNE_SOIR, MOTIFS_ARRET_SOIR, AUTRE_MOTIF_SOIR, nettoyerJourneeSoir,
 } from "../../functions/shared/pointage/index.js";
 import { estCoursier } from "../../functions/shared/coursiers/index.js";
 import { suivreConfigOps, suivreAffectations } from "../operations/operations-service";
@@ -140,8 +143,12 @@ export default function PointageApp({ session, onMenu, onToast }) {
   const entrees = !!cfgOps && (peutFaireEntree(session, { cfgOps, cfgPlanning: planning.cfg }) || estCoordinateur(session, cfgOps) || estRh(session, planning.cfg));
   // Bons de travail (13/12/2026) : les superviseurs voient les bons attendus par le service financier
   const bons = admin || (responsable && !!config?.actif) || entrees;
+  // Remplacements (15/12/2026) : superviseurs, coordinateur, RH et Direction désignent un remplaçant
+  const remplacer = !!cfgOps && (peutDesigner(session, { cfgOps, rhUids: [...(config?.rhUids || []), ...(configRH?.habiliteUids || [])] }) || estResponsableNomme(session.nom));
+  const [aRemplacer, setARemplacer] = useState(null);
+  const onRemplacer = remplacer ? (p) => setARemplacer(p) : null;
   const vues = (sitesPermis ? [equipeVue && "monsite", entrees && "entrees", equipeVue && "equipe"] : [equipeVue && "equipe", equipeVue && "monsite", entrees && "entrees"])
-    .concat([bons && "bons", moi && "jour", activites && "activites", rations && "rations", admin && "reglages"]).filter(Boolean);
+    .concat([bons && "bons", remplacer && "remplacements", moi && "jour", activites && "activites", rations && "rations", admin && "reglages"]).filter(Boolean);
   const [vue, setVue] = useVuePersistante("pointage", null);
   // Demande de ration proposée à la fin du pointage (13/12/2026) : ouvre les Rations sur le site et le jour pointés
   const [presetRation, setPresetRation] = useState(null);
@@ -181,9 +188,11 @@ export default function PointageApp({ session, onMenu, onToast }) {
             {participants.length > 0 && !config.actif ? <><b>Pointage arrêté.</b> Cochez « Pointage en service » dans Réglages, puis « Enregistrer les réglages ».</> : null}
           </div>
         )}
-        {!verrou && vueActive === "equipe" && <EquipeDuJour config={config} session={session} admin={admin || lecteur} lecture={lecteur} peutValider={peutValider} sitesValides={valideur ? sitesValidesPar(config, session.uid) : []} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
-        {!verrou && vueActive === "monsite" && <EquipeDuJour config={config} key="monsite" monSite session={session} admin={admin || lecteur} lecture={lecteur} peutValider={peutValider} sitesValides={valideur ? sitesValidesPar(config, session.uid) : []} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
-        {vueActive === "bons" && <BonsTravail session={session} onToast={onToast} />}
+        {!verrou && vueActive === "equipe" && <EquipeDuJour config={config} session={session} admin={admin || lecteur} lecture={lecteur} peutValider={peutValider} sitesValides={valideur ? sitesValidesPar(config, session.uid) : []} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} onRemplacer={onRemplacer} />}
+        {!verrou && vueActive === "monsite" && <EquipeDuJour config={config} key="monsite" monSite session={session} admin={admin || lecteur} lecture={lecteur} peutValider={peutValider} sitesValides={valideur ? sitesValidesPar(config, session.uid) : []} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} onRemplacer={onRemplacer} />}
+        {vueActive === "bons" && <BonsTravail session={session} onToast={onToast} onRemplacer={onRemplacer} />}
+        {vueActive === "remplacements" && <Remplacements session={session} onToast={onToast} />}
+        {aRemplacer && <FenetreRemplacer {...aRemplacer} onClose={() => setARemplacer(null)} onToast={onToast} onFait={() => { setARemplacer(null); setVue("remplacements"); }} />}
         {vueActive === "entrees" && <EntreesSite session={session} onToast={onToast} enTete={false} siteDefaut={sitePrefere()} />}
         {!verrou && enLigne && vueActive === "rations" && <Rations session={session} sites={sites} sitesPilotes={config.sitesPilotes} preset={presetRation} onToast={onToast} />}
         {!verrou && vueActive === "reglages" && <Reglages config={configBrute} participants={tousLesParticipants} attendus={participants.length} onToast={onToast} />}
@@ -191,7 +200,7 @@ export default function PointageApp({ session, onMenu, onToast }) {
 
       {vues.length > 1 && (
         <BarreBas items={vues.map((v) => {
-          const [I, l] = { monsite: [Building2, "Mon site"], entrees: [DoorOpen, "Entrées"], bons: [FileCheck2, "Bons"], jour: [CalendarCheck, "Ma journée"], activites: [ClipboardList, "Activités"], rations: [Coins, "Rations"], equipe: [Users, "Équipe du jour"], reglages: [Settings, "Réglages"] }[v];
+          const [I, l] = { monsite: [Building2, "Mon site"], entrees: [DoorOpen, "Entrées"], bons: [FileCheck2, "Bons"], remplacements: [UserPlus, "Remplacer"], jour: [CalendarCheck, "Ma journée"], activites: [ClipboardList, "Activités"], rations: [Coins, "Rations"], equipe: [Users, "Équipe du jour"], reglages: [Settings, "Réglages"] }[v];
           return { id: v, Icone: I, libelle: l, actif: vueActive === v, onClick: () => setVue(v) };
         })} />
       )}
@@ -242,6 +251,7 @@ const PAGES_POINTAGE = {
   equipe: { Icone: Users, titre: "Équipe du jour", sousTitre: "Qui est là, sur quel site, qui reste à pointer ou à confirmer" },
   monsite: { Icone: Building2, titre: "Mon site", sousTitre: "Qui a pointé sur mon site, qui ne l'a pas encore fait" },
   bons: { Icone: FileCheck2, titre: "Bons de travail", sousTitre: "Bons attendus par le service financier, avec le décompte" },
+  remplacements: { Icone: UserPlus, titre: "Remplacements", sousTitre: "Désigner un remplaçant du même métier, les moins sollicités d'abord ; transport à compléter" },
   entrees: { Icone: DoorOpen, titre: "Entrées sur site", sousTitre: "Le superviseur fait l'entrée, le coordinateur puis la RH la valident" },
   jour: { Icone: CalendarCheck, titre: "Ma journée", sousTitre: "Pointer le matin et le soir, voir si c'est confirmé" },
   activites: { Icone: ClipboardList, titre: "Mes activités", sousTitre: "Ce que vous avez fait aujourd'hui, à faire valider" },
@@ -393,6 +403,7 @@ export function MaJournee({ session, config, sites, administratif = false, onToa
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-sm text-slate-700">{jour.soir?.etat === "declaree" ? resumeJour(jour) : "Pas encore pointée"}</span>
             <EtatSoir etat={etatSoir} />
+            <PastilleJournee journee={jour.soir?.journee} />
           </div>
           {etatSoir !== "declaree" || modifierSoir ? (
             <FormFinDeJournee uid={session.uid} jour={jour} donnees={{ cle }} onToast={onToast} onFini={() => setModifierSoir(false)} />
@@ -418,6 +429,14 @@ export function MaJournee({ session, config, sites, administratif = false, onToa
 }
 
 /** Étiquette de l'état du pointage du soir */
+/** Journée complète confirmée le soir (15/12/2026) : bon attendu, ou journée non complète avec son motif */
+function PastilleJournee({ journee }) {
+  if (!journee) return null;
+  return journee.complete
+    ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"><Check className="w-3 h-3" />Journée complète · bon attendu</span>
+    : <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 mot-entier"><AlertTriangle className="w-3 h-3" />Pas de bon · {journee.panne ? "panne" : "arrêt"} : {journee.motif === "Autre (à préciser)" ? journee.precision : journee.motif}</span>;
+}
+
 function EtatSoir({ etat }) {
   const e = ETATS_SOIR[etat] || ETATS_SOIR.attendu;
   return <span className="inline-flex items-center shrink-0 whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-bold leading-5 text-white shadow-sm" style={{ backgroundColor: e.couleur }}>{e.libelle}</span>;
@@ -427,6 +446,8 @@ function EtatSoir({ etat }) {
  * Pointage du soir : compteur de fin pour un véhicule (≥ départ ; inchangé avec un motif), photo
  * obligatoire. Par la personne, ou par un responsable (motif obligatoire).
  */
+const s0vehicule = (jour) => !!situationDe(jour?.situation)?.vehicule;
+
 function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "", onToast, onFini }) {
   const [v, setV] = useState({ compteurFin: "", motifEcart: "", commentaire: "", motifAssistance: "" });
   const [photo, setPhoto] = useState(null);
@@ -436,10 +457,13 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
   const [envoi, setEnvoi] = useState("");
   // Changement de camion pendant la journée (13/11/2026) : remise de l'ancien, prise du nouveau, fin sur le nouveau
   const [changer, setChangerBrut] = useState(false);
-  // Camion tombé en panne dans la journée (12/12/2026) : explique un compteur inchangé, ration réduite
-  const [panne, setPanneBrut] = useState(false);
-  const setChanger = (x) => { setChangerBrut(x); if (x) setPanneBrut(false); };
-  const setPanne = (x) => { setPanneBrut(x); if (x) setChangerBrut(false); };
+  // Journée complète confirmée le soir (Mme SOULAMA, 15/12/2026) : question obligatoire avec un camion, motif dans une
+  // liste et « cela vous a-t-il empêché de faire la journée complète ? » en cas de panne ou d'arrêt ; kilométrage facultatif
+  const [jr, setJr] = useState({ reponse: "", motif: "", precision: "", empeche: null });
+  const setJ = (k, x) => setJr((y) => ({ ...y, [k]: x, ...(k === "reponse" ? { motif: "", precision: "", empeche: null } : {}) }));
+  const journee = s0vehicule(jour) ? nettoyerJourneeSoir(jr) : null;
+  const panne = !!journee && !journee.complete;
+  const setChanger = (x) => setChangerBrut(x);
   const [ch, setCh] = useState({ vehicule: "", compteurRemise: "", compteurPrise: "" });
   const setC = (k, x) => setCh((y) => ({ ...y, [k]: x }));
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
@@ -458,12 +482,12 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
     if (!file) return;
     try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
   };
-  const erreurs = controlerFinDeJournee({ ...v, changement, panne, photo: photo ? { url: "x" } : null }, jour, { assiste });
+  const erreurs = controlerFinDeJournee({ ...v, changement, ...(s?.vehicule ? { journee: jr } : {}), photo: photo ? { url: "x" } : null }, jour, { assiste });
   const egal = !panne && s?.vehicule && v.compteurFin !== "" && Number(v.compteurFin) === borne && (!changer || Number(ch.compteurRemise) === Number(jour.details?.compteur));
   const envoyer = async () => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
     try {
-      const donneesSoir = { ...donnees, ...v, ...(changement ? { changement } : {}), ...(panne ? { panne: true } : {}), gps: gps || null, photoGalerie: galerie };
+      const donneesSoir = { ...donnees, ...v, ...(changement ? { changement } : {}), ...(s?.vehicule ? { journee: jr } : {}), gps: gps || null, photoGalerie: galerie };
       setEnvoi("Enregistrement…");
       // Pointage du soir assisté : la journée du matin doit être connue du serveur, le réseau reste obligatoire
       if (assiste) {
@@ -471,7 +495,7 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
         onToast(`Fin de journée de ${nomPersonne} enregistrée`);
       } else {
         const { enAttente } = await pointer({ uid, type: "declarerFinDeJournee", data: donneesSoir, photo });
-        onToast(enAttente ? "📴 Fin de journée gardée sur ce téléphone : envoi au retour du réseau" : "✅ Fin de journée enregistrée");
+        onToast(enAttente ? "📴 Fin de journée gardée sur ce téléphone : envoi au retour du réseau" : journee && !journee.complete ? "✅ Fin de journée enregistrée : tout le monde est prévenu" : "✅ Fin de journée enregistrée");
       }
       onFini?.();
     } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnvoi(""); }
@@ -479,7 +503,36 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
   return (
     <div className="space-y-4">
       {s?.vehicule && (
-        <Etape n={1} titre={h ? "Horamètre de fin" : "Kilométrage de fin"} fait={distance !== null && (!egal || v.motifEcart.trim().length > 0)}>
+        <Etape n={1} titre="Votre journée" fait={!!journee && (journee.complete || (!!journee.motif && journee.empeche !== null))}>
+          <p className="text-sm font-black text-ls-blue-900">{QUESTION_JOURNEE}</p>
+          <ChoixBoutons options={REPONSES_JOURNEE.map((r) => [r.k, r.libelle, r.k === "oui" ? Check : r.k === "panne" ? AlertTriangle : Clock])} value={jr.reponse} onChange={(x) => setJ("reponse", x)} colonnes={1} couleur={jr.reponse === "oui" ? "vert" : "orange"} />
+          {(jr.reponse === "panne" || jr.reponse === "arret") && (
+            <div className="space-y-2 rounded-2xl border-2 border-amber-200 bg-amber-50/60 p-2.5">
+              <Champ label={jr.reponse === "panne" ? "Motif de la panne" : "Motif de l'arrêt"} requis>
+                <Select value={jr.motif} onChange={(e) => setJ("motif", e.target.value)} className={classeChamp}>
+                  <option value="">Choisir…</option>
+                  {(jr.reponse === "panne" ? MOTIFS_PANNE_SOIR : MOTIFS_ARRET_SOIR).map((m) => <option key={m} value={m}>{m}</option>)}
+                </Select>
+              </Champ>
+              {jr.motif === AUTRE_MOTIF_SOIR && (
+                <Champ label="Précisez" requis><input value={jr.precision} onChange={(e) => setJ("precision", e.target.value)} className={classeChamp} /></Champ>
+              )}
+              <p className="text-sm font-black text-ls-blue-900">{QUESTION_EMPECHE}</p>
+              <ChoixBoutons options={[["non", "Non, j'ai fait ma journée", Check], ["oui", "Oui, journée non complète", X]]} value={jr.empeche === true ? "oui" : jr.empeche === false ? "non" : ""} onChange={(x) => setJ("empeche", x === "oui")} colonnes={2} couleur={jr.empeche ? "orange" : "vert"} />
+            </div>
+          )}
+          {journee?.complete && (
+            <p className="rounded-2xl border-2 border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900 flex gap-2"><CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+              Un bon sera attendu pour ce travail : {jour.details?.vehicule} · {String(jour.date || "").split("-").reverse().join("/")} · {jour.site}.</p>
+          )}
+          {journee && !journee.complete && journee.empeche === true && (
+            <p className="rounded-2xl border-2 border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-900 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+              Pas de bon pour cette journée : il apparaîtra en grisé avec le motif. {journee.panne ? `Tout le monde sera prévenu et la panne entre dans la Maintenance. ${MESSAGE_RATION_PANNE}` : "Votre superviseur sera informé."}</p>
+          )}
+        </Etape>
+      )}
+      {s?.vehicule && (
+        <Etape n={2} titre={h ? "Horamètre de fin (facultatif)" : "Kilométrage de fin (facultatif)"} fait={distance !== null && (!egal || v.motifEcart.trim().length > 0)}>
           <div className="rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white p-3 flex items-center gap-3 shadow-sm">
             <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0"><Gauge className="w-5 h-5" /></span>
             <div className="min-w-0 flex-1">
@@ -488,18 +541,8 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
             </div>
             <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-xs font-black whitespace-nowrap flex items-center gap-1"><Truck className="w-3.5 h-3.5" />{jour.details?.vehicule}</span>
           </div>
-          <CaseConfirmation checked={panne} onChange={setPanne} couleur="rouge" titre="Mon camion ou mon engin est tombé en panne"
-            detail="Cela explique pourquoi vous n'avez pas pu travailler toute la journée" />
-          {panne && (
-            <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 flex gap-2.5 text-sm text-amber-900">
-              <AlertTriangle className="w-5 h-5 shrink-0 text-amber-600" />
-              <div><b>{MESSAGE_RATION_PANNE}</b> Saisissez quand même le compteur du camion tel qu'il est ce soir. Pensez aussi à déclarer la panne (bouton « Déclarer une panne »).</div>
-            </div>
-          )}
-          {!panne && (
-            <CaseConfirmation checked={changer} onChange={setChanger} couleur="bleu" titre="J'ai changé de camion pendant la journée"
-              detail={`Vous avez laissé ${jour.details?.vehicule || "ce camion"} et terminé la journée sur un autre`} />
-          )}
+          <CaseConfirmation checked={changer} onChange={setChanger} couleur="bleu" titre="J'ai changé de camion pendant la journée"
+            detail={`Vous avez laissé ${jour.details?.vehicule || "ce camion"} et terminé la journée sur un autre`} />
           {changer ? (
             <div className="space-y-2">
               <Champ label={`${h0 ? "Horamètre" : "Kilométrage"} de ${jour.details?.vehicule} quand vous l'avez laissé (${h0 ? "h" : "km"})`} requis>
@@ -527,14 +570,14 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
               </div>
             </div>
           ) : (
-            <Champ label={h ? "Horamètre de fin (h)" : "Kilométrage de fin (km)"} requis>
+            <Champ label={h ? "Horamètre de fin (h), facultatif" : "Kilométrage de fin (km), facultatif"}>
               <input type="number" inputMode="numeric" min="0" value={v.compteurFin} onChange={(e) => set("compteurFin", e.target.value)} className={`${classeChamp} text-lg font-black`} />
             </Champ>
           )}
           {distance !== null && (
             <p className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold"><Check className="w-3.5 h-3.5" />{h0 ? "Durée" : "Distance"} de la journée : {distance} {h0 ? "h" : "km"}{changer ? " (deux camions)" : ""}</p>
           )}
-          <p className="text-[11px] font-bold text-red-700 flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />Le soir, votre fin de journée avec le compteur est obligatoire pour avoir droit à la ration. {MESSAGE_VERITE_COMPTEUR}</p>
+          <p className="text-[11px] font-bold text-red-700 flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />Le soir, votre fin de journée est obligatoire pour avoir droit à la ration. Le compteur est facultatif, mais il aide la Maintenance (vidanges) ; s'il est saisi, il doit être exact. {MESSAGE_VERITE_COMPTEUR}</p>
           {egal && (
             <Champ label="Compteur inchangé : pourquoi ?" requis>
               <input value={v.motifEcart} onChange={(e) => set("motifEcart", e.target.value)} placeholder="ex. Attente du chargement, pas de déplacement" className={classeChamp} />
@@ -544,12 +587,12 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
       )}
       {/* Siège = administratif (14/12/2026) : pas de photo sans camion */}
       {!(!s?.vehicule && estSiege(jour?.site)) && (
-      <Etape n={s?.vehicule ? 2 : 1} titre={s?.vehicule ? "Photo du compteur" : "Photo sur place"} fait={!!photo}>
+      <Etape n={s?.vehicule ? 3 : 1} titre={s?.vehicule ? "Photo du compteur" : "Photo sur place"} fait={!!photo}>
         <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />
         {apercu && <img src={apercu} alt="" className="w-full max-h-48 object-contain rounded-2xl bg-slate-100 border border-slate-200" />}
       </Etape>
       )}
-      <Etape n={s?.vehicule ? 3 : estSiege(jour?.site) ? 1 : 2} titre="Commentaire (facultatif)" fait={v.commentaire.trim().length > 0}>
+      <Etape n={s?.vehicule ? 4 : estSiege(jour?.site) ? 1 : 2} titre="Commentaire (facultatif)" fait={v.commentaire.trim().length > 0}>
         <div className="relative">
           <MessageSquare className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input value={v.commentaire} onChange={(e) => set("commentaire", e.target.value)} placeholder="Un mot sur la journée" aria-label="Commentaire" className={`${classeChamp} pl-9`} />
@@ -860,7 +903,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
 const motsDe = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
 export const nomCorrespond = (nom, texte) => { const n = motsDe(nom).join(""); return motsDe(texte).every((m) => n.includes(m)); };
 
-function EquipeDuJour({ config = null, session, admin, lecture = false, peutValider = () => true, sitesValides = [], sitesPermis = null, participants: tousLesParticipants, sites, onToast, monSite = false, onDemandeRation = null }) {
+function EquipeDuJour({ config = null, session, admin, lecture = false, peutValider = () => true, sitesValides = [], sitesPermis = null, participants: tousLesParticipants, sites, onToast, monSite = false, onDemandeRation = null, onRemplacer = null }) {
   // Calendrier (proposition d'un superviseur du 08/11/2026) : voir un autre jour, fermer le service de nuit de la veille
   const aujourdhui = horloge().date;
   const [date, setDate] = useState(aujourdhui);
@@ -1032,6 +1075,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                 {soirAttendu(j) && (
                   <div className="flex items-center gap-2 text-xs">
                     <EtatSoir etat={j.soir?.etat || "attendu"} />
+                    <PastilleJournee journee={j.soir?.journee} />
                     {j.soir?.photo?.url && <button onClick={() => setZoom(j.soir.photo.url)} className="underline text-ls-blue-700">photo{j.soir.photo.galerie ? " (galerie)" : ""}</button>}
                     {ecartCompteur(j) !== null && <span className="text-slate-600">{ecartCompteur(j)} {j.details?.unite === "h" ? "h" : "km"}</span>}
                   </div>
@@ -1080,6 +1124,10 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                   {peutDecider && <button onClick={() => decider(j, "valider")} className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 text-white text-xs font-black shadow-sm"><Check className="w-4 h-4" /> Confirmer</button>}
                   {peutDecider && <button onClick={() => setRetour(j)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-red-200 hover:bg-red-50 text-red-700 text-xs font-bold"><Undo2 className="w-4 h-4" /> Retourner</button>}
                 </div>}
+                {onRemplacer && (
+                  <button onClick={() => onRemplacer({ personne: { nom: m.nom, site: j?.site || "" }, ...(j?.soir?.journee?.panne && j.soir.journee.empeche ? { motif: "Panne qui a bloqué la journée", origine: "panne" } : {}) })}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-ls-orange-200 hover:bg-ls-orange-50 text-ls-orange-700 text-xs font-bold"><UserPlus className="w-4 h-4" /> Remplacer</button>
+                )}
               </li>
             );
   };

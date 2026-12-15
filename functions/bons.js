@@ -16,7 +16,7 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import {
   diffBons, libelleBon, alertesDues, compteBons, controlerRemise, sitesBons, voitBon, peutRemettreBon, peutConfirmerBon,
-  uidsSuperviseursBon, messageUrgent, messageResponsable, messageDirection, messageResumeFinance, ROLES_FINANCE_BONS,
+  uidsSuperviseursBon, syntheseEtats, regleDuSoir as regleSoir, messageUrgent, messageResponsable, messageDirection, messageResumeFinance, ROLES_FINANCE_BONS,
 } from "./shared/bons/index.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { siteActuel } from "./shared/sites.js";
@@ -81,12 +81,27 @@ export async function appliquerJourneeAuxBons(id, avant, apres) {
       const chauffeurs = [...new Set([...(x?.chauffeurs || []), chauffeur].filter(Boolean))];
       const superviseurUids = [...new Set([...(x?.superviseurUids || []), confirmation?.par?.uid].filter(Boolean))];
       const superviseurs = [...new Set([...(x?.superviseurs || []), confirmation?.par?.nom].filter(Boolean))];
-      if (x && x.statut !== "annule" && journees.length === (x.journees || []).length && chauffeurs.length === (x.chauffeurs || []).length) return;
-      const reprise = x?.statut === "annule";
+      const etatJ = { produit: b.produit !== false, motif: b.motif || "", panne: !!b.panne };
+      const etats = { ...(x?.etats || {}), [id]: etatJ };
+      const agg = syntheseEtats(journees, etats);
+      const avantStatut = x?.statut || null;
+      let statut = avantStatut;
+      if (!x || avantStatut === "annule") statut = agg.produit ? "attendu" : "non_produit";
+      else if (avantStatut === "non_produit" && agg.produit) statut = "attendu";
+      else if (avantStatut === "attendu" && !agg.produit) statut = "non_produit";
+      const memeEtat = JSON.stringify(x?.etats?.[id] || null) === JSON.stringify(etatJ);
+      if (x && statut === avantStatut && memeEtat && journees.length === (x.journees || []).length && chauffeurs.length === (x.chauffeurs || []).length) return;
+      const devientAttendu = statut === "attendu" && avantStatut !== "attendu";
+      const action = !x ? (agg.produit ? (b.depuis && b.motif === "" && regleSoir(b) ? "Bon attendu (journée complète confirmée par le chauffeur)" : "Bon attendu (journée confirmée)") : `Pas de bon : ${agg.motif}`)
+        : avantStatut === "annule" ? (agg.produit ? "Bon de nouveau attendu (journée confirmée)" : `Pas de bon : ${agg.motif}`)
+        : statut !== avantStatut ? (statut === "attendu" ? "Bon attendu (journée complète confirmée)" : `Pas de bon : ${agg.motif}`)
+        : `Journée ajoutée : ${chauffeur}`;
       tx.set(ref, {
-        ...b, libelle: libelleBon(b), journees, chauffeurs, superviseurUids, superviseurs,
-        ...(!x || reprise ? { statut: "attendu", confirmeLe: Number(confirmation?.at) || Date.now(), alertes: {}, creeLe: Date.now() } : {}),
-        histo: FieldValue.arrayUnion({ at: Date.now(), action: !x ? "Bon attendu (journée confirmée)" : reprise ? "Bon de nouveau attendu (journée confirmée)" : `Journée ajoutée : ${chauffeur}`, par: confirmation?.par || null }),
+        ...b, libelle: libelleBon(b), journees, chauffeurs, superviseurUids, superviseurs, etats, statut,
+        motif: agg.motif, panne: agg.panne,
+        ...(devientAttendu ? { confirmeLe: Number(b.depuis || confirmation?.at) || Date.now(), alertes: {} } : {}),
+        ...(!x || avantStatut === "annule" ? { creeLe: Date.now() } : {}),
+        histo: FieldValue.arrayUnion({ at: Date.now(), action, par: confirmation?.par || null }),
         majLe: FieldValue.serverTimestamp(),
       }, { merge: true });
     });
@@ -98,9 +113,15 @@ export async function appliquerJourneeAuxBons(id, avant, apres) {
       if (!s.exists) return;
       const x = s.data();
       const journees = (x.journees || []).filter((j) => j !== id);
-      const annule = !journees.length && x.statut === "attendu";
+      const etats = { ...(x.etats || {}) };
+      delete etats[id];
+      const ouvert = ["attendu", "non_produit"].includes(x.statut);
+      const annule = !journees.length && ouvert;
+      const agg = syntheseEtats(journees, etats);
+      const statut = annule ? "annule" : ouvert ? (agg.produit ? "attendu" : "non_produit") : x.statut;
       tx.set(ref, {
-        journees, ...(annule ? { statut: "annule" } : {}),
+        journees, etats, statut, ...(ouvert && !annule ? { motif: agg.motif, panne: agg.panne } : {}),
+        ...(statut === "attendu" && x.statut !== "attendu" ? { confirmeLe: Date.now(), alertes: {} } : {}),
         histo: FieldValue.arrayUnion({ at: Date.now(), action: annule ? "Bon annulé : la journée n'est plus confirmée" : "Journée retirée du bon (plus confirmée)" }),
         majLe: FieldValue.serverTimestamp(),
       }, { merge: true });
@@ -122,10 +143,12 @@ async function listerBons(request) {
   const sites = sitesBons(u, cfg);
   const recents = Date.now() - 30 * 86400000;
   const [ouverts, recus] = await Promise.all([
-    db().collection("bons").where("statut", "in", ["attendu", "remis"]).get(),
+    db().collection("bons").where("statut", "in", ["attendu", "remis", "non_produit"]).get(),
     db().collection("bons").where("recuLe", ">=", recents).get(),
   ]);
-  const bons = [...ouverts.docs, ...recus.docs.filter((d) => d.data().statut === "recu")].map((d) => ({ cle: d.id, ...d.data() })).filter((b) => voitBon(u, b, sites))
+  // Journées non complètes (15/12/2026) : bons en grisé avec le motif, 14 derniers jours
+  const depuisGris = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+  const bons = [...ouverts.docs.filter((d) => d.data().statut !== "non_produit" || String(d.data().date || "") >= depuisGris), ...recus.docs.filter((d) => d.data().statut === "recu")].map((d) => ({ cle: d.id, ...d.data() })).filter((b) => voitBon(u, b, sites))
     .map((b) => ({ ...b, peutRemettre: peutRemettreBon(u, b, cfg) }));
   return { bons, sites, finance: peutConfirmerBon(u), compte: compteBons(bons), maintenant: Date.now() };
 }
@@ -190,7 +213,7 @@ async function rattraperBonsPointage(request) {
   const depuis = /^\d{4}-\d{2}-\d{2}$/.test(String(request.data?.depuis || "")) ? request.data.depuis : new Date().toISOString().slice(0, 10);
   const s = await db().collection("pointage_jours").where("date", ">=", depuis).get();
   let ajoutes = 0;
-  for (const d of s.docs) if (d.data().etat === "validee") ajoutes += (await appliquerJourneeAuxBons(d.id, null, d.data())).ajoutes;
+  for (const d of s.docs) if (["validee", "declaree"].includes(d.data().etat)) ajoutes += (await appliquerJourneeAuxBons(d.id, null, d.data())).ajoutes;
   return { depuis, journees: s.size, bons: ajoutes };
 }
 

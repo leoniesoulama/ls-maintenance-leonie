@@ -175,6 +175,6 @@ export function alertesFinRotation(index = new Map(), aujourdhui, { estChauffeur
 const fr = (d) => (d ? d.split("-").reverse().join("/") : "");
 export const texteAlerteRotation = (a) => ({
   titre: "Fin de rotation dans 3 jours",
-  corps: `${a.nom} : ${a.jours} jours de présence sur ${a.site || "le site"} depuis le ${fr(a.debut)}, plus que ${a.reste} jour(s). Départ en repos prévu le ${fr(a.departPrevu)} (après le ${JOURS_ROTATION}e jour, il ne figure plus dans les rations).`,
+  corps: `${a.nom} : ${a.jours} jours de présence sur ${a.site || "le site"} depuis le ${fr(a.debut)}, plus que ${a.reste} jour(s). Départ en repos prévu le ${fr(a.departPrevu)} (après le ${JOURS_ROTATION}e jour, il ne figure plus dans les rations). Désignez son remplaçant : Pointage > Remplacements.`,
 });
 export const RAISON_FIN_ROTATION = `Au-delà de ${JOURS_ROTATION} jours de présence dans la rotation : repos à prendre`;

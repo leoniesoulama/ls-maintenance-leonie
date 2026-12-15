@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, FileCheck2, FileWarning, Moon, Search, Send, Sun, Truck, User, XCircle, Inbox, Image as ImageIcon } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, FileCheck2, FileWarning, Moon, Search, Send, Sun, Truck, User, XCircle, Inbox, Image as ImageIcon, Ban, UserPlus } from "lucide-react";
 import { appeler } from "../session";
 import { Fenetre, Champ, TuileEtat, classeChamp, Visionneuse } from "../caisse/ui.jsx";
 import { ChargementZone } from "../habillage";
@@ -23,7 +23,7 @@ const FILTRES = [
 ];
 const TEINTE = { normal: "border-l-amber-400", urgent: "border-l-orange-500", direction: "border-l-red-600" };
 
-export default function BonsTravail({ session, onToast, finance = false }) {
+export default function BonsTravail({ session, onToast, finance = false, onRemplacer = null }) {
   const [donnees, setDonnees] = useState(null);
   const [filtre, setFiltre] = useState(finance ? "remis" : "attendu");
   const [site, setSite] = useState("");
@@ -37,10 +37,11 @@ export default function BonsTravail({ session, onToast, finance = false }) {
   const sites = useMemo(() => [...new Set(bons.map((b) => b.site).filter(Boolean))].sort(), [bons]);
   const urgents = bons.filter((b) => ["urgent", "direction"].includes(niveauBon(b, now)));
   const liste = useMemo(() => bons
-    .filter((b) => (filtre === "urgent" ? ["urgent", "direction"].includes(niveauBon(b, now)) : b.statut === filtre))
+    // Journées non complètes (15/12/2026) : en grisé avec le motif, à la fin de la liste des bons attendus
+    .filter((b) => (filtre === "urgent" ? ["urgent", "direction"].includes(niveauBon(b, now)) : b.statut === filtre || (filtre === "attendu" && b.statut === "non_produit")))
     .filter((b) => !site || b.site === site)
     .filter((b) => !cherche || `${b.plaque} ${(b.chauffeurs || []).join(" ")}`.toUpperCase().replace(/[^A-Z0-9 ]/g, "").includes(cherche.toUpperCase().replace(/[^A-Z0-9 ]/g, "")))
-    .sort((a, b) => (filtre === "recu" ? (b.recuLe || 0) - (a.recuLe || 0) : (a.confirmeLe || 0) - (b.confirmeLe || 0))), [bons, filtre, site, cherche, now]);
+    .sort((a, b) => (a.statut === "non_produit") - (b.statut === "non_produit") || (filtre === "recu" ? (b.recuLe || 0) - (a.recuLe || 0) : (a.confirmeLe || 0) - (b.confirmeLe || 0)) || String(b.date).localeCompare(String(a.date))), [bons, filtre, site, cherche, now]);
   const nombre = (k) => (k === "urgent" ? urgents.length : bons.filter((b) => b.statut === k).length);
 
   const decider = async (b, recu) => {
@@ -55,7 +56,7 @@ export default function BonsTravail({ session, onToast, finance = false }) {
     <div className="space-y-3">
       {!finance && (
         <p className="rounded-2xl bg-ls-blue-50 border border-ls-blue-200 px-3 py-2 text-xs text-ls-blue-900">
-          Chaque journée confirmée au pointage avec un camion donne droit à un bon (immatriculation · date · jour ou nuit), attendu par le service financier.
+          Chaque journée complète confirmée par le chauffeur le soir (sur son camion, sans panne ni arrêt) donne un bon (immatriculation · date · jour ou nuit · site), attendu par le service financier. Une journée non complète apparaît en grisé avec son motif.
           Après {JOURS_URGENT} jours sans remise : alerte urgente. Après {JOURS_DIRECTION} jours : la Direction générale est prévenue et vous êtes déclaré responsable.
         </p>
       )}
@@ -84,6 +85,24 @@ export default function BonsTravail({ session, onToast, finance = false }) {
         <ul className="space-y-2.5">
           {liste.map((b) => {
             const n = niveauBon(b, now);
+            if (b.statut === "non_produit") return (
+              <li key={b.cle} className="rounded-2xl bg-slate-100 border border-slate-200 border-l-4 border-l-slate-400 p-3 space-y-1.5 text-slate-500">
+                <div className="flex items-start gap-2">
+                  <span className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 bg-slate-400"><Ban className="w-4 h-4" /></span>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-mono font-black text-sm text-slate-600">{b.plaque}</div>
+                    <div className="text-xs">{jourFr(b.date)} · {b.service === "nuit" ? "Nuit" : "Jour"} · {b.site}</div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold text-white shrink-0 bg-slate-400">Pas de bon</span>
+                </div>
+                <div className="text-xs font-bold text-slate-600 flex items-start gap-1.5 mot-entier"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />Journée non complète · {b.motif}</div>
+                {(b.chauffeurs || []).length > 0 && <div className="text-xs flex items-center gap-1.5 mot-entier"><User className="w-3.5 h-3.5" />{b.chauffeurs.join(", ")}</div>}
+                {onRemplacer && !finance && b.panne && (b.chauffeurs || []).map((nom) => (
+                  <div key={nom} className="flex justify-end"><button type="button" onClick={() => onRemplacer({ personne: { nom, site: b.site }, motif: "Panne qui a bloqué la journée", origine: "panne", origineRef: b.cle })}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white border-2 border-ls-orange-200 text-ls-orange-700 inline-flex items-center gap-1.5"><UserPlus className="w-3.5 h-3.5" />Remplacer {nom}</button></div>
+                ))}
+              </li>
+            );
             return (
               <li key={b.cle} className={`rounded-2xl bg-white border border-slate-200 border-l-4 ${n ? TEINTE[n] : b.statut === "recu" ? "border-l-emerald-500" : "border-l-ls-blue-500"} shadow-sm p-3 space-y-2`}>
                 <div className="flex items-start gap-2">

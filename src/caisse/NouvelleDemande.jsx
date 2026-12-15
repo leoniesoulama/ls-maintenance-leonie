@@ -324,10 +324,11 @@ function valeurs(f, config, executants) {
   };
 }
 
-export default function NouvelleDemande({ config, utilisateur, utilisateurs, personnes: tousLesNoms = [], toutes, onToast, modif, online, onAnnuler, onEnvoyee, serviceImpose, libelleService, typesPermis, libelleRetour = "Demandes" }) {
+export default function NouvelleDemande({ config, utilisateur, utilisateurs, personnes: tousLesNoms = [], toutes, onToast, modif, online, onAnnuler, onEnvoyee, serviceImpose, libelleService, typesPermis, libelleRetour = "Demandes", initial = null }) {
   // Service imposé (04/11/2026) : demandes faites depuis le module RH (Administration, « RH / Administration ») ou HSE ;
   // brouillon séparé de celui de la Caisse. typesPermis : natures proposées (module HSE).
-  const cleBrouillon = serviceImpose ? `${CLE_BROUILLON}-${serviceImpose}` : CLE_BROUILLON;
+  // initial (15/12/2026) : demande préremplie (transport d'un remplaçant), brouillon à part, jamais celui de la Caisse
+  const cleBrouillon = initial?.ref ? `${CLE_BROUILLON}-r-${initial.ref}` : serviceImpose ? `${CLE_BROUILLON}-${serviceImpose}` : CLE_BROUILLON;
   if (typesPermis) config = { ...config, types: config.types.filter((t) => typesPermis.includes(t.k)) };
   // Planning (SAF, 29/10/2026) : pas de droit à la nourriture sans inscription au planning (blocage activé par la Direction)
   const planning = usePlanning();
@@ -338,6 +339,10 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
   );
   const [f, setF] = useState(() => {
     if (modif) return formulaireDe(modif, config, executants);
+    if (initial?.valeurs && !lireBrouillon(cleBrouillon)) {
+      const t = config.types.find((x) => x.k === initial.valeurs.type) || config.types[0];
+      return { ...formulaireVide(config, utilisateur.nom), type: t.k, service: t.service, lignes: [ligneVide(t.k, config)], ...initial.valeurs };
+    }
     const b = lireBrouillon(cleBrouillon) || {};
     const x = { ...formulaireVide(config, utilisateur.nom), ...(typesPermis && !typesPermis.includes(b.type) ? {} : b), ...(serviceImpose ? { service: serviceImpose } : {}) };
     // Brouillons d'avant la v47-v48 : camion et site en texte

@@ -10,7 +10,7 @@
 // Un bon = un véhicule + une date + jour / nuit (bons/{clé}). Plusieurs chauffeurs sur le même véhicule, le même jour et
 // le même service : un seul bon.
 // =============================================================
-import { situationDe } from "../pointage/index.js";
+import { situationDe, DEBUT_JOURNEE_SOIR, libelleJourneeSoir } from "../pointage/index.js";
 
 export const JOURS_URGENT = 7;
 export const JOURS_DIRECTION = 8;
@@ -21,6 +21,7 @@ export const STATUTS_BON = {
   remis: { libelle: "Remis, à confirmer par la finance", couleur: "#2F75B5" },
   recu: { libelle: "Reçu par la finance", couleur: "#00B050" },
   annule: { libelle: "Annulé (journée plus confirmée)", couleur: "#808080" },
+  non_produit: { libelle: "Pas de bon : journée non complète", couleur: "#9CA3AF" },
 };
 /** Rôles Caisse du service financier : voient tous les bons, confirment la réception */
 export const ROLES_FINANCE_BONS = ["RAF", "CAISSE"];
@@ -41,12 +42,39 @@ export function bonsDeJournee(j) {
   const seconds = j?.second?.situation ? bonsDeJournee({ ...j.second, date: j.date, site: j.second.site || j.site }) : [];
   return [...bonsDuService(j), ...seconds.filter((b) => !bonsDuService(j).some((x) => x.cle === b.cle))];
 }
+/**
+ * Règle du 15/12/2026 (journées du 16/12/2026 et après) : le bon naît de la confirmation du chauffeur le soir
+ * (« journée complète sur votre camion, sans panne ni arrêt »), pas de la confirmation du matin par le superviseur.
+ * Journée non complète (panne ou arrêt qui a empêché la journée) : bon en grisé avec le motif (`produit: false`).
+ * Une journée retournée par le superviseur ne donne pas de bon. Avant le 16/12 : l'ancienne règle (journée confirmée).
+ */
+export const regleDuSoir = (j) => String(j?.date || "") >= DEBUT_JOURNEE_SOIR;
+function etatDuBon(j) {
+  if (!regleDuSoir(j)) return j.etat === "validee" ? { produit: true, motif: "", depuis: Number(j.decision?.at) || null } : null;
+  if (!["declaree", "validee"].includes(j.etat) || !["declaree", "validee"].includes(j.soir?.etat) || !j.soir?.journee) return null;
+  const x = j.soir.journee;
+  return { produit: x.complete === true, motif: libelleJourneeSoir(x), panne: !!x.panne, depuis: Number(j.soir.declaration?.recuLe) || null };
+}
 function bonsDuService(j) {
-  if (!j || j.etat !== "validee" || !situationDe(j.situation)?.vehicule) return [];
+  if (!j || !situationDe(j.situation)?.vehicule) return [];
+  const etat = etatDuBon(j);
+  if (!etat) return [];
   const plaques = [j.details?.vehicule, j.soir?.changement?.vehicule].map((p) => String(p || "").trim().toUpperCase()).filter(Boolean);
   const vus = new Set();
   return plaques.filter((p) => { const k = cleImmat(p); if (!k || vus.has(k)) return false; vus.add(k); return true; })
-    .map((plaque) => ({ cle: cleBon(plaque, j.date, serviceDe(j)), plaque, date: j.date, service: serviceDe(j), site: j.site || "" }));
+    .map((plaque) => ({ cle: cleBon(plaque, j.date, serviceDe(j)), plaque, date: j.date, service: serviceDe(j), site: j.site || "", ...etat }));
+}
+
+/**
+ * État d'un bon d'après les journées qui le composent (`etats` = { idJournée: { produit, motif, panne } }) : attendu dès
+ * qu'une journée est complète (plusieurs chauffeurs sur le même camion), sinon non produit avec le premier motif.
+ * Une journée sans état (bons d'avant le 16/12) compte comme complète.
+ */
+export function syntheseEtats(journees = [], etats = {}) {
+  const l = journees.map((id) => etats[id] || { produit: true, motif: "" });
+  const produit = l.some((e) => e.produit !== false);
+  const sans = l.find((e) => e.produit === false);
+  return { produit, motif: produit ? "" : sans?.motif || "", panne: !produit && l.some((e) => e.panne) };
 }
 
 /** Différence des bons d'une journée avant / après une écriture : { ajouter, retirer } (clés) */
@@ -103,7 +131,7 @@ export const messageDirection = (liste, superviseurs = []) => ({
 
 /** Compteurs d'une liste de bons */
 export function compteBons(bons = [], now = Date.now()) {
-  const c = { attendus: 0, remis: 0, recus: 0, urgents: 0, retard: 0 };
+  const c = { attendus: 0, remis: 0, recus: 0, urgents: 0, retard: 0, nonProduits: 0 };
   for (const b of bons) {
     if (b.statut === "attendu") {
       c.attendus += 1;
@@ -112,6 +140,7 @@ export function compteBons(bons = [], now = Date.now()) {
       if (n === "direction") c.retard += 1;
     } else if (b.statut === "remis") c.remis += 1;
     else if (b.statut === "recu") c.recus += 1;
+    else if (b.statut === "non_produit") c.nonProduits += 1;
   }
   return c;
 }

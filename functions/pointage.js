@@ -30,6 +30,7 @@ import { synthesePointageJour } from "./shared/operations/accueil.js";
 import {
   situationDe, controlerDeclaration, fusionnerConfigPointage, avecCoordinateurs, nettoyerEquipe, cleSite, idJour, horloge, participantsDe, ID_PARTICIPANTS, avecSuperviseurs,
   attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif, estSiege, MOTIF_SIEGE,
+  nettoyerJourneeSoir, libelleJourneeSoir,
 } from "./shared/pointage/index.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
@@ -380,7 +381,9 @@ async function declarerFinDeJournee(request) {
   const photo = photoPropre(v.photo, v.photoGalerie === true);
   const ref = db().doc(`pointage_jours/${idJour(date, cle)}`);
   const now = Date.now();
+  let aPrevenir = null;
   await db().runTransaction(async (tx) => {
+    aPrevenir = null;
     const s = await tx.get(ref);
     if (idHorsLigne && (s.data()?.horsLigneIds || []).includes(idHorsLigne)) return;
     // Second service d'un porte-char (15/12/2026) : sa propre fin de service
@@ -402,21 +405,27 @@ async function declarerFinDeJournee(request) {
     const erreurs = controlerFinDeJournee({ ...v, photo }, j, { assiste, dernierNouveau: Number.isFinite(nDernier) ? nDernier : null });
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
     const auteur = { uid: u.uid, nom: u.nom };
+    // Journée complète confirmée le soir (15/12/2026) : kilométrage facultatif ; une panne qui a empêché la journée
+    // complète réduit la ration (soir.panne) et prévient tout le monde (après l'écriture)
+    const journee = vehicule ? nettoyerJourneeSoir(v.journee) : null;
+    const saisi = v.compteurFin !== "" && v.compteurFin !== null && v.compteurFin !== undefined && Number.isFinite(Number(v.compteurFin));
+    const panneSoir = journee ? journee.panne && journee.empeche === true : v.panne === true && !changement;
+    if (journee?.panne && journee.empeche && !(j.soir?.journee?.panne && j.soir?.journee?.empeche)) aPrevenir = { j, journee };
     const soir = {
       etat: "declaree",
-      ...(vehicule ? { compteurFin: Number(v.compteurFin), motifEcart: texte(v.motifEcart, 200), changement, panne: v.panne === true && !changement } : {}),
+      ...(vehicule ? { compteurFin: saisi ? Number(v.compteurFin) : null, motifEcart: texte(v.motifEcart, 200), changement, panne: panneSoir, ...(journee ? { journee } : {}) } : {}),
       commentaire: texte(v.commentaire, 300), photo, gps: gpsPropre(v.gps),
       declaration: { par: auteur, assiste, motifAssistance: assiste ? texte(v.motifAssistance, 200) : "", heureAppareil: Number(v.heureAppareil) || null, recuLe: now, horsLigne, horlogeSuspecte },
       rappels: j.soir?.rappels || [], escalade: j.soir?.escalade || null,
     };
     tx.update(ref, {
       [enSecond ? "second.soir" : "soir"]: soir,
-      histo: FieldValue.arrayUnion({ at: now, par: auteur, action: `${enSecond ? "Second service : " : ""}${j.soir?.etat === "declaree" ? "Fin de journée corrigée" : "Fin de journée pointée"}${veille ? " le lendemain (service de nuit)" : ""}${horsLigne ? " (hors connexion)" : ""}${changement ? ` · changement de camion : ${j.details?.vehicule} → ${changement.vehicule}` : ""}${v.panne === true && vehicule && !changement ? " · camion en panne" : ""}`,
+      histo: FieldValue.arrayUnion({ at: now, par: auteur, action: `${enSecond ? "Second service : " : ""}${j.soir?.etat === "declaree" ? "Fin de journée corrigée" : "Fin de journée pointée"}${veille ? " le lendemain (service de nuit)" : ""}${horsLigne ? " (hors connexion)" : ""}${changement ? ` · changement de camion : ${j.details?.vehicule} → ${changement.vehicule}` : ""}${journee ? (journee.complete ? " · journée complète confirmée" : ` · journée non complète (${libelleJourneeSoir(journee)})`) : v.panne === true && vehicule && !changement ? " · camion en panne" : ""}`,
         ...(assiste ? { assiste: true, motif: soir.declaration.motifAssistance } : {}) }),
       majLe: FieldValue.serverTimestamp(),
       ...(idHorsLigne ? { horsLigneIds: FieldValue.arrayUnion(idHorsLigne) } : {}),
     });
-    if (refCompteur && !(compteur.exists && compteur.data().date > date)) {
+    if (refCompteur && (saisi || changement) && !(compteur.exists && compteur.data().date > date)) {
       tx.set(refCompteur, {
         vehicule: j.details.vehicule, valeur: changement ? Number(changement.compteurRemise) : Number(v.compteurFin), unite: j.details.unite, date, cle, fin: true, majLe: FieldValue.serverTimestamp(),
       }, { merge: true });
@@ -429,7 +438,38 @@ async function declarerFinDeJournee(request) {
       });
     }
   });
-  return { ok: true };
+  // Panne qui a empêché la journée complète : ticket dans la Maintenance et notification à tout le monde (jamais bloquant)
+  if (aPrevenir) await prevenirPanneBloquante({ ...aPrevenir, date, u, config }).catch((e) => console.error("Panne du soir :", e.message));
+  return { ok: true, panneBloquante: !!aPrevenir };
+}
+
+/**
+ * Panne du soir qui a empêché la journée complète (15/12/2026) : « envoyer une notification à toutes les personnes du
+ * service ; prévenir tout le monde » → valideurs et superviseurs du site, coordinateurs et responsables des Opérations,
+ * Maintenance, RH et Direction. La panne entre aussi dans la Maintenance (ticket, ou signalement ajouté au ticket actif).
+ */
+async function prevenirPanneBloquante({ j, journee, date, u, config }) {
+  const vehicule = j.details?.vehicule || "";
+  const motif = libelleJourneeSoir(journee);
+  const { COMMANDES_MAINTENANCE } = await import("./maintenance-parc.js");
+  await COMMANDES_MAINTENANCE.declarerPanneTerrain({ auth: { uid: u.uid, nom: u.nom, token: { actif: true } }, data: {
+    immat: vehicule, chauffeur: j.nom || u.nom, description: `Panne déclarée en fin de journée (${date.split("-").reverse().join("/")}) : ${motif}. Journée non complète.`, gravite: "grave", site: j.site || "" } })
+    .catch((e) => console.error("Ticket panne du soir :", e.message));
+  const cfgOps = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  const rh = (await db().doc("rh_config/config").get()).data()?.habiliteUids || [];
+  const dg = (await db().collection("utilisateurs").where("roleCaisse", "in", ["DG", "TECH"]).get()).docs.filter((d) => d.data().actif !== false).map((d) => d.id);
+  const site = siteActuel(j.site);
+  const uids = [
+    ...validateurUids({ [site]: (config.validateursSites || {})[site] || [] }), ...(config.rhUids || []), ...rh,
+    ...(cfgOps.superviseurs || []).filter((x) => (x.sites || []).some((y) => siteActuel(y) === site)).map((x) => x.uid),
+    ...(cfgOps.coordinateurs || []).map((x) => x.uid), ...(cfgOps.responsables || []).map((x) => x.uid), ...(cfgOps.maintenance || []).map((x) => x.uid),
+    ...dg,
+  ].filter((x) => x && x !== u.uid);
+  await envoyer([...new Set(uids)], {
+    titre: `🛑 Panne : ${vehicule} n'a pas fait sa journée`,
+    corps: `${j.nom || ""} · ${site || "site ?"} · ${date.split("-").reverse().join("/")} : ${motif}. Pas de bon pour cette journée. Pensez au remplaçant si besoin.`,
+    tag: `panne-soir-${cleVehicule(vehicule)}-${date}`,
+  });
 }
 
 /** Le responsable confirme une journée, ou la retourne avec motif (VAL-01) */

@@ -55,6 +55,53 @@ export const MOTIFS_SANS_CAMION = ["Travail sans camion", "Attente", "Aide", "Fo
 /** Camion en panne (Mme SOULAMA, 12/12/2026) : la ration du chauffeur est réduite (2 500 F au barème) */
 export const MOTIF_PANNE = "Camion en panne";
 export const MESSAGE_RATION_PANNE = "Camion en panne : votre ration de ce jour sera de 2 500 F.";
+
+// =============================================================
+// Journée complète confirmée le soir (Mme SOULAMA, 15/12/2026) : « Le kilométrage pour le soir n'est pas obligatoire, mais
+// le pointage est obligatoire et ils doivent confirmer qu'ils ont eu une journée entière sur leur camion sans panne, sans
+// arrêt. Dès lors qu'ils confirment, il y aura un bon produit pour ce travail (bon attendu : date, immatriculation, site).
+// S'ils disent qu'il y a eu une panne, leur poser la question si cela les a empêchés de faire la journée complète. Non : le
+// bon est attendu. Oui : notification à tout le monde, et le bon en grisé avec le motif dans la liste en attente. » Motif
+// choisi dans une liste. Même question pour un arrêt sans panne. Obligatoire à partir des journées du 16/12/2026.
+// =============================================================
+export const DEBUT_JOURNEE_SOIR = "2026-12-16";
+export const QUESTION_JOURNEE = "Avez-vous eu une journée complète sur votre camion, sans panne ni arrêt ?";
+export const QUESTION_EMPECHE = "Cela vous a-t-il empêché de faire la journée complète ?";
+export const AUTRE_MOTIF_SOIR = "Autre (à préciser)";
+export const MOTIFS_PANNE_SOIR = ["Moteur", "Boîte de vitesses / embrayage", "Freinage", "Électricité / batterie", "Pneus / crevaison",
+  "Hydraulique / benne", "Fuite (huile, eau, gasoil)", "Accident", AUTRE_MOTIF_SOIR];
+export const MOTIFS_ARRET_SOIR = ["Pas de programme (en attente)", "Attente de chargement", "Attente de déchargement", "Pas de carburant",
+  "Route fermée / pluie", "Arrêt demandé par le client", AUTRE_MOTIF_SOIR];
+export const REPONSES_JOURNEE = [
+  { k: "oui", libelle: "Oui, journée complète" },
+  { k: "panne", libelle: "Non : il y a eu une panne" },
+  { k: "arret", libelle: "Non : il y a eu un arrêt (sans panne)" },
+];
+/** Réponse du soir nettoyée : { reponse, motif, precision, empeche, complete, panne } ou null */
+export function nettoyerJourneeSoir(x) {
+  if (!x || typeof x !== "object" || !REPONSES_JOURNEE.some((r) => r.k === x.reponse)) return null;
+  const t = (s, m) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, m);
+  if (x.reponse === "oui") return { reponse: "oui", motif: "", precision: "", empeche: null, complete: true, panne: false };
+  const liste = x.reponse === "panne" ? MOTIFS_PANNE_SOIR : MOTIFS_ARRET_SOIR;
+  const motif = liste.includes(x.motif) ? x.motif : "";
+  const empeche = x.empeche === true ? true : x.empeche === false ? false : null;
+  return { reponse: x.reponse, motif, precision: t(x.precision, 200), empeche, complete: empeche === false, panne: x.reponse === "panne" };
+}
+/** Contrôle de la réponse du soir (liste d'erreurs) */
+export function controlerJourneeSoir(x) {
+  const j = nettoyerJourneeSoir(x);
+  if (!j) return [`Répondez à la question : « ${QUESTION_JOURNEE} »`];
+  if (j.reponse === "oui") return [];
+  const e = [];
+  if (!j.motif) e.push(j.panne ? "Choisissez le motif de la panne dans la liste." : "Choisissez le motif de l'arrêt dans la liste.");
+  else if (j.motif === AUTRE_MOTIF_SOIR && j.precision.length < 4) e.push("Précisez le motif.");
+  if (j.empeche === null) e.push(`Répondez : « ${QUESTION_EMPECHE} »`);
+  return e;
+}
+/** La journée confirmée le soir donne-t-elle un bon ? true / false ; null = pas encore de réponse */
+export const journeeProductive = (soir) => (soir?.journee ? soir.journee.complete === true : null);
+/** Libellé du motif d'une journée non complète */
+export const libelleJourneeSoir = (j) => (!j || j.complete ? "" : `${j.panne ? "Panne" : "Arrêt"} : ${j.motif === AUTRE_MOTIF_SOIR ? j.precision || "autre" : j.motif}${j.motif !== AUTRE_MOTIF_SOIR && j.precision ? ` (${j.precision})` : ""}`);
 /**
  * Kilométrage cohérent (Mme SOULAMA, 12/12/2026) : un compteur qui recule ou qui avance plus qu'un camion ne peut rouler
  * est refusé. Au plus 1 200 km (ou 24 h d'horamètre) par jour écoulé depuis le dernier relevé.
@@ -492,9 +539,13 @@ export function controlerFinDeJournee(v, jour, { assiste = false, dernierNouveau
   const e = [];
   const s = situationDe(jour?.situation);
   if (!s?.soir) return ["Aucun pointage du soir pour cette situation."];
-  // Camion tombé en panne dans la journée : un compteur inchangé est expliqué par la panne
-  const panne = !!s.vehicule && v.panne === true;
-  if (panne && v.changement) e.push("Camion en panne : ne cochez pas « J'ai changé de camion » en même temps.");
+  // Journée complète confirmée le soir (15/12/2026) : obligatoire avec un camion à partir du 16/12/2026 ; le kilométrage
+  // de fin devient facultatif (sauf changement de camion)
+  const journee = s.vehicule ? nettoyerJourneeSoir(v.journee) : null;
+  if (s.vehicule && (v.journee || String(jour?.date || "") >= DEBUT_JOURNEE_SOIR)) e.push(...controlerJourneeSoir(v.journee));
+  // Camion tombé en panne dans la journée (ancien formulaire) : un compteur inchangé est expliqué par la panne
+  const panne = !!s.vehicule && ((v.panne === true && !journee) || (journee && !journee.complete));
+  if (v.panne === true && !journee && v.changement) e.push("Camion en panne : ne cochez pas « J'ai changé de camion » en même temps.");
   const ch = s.vehicule ? nettoyerChangement(v.changement) : null;
   if (s.vehicule && v.changement && !ch) e.push("Choisir le nouveau camion.");
   if (ch) {
@@ -516,7 +567,9 @@ export function controlerFinDeJournee(v, jour, { assiste = false, dernierNouveau
     const depart = Number(jour.details?.compteur);
     const n = Number(v.compteurFin);
     const h = jour.details?.unite === "h";
-    if (v.compteurFin === "" || v.compteurFin == null || !Number.isFinite(n) || n < 0) e.push(h ? "Saisir l'horamètre de fin." : "Saisir le kilométrage de fin.");
+    const facultatif = !!journee || String(jour?.date || "") >= DEBUT_JOURNEE_SOIR;
+    if (v.compteurFin === "" || v.compteurFin == null) { if (!facultatif) e.push(h ? "Saisir l'horamètre de fin." : "Saisir le kilométrage de fin."); }
+    else if (!Number.isFinite(n) || n < 0) e.push(h ? "Horamètre de fin invalide." : "Kilométrage de fin invalide.");
     else if (Number.isFinite(depart) && n < depart) e.push(`Le compteur de fin ne peut pas être inférieur au départ (${depart} ${h ? "h" : "km"}) : si vous avez changé de camion pendant la journée, cochez « J'ai changé de camion ».`);
     else if (Number.isFinite(depart) && n === depart && !panne && String(v.motifEcart || "").trim().length < 4) e.push("Compteur inchangé : indiquez pourquoi (attente, pas de déplacement, camion en panne…).");
     else if (Number.isFinite(depart)) {

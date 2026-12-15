@@ -165,4 +165,21 @@ describe("Rattrapage des bons (Direction)", () => {
     expect(await C.rattraperBonsPointage(req("dg", { depuis: "2026-12-13" }, "DG"))).toMatchObject({ bons: 1 });
     expect(dansCollection("bons")).toEqual(["bons/AA721FZ01_2026-12-13_jour"]);
   });
+  it("règle du soir (16/12/2026) : bon attendu à la confirmation du chauffeur, grisé avec le motif si la journée n'est pas complète", async () => {
+    const soir = (journeeSoir, recuLe = confirme + 5 * JOUR) => journee({ date: "2026-12-16", etat: "declaree", decision: null, soir: { etat: "declaree", journee: journeeSoir, declaration: { recuLe } } });
+    // Pas encore de fin de journée : pas de bon
+    await appliquerJourneeAuxBons("m", null, journee({ date: "2026-12-16", etat: "declaree", decision: null }));
+    expect(dansCollection("bons")).toHaveLength(0);
+    await appliquerJourneeAuxBons("m", null, soir({ reponse: "panne", motif: "Moteur", empeche: true, complete: false, panne: true }));
+    const b = base.get("bons/AA721FZ01_2026-12-16_jour").data;
+    expect(b).toMatchObject({ statut: "non_produit", motif: "Panne : Moteur", panne: true });
+    expect((await C.listerBons(req("sup", {}, "SUP"))).bons[0]).toMatchObject({ statut: "non_produit" });
+    expect(await tournerAlertesBons(confirme + 30 * JOUR)).toEqual({ urgents: 0, direction: 0 });
+    // Un second chauffeur fait la journée complète sur le même camion : le bon devient attendu, décompte depuis sa confirmation
+    await appliquerJourneeAuxBons("n", null, { ...soir({ reponse: "oui", complete: true }, confirme + 6 * JOUR), nom: "YAO" });
+    expect(base.get("bons/AA721FZ01_2026-12-16_jour").data).toMatchObject({ statut: "attendu", confirmeLe: confirme + 6 * JOUR });
+    // Il est retourné par le superviseur : le bon repasse en grisé
+    await appliquerJourneeAuxBons("n", { ...soir({ reponse: "oui", complete: true }), nom: "YAO" }, { ...soir({ reponse: "oui", complete: true }), nom: "YAO", etat: "retournee" });
+    expect(base.get("bons/AA721FZ01_2026-12-16_jour").data.statut).toBe("non_produit");
+  });
 });
