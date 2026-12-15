@@ -26,5 +26,8 @@ describe("appareil photo dans l'application (v443)", () => {
     expect(decision(champ({ disabled: true }), true)).toBe("natif");
     expect(decision(champ({ type: "text" }), true)).toBe("natif");
     expect(decision(null, true)).toBe("natif");
+    // Carburant (v450) : appareil photo de l'application obligatoire, même sur ordinateur
+    expect(decision(champ({ dataset: { cameraSeule: "" }, capture: true }), false)).toBe("seule");
+    expect(decision(champ({ dataset: { cameraSeule: "" } }), true)).toBe("seule");
   });
 });

@@ -11,7 +11,9 @@ import ListeCoches from "../ListeCoches";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Camera, ImagePlus, Wrench, Check, X, AlertTriangle, Loader2, Search, Users, FileText, Wallet, ShieldCheck, Send,
   Layers, ListChecks, Building2, HardHat, MapPin, CalendarDays, Truck, UserCheck, Store, Car, ClipboardList, CreditCard, Smartphone, Banknote, Receipt, Landmark,
-  HandCoins, UserRound, MessageSquareText, RotateCcw, Briefcase, Coins, Route, Pencil } from "lucide-react";
+  HandCoins, UserRound, MessageSquareText, RotateCcw, Briefcase, Coins, Route, Pencil, Gauge, ShieldAlert } from "lucide-react";
+import { vehiculesCarburant, cleVehicule, incoherence, MESSAGE_PHOTO_NON_CONFORME } from "../../functions/shared/caisse/carburant.js";
+import { estPhotoDirecte } from "../cameraDirecte.js";
 import {
   CONSTANTES, ROLE_COURT, executantsPossibles, PHOTO_ANCIENNE_PIECE,
   aujourdhui, formatF, norm, typeDe, estTypePieces, exigencesFamille, lignePiece, calculerTotaux,
@@ -98,6 +100,8 @@ const ETAPES = [
 function etapeDuControle(m) {
   if (/motif de ce nouvel achat/i.test(m)) return 4;
   if (/site concerné|objet \/ le motif|Date manquante|poste de dépense HSE|chauffeur (présent|concerné)|personnes concernées/i.test(m)) return 1;
+  // Carburant (15/12/2026) : compteur, photo du compteur et certification à l'étape 1, sous les camions
+  if (/compteur|kilométrage|Carburant : choisir|Je certifie/i.test(m)) return 1;
   if (/fournisseur|Bénéficiaire nommé|personne autorisée|exécutant|formule la demande|Photo du devis|se paient uniquement|pour un paiement mobile money|proforma/i.test(m)) return 3;
   return 2;
 }
@@ -276,6 +280,8 @@ function formulaireDe(d, config, executants) {
     proformas: (d.proformas || []).map((p) => ({ ...p, montant: String(p.montant || "") })),
     sansProforma: !!d.sansProforma, motifSansProforma: d.motifSansProforma || "", chauffeur: d.chauffeur || "", chauffeurs: Array.isArray(d.chauffeurs) ? d.chauffeurs : (d.chauffeur ? [d.chauffeur] : []), posteHse: d.posteHse || "",
     motifRepetition: d.repetition?.motif || "",
+    compteurs: Object.fromEntries((d.releves || []).map((r) => [cleVehicule(r.engin), r.valeur == null ? "" : String(r.valeur)])),
+    certifieCompteur: false,
   };
 }
 
@@ -339,6 +345,9 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     return Array.isArray(y.sites) && y.sites.length ? y : { ...y, sites: listeSites({ site: y.site }) };
   });
   const [photos, setPhotos] = useState([]);
+  // Photos du compteur (carburant) : jamais dans le brouillon, à reprendre à chaque demande
+  const [photosCompteur, setPhotosCompteur] = useState({});
+  const [connusCompteur, setConnusCompteur] = useState({});
   const [envoi, setEnvoi] = useState("");
   const [zoom, setZoom] = useState(null);
   const fichier = useRef(null);
@@ -381,7 +390,16 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     valeur: p.nom, libelle: p.nom, detail: [p.poste, p.site].filter(Boolean).join(" · "), groupe: p.groupe || p.categorie,
   })), [personnes]);
   const pieces = estTypePieces(f.type);
-  const v = valeurs(f, config, executants);
+  // Carburant (Mme SOULAMA, 15/12/2026) : compteur saisi et photo du compteur prise dans l'application, par véhicule
+  const vehiculesCarbu = f.type === "carburant" ? vehiculesCarburant({ camions: f.camions }) : [];
+  const relevesForm = vehiculesCarbu.map((engin) => {
+    const k = cleVehicule(engin);
+    const p = photosCompteur[k];
+    const ancien = (modif?.releves || []).find((r) => cleVehicule(r.engin) === k);
+    return { engin, valeur: (f.compteurs || {})[k] ?? "", unite: getEngin(engin)?.compteur === "h" ? "h" : "km",
+      photo: p ? { url: p.url } : ancien?.photo || null, enDirect: p ? true : !!ancien?.enDirect };
+  });
+  const v = { ...valeurs(f, config, executants), ...(f.type === "carburant" ? { releves: relevesForm, certifieCompteur: !!f.certifieCompteur } : {}) };
   const t = typeDe(f.type, config);
   const anciennesPhotos = modif?.photos || [];
   const [reponseInfos, setReponseInfos] = useState("");
@@ -419,8 +437,18 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
   const presents = (date) => (entrainement ? (route ? personnes.filter(estChauffeurRoute) : personnes) : presentsAvecPointage(route ? personnes.filter(estChauffeurRoute) : personnes, presences.jours, date, f.sites || [], engagesPres, route));
   const nonChauffeurs = route ? nonChauffeursRoute(v, tousLesNoms) : [];
   const absents = pointage && presences.pret ? refusPresence(v, indexPres, engagesPres) : [];
+  // Derniers relevés connus des véhicules (pointage, demandes de carburant) : contrôle de cohérence en direct
+  const clesCarbu = vehiculesCarbu.join("|");
+  useEffect(() => {
+    if (!clesCarbu) { setConnusCompteur({}); return undefined; }
+    let fini = false;
+    commandeCaisse("relevesCarburant", { camions: clesCarbu.split("|"), sauf: modif?.id || "" })
+      .then((r) => { if (!fini) setConnusCompteur(r?.connus || {}); })
+      .catch(() => { if (!fini) setConnusCompteur({}); });
+    return () => { fini = true; };
+  }, [clesCarbu, modif?.id]);
   const ctl = controlerDemande(v, {
-    config, photos: [...photos, ...anciennesPhotos], autres: toutes.filter((d) => d.id !== modif?.id),
+    config, photos: [...photos, ...anciennesPhotos], autres: toutes.filter((d) => d.id !== modif?.id), relevesConnus: connusCompteur,
   });
   const palier = ctl.circuit.palier;
   // Achat répété pour le même engin dans les 90 jours (vu dans les demandes chargées, ou signalé par le serveur)
@@ -487,9 +515,16 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
         setEnvoi(`Envoi de la photo ${i + 1}/${photos.length}…`);
         refs.push(await envoyerPhotoCaisse(photos[i].blob, photos[i].label));
       }
+      // Carburant : photo du compteur de chaque véhicule
+      const releves = [];
+      for (const r of v.releves || []) {
+        const p = photosCompteur[cleVehicule(r.engin)];
+        if (p) setEnvoi(`Envoi de la photo du compteur ${r.engin}…`);
+        releves.push({ ...r, photo: p ? await envoyerPhotoCaisse(p.blob, `Compteur ${r.engin}`) : r.photo });
+      }
       setEnvoi("Correction de l'orthographe…");
       // Correction orthographique automatique (LanguageTool) des observations et du motif
-      const vc = await corrigerChamps(v, ["obs", "motifRepetition"]);
+      const vc = await corrigerChamps({ ...v, ...(v.releves ? { releves } : {}) }, ["obs", "motifRepetition"]);
       delete vc.obs_original; delete vc.motifRepetition_original;
       setEnvoi("Enregistrement…");
       if (modif) {
@@ -593,6 +628,12 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
                 return { ...x, camions: liste, modele: estTypePieces(x.type) && !x.modele && e ? e.marque : x.modele };
               })} />
           </Champ>}
+          {f.type === "carburant" && (
+            <CompteursCarburant releves={relevesForm} connus={connusCompteur} photos={photosCompteur} certifie={!!f.certifieCompteur}
+              onValeur={(engin, x) => setF((y) => ({ ...y, compteurs: { ...(y.compteurs || {}), [cleVehicule(engin)]: x } }))}
+              onPhoto={(engin, p) => setPhotosCompteur((y) => ({ ...y, [cleVehicule(engin)]: p }))}
+              onCertifie={(x) => set("certifieCompteur", x)} onToast={onToast} vus={vus.has(1)} />
+          )}
           {chauffeurPropose(f) && (
             <Champ label={`${estServiceHse(f) ? "Personne(s) concernée(s) : chauffeur, superviseur, administration…" : "Chauffeur(s) présent(s) sur le(s) camion(s)"}${chauffeurExige(f) ? "" : " (facultatif)"} — un ou plusieurs`} requis={chauffeurExige(f)} className="sm:col-span-2" icone={UserCheck} teinte="sarcelle" manque={manque(1, /chauffeur (présent|concerné)|personnes concernées/i)}>
               <ListeCoches options={[...new Set([...(f.chauffeurs || []), ...chauffeurs.map((p) => p.nom)].filter(Boolean))].map((n) => ({ valeur: n, libelle: nomAvecFonction(n, chauffeurs) }))}
@@ -1344,6 +1385,88 @@ export function ChoixSites({ valeurs, sites, onChange }) {
  * avec recherche (plaque, ancienne plaque, marque) et saisie libre d'une plaque hors registre.
  * Les « cas » (Pas de camion, Malade, Pour le stock du site) sont exclusifs : cocher l'un décoche le reste.
  */
+/**
+ * Carburant (Mme SOULAMA, 15/12/2026) : pour chaque camion ou engin, compteur saisi à la main et photo du compteur prise
+ * avec l'appareil photo de l'application (jamais la galerie) ; cohérence vérifiée avec le dernier relevé connu.
+ */
+export function CompteursCarburant({ releves, connus, photos, certifie, onValeur, onPhoto, onCertifie, onToast, vus }) {
+  const entrees = useRef({});
+  const choisir = async (engin, file) => {
+    if (!file) return;
+    if (!estPhotoDirecte(file)) { onToast("La photo du compteur doit être prise maintenant avec l'appareil photo de l'application (pas de galerie).", "err"); return; }
+    try {
+      const blob = await compresserImage(file);
+      onPhoto(engin, { blob, url: URL.createObjectURL(blob) });
+    } catch { onToast("Photo illisible : reprenez-la", "err"); }
+  };
+  return (
+    <div className="sm:col-span-2 rounded-2xl border-2 border-ls-orange-200 bg-ls-orange-50/40 p-3 space-y-3">
+      <div className="flex items-start gap-2">
+        <span className="w-9 h-9 rounded-xl bg-ls-orange-500 text-white flex items-center justify-center shrink-0"><Gauge className="w-5 h-5" /></span>
+        <div className="min-w-0">
+          <div className="text-[15px] font-black text-[#0B1E45]">Compteur au moment de la demande <span className="text-red-600">*</span></div>
+          <div className="text-xs text-slate-600">Pour chaque véhicule : saisissez le compteur et prenez la photo du compteur maintenant. La galerie n'est pas acceptée.</div>
+        </div>
+      </div>
+      {!releves.length && <p className="rounded-xl border-2 border-dashed border-red-300 bg-white p-3 text-xs font-bold text-red-700 text-center">Choisissez d'abord le camion ou l'engin ci-dessus.</p>}
+      {releves.map((r) => {
+        const k = cleVehicule(r.engin);
+        const c = connus[k];
+        const e = r.valeur !== "" ? incoherence({ ...r, valeur: Number(String(r.valeur).replace(",", ".")) }, c, aujourdhui()) : null;
+        const p = photos[k];
+        const u = r.unite === "h" ? "h" : "km";
+        const manqueValeur = vus && r.valeur === "";
+        const manquePhoto = vus && !r.photo;
+        return (
+          <div key={k} className={`rounded-2xl bg-white border p-3 space-y-2 ${e ? "border-red-300" : "border-slate-200"}`}>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Truck className="w-4 h-4 text-ls-blue-700" /><span className="font-mono font-black text-[#0B1E45]">{r.engin}</span>
+              {getEngin(r.engin)?.marque && <span className="text-xs text-slate-500">{getEngin(r.engin).marque}</span>}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="block">
+                <span className="block text-xs font-bold text-[#0B1E45] mb-1">{u === "h" ? "Compteur horaire (heures)" : "Kilométrage du compteur (km)"} <span className="text-red-600">*</span></span>
+                <input type="text" inputMode="decimal" value={r.valeur} onChange={(x) => onValeur(r.engin, x.target.value.replace(/[^\d.,]/g, ""))}
+                  placeholder={u === "h" ? "ex. 4 520" : "ex. 187 450"} className={`${classeChamp} font-chiffres ${e || manqueValeur ? "!border-red-400" : ""}`} />
+                <span className="block text-[11px] text-slate-500 mt-1">
+                  {c ? `Dernier relevé connu : ${Number(c.valeur).toLocaleString("fr-FR")} ${c.unite === "h" ? "h" : "km"}${c.date ? ` le ${c.date.split("-").reverse().join("/")}` : ""}${c.source ? ` (${c.source})` : ""}` : "Aucun relevé connu pour ce véhicule."}
+                </span>
+              </label>
+              <div>
+                <span className="block text-xs font-bold text-[#0B1E45] mb-1">Photo du compteur <span className="text-red-600">*</span></span>
+                <input ref={(n) => { entrees.current[k] = n; }} type="file" accept="image/*" capture="environment" data-camera-seule="" className="hidden"
+                  onChange={(x) => { const f = x.target.files?.[0]; x.target.value = ""; choisir(r.engin, f); }} />
+                {r.photo ? (
+                  <div className="flex items-center gap-2">
+                    <img src={r.photo.url} alt={`Compteur ${r.engin}`} className="w-20 h-16 object-cover rounded-xl border border-slate-200" />
+                    <div className="min-w-0 text-[11px]">
+                      <div className="font-bold text-emerald-700 flex items-center gap-1"><Check className="w-3.5 h-3.5" /> {p ? "Prise maintenant dans l'application" : "Photo de la demande"}</div>
+                      <button type="button" onClick={() => entrees.current[k]?.click()} className="mt-1 text-ls-blue-700 font-bold underline">Reprendre la photo</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => entrees.current[k]?.click()}
+                    className={`w-full py-3 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white text-sm font-bold flex items-center justify-center gap-2 ${manquePhoto ? "ring-2 ring-red-400" : ""}`}>
+                    <Camera className="w-4 h-4" /> Prendre la photo du compteur
+                  </button>
+                )}
+              </div>
+            </div>
+            {e && <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-800 flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{e}</p>}
+          </div>
+        );
+      })}
+      <div className="rounded-xl bg-red-50 border-2 border-red-200 px-3 py-2.5 text-xs font-bold text-red-800 flex items-start gap-2">
+        <ShieldAlert className="w-5 h-5 shrink-0" /><span>{MESSAGE_PHOTO_NON_CONFORME}</span>
+      </div>
+      <label className={`flex items-start gap-2 rounded-xl bg-white border p-2.5 text-sm font-bold text-slate-800 ${vus && !certifie ? "border-red-300" : "border-slate-200"}`}>
+        <input type="checkbox" checked={certifie} onChange={(x) => onCertifie(x.target.checked)} className="mt-0.5 w-5 h-5 accent-emerald-600" />
+        <span>Je certifie que la photo montre le compteur du véhicule, prise maintenant, et que le chiffre saisi est celui du compteur.</span>
+      </label>
+    </div>
+  );
+}
+
 export function ChoixEngins({ valeurs, cas, onChange }) {
   const [ouvert, setOuvert] = useState(false);
   const [recherche, setRecherche] = useState("");

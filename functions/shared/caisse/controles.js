@@ -44,6 +44,7 @@ export const MESSAGE_POSTE_HSE = "Choisir le poste de dépense HSE (EPI, visites
 export const MESSAGE_HSE_PAR_LE_MODULE = "Les demandes du profil HSE se font dans le module HSE (service HSE).";
 export const demandeHorsModuleHse = (roles = [], v) => (roles || []).includes("HSE") && !estServiceHse(v);
 import { controlerLignes, enginsParLigne, camionsDesLignes, sorteLignes } from "./lignes.js";
+import { controlerReleves } from "./carburant.js";
 
 export const PHOTO_ANCIENNE_PIECE = CONSTANTES.libellePhotoAncienneePiece;
 
@@ -232,6 +233,8 @@ export function controlerDemande(v, ctx) {
   // Rations, pièces et maintenance : immatriculation sur chaque ligne, camions de la demande déduits des lignes
   const camions = enginsParLigne(v) && !groupe ? camionsDesLignes(lignes) : nettoyerCamions(listeCamions(v));
   controlerLignes(v, autres, { ok, ko, warn });
+  // Carburant (15/12/2026) : compteur saisi et photo du compteur prise dans l'application, cohérents avec le dernier relevé
+  controlerReleves(v, ctx.relevesConnus || {}, jour, { ok, ko, warn });
   if (t.camion && !pieces && !camions.length) warn("Immatriculation du camion recommandée pour ce type de dépense");
   if (v.type === "ration") {
     const n = (v.beneficiaires || []).length;

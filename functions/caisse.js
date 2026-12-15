@@ -21,6 +21,7 @@ import { verifierNouveauSite } from "./shared/sites.js";
 import { estDemandeEntrainement, PREFIXE_ENTRAINEMENT } from "./shared/caisse/entrainement.js";
 import { avancesTropRecentes, texteAvancesRecentes } from "./shared/caisse/avances.js";
 import { MAX_BLOC, typePaiement, libelleType, refusDansBloc, sortieDemande, numeroBloc } from "./shared/caisse/bloc-paiement.js";
+import { estCarburant, vehiculesCarburant, relevesConnus, cleVehicule } from "./shared/caisse/carburant.js";
 import {
   ROLES, fusionnerConfig, validerConfig, cleCompteur, formaterNumero, moisDe, ErreurMetier,
   creerDemande as transitionCreer, valider, refuser, refuserPaiement, payerAcompte, resteAPayer, acomptesDe, montantSaisi, demanderInfos, repondreInfos, deciderSansRecu, justificatifsEnRetard, texteRetardJustificatif, payer, joindreRecuPaiement, joindreJustificatif, modifier, annuler,
@@ -87,8 +88,36 @@ const proformasPropres = (l, now) => (Array.isArray(l) ? l : []).slice(0, MAX_PR
   const f = photoPropre(p, now);
   return f && { ...f, nom: p.nom, pdf: !!p.pdf, fournisseur: p.fournisseur, montant: p.montant, retenue: !!p.retenue };
 }).filter(Boolean);
-/** Valeurs du formulaire avec des proformas vérifiées */
-const valeursPropres = (v, now) => ({ ...(v || {}), proformas: proformasPropres(v?.proformas, now) });
+/** Relevés de compteur d'une demande de carburant : photo de la caisse vérifiée (15/12/2026) */
+const relevesPropres = (l, now) => (Array.isArray(l) ? l : []).slice(0, 30).filter((r) => r && r.engin).map((r) => ({
+  engin: String(r.engin).slice(0, 40), valeur: r.valeur, unite: r.unite === "h" ? "h" : "km", enDirect: r.enDirect === true,
+  photo: photoPropre(r.photo, now),
+}));
+/** Valeurs du formulaire avec des proformas et des photos de compteur vérifiées */
+const valeursPropres = (v, now) => ({ ...(v || {}), proformas: proformasPropres(v?.proformas, now), releves: relevesPropres(v?.releves, now) });
+
+/**
+ * Derniers relevés connus des véhicules d'une demande de carburant : pointage (pointage_compteurs) et demandes de
+ * carburant récentes (`autres`, sinon lues ici : 120 derniers jours).
+ */
+async function relevesConnusServeur(v, autres = null, saufId = "") {
+  if (!estCarburant(v)) return {};
+  const vehicules = vehiculesCarburant(v);
+  if (!vehicules.length) return {};
+  const refs = vehicules.map((e) => db().doc(`pointage_compteurs/${cleVehicule(e)}`));
+  const docs = await db().getAll(...refs);
+  const compteurs = docs.map((x, i) => (x.exists ? { vehicule: vehicules[i], ...x.data() } : null)).filter(Boolean);
+  const demandes = autres || (await db().collection("demandes").where("type", "==", "carburant")
+    .where("createdAt", ">=", Date.now() - 120 * 86400000).get()).docs.map((x) => ({ id: x.id, ...x.data() }));
+  return relevesConnus({ compteurs, demandes, saufId });
+}
+
+/** Derniers relevés connus pour le formulaire de carburant (tout membre de la Caisse) */
+async function relevesCarburant(request) {
+  utilisateurCaisse(request);
+  const camions = (Array.isArray(request.data?.camions) ? request.data.camions : []).map((c) => String(c || "").slice(0, 40)).slice(0, 30);
+  return { connus: await relevesConnusServeur({ type: "carburant", camions }, null, String(request.data?.sauf || "")) };
+}
 
 /** Demandes datées des 90 jours qui précèdent `date` (contrôle des achats répétés) */
 async function demandesRecentes(date) {
@@ -123,8 +152,9 @@ export async function creerDemandeAvec(u, data) {
     if (retard.length) throw new ErreurCaisse("failed-precondition", texteRetardJustificatif(retard));
   }
   const autres = await demandesRecentes(v.date);
+  const relevesConnus = await relevesConnusServeur(v, estCarburant(v) ? null : autres);
   // Contrôles avant de consommer un numéro (lève une erreur si un contrôle bloque)
-  metier(() => transitionCreer(v, u, config, { now, num: "", photos, autres }));
+  metier(() => transitionCreer(v, u, config, { now, num: "", photos, autres, relevesConnus }));
   const mois = moisDe(v.date);
   if (!/^\d{4}-\d{2}$/.test(mois)) throw new ErreurCaisse("invalid-argument", "Date invalide.");
   // Sites d'entraînement (v376) : numérotation à part ENT-AAMM-NNN, la suite des numéros LS reste continue
@@ -135,7 +165,7 @@ export async function creerDemandeAvec(u, data) {
     const c = await tx.get(refCompteur);
     const n = ((c.exists && c.data().n) || 0) + 1;
     const num = formaterNumero(prefixe, mois, n);
-    const d = metier(() => transitionCreer(v, u, config, { now, num, photos, autres }));
+    const d = metier(() => transitionCreer(v, u, config, { now, num, photos, autres, relevesConnus }));
     tx.set(refCompteur, { n, at: FieldValue.serverTimestamp() });
     tx.set(refDemande, d);
     return { id: refDemande.id, num, etape: d.circuit[0]?.label || "" };
@@ -657,9 +687,10 @@ const modifierDemande = async (request) => {
   await controlerPlanningNourriture(valeursPropres(request.data?.v, Date.now()));
   await controlerAvances(valeursPropres(request.data?.v, Date.now()), Date.now(), String(request.data?.id || ""));
   const autres = await demandesRecentes(request.data?.v?.date);
+  const relevesConnus = await relevesConnusServeur(request.data?.v || {}, null, String(request.data?.id || ""));
   return agir(request, (d, u, config, now) => {
     if (demandeHorsModuleHse(u.roles, request.data?.v)) throw new ErreurCaisse("failed-precondition", MESSAGE_HSE_PAR_LE_MODULE);
-    return modifier(d, valeursPropres(request.data?.v, now), u, config, { now, nouvellesPhotos: photosPropres(request.data?.photos, now), autres });
+    return modifier(d, valeursPropres(request.data?.v, now), u, config, { now, nouvellesPhotos: photosPropres(request.data?.photos, now), autres, relevesConnus });
   });
 };
 
@@ -858,7 +889,7 @@ const retournerPneusAuDepot = (request) => deplacerPneus(request, (pneu, config)
   retourAuDepot(pneu, { depot: config.depot, motif: texte(request.data?.motif) }));
 
 export const COMMANDES_CAISSE = {
-  creerDemande, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
+  creerDemande, relevesCarburant, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
   recalculerEtatsDemandes, completerMouvements, migrerValidationFinale, ajusterCircuitsN1Rh, definirCodeCaisse: definirCodePersonnel, reinitialiserCodeCaisse, habiliterPayeur,
   modifierDemande, annulerDemande, enregistrerConfigCaisse, enregistrerPersonnel, ajouterPersonne: ajouterPersonneCaisse, modifierPersonne: modifierPersonneCaisse,
   approvisionnerCaisse, definirSoldeCaisse, modifierSites, presencesNourriture,

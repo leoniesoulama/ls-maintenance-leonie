@@ -16,6 +16,9 @@
  *  - appareil photo refusé ou absent → message et galerie.
  * Sur ordinateur (pointeur fin), rien ne change.
  *
+ * v450 (15/12/2026, carburant) : champ marqué data-camera-seule → appareil photo de l'application obligatoire, sur
+ * téléphone comme sur ordinateur, sans bouton « Galerie ». Les photos prises ici sont reconnues par estPhotoDirecte().
+ *
  * Écrit sans React ni import : le même code est recopié dans l'appli de L'Abidjanaise.
  */
 
@@ -53,9 +56,17 @@ export function accepteImages(accept) {
   });
 }
 
-/** Que faire d'un clic sur ce champ fichier ? "camera" | "choix" | "natif" */
+/** Photos prises avec l'appareil photo de l'application (jamais une photo de la galerie) */
+const photosDirectes = typeof WeakSet !== "undefined" ? new WeakSet() : null;
+// Le navigateur peut recréer l'objet fichier en le remettant au champ : nom unique et taille gardés aussi
+const nomsDirects = new Map();
+export const estPhotoDirecte = (fichier) => !!(fichier && ((photosDirectes && photosDirectes.has(fichier))
+  || (nomsDirects.has(fichier.name) && nomsDirects.get(fichier.name) === fichier.size)));
+
+/** Que faire d'un clic sur ce champ fichier ? "seule" | "camera" | "choix" | "natif" */
 export function decision(input, estTelephone) {
   if (!input || input.tagName !== "INPUT" || input.type !== "file") return "natif";
+  if (!input.disabled && input.dataset && "cameraSeule" in input.dataset) return "seule";
   if (!estTelephone || input.disabled) return "natif";
   if (input.dataset && (input.dataset.lsPasser === "1" || "galerie" in input.dataset || "sansCamera" in input.dataset)) return "natif";
   if (!accepteImages(input.getAttribute("accept"))) return "natif";
@@ -118,7 +129,7 @@ function choix(input) {
   document.body.appendChild(fond);
 }
 
-function camera(input) {
+function camera(input, seule = false) {
   styles();
   const ecran = el("div", "lscam-ecran");
   const msg = el("div", "lscam-msg", "Ouverture de l'appareil photo…");
@@ -132,7 +143,9 @@ function camera(input) {
   declencher.setAttribute("aria-label", "Prendre la photo");
   declencher.disabled = true;
   const galerie = el("button", "lscam-petit", "Galerie");
-  [annuler, declencher, galerie].forEach((b) => { b.type = "button"; barre.appendChild(b); });
+  // Photo obligatoire en direct : pas de galerie
+  const boutons = seule ? [annuler, declencher] : [annuler, declencher, galerie];
+  boutons.forEach((b) => { b.type = "button"; barre.appendChild(b); });
   ecran.append(msg, video, barre);
   document.body.appendChild(ecran);
 
@@ -143,7 +156,9 @@ function camera(input) {
   galerie.onclick = () => { fermer(); ouvrirGalerie(input); };
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof DataTransfer === "undefined") {
-    msg.textContent = "Ce téléphone ne permet pas de prendre la photo dans l'application. Touchez « Galerie ».";
+    msg.textContent = seule
+      ? "Cet appareil ne permet pas de prendre la photo dans l'application. Faites la demande depuis un téléphone récent (Chrome)."
+      : "Ce téléphone ne permet pas de prendre la photo dans l'application. Touchez « Galerie ».";
     return;
   }
   navigator.mediaDevices.getUserMedia({
@@ -158,9 +173,12 @@ function camera(input) {
     declencher.disabled = false;
   }).catch((e) => {
     const refus = e && (e.name === "NotAllowedError" || e.name === "SecurityError");
-    msg.textContent = refus
-      ? "L'appareil photo n'est pas autorisé pour l'application. Autorisez-le dans les réglages du navigateur, ou touchez « Galerie »."
-      : "L'appareil photo ne s'ouvre pas. Touchez « Galerie ».";
+    msg.textContent = seule
+      ? (refus ? "L'appareil photo n'est pas autorisé pour l'application. Autorisez-le dans les réglages du navigateur, puis réessayez."
+        : "L'appareil photo ne s'ouvre pas. Cette photo doit être prise en direct : réessayez depuis un téléphone.")
+      : refus
+        ? "L'appareil photo n'est pas autorisé pour l'application. Autorisez-le dans les réglages du navigateur, ou touchez « Galerie »."
+        : "L'appareil photo ne s'ouvre pas. Touchez « Galerie ».";
   });
 
   declencher.onclick = () => {
@@ -191,12 +209,14 @@ function camera(input) {
       URL.revokeObjectURL(url);
       img.replaceWith(video);
       barre.innerHTML = "";
-      [annuler, declencher, galerie].forEach((b) => barre.appendChild(b));
+      boutons.forEach((b) => barre.appendChild(b));
       declencher.disabled = false;
       msg.textContent = "Cadrez puis touchez le rond orange.";
     };
     garder.onclick = () => {
       const fichier = new File([blob], `photo-${Date.now()}.jpg`, { type: "image/jpeg", lastModified: Date.now() });
+      if (photosDirectes) photosDirectes.add(fichier);
+      nomsDirects.set(fichier.name, fichier.size);
       fermer();
       URL.revokeObjectURL(url);
       remettre(input, fichier);
@@ -215,7 +235,8 @@ export function installerCameraDirecte() {
     if (d === "natif") return;
     e.preventDefault();
     e.stopPropagation();
-    if (d === "camera") camera(input);
+    if (d === "seule") camera(input, true);
+    else if (d === "camera") camera(input);
     else choix(input);
   }, true);
 }

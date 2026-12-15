@@ -17,6 +17,7 @@ import { estDemandeMaintenance, nettoyerProformas } from "./proformas.js";
 import { sorteLignes, nettoyerLigne, enginsParLigne, camionsDesLignes, chauffeursDesLignes } from "./lignes.js";
 import { acomptesDe, resteAPayer, controlerAcompte } from "./acomptes.js";
 import { controlerEntrainement, estDemandeEntrainement, MESSAGE_PAIEMENT_ENTRAINEMENT } from "./entrainement.js";
+import { estCarburant, nettoyerReleves, vehiculesCarburant } from "./carburant.js";
 
 export class ErreurMetier extends Error {}
 const refus = (m) => { throw new ErreurMetier(m); };
@@ -36,7 +37,7 @@ export function nettoyerBeneficiaires(liste, type) {
 }
 
 /** Champs saisis, recalculés côté serveur (on ne fait pas confiance aux totaux envoyés) */
-function champsSaisis(v, config) {
+function champsSaisis(v, config, relevesConnus = {}) {
   const t = typeDe(v.type, config);
   // Paiement groupé : une ligne par personne, recalculée ici (on ne fait pas confiance aux lignes envoyées)
   const groupe = peutEtreGroupe(v.type) ? nettoyerGroupe(v.groupe) : [];
@@ -59,6 +60,9 @@ function champsSaisis(v, config) {
   const chauffeurs = chauffeurPropose(v) ? nettoyerChauffeurs(v) : [];
   const chauffeur = chauffeurs.join(", ");
   const posteHse = estServiceHse(v) ? String(v.posteHse || "").replace(/\s+/g, " ").trim().slice(0, 100) : "";
+  // Carburant (15/12/2026) : relevé du compteur et photo par véhicule, dernier relevé connu gardé pour les valideurs
+  const releves = estCarburant(v) ? nettoyerReleves(v.releves, vehiculesCarburant({ ...v, camions }), relevesConnus) : [];
+  const certifieCompteur = estCarburant(v) && v.certifieCompteur === true;
   return {
     champs: {
       type: v.type, typeNom: t.nom, poste: t.poste, service: v.service, sites, site: sites.join(", "), date: v.date,
@@ -70,8 +74,9 @@ function champsSaisis(v, config) {
       fournisseur: String(v.fournisseur || "").trim(), cause: v.cause || "", devis: v.devis || "",
       palier: circ.palier.nom, circuit: circ.etapes, etape: 0, statut: "attente", refus: null,
       proformas, sansProforma, motifSansProforma, chauffeur, chauffeurs, posteHse,
+      ...(estCarburant(v) ? { releves, certifieCompteur } : {}),
     },
-    valeurs: { ...v, chauffeur, chauffeurs, posteHse, beneficiaires, proformas, sansProforma, motifSansProforma, lignes, montant, frais, total, benef, groupe: groupe.length ? groupe : null, camions, camion: camions.join(", "), sites, site: sites.join(", ") },
+    valeurs: { ...v, releves, certifieCompteur, chauffeur, chauffeurs, posteHse, beneficiaires, proformas, sansProforma, motifSansProforma, lignes, montant, frais, total, benef, groupe: groupe.length ? groupe : null, camions, camion: camions.join(", "), sites, site: sites.join(", ") },
   };
 }
 
@@ -86,11 +91,11 @@ function repetitionDe(valeurs, autres) {
   return achats.length ? { jours: JOURS_REPETITION, motif: String(valeurs.motifRepetition || "").trim().slice(0, 300), achats } : null;
 }
 
-export function creerDemande(v, u, config, { now, num, photos = [], autres = [] }) {
+export function creerDemande(v, u, config, { now, num, photos = [], autres = [], relevesConnus = {} }) {
   const ent = controlerEntrainement(v, now);
   if (ent) refus(ent);
-  const { champs, valeurs } = champsSaisis(v, config);
-  const ctl = controlerDemande(valeurs, { config, photos, autres });
+  const { champs, valeurs } = champsSaisis(v, config, relevesConnus);
+  const ctl = controlerDemande(valeurs, { config, photos, autres, relevesConnus });
   if (ctl.bloquant) refus(ctl.checks.find((c) => c.s === "ko").m);
   champs.circuit = sansAutoValidationHse(champs.circuit, u.nom);
   return {
@@ -279,13 +284,13 @@ export function repondreInfos(d, u, config, { now, reponse, photos = [] }) {
 export const avecEtat = (d) => ({ ...d, etat: etatDe(d) });
 
 /** Modification : la demande repart en attente à l'étape 0, circuit recalculé, paiement et reçu effacés */
-export function modifier(d, v, u, config, { now, nouvellesPhotos = [], autres = [] }) {
+export function modifier(d, v, u, config, { now, nouvellesPhotos = [], autres = [], relevesConnus = {} }) {
   if (!peutModifier(d, u)) refus("Vous ne pouvez pas modifier cette demande.");
   const ent = controlerEntrainement(v, now, d);
   if (ent) refus(ent);
   const photos = (d.photos || []).concat(nouvellesPhotos);
-  const { champs, valeurs } = champsSaisis(v, config);
-  const ctl = controlerDemande({ ...valeurs, id: d.id, num: d.num }, { config, photos, autres });
+  const { champs, valeurs } = champsSaisis(v, config, relevesConnus);
+  const ctl = controlerDemande({ ...valeurs, id: d.id, num: d.num }, { config, photos, autres, relevesConnus });
   if (ctl.bloquant) refus(ctl.checks.find((c) => c.s === "ko").m);
   const nomDemandeur = String(v.demandeurNom || "").trim();
   champs.circuit = sansAutoValidationHse(champs.circuit, d.demandeur?.nom || u.nom);

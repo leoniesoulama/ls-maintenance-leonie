@@ -4,7 +4,7 @@ import Tableau from "../Tableau";
 import React, { useEffect, useState } from "react";
 import { ChevronLeft, Check, X, Banknote, Receipt, Pencil, Trash2, Clock, Loader2, FileText, HelpCircle, MessageSquare, Wallet, MapPin, CalendarDays, Truck, AlertTriangle, Repeat, ExternalLink, Inbox, Paperclip,
   User, UserCheck, Smartphone, Layers, Store, Flag, ShieldAlert, ListChecks, ClipboardList, Camera, History, Users,
-  Image as ImageIcone, Utensils, Wrench, XCircle, Ban, Undo2, Send } from "lucide-react";
+  Image as ImageIcone, Utensils, Wrench, XCircle, Ban, Undo2, Send, Gauge } from "lucide-react";
 import { TEINTES_ETAPES } from "../EtapesSaisie";
 import { EnTeteFiche, EtapeFrise, Frise, GrilleInfos, HistoriqueFiche, ListePastilles, ListeNomsTriee, pastillePersonne, enPhrase } from "../vuesFiche";
 import {
@@ -333,6 +333,34 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
               { titre: "N° Wave", rendu: (p) => <span className="font-mono text-xs text-slate-600 whitespace-nowrap">{p.wave || "—"}</span> },
               { titre: "Montant", classe: "text-right", rendu: (p) => <b className="whitespace-nowrap">{formatF(p.montant)}</b> },
             ]} />
+        </Carte>
+      )}
+
+      {(d.releves || []).length > 0 && (
+        <Carte titre="Compteur au moment de la demande" Icone={Gauge} classe={TEINTES_ETAPES.orange}>
+          <div className="space-y-2">
+            {d.releves.map((r) => {
+              const u = r.unite === "h" ? "h" : "km";
+              const p = r.precedent;
+              const ecart = p && p.unite === r.unite && r.valeur != null ? Math.round((r.valeur - p.valeur) * 10) / 10 : null;
+              return (
+                <div key={r.engin} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-2.5">
+                  {r.photo?.url ? (
+                    <button type="button" onClick={() => setZoom(r.photo.url)} className="shrink-0">
+                      <img src={r.photo.url} alt={`Compteur ${r.engin}`} className="w-20 h-16 object-cover rounded-xl border border-slate-200" />
+                    </button>
+                  ) : <span className="w-20 h-16 rounded-xl border-2 border-dashed border-red-300 text-[10px] font-bold text-red-600 flex items-center justify-center text-center shrink-0">Pas de photo</span>}
+                  <div className="min-w-0 text-xs space-y-0.5">
+                    <div className="font-mono font-black text-[#0B1E45]">{r.engin}</div>
+                    <div className="text-sm font-black font-chiffres text-slate-900">{r.valeur != null ? `${Number(r.valeur).toLocaleString("fr-FR")} ${u}` : "Compteur non saisi"}</div>
+                    {p && <div className="text-slate-500">Dernier relevé : {Number(p.valeur).toLocaleString("fr-FR")} {p.unite === "h" ? "h" : "km"}{p.date ? ` le ${p.date.split("-").reverse().join("/")}` : ""}{p.source ? ` (${p.source})` : ""}{ecart != null ? ` · +${ecart.toLocaleString("fr-FR")} ${u}` : ""}</div>}
+                    <div className={r.enDirect ? "text-emerald-700 font-bold" : "text-red-700 font-bold"}>{r.enDirect ? "Photo prise dans l'application" : "Photo non prise dans l'application"}</div>
+                  </div>
+                </div>
+              );
+            })}
+            {d.certifieCompteur && <p className="text-[11px] text-slate-500">Le demandeur a certifié que la photo montre le compteur du véhicule, prise au moment de la demande. Une photo non conforme entraîne une convocation à la Direction.</p>}
+          </div>
         </Carte>
       )}
 

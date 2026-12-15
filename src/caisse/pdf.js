@@ -238,6 +238,20 @@ export async function exporterFicheDemande(d, { config, auteur, autres = [] }) {
       tableau({ head: [["Nom", "N° Wave", "Montant"]], columnStyles: { 2: { halign: "right" } }, body: d.groupe.map((p) => [p.nom, p.wave || "", formatF(p.montant)]) });
     }
   }
+  // Carburant (15/12/2026) : compteur et photo du compteur au moment de la demande
+  if (d.releves?.length) {
+    section("Compteur au moment de la demande");
+    tableau({
+      head: [["Véhicule", "Compteur", "Dernier relevé connu", "Photo"]],
+      body: d.releves.map((r) => {
+        const u = r.unite === "h" ? "h" : "km";
+        const p = r.precedent;
+        return [r.engin, r.valeur != null ? `${Number(r.valeur).toLocaleString("fr-FR")} ${u}` : "",
+          p ? `${Number(p.valeur).toLocaleString("fr-FR")} ${p.unite === "h" ? "h" : "km"}${p.date ? ` le ${p.date.split("-").reverse().join("/")}` : ""}${p.source ? ` (${p.source})` : ""}` : "",
+          r.photo?.url ? (r.enDirect ? "Prise dans l'application" : "Non prise dans l'application") : "Aucune"];
+      }),
+    });
+  }
   if (d.proformas?.length) {
     const r = proformaRetenue(d);
     section(`Proformas (${d.proformas.length})`);

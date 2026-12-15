@@ -17,7 +17,8 @@ const SUP = u("sup", ["SUP"]);
 const form = (o = {}) => ({
   type: "carburant", service: "Administration", site: "Tongon", sites: ["Tongon"], date: "2026-10-14", objet: "Frais de route Tongon",
   lignes: [{ lib: "Route", mt: 20000 }], benef: "KOUASSI JEAN", fournisseur: "Péage", mode: "Espèces",
-  executant: "c", executantNom: "Caisse", demandeurNom: "Nom sup", camions: ["1791LR01"], ...o,
+  executant: "c", executantNom: "Caisse", demandeurNom: "Nom sup", camions: ["1791LR01"], certifieCompteur: true,
+  releves: [{ engin: "1791LR01", valeur: 1000, unite: "km", photo: { url: "https://firebasestorage.googleapis.com/c" }, enDirect: true }], ...o,
 });
 const demande = (o) => creerDemande(form(o), SUP, cfg, { now: NOW, num: "LS-2610-050", photos: [{ id: "p", label: "Photo" }] });
 const finale = (d) => d.circuit.at(-1);

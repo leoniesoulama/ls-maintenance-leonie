@@ -27,6 +27,9 @@ const CAISSE = { ...user("caisse", ["CAISSE"]), payeur: true };
 const SUP = user("sup", ["SUP"]);
 const AUTRE = user("autre", ["SUP"]);
 
+// Carburant (15/12/2026) : compteur et photo du compteur prise dans l'application
+const CARBU = { camions: ["1791LR01"], certifieCompteur: true,
+  releves: [{ engin: "1791LR01", valeur: 1000, unite: "km", photo: { url: "https://firebasestorage.googleapis.com/c" }, enDirect: true }] };
 /** Formulaire valide minimal (ration payée en espèces) */
 const form = (o = {}) => ({
   type: "ration", service: "Opération", site: "TONGON", date: "2026-10-05",
@@ -35,7 +38,8 @@ const form = (o = {}) => ({
   mode: (o.type || "ration") === "ration" ? "Mobile money (Wave)" : "Espèces", benef: "Koné Ali", wave: "", executant: "m1", executantNom: "Caissier",
   demandeurNom: "Nom sup", obs: "", fournisseur: "Maquis du site", chauffeur: "KONE ALI",
   // Proforma (prise en compte seulement pour le service Maintenance)
-  proformas: [{ url: "https://firebasestorage.googleapis.com/pf", fournisseur: "RIMCO", montant: 100000, retenue: true }], ...o,
+  proformas: [{ url: "https://firebasestorage.googleapis.com/pf", fournisseur: "RIMCO", montant: 100000, retenue: true }],
+  ...(o.type === "carburant" ? CARBU : {}), ...o,
 });
 const avecTotaux = (v) => ({ ...v, ...calculerTotaux(v.lignes, v.mode, config.fraisPct) });
 const PHOTO = { id: "p0", label: "Justificatif", at: 1 };
@@ -207,7 +211,7 @@ describe("Contrôles à la saisie", () => {
   it("avertissements : date future, pas de photo, immatriculation, ration > 10 000 F", () => {
     expect(warn(ctl({ date: "2026-12-01" }))).toContain("Date dans le futur : vérifiez");
     expect(warn(ctl({ type: "route" }, { photos: [] }))).toContain("Aucune photo jointe — recommandé pour la caisse");
-    expect(warn(ctl({ type: "carburant" }))).toContain("Immatriculation du camion recommandée pour ce type de dépense");
+    expect(warn(ctl({ type: "carburant", camions: [] }))).toContain("Immatriculation du camion recommandée pour ce type de dépense");
     expect(warn(ctl({ lignes: [{ date: "2026-10-05", benef: "Koné Ali", poste: "Chauffeur", engin: "1791LR01", mt: 15000, wave: "0707000000" }] })).some((m) => m.startsWith("Ration supérieure"))).toBe(true);
   });
   it("doublon possible : même bénéficiaire et total à ±3 jours (hors annulées / refusées)", () => {
