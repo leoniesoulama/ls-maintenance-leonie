@@ -486,16 +486,30 @@ function DemandeCourse({ donnees, onEnvoyee, onToast }) {
 /** Toutes les courses en cours (à faire et en route), visibles par tous, avec la charge de chaque coursier */
 function TableauCoursiers({ donnees, onOuvrir }) {
   const [filtre, setFiltre] = useState("");
+  // Deux listes séparées (Mme SOULAMA, 15/12/2026) : les courses en cours et celles déjà effectuées aujourd'hui par tous les coursiers
+  const [onglet, setOnglet] = useState("encours");
   const charges = donnees.charges || [];
   const ouvertes = trierCourses((donnees.courses || []).filter(estOuverte));
-  // Courses terminées aujourd'hui (faites, non faites, annulées) : un coursier qui a tout fini reste visible (15/12/2026)
   const finiesJour = (donnees.courses || []).filter((c) => !estOuverte(c) && (c.fini?.date === donnees.aujourdhui || (!c.fini && c.date === donnees.aujourdhui)))
     .sort((x, y) => (y.fini?.at || y.annulation?.at || 0) - (x.fini?.at || x.annulation?.at || 0));
-  const toutes = [...ouvertes, ...finiesJour];
-  const voir = filtre ? toutes.filter((c) => c.coursier?.uid === filtre) : toutes;
-  const enCoursVus = voir.filter(estOuverte).length;
+  const duCoursier = (l) => (filtre ? l.filter((c) => c.coursier?.uid === filtre) : l);
+  const enCours = duCoursier(ouvertes);
+  const faites = duCoursier(finiesJour);
+  const voir = onglet === "faites" ? faites : enCours;
   const choisi = charges.find((x) => x.uid === filtre);
   const tropCharges = charges.filter((x) => x.tropCharge);
+  // Nombre de courses effectuées aujourd'hui par coursier
+  const parCoursier = new Map();
+  for (const c of finiesJour.filter((c) => c.statut === "faite")) {
+    const nom = c.coursier?.nom || "Sans coursier";
+    parCoursier.set(nom, (parCoursier.get(nom) || 0) + 1);
+  }
+  const ongletBtn = (id, libelle, n) => (
+    <button type="button" onClick={() => setOnglet(id)}
+      className={`flex-1 py-2 rounded-full text-xs font-black transition ${onglet === id ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-slate-600"}`}>
+      {libelle} <span className="font-chiffres">({n})</span>
+    </button>
+  );
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -504,15 +518,29 @@ function TableauCoursiers({ donnees, onOuvrir }) {
       <p className={`rounded-xl px-3 py-2 text-[11px] font-bold flex items-center gap-1.5 ${donnees.abidjanaise === false ? "bg-amber-50 border border-amber-200 text-amber-900" : "bg-slate-50 border border-slate-200 text-slate-600"}`}>
         <Building2 className="w-3.5 h-3.5 shrink-0" />{donnees.abidjanaise === false ? "Les courses de l'appli de l'Abidjanaise n'ont pas pu être lues : la charge affichée ne compte que LS." : "La charge de chaque coursier compte aussi ses courses à faire dans l'appli de l'Abidjanaise."}
       </p>
-      {tropCharges.length > 0 && !filtre && (
+      {tropCharges.length > 0 && !filtre && onglet === "encours" && (
         <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-800">
           Trop chargé : {tropCharges.map((x) => x.nom).join(", ")}. Pour une nouvelle course, préférez un autre coursier.
         </p>
       )}
-      <Carte titre={`${choisi ? `Courses de ${choisi.nom}` : "Toutes les courses du jour"} · ${enCoursVus} en cours · ${voir.length - enCoursVus} terminée(s)`} Icone={ListChecks}>
+      <div className="flex gap-1 p-1 rounded-full bg-white border border-slate-200 shadow-sm">
+        {ongletBtn("encours", "En cours", enCours.length)}
+        {ongletBtn("faites", "Effectuées aujourd'hui", faites.length)}
+      </div>
+      <Carte titre={`${choisi ? `Courses de ${choisi.nom}` : onglet === "faites" ? "Courses effectuées aujourd'hui" : "Toutes les courses en cours"} · ${voir.length}`} Icone={onglet === "faites" ? CheckCircle2 : ListChecks}>
         {filtre && <button onClick={() => setFiltre("")} className="mb-2 text-xs font-bold text-ls-blue-700 underline">Voir les courses de tous les coursiers</button>}
-        {voir.length ? <ListeParZone courses={voir} onOuvrir={onOuvrir} montrerCoursier={!filtre} />
-          : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500"><Inbox className="w-6 h-6 mx-auto text-slate-300 mb-1" />Aucune course en cours ni terminée aujourd'hui.</p>}
+        {onglet === "faites" && !filtre && parCoursier.size > 0 && (
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {[...parCoursier.entries()].sort((a, b) => b[1] - a[1]).map(([nom, n]) => (
+              <span key={nom} className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-black mot-entier">{nom} : <span className="font-chiffres">{n}</span> faite{n > 1 ? "s" : ""}</span>
+            ))}
+          </div>
+        )}
+        {voir.length ? (onglet === "faites"
+          ? <div className="space-y-2">{voir.map((c) => <CarteCourse key={c.id} c={c} onOuvrir={onOuvrir} montrerCoursier={!filtre} />)}</div>
+          : <ListeParZone courses={voir} onOuvrir={onOuvrir} montrerCoursier={!filtre} />)
+          : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500"><Inbox className="w-6 h-6 mx-auto text-slate-300 mb-1" />{onglet === "faites" ? "Aucune course effectuée aujourd'hui." : "Aucune course en cours."}</p>}
+        {onglet === "faites" && <p className="mt-2 text-[11px] text-slate-500">Les courses de l'appli de l'Abidjanaise déjà faites se consultent dans cette appli.</p>}
       </Carte>
     </div>
   );
