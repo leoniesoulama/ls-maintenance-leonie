@@ -209,3 +209,4 @@ export { questionsFinServiceCoursiers, retoursCoursesAbidjanaise } from "./cours
 // Inspection quotidienne des véhicules par le HSE (13/12/2026) : rappel à 9 h et 14 h des véhicules encore sans fiche
 export { rappelInspectionsHse } from "./hse-inspections.js";
 export { onPointageJourBons, alertesBons, resumeBonsFinance } from "./bons.js";
+export { zonesPointage } from "./pointage-zones.js";

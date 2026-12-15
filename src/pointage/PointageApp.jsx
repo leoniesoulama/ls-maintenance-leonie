@@ -973,6 +973,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
               planning.pret && !droitPlanning(m.nom).ok && droitPlanning(m.nom).libelle,
               j?.ecartSite && `Affecté(e) à ${j.affectationOps?.site} dans les Opérations`,
               j?.ecartPlanning && `Écart avec le planning : ${j.ecartPlanning}${j.gps ? " (localisé)" : ""}`,
+              ...horsZoneJournee(j).map((x) => `Pointage hors zone (${x.moment}) : ${Math.round(x.km)} km des points de pointage du site${x.assiste ? " — pointage assisté, téléphone du superviseur" : ""}`),
             ].filter(Boolean);
             return (
               <li key={m.cle} className={`bg-white rounded-2xl border border-slate-200 border-l-[5px] ${teinte[0]} shadow-sm p-3 space-y-2.5`}>
@@ -992,6 +993,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                       {j?.gps && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-700"><Satellite className="w-3 h-3" />GPS</span>}
                       {j?.service === "nuit" && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-indigo-100 text-indigo-800"><Moon className="w-3 h-3" />Nuit</span>}
                       {j?.declaration?.apresCoup && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-violet-50 text-violet-800"><CalendarDays className="w-3 h-3" />Pointé après coup</span>}
+                      {horsZoneJournee(j).length > 0 && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-red-100 text-red-800"><MapPin className="w-3 h-3" />Hors zone · {Math.round(Math.max(...horsZoneJournee(j).map((x) => x.km)))} km</span>}
                     </div>
                   </div>
                 </div>
@@ -1544,6 +1546,43 @@ function SuppresseursPointage({ c, setC, utilisateurs }) {
   );
 }
 
+/** Contrôles « hors zone » d'une journée (zones de pointage du site, 15/12/2026) */
+const MOMENTS_ZONE = { matin: "matin", soir: "fin de journée", second: "second service", second_soir: "fin du second service" };
+function horsZoneJournee(j) {
+  const assiste = { matin: j?.declaration?.assiste, soir: j?.soir?.declaration?.assiste, second: j?.second?.declaration?.assiste, second_soir: j?.second?.soir?.declaration?.assiste };
+  return Object.entries(j?.zoneControle || {}).filter(([, c]) => c?.statut === "hors_zone").map(([k, c]) => ({ moment: MOMENTS_ZONE[k] || k, km: Number(c.km) || 0, assiste: !!assiste[k] }));
+}
+
+/** Zones de pointage apprises pour chaque site (lecture) */
+function ZonesPointage() {
+  const [sites, setSites] = useState(null);
+  useEffect(() => { commandePointage("zonesPointage", {}).then((r) => setSites(r?.sites || [])).catch(() => setSites([])); }, []);
+  return (
+    <Carte titre="Zones de pointage par site" Icone={MapPin}>
+      <p className="text-xs text-slate-500 -mt-1">Lieux où l'on pointe habituellement, matin et soir, appris des pointages faits par les personnes elles-mêmes (GPS précis, au moins 3 personnes). Recalculés chaque jour jusqu'au 21/12/2026, figés à partir du 22/12/2026. Un pointage à plus de 5 km d'une zone de son site est signalé (dès le 16/12/2026) au valideur du site, aux coordinateurs, aux RH et à la Direction.</p>
+      {sites === null ? <ChargementZone /> : !sites.length ? (
+        <div className="rounded-xl border-2 border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">Les zones seront calculées au prochain passage (toutes les 30 minutes).</div>
+      ) : (
+        <ul className="space-y-1.5">
+          {sites.map((s) => (
+            <li key={s.site} className="rounded-xl border border-slate-200 bg-white p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-sm text-slate-800 mot-entier">{s.site}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${s.definitif ? "bg-emerald-100 text-emerald-800" : s.zones?.length ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-500"}`}>{s.definitif ? "Définitive" : s.zones?.length ? "En apprentissage" : "Pas encore assez de pointages"}</span>
+              </div>
+              {(s.zones || []).map((z, i) => (
+                <a key={i} href={`https://www.google.com/maps?q=${z.lat},${z.lng}`} target="_blank" rel="noreferrer" className="mt-1 flex items-center gap-1.5 text-xs text-ls-blue-700 underline">
+                  <MapPin className="w-3.5 h-3.5" />Zone {i + 1} : rayon {String(z.rayonKm).replace(".", ",")} km · {z.personnes} personnes · {z.points} pointages
+                </a>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Carte>
+  );
+}
+
 function Reglages({ config, participants, attendus, onToast }) {
   const [sitesAjoutes, setSitesAjoutes] = useState([]);
   const [utilisateurs, setUtilisateurs] = useState([]);
@@ -1641,6 +1680,7 @@ function Reglages({ config, participants, attendus, onToast }) {
       </Carte>
 
       <ValideursSites c={c} setC={setC} sites={tousLesSites(sitesAjoutes)} utilisateurs={utilisateurs} />
+      <ZonesPointage />
       <SuppresseursPointage c={c} setC={setC} utilisateurs={utilisateurs} />
 
       <Carte titre="RH : situations non renseignées">

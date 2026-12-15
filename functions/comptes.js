@@ -43,6 +43,7 @@ import { randomInt, randomBytes } from "node:crypto";
 import comptesInitiaux from "./shared/comptes-initiaux.json" with { type: "json" };
 import { COMMANDES_CAISSE } from "./caisse.js";
 import { COMMANDES_POINTAGE } from "./pointage.js";
+import { COMMANDES_ZONES } from "./pointage-zones.js";
 import { COMMANDES_ACTIVITES } from "./activites.js";
 import { COMMANDES_RATIONS } from "./rations.js";
 import { COMMANDES_RH } from "./rh.js";
@@ -477,6 +478,7 @@ const COMMANDES = {
   modifierCompte, enregistrerDroits, activerSupport, changerRoleTest,
   ...COMMANDES_CAISSE,
   ...COMMANDES_POINTAGE,
+  ...COMMANDES_ZONES,
   ...COMMANDES_ACTIVITES,
   ...COMMANDES_RATIONS,
   ...COMMANDES_RH,
