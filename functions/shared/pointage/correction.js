@@ -9,6 +9,12 @@ import { situationDe, MOTIFS_SANS_CAMION } from "./index.js";
 export const ROLES_CORRECTION_POINTAGE = ["RAF", "DG"];
 /** `u` = { role (rôle Caisse), support } */
 export const peutCorrigerPointage = (u) => !!u && (u.support === true || ROLES_CORRECTION_POINTAGE.includes(u.role));
+/**
+ * Suppression d'un pointage erroné, même déjà confirmé : RAF, Direction, support, et les personnes désignées dans
+ * Pointage > Réglages (`config.suppresseurUids` ; M. SEKA ASSOH YANNICK MAX, Mme SOULAMA, 15/12/2026).
+ * `u` = { uid, role, support }
+ */
+export const peutSupprimerPointage = (u, config = {}) => peutCorrigerPointage(u) || (!!u?.uid && (config?.suppresseurUids || []).includes(u.uid));
 
 const texte = (s, max = 200) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const nombre = (x) => (x === "" || x == null ? "" : Number(x));

@@ -50,8 +50,8 @@ import { sitePrefere } from "../sitePrefere";
 import { vueMonSite } from "../../functions/shared/pointage/mon-site.js";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
 import { jourAvecAttente } from "../../functions/shared/pointage/attente.js";
-import { nuitPermise, regleNuit, controlerService, serviceExige, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee } from "../../functions/shared/pointage/jour-nuit.js";
-import { peutCorrigerPointage, correctionPointage } from "../../functions/shared/pointage/correction.js";
+import { nuitPermise, regleNuit, controlerService, serviceExige, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee, libelleHoraire, dateDuService } from "../../functions/shared/pointage/jour-nuit.js";
+import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage } from "../../functions/shared/pointage/correction.js";
 import { pointer, suivreAttente, synchroniserPointage } from "./attente-service";
 import { ENGINS, FAMILLES, getEngin, listeVivante } from "../data/parc";
 import { compresserImage, suivrePersonnel } from "../caisse/caisse-service";
@@ -181,8 +181,8 @@ export default function PointageApp({ session, onMenu, onToast }) {
             {participants.length > 0 && !config.actif ? <><b>Pointage arrêté.</b> Cochez « Pointage en service » dans Réglages, puis « Enregistrer les réglages ».</> : null}
           </div>
         )}
-        {!verrou && vueActive === "equipe" && <EquipeDuJour session={session} admin={admin || lecteur} lecture={lecteur} peutValider={peutValider} sitesValides={valideur ? sitesValidesPar(config, session.uid) : []} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
-        {!verrou && vueActive === "monsite" && <EquipeDuJour key="monsite" monSite session={session} admin={admin || lecteur} lecture={lecteur} peutValider={peutValider} sitesValides={valideur ? sitesValidesPar(config, session.uid) : []} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
+        {!verrou && vueActive === "equipe" && <EquipeDuJour config={config} session={session} admin={admin || lecteur} lecture={lecteur} peutValider={peutValider} sitesValides={valideur ? sitesValidesPar(config, session.uid) : []} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
+        {!verrou && vueActive === "monsite" && <EquipeDuJour config={config} key="monsite" monSite session={session} admin={admin || lecteur} lecture={lecteur} peutValider={peutValider} sitesValides={valideur ? sitesValidesPar(config, session.uid) : []} sitesPermis={sitesPermis} participants={participants} sites={sites} onToast={onToast} onDemandeRation={versRations} />}
         {vueActive === "bons" && <BonsTravail session={session} onToast={onToast} />}
         {vueActive === "entrees" && <EntreesSite session={session} onToast={onToast} enTete={false} siteDefaut={sitePrefere()} />}
         {!verrou && enLigne && vueActive === "rations" && <Rations session={session} sites={sites} sitesPilotes={config.sitesPilotes} preset={presetRation} onToast={onToast} />}
@@ -739,11 +739,14 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
                 return (
                   <button key={k} type="button" onClick={() => set("service", k)} aria-pressed={pris}
                     className={`py-2.5 rounded-2xl border-2 flex items-center justify-center gap-2 text-sm font-black transition ${pris ? `border-transparent bg-gradient-to-r ${deg} text-white shadow-md` : v.service ? "border-slate-200 bg-white text-slate-700" : "border-red-300 bg-red-50 text-slate-700"}`}>
-                    <I className="w-4 h-4" /> {l}
+                    <I className="w-4 h-4 shrink-0" />
+                    <span className="flex flex-col items-center leading-tight">{l}{libelleHoraire(v.site, k) && <span className={`text-[11px] font-bold ${pris ? "text-white/90" : "text-slate-500"}`}>{libelleHoraire(v.site, k)}</span>}</span>
                   </button>
                 );
               })}
           </div>
+          {v.service === "nuit" && !datePassee && (() => { const h = horloge(); const d = dateDuService({ date: h.date, minutes: h.minutes, service: "nuit", site: v.site }); return d !== h.date
+            ? <span className="block rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-2 text-[11px] font-bold text-indigo-900">La nuit a commencé hier à 18 h : ce pointage comptera pour la nuit du {dateFr(d)}.</span> : null; })()}
           <span className="block text-[11px] text-slate-500">À choisir à chaque pointage. Le travail de nuit existe seulement à Tongon, Tongon Machine, Fonondara et PFO Soubré (porte-char). Une personne ne se pointe qu'une fois par jour : de jour <b>ou</b> de nuit.</span>
         </div>
       )}
@@ -835,7 +838,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
 const motsDe = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
 export const nomCorrespond = (nom, texte) => { const n = motsDe(nom).join(""); return motsDe(texte).every((m) => n.includes(m)); };
 
-function EquipeDuJour({ session, admin, lecture = false, peutValider = () => true, sitesValides = [], sitesPermis = null, participants: tousLesParticipants, sites, onToast, monSite = false, onDemandeRation = null }) {
+function EquipeDuJour({ config = null, session, admin, lecture = false, peutValider = () => true, sitesValides = [], sitesPermis = null, participants: tousLesParticipants, sites, onToast, monSite = false, onDemandeRation = null }) {
   // Calendrier (proposition d'un superviseur du 08/11/2026) : voir un autre jour, fermer le service de nuit de la veille
   const aujourdhui = horloge().date;
   const [date, setDate] = useState(aujourdhui);
@@ -918,6 +921,8 @@ function EquipeDuJour({ session, admin, lecture = false, peutValider = () => tru
   const [zoom, setZoom] = useState(null);
   // Correction d'un pointage erroné (demande de David du 22/11/2026) : RAF, Direction, support
   const peutCorr = peutCorrigerPointage({ role: session.roleCaisse, support: !!session.support });
+  // Suppression d'un pointage erroné, même confirmé : aussi les personnes désignées (M. SEKA, 15/12/2026)
+  const peutSuppr = peutSupprimerPointage({ uid: session.uid, role: session.roleCaisse, support: !!session.support }, config);
   const vms = monSite && jours ? vueMonSite({ site: siteMS, date, participants: tousLesParticipants, jours, index: planning.index, cases: casesPlanning,
     affectations: affectationsOps.filter((a) => a.type === "personne" || a.cle?.startsWith("P_")), enConge }) : null;
   const filtreMS = (l) => (recherche.trim() ? l.filter((m) => nomCorrespond(m.nom, recherche)) : l);
@@ -1010,10 +1015,10 @@ function EquipeDuJour({ session, admin, lecture = false, peutValider = () => tru
                 {(j?.corrections || []).length > 0 && (() => { const c = j.corrections[j.corrections.length - 1]; return (
                   <p className="text-[11px] font-bold text-violet-800 flex items-start gap-1"><Pencil className="w-3 h-3 shrink-0 mt-0.5" />Modifié par {c.par?.nom} le {formatDateHeure(c.at)} · {c.motif}</p>
                 ); })()}
-                {peutCorr && j?.situation && (
+                {(peutCorr || peutSuppr) && j?.situation && (
                   <div className="flex gap-2">
-                    <button onClick={() => setAModifier(j)} className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs font-bold"><Pencil className="w-4 h-4" /> Modifier le pointage</button>
-                    <button onClick={() => setASupprimer(j)} className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-red-200 hover:bg-red-50 text-red-700 text-xs font-bold"><Trash2 className="w-4 h-4" /> Supprimer</button>
+                    {peutCorr && <button onClick={() => setAModifier(j)} className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs font-bold"><Pencil className="w-4 h-4" /> Modifier le pointage</button>}
+                    <button onClick={() => setASupprimer(j)} className={`${peutCorr ? "" : "flex-1 "}flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-red-200 hover:bg-red-50 text-red-700 text-xs font-bold`}><Trash2 className="w-4 h-4" /> Supprimer</button>
                   </div>
                 )}
                 {lecture && peutDecider && <div className="flex gap-2 flex-wrap pt-0.5">
@@ -1461,6 +1466,42 @@ function ValideursSites({ c, setC, sites, utilisateurs }) {
   );
 }
 
+/** Personnes autorisées à supprimer un pointage erroné, même confirmé (Mme SOULAMA, 15/12/2026) */
+function SuppresseursPointage({ c, setC, utilisateurs }) {
+  const [uid, setUid] = useState("");
+  const liste = c.suppresseurs || [];
+  const maj = (l) => setC({ ...c, suppresseurs: l });
+  const ajouter = () => {
+    const u = utilisateurs.find((x) => x.uid === uid);
+    if (u && !liste.some((x) => x.uid === u.uid)) maj([...liste, { uid: u.uid, nom: u.nom }]);
+    setUid("");
+  };
+  return (
+    <Carte titre="Suppression des pointages erronés" Icone={Trash2}>
+      <p className="text-xs text-slate-500 -mt-1">Ces personnes peuvent supprimer un pointage erroné, même déjà confirmé par un superviseur, avec un motif et leur code personnel. La RAF, la Direction et le support le peuvent toujours. Une journée déjà comprise dans une demande de rations ne se supprime pas.</p>
+      {liste.length ? (
+        <div className="flex flex-wrap gap-2">
+          {liste.map((x) => (
+            <span key={x.uid} className="inline-flex items-center gap-1.5 pl-1 pr-1 py-1 rounded-full bg-red-50 border border-red-200 text-red-900 text-xs font-bold">
+              <span className="w-6 h-6 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center">{initialesNom(x.nom)}</span>
+              <span className="mot-entier">{x.nom}</span>
+              <button type="button" onClick={() => maj(liste.filter((y) => y.uid !== x.uid))} className="w-5 h-5 rounded-full hover:bg-red-200 flex items-center justify-center" aria-label={`Retirer ${x.nom}`}><X className="w-3 h-3" /></button>
+            </span>
+          ))}
+        </div>
+      ) : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-3 text-xs text-slate-500 text-center">Personne en plus de la RAF, de la Direction et du support.</p>}
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+        <Select value={uid} onChange={(e) => setUid(e.target.value)} className={classeChamp} aria-label="Personne autorisée">
+          <option value="">Choisir la personne…</option>
+          {utilisateurs.filter((u) => u.actif !== false).map((u) => <option key={u.uid} value={u.uid}>{u.nom}{u.poste ? ` — ${u.poste}` : ""}</option>)}
+        </Select>
+        <button type="button" disabled={!uid} onClick={ajouter} className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"><Plus className="w-4 h-4" /> Ajouter</button>
+      </div>
+      <p className="text-[11px] text-slate-500">N’oubliez pas « Enregistrer les réglages » en bas de la page.</p>
+    </Carte>
+  );
+}
+
 function Reglages({ config, participants, attendus, onToast }) {
   const [sitesAjoutes, setSitesAjoutes] = useState([]);
   const [utilisateurs, setUtilisateurs] = useState([]);
@@ -1558,6 +1599,7 @@ function Reglages({ config, participants, attendus, onToast }) {
       </Carte>
 
       <ValideursSites c={c} setC={setC} sites={tousLesSites(sitesAjoutes)} utilisateurs={utilisateurs} />
+      <SuppresseursPointage c={c} setC={setC} utilisateurs={utilisateurs} />
 
       <Carte titre="RH : situations non renseignées">
         <p className="text-xs text-slate-500 -mt-1">Ces personnes reçoivent le point des situations non renseignées en fin de journée.</p>

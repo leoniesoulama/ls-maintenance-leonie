@@ -132,6 +132,13 @@ export function fusionnerConfigPointage(c) {
     x.superviseurs.push({ uid: v.uid, nom: v.nom, validateur: true });
   }
   x.validateurUids = validateurUids(x.validateursSites);
+  // Suppression d'un pointage erroné, même confirmé (Mme SOULAMA, 15/12/2026 : « donner l'autorisation à Seka ») :
+  // en plus de la RAF, de la Direction et du support
+  const vusS = new Set();
+  x.suppresseurs = (Array.isArray(x.suppresseurs) ? x.suppresseurs : [])
+    .filter((s) => s?.uid && !vusS.has(String(s.uid)) && vusS.add(String(s.uid)))
+    .map((s) => ({ uid: String(s.uid), nom: String(s.nom || "").replace(/\s+/g, " ").trim().slice(0, 80) }));
+  x.suppresseurUids = x.suppresseurs.map((s) => s.uid);
   x.superviseurUids = x.superviseurs.map((s) => s.uid);
   x.rhUids = [...new Set((Array.isArray(x.rhUids) ? x.rhUids : []).map(String).filter(Boolean))];
   // Tous les sites en service (08/11/2026) : un ancien choix d'un seul site enregistré est ignoré

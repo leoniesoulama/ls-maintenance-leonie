@@ -61,6 +61,32 @@ export function controlerService({ nuit = false, site = "", situation = "", serv
   if (regle.famille && ((situation && situation !== "en_fonction_camion") || (famille !== undefined && famille !== regle.famille))) return MESSAGE_NUIT_PORTE_CHAR;
   return null;
 }
+/**
+ * Heures de service d'un site (Mme SOULAMA, 15/12/2026) : Tongon Machine, jour 6 h – 18 h, nuit 18 h – 6 h.
+ * Un site absent n'a pas d'heures fixées.
+ */
+export const HORAIRES_SERVICE = {
+  "Tongon Machine": { jour: ["06:00", "18:00"], nuit: ["18:00", "06:00"] },
+  "Tongon 2 Machine": { jour: ["06:00", "18:00"], nuit: ["18:00", "06:00"] },
+};
+const enMinutes = (hh) => { const [h, m] = String(hh).split(":").map(Number); return h * 60 + m; };
+const heureLisible = (hh) => { const [h, m] = String(hh).split(":").map(Number); return m ? `${h} h ${String(m).padStart(2, "0")}` : `${h} h`; };
+export const horairesSite = (site) => { const k = Object.keys(HORAIRES_SERVICE).find((x) => memeSite(site, x)); return k ? HORAIRES_SERVICE[k] : null; };
+/** « 6 h – 18 h » (ou "" si le site n'a pas d'heures fixées) */
+export function libelleHoraire(site, service) {
+  const h = horairesSite(site)?.[service === "nuit" ? "nuit" : "jour"];
+  return h ? `${heureLisible(h[0])} – ${heureLisible(h[1])}` : "";
+}
+/**
+ * Un service de nuit appartient au jour où il commence : pointé après minuit et avant la fin de la nuit (6 h à
+ * Tongon Machine), il compte pour la veille. Renvoie la date à retenir.
+ */
+export function dateDuService({ date, minutes, service, site }) {
+  const h = horairesSite(site)?.nuit;
+  if (service !== "nuit" || !h || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return date;
+  const debut = enMinutes(h[0]); const fin = enMinutes(h[1]);
+  return fin < debut && minutes < fin ? decaler(date, -1) : date;
+}
 export const libelleService = (j) => (j?.service === "nuit" ? "Service de nuit" : "Service de jour");
 
 /** Combien de jours en arrière un responsable peut pointer (pointage assisté seulement) */

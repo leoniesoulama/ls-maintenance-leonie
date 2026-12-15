@@ -33,9 +33,9 @@ import {
 } from "./shared/pointage/index.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
-import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule } from "./shared/pointage/jour-nuit.js";
+import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule, dateDuService } from "./shared/pointage/jour-nuit.js";
 import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur } from "./shared/pointage/validateurs.js";
-import { peutCorrigerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
+import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { enCongeLe } from "./shared/rh/tracabilite.js";
@@ -78,7 +78,8 @@ function utilisateur(request) {
 // Coordinateurs des Opérations ajoutés aux responsables (05/11/2026)
 const lireConfig = async () => {
   const [p, o] = await Promise.all([db().doc("pointage_config/config").get(), db().doc("ops_config/config").get()]);
-  const brut = p.exists && p.data()?.validateursSites === undefined ? { ...p.data(), validateursSites: await validateursInitiaux() } : p.data();
+  let brut = p.exists && p.data()?.validateursSites === undefined ? { ...p.data(), validateursSites: await validateursInitiaux() } : p.data();
+  if (p.exists && brut?.suppresseurs === undefined) brut = { ...brut, suppresseurs: await suppresseursInitiaux() };
   return avecCoordinateurs(fusionnerConfigPointage(brut), o.data());
 };
 
@@ -96,6 +97,16 @@ const VALIDATEURS_INITIAUX = {
   "PFO Soubré": ["CAMARA MAMADOU"],
   "Hors site": ["TRAORE IBRAHIMA"],
 };
+/** Suppression des pointages erronés, même confirmés (Mme SOULAMA, 15/12/2026) : posée une fois, réglable ensuite */
+const SUPPRESSEURS_INITIAUX = ["SEKA ASSOH YANNICK MAX"];
+export async function suppresseursInitiaux() {
+  const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, nom: d.data().nom, actif: d.data().actif }))
+    .filter((c) => c.actif !== false && c.nom);
+  const liste = SUPPRESSEURS_INITIAUX.map((n) => comptes.filter((c) => cleSansOrdre(c.nom) === cleSansOrdre(n)))
+    .filter((l) => l.length === 1).map(([c]) => ({ uid: c.uid, nom: c.nom }));
+  await db().doc("pointage_config/config").set({ suppresseurs: liste, suppresseurUids: liste.map((x) => x.uid) }, { merge: true });
+  return liste;
+}
 export async function validateursInitiaux() {
   const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, nom: d.data().nom, actif: d.data().actif }))
     .filter((c) => c.actif !== false && c.nom);
@@ -194,6 +205,12 @@ async function declarerSituation(request) {
   const famille = regle?.famille ? familleVehicule(texte(v.vehicule, 40), fusionnerRegistre((await db().doc("mnt_config/parc").get()).data()?.fiches || {})) : undefined;
   const erreurService = controlerService({ service, site: texte(v.site, 80), situation: texte(v.situation, 40), famille });
   if (erreurService) refus(erreurService, "invalid-argument");
+  // Heures de service du site (Tongon Machine, 15/12/2026) : une nuit pointée entre minuit et 6 h compte pour la veille
+  if (!passe) {
+    const heure = Number(v.heureAppareil);
+    const quand = v.horsLigneId && Number.isFinite(heure) && heure > 0 && !horlogeSuspecte ? heure : Date.now();
+    date = dateDuService({ date, minutes: horloge(quand).minutes, service, site: texte(v.site, 80) });
+  }
   const membre = moi || participants.find((m) => m.cle === cle);
   if (!membre) refus("Cette personne n'est pas dans la liste des personnes attendues au pointage.");
   // Sanction validée (mise à pied, licenciement) : aucun pointage ce jour-là (David, 10/11/2026)
@@ -424,7 +441,8 @@ async function enregistrerConfigPointage(request) {
   await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const avant = await lireConfig();
   // Une ancienne version de l'écran n'envoie pas les valideurs par site : ils sont gardés
-  const c = fusionnerConfigPointage({ ...(request.data || {}), ...(request.data?.validateursSites === undefined ? { validateursSites: avant.validateursSites } : {}) });
+  const c = fusionnerConfigPointage({ ...(request.data || {}), ...(request.data?.validateursSites === undefined ? { validateursSites: avant.validateursSites } : {}),
+    ...(request.data?.suppresseurs === undefined ? { suppresseurs: avant.suppresseurs } : {}) });
   const service = periodeService(avant, c.actif, horloge().date);
   await db().doc("pointage_config/config").set({ ...c, ...service, majLe: FieldValue.serverTimestamp(), majPar: { uid: u.uid, nom: u.nom } });
   // Responsables (superviseurs) : mot de passe personnel obligatoire (décision de David du 14/10/2026)
@@ -603,7 +621,7 @@ async function corrigerPointage(request) {
  */
 async function supprimerPointage(request) {
   const u = utilisateur(request);
-  if (!peutCorrigerPointage({ role: u.c, support: u.support })) refus("Suppression réservée à la RAF, à la Direction et au support.", "permission-denied");
+  if (!peutSupprimerPointage({ uid: u.uid, role: u.c, support: u.support }, await lireConfig())) refus("Suppression réservée à la RAF, à la Direction, au support et aux personnes désignées dans les Réglages.", "permission-denied");
   await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const id = texte(request.data?.id, 160);
   const motif = texte(request.data?.motif, 300);
