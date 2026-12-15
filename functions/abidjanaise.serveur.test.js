@@ -23,6 +23,26 @@ describe("Lecture des courses de l'appli de l'Abidjanaise", () => {
     await lireCoursesAbidjanaise();
     expect(appels.filter((u) => u.includes("signUp"))).toHaveLength(1);
   });
+  it("« Quota exceeded » (429) : plus aucun appel pendant 10 minutes (v453)", async () => {
+    globalThis.fetch = vi.fn(async (url) => {
+      appels.push(url);
+      if (url.includes("accounts:signUp")) return reponse({ idToken: "T", refreshToken: "R", expiresIn: "3600" });
+      return { ok: false, status: 429, json: async () => ({ error: { message: "Quota exceeded." } }) };
+    });
+    expect(await lireCoursesAbidjanaise()).toEqual({ ok: false, docs: [] });
+    const n = appels.length;
+    expect(await lireCoursesAbidjanaise()).toEqual({ ok: false, docs: [] });
+    expect(appels.length).toBe(n);
+  });
+  it("liste gardée 90 secondes pour tous les écrans ouverts (v453)", async () => {
+    globalThis.fetch = vi.fn(async (url) => {
+      appels.push(url);
+      if (url.includes("accounts:signUp")) return reponse({ idToken: "T", refreshToken: "R", expiresIn: "3600" });
+      return reponse([]);
+    });
+    await lireCoursesAbidjanaise(); await lireCoursesAbidjanaise(); await lireCoursesAbidjanaise();
+    expect(appels.filter((u) => u.includes("runQuery"))).toHaveLength(1);
+  });
   it("refus ou panne : rien de bloquant", async () => {
     globalThis.fetch = vi.fn(async () => reponse({ error: { message: "PERMISSION_DENIED" } }, false));
     expect(await lireCoursesAbidjanaise()).toEqual({ ok: false, docs: [] });

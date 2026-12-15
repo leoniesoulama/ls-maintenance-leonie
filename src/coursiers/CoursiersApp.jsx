@@ -23,11 +23,13 @@ import { suivreConfigPointage } from "../pointage/pointage-service";
 import { useVuePersistante } from "../vuePersistante";
 import { appeler, messageErreur, suivreSitesAjoutes } from "../session";
 import { demanderTexte } from "../Dialogues";
+import { lireCoursesAbidjanaiseClient, agirCourseAbidjanaiseClient } from "./abidjanaise-client";
+import { coursesAbidjanaise } from "../../functions/shared/coursiers/abidjanaise.js";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   MOTIFS_COURSE, LIEUX_COURSE, STATUTS_COURSE, SEUIL_CHARGE, nettoyerCourse, controlerCourse, alerteTropCharge,
   libelleCourse, trierCourses, actionsCourse, estOuverte, estCoursier, ZONES_COURSE, ZONE_AUTRE, MOYENS_COURSE, cleZone,
-  libelleZone, coursierDeZone, CAUSES_ATTENTE, texteAttente, parZone, lieuDepart, heureDepart, soirEnAttente,
+  libelleZone, coursierDeZone, CAUSES_ATTENTE, texteAttente, parZone, lieuDepart, heureDepart, soirEnAttente, chargesCoursiers,
 } from "../../functions/shared/coursiers/index.js";
 import { HEURE_FIN_SERVICE, MESSAGE_HORS_SERVICE, apresHeureFin, courseHorsService, lendemain } from "../../functions/shared/coursiers/service.js";
 
@@ -604,6 +606,22 @@ function PresenceCoursiers({ onToast }) {
   );
 }
 
+/**
+ * v453 (15/12/2026) : quand le serveur n'a pas pu lire l'appli de l'Abidjanaise (son accès REST répond « Quota
+ * exceeded »), le téléphone lit lui-même les courses à faire et recalcule la charge de chaque coursier.
+ */
+async function avecAbidjanaise(r) {
+  if (!r || r.abidjanaise !== false) return r;
+  try {
+    const docs = await lireCoursesAbidjanaiseClient();
+    const coursiers = (r.charges || []).map((x) => ({ uid: x.uid, nom: x.nom }));
+    const courses = [...(r.courses || []).filter((c) => c.source !== "abidjanaise"), ...coursesAbidjanaise(docs, coursiers)];
+    const avant = new Map((r.charges || []).map((x) => [x.uid, x]));
+    const charges = chargesCoursiers(coursiers, courses, r.aujourdhui).map((x) => ({ ...avant.get(x.uid), ...x }));
+    return { ...r, courses, charges, abidjanaise: "telephone" };
+  } catch { return r; }
+}
+
 export default function CoursiersApp({ session, onMenu, onToast, onRetour = null }) {
   const [donnees, setDonnees] = useState(null);
   const [ouverte, setOuverte] = useState(null);
@@ -613,7 +631,7 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
   const [sitesAjoutes, setSitesAjoutes] = useState([]);
   useEffect(() => (coursier ? suivreConfigPointage(setConfig) : undefined), [coursier]);
   useEffect(() => (coursier ? suivreSitesAjoutes(setSitesAjoutes) : undefined), [coursier]);
-  const charger = () => appeler("listerCourses", {}).then(setDonnees).catch((e) => { onToast(messageErreur(e), "err"); setDonnees((d) => d || { courses: [], charges: [], aujourdhui: new Date().toISOString().slice(0, 10), moi: {} }); });
+  const charger = () => appeler("listerCourses", {}).then(avecAbidjanaise).then(setDonnees).catch((e) => { onToast(messageErreur(e), "err"); setDonnees((d) => d || { courses: [], charges: [], aujourdhui: new Date().toISOString().slice(0, 10), moi: {} }); });
   useEffect(() => { charger(); const t = setInterval(charger, 45000); return () => clearInterval(t); }, []);
   const moi = { uid: session.uid, nom: session.nom, roleCaisse: session.roleCaisse, support: session.support };
   const courses = donnees?.courses || [];
@@ -658,7 +676,13 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
       donneesAction.motif = motif;
     }
     try {
-      const r = await appeler("agirCourse", donneesAction);
+      let r;
+      try { r = await appeler("agirCourse", donneesAction); }
+      catch (e) {
+        // v453 : le serveur ne joint plus l'Abidjanaise → le téléphone enregistre lui-même dans l'appli de l'Abidjanaise
+        if (c.source !== "abidjanaise" || !["unavailable", "deadline-exceeded"].includes(e.code) || !["terminer", "attendre", "reprendre"].includes(action)) throw e;
+        r = await agirCourseAbidjanaiseClient(c, action, moi, donneesAction);
+      }
       const regroupees = r?.regroupees?.length ? ` · ${r.regroupees.length} course(s) de la même zone ajoutée(s) à votre trajet` : "";
       if (r?.abidjanaise) onToast({ terminer: "Course faite : enregistrée dans l'appli de L'Abidjanaise", attendre: "Course en attente : enregistrée dans l'appli de L'Abidjanaise", reprendre: "Course reprise" }[action] || "Fait");
       else onToast(({ demarrer: "Bonne route !", terminer: "Course faite : le demandeur est prévenu", echec: "Le demandeur est prévenu", annuler: "Course annulée", reaffecter: "Course confiée à l'autre coursier", transferer: "Transfert proposé : en attente de sa réponse", accepter: "Course acceptée : elle est à vous", refuser: "Transfert refusé", retirer_transfert: "Transfert retiré", attendre: "Course en attente : le demandeur est prévenu", reprendre: "Course reprise", chercher_ailleurs: "Bonne recherche : le demandeur est prévenu", accepter_soir: "Course acceptée : le demandeur est prévenu", refuser_soir: "Course reportée à demain : le demandeur est prévenu" }[action] || "Fait") + regroupees);

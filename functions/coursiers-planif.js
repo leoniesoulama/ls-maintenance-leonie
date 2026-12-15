@@ -9,8 +9,8 @@ export const questionsFinServiceCoursiers = onSchedule(
 );
 
 // v451 : actions faites dans l'appli de l'Abidjanaise par un coursier sans compte LS (M. OUATTARA Aziz) sur ses
-// courses de LS, appliquées toutes les 2 minutes.
+// courses de LS, appliquées toutes les 5 minutes (v453 : moins d’appels à la base de l’Abidjanaise).
 export const retoursCoursesAbidjanaise = onSchedule(
-  { schedule: "*/2 * * * *", timeZone: "Africa/Abidjan", region: "europe-west1" },
+  { schedule: "*/5 * * * *", timeZone: "Africa/Abidjan", region: "europe-west1" },
   () => appliquerRetoursAbidjanaise().catch((e) => console.warn("Abidjanaise : retours non appliqués", e?.message || e)),
 );

@@ -13,13 +13,22 @@ const DELAI_MS = 6000;
 const MARGE_JETON_MS = 5 * 60000;
 
 let jeton = null; // { id, rafraichir, expire }
+// v453 (15/12/2026) : l'API REST de l'Abidjanaise a répondu « Quota exceeded » (429). Après un tel refus, plus aucun
+// appel pendant 10 minutes (les téléphones lisent alors eux-mêmes, src/coursiers/abidjanaise-client.js), et la liste
+// des courses est gardée 90 secondes pour tous les écrans ouverts au lieu d'être relue à chaque actualisation.
+const PAUSE_QUOTA_MS = 10 * 60000;
+const GARDE_LISTE_MS = 90000;
+let pauseJusqua = 0;
+let liste = null; // { docs, lu }
 
 async function appel(url, corps, entetes = {}, methode = "POST") {
+  if (Date.now() < pauseJusqua) throw new Error("Quota exceeded (pause)");
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), DELAI_MS);
   try {
     const r = await fetch(url, { method: methode, headers: { "Content-Type": "application/json", ...entetes }, ...(corps === undefined ? {} : { body: JSON.stringify(corps) }), signal: ctrl.signal });
     const j = await r.json().catch(() => ({}));
+    if (r.status === 429) pauseJusqua = Date.now() + PAUSE_QUOTA_MS;
     if (!r.ok) throw new Error(j?.error?.message || `HTTP ${r.status}`);
     return j;
   } finally { clearTimeout(t); }
@@ -42,6 +51,7 @@ async function jetonAbidjanaise(maintenant = Date.now()) {
 
 /** Courses « à faire » de l'Abidjanaise : [{ id, data }] ; { ok: false } si la base ne répond pas */
 export async function lireCoursesAbidjanaise() {
+  if (liste && Date.now() - liste.lu < GARDE_LISTE_MS) return { ok: true, docs: liste.docs };
   try {
     const id = await jetonAbidjanaise();
     const reponse = await appel(`https://firestore.googleapis.com/v1/projects/${PROJET}/databases/(default)/documents:runQuery`, {
@@ -53,6 +63,7 @@ export async function lireCoursesAbidjanaise() {
     }, { Authorization: `Bearer ${id}` });
     const docs = (Array.isArray(reponse) ? reponse : []).filter((x) => x.document)
       .map((x) => ({ id: x.document.name.split("/").pop(), data: objetRest(x.document.fields) }));
+    liste = { docs, lu: Date.now() };
     return { ok: true, docs };
   } catch (e) {
     console.warn("Abidjanaise : courses illisibles", e?.message || e);
@@ -120,4 +131,4 @@ export async function majCourseAbidjanaise(idCourse, champs) {
 }
 
 /** Pour les tests : oublier le jeton et l'équipe gardés */
-export const oublierJetonAbidjanaise = () => { jeton = null; equipe = null; };
+export const oublierJetonAbidjanaise = () => { jeton = null; equipe = null; liste = null; pauseJusqua = 0; };
