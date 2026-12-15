@@ -92,8 +92,8 @@ const VALIDATEURS_INITIAUX = {
   "Tongon Machine": ["SEKA ASSOH YANNICK MAX"],
   "Gabiadji": ["SEKA ASSOH YANNICK MAX"],
   "PFO Grand-Béréby": ["SEKA ASSOH YANNICK MAX"],
-  "PFO-Bouna": ["KAMARA JAMES IBRAHIM"],
-  "PFO Soubré": ["KAMARA JAMES IBRAHIM"],
+  "PFO-Bouna": ["CAMARA MAMADOU"],
+  "PFO Soubré": ["CAMARA MAMADOU"],
   "Hors site": ["TRAORE IBRAHIMA"],
 };
 export async function validateursInitiaux() {
