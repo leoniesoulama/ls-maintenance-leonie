@@ -29,3 +29,34 @@ describe("valideur par site (14/12/2026)", () => {
     expect(messageValidateur(config, "Tongon")).toMatch(/Tongon.*STONE/);
   });
 });
+
+describe("Valideur « là où il se trouve » (15/12/2026)", () => {
+  it("valide en plus sur le site de son entrée du jour, nulle part ailleurs", async () => {
+    const { SITE_MOBILE, mobilesDuSite } = await import("./validateurs.js");
+    const config = { validateursSites: nettoyerValidateurs({ Tongon: [{ uid: "stone", nom: "STONE" }], [SITE_MOBILE]: [{ uid: "landry", nom: "LANDRY" }] }), sitesMobiles: { landry: "Fonondara/Boundiali" } };
+    expect(peutValiderSite({ uid: "landry" }, config, "Fonondara/Boundiali")).toBe(true);
+    expect(peutValiderSite({ uid: "landry" }, config, "Tongon")).toBe(false);
+    expect(peutValiderSite({ uid: "sup", general: true }, config, "Fonondara/Boundiali")).toBe(true);
+    expect(peutValiderSite({ uid: "stone" }, config, "Tongon")).toBe(true);
+    // Sur un site avec valideur, il s'ajoute au valideur
+    const c2 = { ...config, sitesMobiles: { landry: "Tongon" } };
+    expect(peutValiderSite({ uid: "landry" }, c2, "Tongon")).toBe(true);
+    expect(peutValiderSite({ uid: "stone" }, c2, "Tongon")).toBe(true);
+    expect(mobilesDuSite(c2, "Tongon").map((x) => x.uid)).toEqual(["landry"]);
+    expect(validateursDuSite(c2, "Tongon").map((x) => x.uid)).toEqual(["stone"]);
+    expect(sitesValidesPar(c2, "landry")).toEqual(["Tongon"]);
+    expect(messageValidateur(c2, "Tongon")).toMatch(/STONE ou LANDRY/);
+    // Sans site du jour : nulle part
+    expect(peutValiderSite({ uid: "landry" }, { ...config, sitesMobiles: {} }, "Fonondara/Boundiali")).toBe(false);
+  });
+});
+
+describe("Valideur mobile et responsables", () => {
+  it("n'est pas ajouté aux responsables, mais à validateurUids", async () => {
+    const { fusionnerConfigPointage } = await import("./index.js");
+    const c = fusionnerConfigPointage({ validateursSites: { "*": [{ uid: "landry", nom: "LANDRY" }] } });
+    expect(c.superviseurUids).not.toContain("landry");
+    expect(c.validateurUids).toContain("landry");
+    expect(c.validateursSites["*"]).toHaveLength(1);
+  });
+});

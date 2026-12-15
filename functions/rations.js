@@ -21,7 +21,8 @@ import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_
   demandeRegroupable, lotAvecAjout, demandeAvecAjout, MESSAGE_DEJA_VALIDEE } from "./shared/rations/index.js";
 import { fusionnerConfig, avecEtat, estMobileMoney, cleCompteur, formaterNumero, modesPermis, MESSAGE_RATION_WAVE } from "./shared/caisse/index.js";
 import { fusionnerConfigPointage, estResponsableNomme, horloge } from "./shared/pointage/index.js";
-import { peutValiderSite, messageValidateur, validateursDuSite } from "./shared/pointage/validateurs.js";
+import { peutValiderSite, messageValidateur, validateursDuSite, mobilesDuSite } from "./shared/pointage/validateurs.js";
+import { avecSitesMobiles } from "./pointage-mobiles.js";
 import { indexPlanning, clePlanning } from "./shared/planning/index.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { exigerDeverrouillage, verifierCodePersonnel } from "./code-personnel.js";
@@ -48,7 +49,7 @@ function utilisateur(request) {
 }
 /** Droits de la personne : préparer le lot, justifier (RH), transmettre (Opérations), valider (Direction, jamais le support) */
 async function droitsDe(u) {
-  const pointage = fusionnerConfigPointage((await db().doc("pointage_config/config").get()).data());
+  const pointage = await avecSitesMobiles(fusionnerConfigPointage((await db().doc("pointage_config/config").get()).data()));
   const ops = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
   const direction = u.c === "DG" && !u.support;
   const nomme = estResponsableNomme(u.nom);
@@ -59,6 +60,7 @@ async function droitsDe(u) {
     // Envoi des rations d'un site : son valideur désigné (la Direction le supplée), sinon tout responsable du Pointage
     preparerSite: (site) => peutValiderSite({ uid: u.uid, direction: direction || u.support, general }, pointage, site),
     messageSite: (site) => messageValidateur(pointage, site),
+    pointage,
     rh: nomme || direction || u.support,
     ops: ["OPS", "N1"].includes(u.c) || ops.responsables.some((x) => x.uid === u.uid),
     direction,
@@ -117,7 +119,7 @@ async function apercuRations(request) {
   // Un numéro Wave par personne (13/12/2026) : celui déjà connu est proposé, le superviseur le vérifie
   const annuaire = droits.preparer ? await lireAnnuaireWaves() : null;
   return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: avecWavesConnus(r.droits, annuaire).map(avecActions), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparerSite(r.site || request.data?.site), baremes,
-    valideurs: validateursDuSite(fusionnerConfigPointage((await db().doc("pointage_config/config").get()).data()), r.site || request.data?.site).map((x) => x.nom),
+    valideurs: (() => { const p = droits.pointage; const s = r.site || request.data?.site; return [...validateursDuSite(p, s), ...mobilesDuSite(p, s)].map((x) => x.nom); })(),
     regroupables: droits.preparerSite(r.site || request.data?.site) ? await demandesRegroupables(r.site || request.data?.site) : [] };
 }
 

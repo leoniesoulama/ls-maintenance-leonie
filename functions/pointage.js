@@ -21,6 +21,7 @@
 //   pointage_alertes/{clé}_{début}  alerte J20 / J22 d'une série de jours travaillés (une seule, mise à jour ; close au repos)
 // =============================================================
 import { ajouterRationApresConfirmation } from "./rations.js";
+import { avecSitesMobiles } from "./pointage-mobiles.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { journaliser } from "./journal-notifications.js";
 import { getMessaging } from "firebase-admin/messaging";
@@ -35,7 +36,7 @@ import {
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule, dateDuService, controlerSecondService } from "./shared/pointage/jour-nuit.js";
-import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur } from "./shared/pointage/validateurs.js";
+import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur, SITE_MOBILE, mobilesDuSite } from "./shared/pointage/validateurs.js";
 import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -55,7 +56,7 @@ import { estChauffeur } from "./shared/rations/index.js";
 import { bloquerSiVehiculeHse } from "./hse-inspections.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
 import { periodeListe, nonPointes, messageListe } from "./shared/pointage/non-pointes.js";
-import { inscrit, MESSAGE_NON_INSCRIT, cleSansOrdre } from "./shared/planning/index.js";
+import { inscrit, MESSAGE_NON_INSCRIT, cleSansOrdre, clePlanning } from "./shared/planning/index.js";
 import { droitDuJour } from "./shared/planning/grille.js";
 import { syntheseJourRH as syntheseJourRH_, comptesJour } from "./shared/pointage/synthese-rh.js";
 import { indexPlanning } from "./shared/planning/index.js";
@@ -84,8 +85,21 @@ const lireConfig = async () => {
   const [p, o] = await Promise.all([db().doc("pointage_config/config").get(), db().doc("ops_config/config").get()]);
   let brut = p.exists && p.data()?.validateursSites === undefined ? { ...p.data(), validateursSites: await validateursInitiaux() } : p.data();
   if (p.exists && brut?.suppresseurs === undefined) brut = { ...brut, suppresseurs: await suppresseursInitiaux() };
-  return avecCoordinateurs(fusionnerConfigPointage(brut), o.data());
+  if (p.exists && !brut?.mobilesInitiaux) brut = { ...brut, validateursSites: await mobilesInitiaux(brut.validateursSites) };
+  const c = avecCoordinateurs(fusionnerConfigPointage(brut), o.data());
+  return avecSitesMobiles(c);
 };
+
+/** Valideur « là où il se trouve » (15/12/2026) : posé une fois, réglable ensuite dans Pointage > Réglages */
+const MOBILES_INITIAUX = ["N'DRI KONAN ERIC-LANDRY"];
+async function mobilesInitiaux(actuels = {}) {
+  const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, nom: d.data().nom, actif: d.data().actif }))
+    .filter((c) => c.actif !== false && c.nom);
+  const ajout = MOBILES_INITIAUX.map((n) => comptes.filter((c) => cleSansOrdre(c.nom) === cleSansOrdre(n))).filter((l) => l.length === 1).map(([c]) => ({ uid: c.uid, nom: c.nom }));
+  const v = nettoyerValidateurs({ ...(actuels || {}), [SITE_MOBILE]: [...((actuels || {})[SITE_MOBILE] || []), ...ajout] });
+  await db().doc("pointage_config/config").set({ validateursSites: v, validateurUids: validateurUids(v), mobilesInitiaux: true }, { merge: true });
+  return v;
+}
 
 /**
  * Valideurs de départ (Mme SOULAMA, 14/12/2026), posés une seule fois dans pointage_config/config, puis réglables par la
@@ -460,7 +474,7 @@ async function prevenirPanneBloquante({ j, journee, date, u, config }) {
   const dg = (await db().collection("utilisateurs").where("roleCaisse", "in", ["DG", "TECH"]).get()).docs.filter((d) => d.data().actif !== false).map((d) => d.id);
   const site = siteActuel(j.site);
   const uids = [
-    ...validateurUids({ [site]: (config.validateursSites || {})[site] || [] }), ...(config.rhUids || []), ...rh,
+    ...validateursDuSite(config, site).map((x) => x.uid), ...mobilesDuSite(config, site).map((x) => x.uid), ...(config.rhUids || []), ...rh,
     ...(cfgOps.superviseurs || []).filter((x) => (x.sites || []).some((y) => siteActuel(y) === site)).map((x) => x.uid),
     ...(cfgOps.coordinateurs || []).map((x) => x.uid), ...(cfgOps.responsables || []).map((x) => x.uid), ...(cfgOps.maintenance || []).map((x) => x.uid),
     ...dg,

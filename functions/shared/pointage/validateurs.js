@@ -13,6 +13,13 @@
 import { siteActuel } from "../sites.js";
 
 export const MAX_VALIDATEURS_SITE = 5;
+/**
+ * Valideur « là où il se trouve » (Mme SOULAMA, 15/12/2026 : « Landry peut aussi valider sur le site sur lequel il est ») :
+ * clé spéciale de validateursSites ; le site est celui de son entrée sur site (fiche du planning), sinon de son pointage
+ * du jour, résolu à la lecture (`sitesMobiles` { uid: site }). Il valide en plus des valideurs du site, jamais à leur place.
+ */
+export const SITE_MOBILE = "*";
+export const LIBELLE_SITE_MOBILE = "Là où il se trouve (son site du jour)";
 
 const cleS = (s) => String(siteActuel(s) || s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
   .replace(/[\s/-]+/g, " ").trim();
@@ -22,7 +29,7 @@ export function nettoyerValidateurs(v) {
   const out = {};
   if (!v || typeof v !== "object" || Array.isArray(v)) return out;
   for (const [site, liste] of Object.entries(v)) {
-    const nom = String(siteActuel(site) || site || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    const nom = site === SITE_MOBILE ? SITE_MOBILE : String(siteActuel(site) || site || "").replace(/\s+/g, " ").trim().slice(0, 80);
     if (!nom) continue;
     const deja = out[nom] || [];
     const vus = new Set(deja.map((x) => x.uid));
@@ -40,8 +47,15 @@ export function nettoyerValidateurs(v) {
 export function validateursDuSite(config, site) {
   const c = cleS(site);
   if (!c) return [];
-  for (const [s, l] of Object.entries(config?.validateursSites || {})) if (cleS(s) === c) return Array.isArray(l) ? l : [];
+  for (const [s, l] of Object.entries(config?.validateursSites || {})) if (s !== SITE_MOBILE && cleS(s) === c) return Array.isArray(l) ? l : [];
   return [];
+}
+
+/** Valideurs « là où il se trouve » dont le site du jour est ce site */
+export function mobilesDuSite(config, site) {
+  const c = cleS(site);
+  if (!c) return [];
+  return (config?.validateursSites?.[SITE_MOBILE] || []).filter((x) => cleS(config?.sitesMobiles?.[x.uid]) === c);
 }
 
 /** Tous les comptes valideurs (lecture des journées, accès aux Rations) */
@@ -49,7 +63,9 @@ export const validateurUids = (v) => [...new Set(Object.values(v || {}).flat().m
 
 /** Sites dont la personne est valideur */
 export function sitesValidesPar(config, uid) {
-  return Object.entries(config?.validateursSites || {}).filter(([, l]) => (l || []).some((x) => x.uid === uid)).map(([s]) => s);
+  const fixes = Object.entries(config?.validateursSites || {}).filter(([s, l]) => s !== SITE_MOBILE && (l || []).some((x) => x.uid === uid)).map(([s]) => s);
+  const mobile = (config?.validateursSites?.[SITE_MOBILE] || []).some((x) => x.uid === uid) ? config?.sitesMobiles?.[uid] : "";
+  return mobile && !fixes.some((s) => cleS(s) === cleS(mobile)) ? [...fixes, siteActuel(mobile) || mobile] : fixes;
 }
 
 /**
@@ -60,6 +76,7 @@ export function sitesValidesPar(config, uid) {
  */
 export function peutValiderSite({ uid, direction = false, general = false }, config, site) {
   if (direction) return true;
+  if (mobilesDuSite(config, site).some((x) => x.uid === uid)) return true;
   const l = validateursDuSite(config, site);
   if (l.length) return l.some((x) => x.uid === uid);
   return !!general;
@@ -67,7 +84,7 @@ export function peutValiderSite({ uid, direction = false, general = false }, con
 
 /** Refus expliqué */
 export function messageValidateur(config, site) {
-  const l = validateursDuSite(config, site);
+  const l = [...validateursDuSite(config, site), ...mobilesDuSite(config, site)];
   const s = siteActuel(site) || site;
   if (!l.length) return "Réservé aux responsables du pointage.";
   return `À ${s}, les pointages et les rations sont validés par ${l.map((x) => x.nom).join(" ou ")}. La Direction peut le suppléer.`;

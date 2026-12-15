@@ -21,7 +21,8 @@ import {
   Truck, HardHat, Clock, Shuffle, Gauge, MessageSquare, ArrowRightLeft, CalendarDays, ChevronLeft, ChevronRight, ChevronDown,
   Pencil, Trash2, CheckCircle2, AlertCircle, SlidersHorizontal, Headphones, ClipboardCheck, Coffee, Thermometer, Palmtree, Plane, HelpCircle, Sun, Moon, Power, ShieldCheck, UserPlus, Save, Inbox } from "lucide-react";
 import { Plus } from "lucide-react";
-import { peutValiderSite, sitesValidesPar } from "../../functions/shared/pointage/validateurs.js";
+import { peutValiderSite, sitesValidesPar, SITE_MOBILE, LIBELLE_SITE_MOBILE } from "../../functions/shared/pointage/validateurs.js";
+import { cleSansOrdre } from "../../functions/shared/planning/index.js";
 import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
 import { CaseConfirmation, ChoixBoutons } from "../hse/habillageHse";
@@ -98,7 +99,7 @@ export default function PointageApp({ session, onMenu, onToast }) {
   // Coordinateurs des Opérations = responsables du Pointage (05/11/2026) ; les Réglages gardent la liste enregistrée
   const [cfgOps, setCfgOps] = useState(null);
   useEffect(() => suivreConfigOps(setCfgOps), []);
-  const config = useMemo(() => configBrute && avecCoordinateurs(configBrute, cfgOps), [configBrute, cfgOps]);
+  const configBase = useMemo(() => configBrute && avecCoordinateurs(configBrute, cfgOps), [configBrute, cfgOps]);
   const [equipes, setEquipes] = useState([]);
   useEffect(() => suivreConfigPointage(setConfig), []);
   useEffect(() => suivreEquipes(setEquipes), []);
@@ -108,6 +109,18 @@ export default function PointageApp({ session, onMenu, onToast }) {
   const admin = session.roleCaisse === "DG" || !!session.support;
   // Liste unique des personnes attendues : les chauffeurs ne sont pas fixes sur un site
   const planning = usePlanning();
+  // Valideur « là où il se trouve » (15/12/2026) : son site du jour = son entrée sur site (fiche du planning), comme le serveur
+  const config = useMemo(() => {
+    if (!configBase) return configBase;
+    const mobiles = configBase.validateursSites?.[SITE_MOBILE] || [];
+    if (!mobiles.length) return configBase;
+    const sitesMobiles = {};
+    for (const x of mobiles) {
+      const f = planning.docs.find((d) => !d.retire && cleSansOrdre(d.nom) === cleSansOrdre(x.nom));
+      if (f?.site) sitesMobiles[x.uid] = f.site;
+    }
+    return { ...configBase, sitesMobiles };
+  }, [configBase, planning.docs]);
   // Chauffeurs ajoutés au personnel (Caisse > Paramètres) : attendus tout de suite (même calcul que le serveur)
   const [personnelCaisse, setPersonnelCaisse] = useState(null);
   useEffect(() => suivrePersonnel(setPersonnelCaisse), []);
@@ -1525,12 +1538,12 @@ function ValideursSites({ c, setC, sites, utilisateurs }) {
   };
   return (
     <Carte titre="Valideurs par site (pointage et rations)" Icone={ShieldCheck}>
-      <p className="text-xs text-slate-500 -mt-1">Sur un site qui a un valideur, lui seul confirme les pointages et envoie les rations en Caisse ; la Direction peut le suppléer. Les autres superviseurs continuent de pointer. Un site sans valideur : tous les responsables.</p>
+      <p className="text-xs text-slate-500 -mt-1">Sur un site qui a un valideur, lui seul confirme les pointages et envoie les rations en Caisse ; la Direction peut le suppléer. Les autres superviseurs continuent de pointer. Un site sans valideur : tous les responsables. « {LIBELLE_SITE_MOBILE} » : la personne valide en plus sur le site de son entrée du jour.</p>
       {lignes.length ? (
         <ul className="space-y-1.5">
           {lignes.map(([s, l]) => (
             <li key={s} className="rounded-2xl border border-slate-200 bg-white p-2.5 flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-sm font-black text-ls-blue-900 mot-entier min-w-[8rem]"><MapPin className="w-4 h-4 text-ls-orange-500 shrink-0" />{s}</span>
+              <span className="inline-flex items-center gap-1.5 text-sm font-black text-ls-blue-900 mot-entier min-w-[8rem]"><MapPin className="w-4 h-4 text-ls-orange-500 shrink-0" />{s === SITE_MOBILE ? LIBELLE_SITE_MOBILE : s}</span>
               {l.map((x) => (
                 <span key={x.uid} className="inline-flex items-center gap-1.5 pl-1 pr-1 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold">
                   <span className="w-6 h-6 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center">{initialesNom(x.nom)}</span>
@@ -1545,6 +1558,7 @@ function ValideursSites({ c, setC, sites, utilisateurs }) {
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
         <Select value={site} onChange={(e) => setSite(e.target.value)} className={classeChamp} aria-label="Site">
           <option value="">Choisir le site…</option>
+          <option value={SITE_MOBILE}>{LIBELLE_SITE_MOBILE}</option>
           {sites.map((x) => <option key={x} value={x}>{x}</option>)}
         </Select>
         <Select value={uid} onChange={(e) => setUid(e.target.value)} className={classeChamp} aria-label="Valideur">

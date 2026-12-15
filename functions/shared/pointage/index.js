@@ -173,7 +173,8 @@ export function fusionnerConfigPointage(c) {
     .map((s) => ({ uid: String(s.uid), nom: String(s.nom || "").trim().slice(0, 80) }));
   // Valideurs par site (Mme SOULAMA, 14/12/2026) : ajoutés aux responsables du Pointage (sauf la RH nommée, lectrice)
   x.validateursSites = nettoyerValidateurs(x.validateursSites);
-  for (const v of Object.values(x.validateursSites).flat()) {
+  // Le valideur « là où il se trouve » (clé "*") n'est pas ajouté aux responsables : il valide sur son seul site du jour
+  for (const v of Object.entries(x.validateursSites).filter(([k]) => k !== "*").flatMap(([, l]) => l)) {
     if (vus.has(v.uid) || estResponsableNomme(v.nom)) continue;
     vus.add(v.uid);
     x.superviseurs.push({ uid: v.uid, nom: v.nom, validateur: true });
