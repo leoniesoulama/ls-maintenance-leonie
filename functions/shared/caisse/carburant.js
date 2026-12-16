@@ -20,6 +20,9 @@ export const MESSAGE_CONVOCATION = "Une photo non conforme ou un kilométrage fa
 export const MESSAGE_PHOTO_NON_CONFORME = "La photo du compteur doit être prise maintenant, avec l'appareil photo de l'application, "
   + "sur le véhicule concerné, compteur lisible. Toute photo non conforme (ancienne, d'un autre véhicule, compteur illisible "
   + "ou kilométrage différent de la photo) entraîne une convocation à la Direction.";
+export const MOTIF_COMPTEUR_HS = "Compteur du véhicule hors service";
+/** Mention pour les valideurs quand le compteur ne fonctionne pas (Mme SOULAMA, 16/12/2026) */
+export const MESSAGE_COMPTEUR_HS = "Compteur hors service : pas de kilométrage ; la photo du véhicule reste obligatoire. À faire réparer.";
 export const MESSAGE_CERTIFIER = "Cocher « Je certifie que la photo montre le compteur du véhicule, prise maintenant »";
 
 /** Clé d'un véhicule : lettres et chiffres seulement (même clé que pointage_compteurs) */
@@ -50,8 +53,10 @@ export function nettoyerReleves(liste, vehicules, connus = {}) {
       url: r.photo.url, ...(r.photo.path ? { path: r.photo.path } : {}), ...(r.photo.at ? { at: Number(r.photo.at) || null } : {}),
     } : null;
     const precedent = connus[cleVehicule(engin)] || null;
+    const horsService = r.horsService === true;
     return {
-      engin, valeur: nombre(r.valeur), unite: r.unite === "h" ? "h" : "km", photo: p, enDirect: r.enDirect === true,
+      engin, valeur: horsService ? null : nombre(r.valeur), unite: r.unite === "h" ? "h" : "km", photo: p, enDirect: r.enDirect === true,
+      ...(horsService ? { horsService: true } : {}),
       ...(precedent ? { precedent: { valeur: precedent.valeur, unite: precedent.unite, date: precedent.date || "", source: precedent.source || "" } } : {}),
     };
   });
@@ -76,7 +81,7 @@ export function relevesConnus({ compteurs = [], demandes = [], saufId = "" } = {
   for (const d of demandes) {
     if (!d || d.id === saufId || !estCarburant(d) || ["refuse", "annule"].includes(d.statut)) continue;
     for (const r of Array.isArray(d.releves) ? d.releves : []) {
-      if (!r?.engin || r.valeur == null) continue;
+      if (!r?.engin || r.valeur == null || r.horsService) continue;
       proposer(cleVehicule(r.engin), { valeur: Number(r.valeur), unite: r.unite === "h" ? "h" : "km", date: String(d.date || ""), source: `Demande ${d.num || ""}`.trim() });
     }
   }
@@ -107,7 +112,15 @@ export function controlerReleves(v, connus, jour, { ok, ko, warn }) {
   for (const r of releves) {
     const u = r.unite === "h" ? "h" : "km";
     const quoi = u === "h" ? "compteur horaire" : "kilométrage";
-    if (r.valeur == null) ko(`${r.engin} : ${quoi} du compteur à saisir`);
+    // Compteur en panne (16/12/2026) : pas de relevé, mais la photo du véhicule prise maintenant reste exigée
+    if (r.horsService) {
+      if (!r.photo) ko(`${r.engin} : photo du véhicule obligatoire (compteur hors service), prise maintenant avec l'appareil photo de l'application`);
+      else if (!r.enDirect) ko(`${r.engin} : la photo doit être prise avec l'appareil photo de l'application (pas de galerie)`);
+      else ok(`${r.engin} : compteur hors service, photo prise dans l'application`);
+      if (warn) warn(`${r.engin} : ${MESSAGE_COMPTEUR_HS}`);
+      continue;
+    }
+    if (r.valeur == null) ko(`${r.engin} : ${quoi} du compteur à saisir (ou cocher « Le compteur ne fonctionne pas »)`);
     if (!r.photo) ko(`${r.engin} : photo du compteur obligatoire, prise maintenant avec l'appareil photo de l'application`);
     else if (!r.enDirect) ko(`${r.engin} : la photo du compteur doit être prise avec l'appareil photo de l'application (pas de galerie)`);
     const e = incoherence(r, (connus || {})[cleVehicule(r.engin)], jour);

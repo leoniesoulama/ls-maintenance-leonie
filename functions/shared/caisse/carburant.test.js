@@ -25,6 +25,18 @@ describe("Carburant : compteur et photo du compteur (15/12/2026)", () => {
     expect(bon.ko).toEqual([]);
     expect(bon.warn.join(" ")).toMatch(/convocation à la Direction/);
   });
+  it("compteur hors service (16/12/2026) : pas de kilométrage, photo prise dans l'application toujours exigée", () => {
+    const hs = (o = {}) => base({ releves: [{ engin: "1791LR01", horsService: true, valeur: 999, photo, enDirect: true, ...o }] });
+    const r = controle(hs(), { "1791LR01": { valeur: 5000, unite: "km", date: "2026-12-14" } });
+    expect(r.ko).toEqual([]);
+    expect(r.warn.join(" ")).toMatch(/Compteur hors service/);
+    expect(controle(hs({ photo: null })).ko.join(" ")).toMatch(/photo du véhicule obligatoire/);
+    expect(controle(hs({ enDirect: false })).ko.join(" ")).toMatch(/pas de galerie/);
+    const n = nettoyerReleves([{ engin: "1791LR01", horsService: true, valeur: 999, photo, enDirect: true }], ["1791LR01"]);
+    expect(n[0]).toMatchObject({ horsService: true, valeur: null });
+    // un relevé hors service n'est jamais repris comme dernier relevé connu
+    expect(relevesConnus({ demandes: [{ type: "carburant", statut: "valide", date: "2026-12-16", releves: n }] })).toEqual({});
+  });
   it("un relevé par véhicule ; compteur horaire pour un engin", () => {
     const v = base({ camions: ["1791LR01", "AA-123-BB01"], releves: [
       { engin: "1791LR01", valeur: 1500, unite: "km", photo, enDirect: true },

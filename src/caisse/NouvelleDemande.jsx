@@ -401,8 +401,9 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     const k = cleVehicule(engin);
     const p = photosCompteur[k];
     const ancien = (modif?.releves || []).find((r) => cleVehicule(r.engin) === k);
-    return { engin, valeur: (f.compteurs || {})[k] ?? "", unite: getEngin(engin)?.compteur === "h" ? "h" : "km",
-      photo: p ? { url: p.url } : ancien?.photo || null, enDirect: p ? true : !!ancien?.enDirect };
+    const hs = (f.compteursHs || {})[k] ?? !!ancien?.horsService;
+    return { engin, valeur: hs ? "" : ((f.compteurs || {})[k] ?? ""), unite: getEngin(engin)?.compteur === "h" ? "h" : "km",
+      photo: p ? { url: p.url } : ancien?.photo || null, enDirect: p ? true : !!ancien?.enDirect, ...(hs ? { horsService: true } : {}) };
   });
   const v = { ...valeurs(f, config, executants), ...(f.type === "carburant" ? { releves: relevesForm, certifieCompteur: !!f.certifieCompteur } : {}) };
   const t = typeDe(f.type, config);
@@ -638,6 +639,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
           {f.type === "carburant" && (
             <CompteursCarburant releves={relevesForm} connus={connusCompteur} photos={photosCompteur} certifie={!!f.certifieCompteur}
               onValeur={(engin, x) => setF((y) => ({ ...y, compteurs: { ...(y.compteurs || {}), [cleVehicule(engin)]: x } }))}
+              onHorsService={(engin, x) => setF((y) => ({ ...y, compteursHs: { ...(y.compteursHs || {}), [cleVehicule(engin)]: x } }))}
               onPhoto={(engin, p) => setPhotosCompteur((y) => ({ ...y, [cleVehicule(engin)]: p }))}
               onCertifie={(x) => set("certifieCompteur", x)} onToast={onToast} vus={vus.has(1)} />
           )}
@@ -1396,7 +1398,7 @@ export function ChoixSites({ valeurs, sites, onChange }) {
  * Carburant (Mme SOULAMA, 15/12/2026) : pour chaque camion ou engin, compteur saisi à la main et photo du compteur prise
  * avec l'appareil photo de l'application (jamais la galerie) ; cohérence vérifiée avec le dernier relevé connu.
  */
-export function CompteursCarburant({ releves, connus, photos, certifie, onValeur, onPhoto, onCertifie, onToast, vus }) {
+export function CompteursCarburant({ releves, connus, photos, certifie, onValeur, onHorsService, onPhoto, onCertifie, onToast, vus }) {
   const entrees = useRef({});
   const choisir = async (engin, file) => {
     if (!file) return;
@@ -1422,7 +1424,8 @@ export function CompteursCarburant({ releves, connus, photos, certifie, onValeur
         const e = r.valeur !== "" ? incoherence({ ...r, valeur: Number(String(r.valeur).replace(",", ".")) }, c, aujourdhui()) : null;
         const p = photos[k];
         const u = r.unite === "h" ? "h" : "km";
-        const manqueValeur = vus && r.valeur === "";
+        const hs = !!r.horsService;
+        const manqueValeur = vus && !hs && r.valeur === "";
         const manquePhoto = vus && !r.photo;
         return (
           <div key={k} className={`rounded-2xl bg-white border p-3 space-y-2 ${e ? "border-red-300" : "border-slate-200"}`}>
@@ -1430,17 +1433,23 @@ export function CompteursCarburant({ releves, connus, photos, certifie, onValeur
               <Truck className="w-4 h-4 text-ls-blue-700" /><span className="font-mono font-black text-[#0B1E45]">{r.engin}</span>
               {getEngin(r.engin)?.marque && <span className="text-xs text-slate-500">{getEngin(r.engin).marque}</span>}
             </div>
+            {onHorsService && (
+              <label className={`flex items-start gap-2 rounded-xl border p-2 text-xs font-bold ${hs ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 text-slate-700"}`}>
+                <input type="checkbox" checked={hs} onChange={(x) => onHorsService(r.engin, x.target.checked)} className="mt-0.5 w-5 h-5 accent-amber-500" />
+                <span>Le compteur ne fonctionne pas{hs ? " : pas de kilométrage à saisir. Prenez quand même la photo du véhicule (ou du compteur en panne) maintenant. Pensez à le faire réparer." : ""}</span>
+              </label>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="block">
+              {!hs && <label className="block">
                 <span className="block text-xs font-bold text-[#0B1E45] mb-1">{u === "h" ? "Compteur horaire (heures)" : "Kilométrage du compteur (km)"} <span className="text-red-600">*</span></span>
                 <input type="text" inputMode="decimal" value={r.valeur} onChange={(x) => onValeur(r.engin, x.target.value.replace(/[^\d.,]/g, ""))}
                   placeholder={u === "h" ? "ex. 4 520" : "ex. 187 450"} className={`${classeChamp} font-chiffres ${e || manqueValeur ? "!border-red-400" : ""}`} />
                 <span className="block text-[11px] text-slate-500 mt-1">
                   {c ? `Dernier relevé connu : ${Number(c.valeur).toLocaleString("fr-FR")} ${c.unite === "h" ? "h" : "km"}${c.date ? ` le ${c.date.split("-").reverse().join("/")}` : ""}${c.source ? ` (${c.source})` : ""}` : "Aucun relevé connu pour ce véhicule."}
                 </span>
-              </label>
+              </label>}
               <div>
-                <span className="block text-xs font-bold text-[#0B1E45] mb-1">Photo du compteur <span className="text-red-600">*</span></span>
+                <span className="block text-xs font-bold text-[#0B1E45] mb-1">{hs ? "Photo du véhicule" : "Photo du compteur"} <span className="text-red-600">*</span></span>
                 <input ref={(n) => { entrees.current[k] = n; }} type="file" accept="image/*" capture="environment" data-camera-seule="" className="hidden"
                   onChange={(x) => { const f = x.target.files?.[0]; x.target.value = ""; choisir(r.engin, f); }} />
                 {r.photo ? (
@@ -1454,7 +1463,7 @@ export function CompteursCarburant({ releves, connus, photos, certifie, onValeur
                 ) : (
                   <button type="button" onClick={() => entrees.current[k]?.click()}
                     className={`w-full py-3 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white text-sm font-bold flex items-center justify-center gap-2 ${manquePhoto ? "ring-2 ring-red-400" : ""}`}>
-                    <Camera className="w-4 h-4" /> Prendre la photo du compteur
+                    <Camera className="w-4 h-4" /> {hs ? "Prendre la photo du véhicule" : "Prendre la photo du compteur"}
                   </button>
                 )}
               </div>

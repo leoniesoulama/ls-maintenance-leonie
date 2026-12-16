@@ -93,7 +93,8 @@ const proformasPropres = (l, now) => (Array.isArray(l) ? l : []).slice(0, MAX_PR
 }).filter(Boolean);
 /** Relevés de compteur d'une demande de carburant : photo de la caisse vérifiée (15/12/2026) */
 const relevesPropres = (l, now) => (Array.isArray(l) ? l : []).slice(0, 30).filter((r) => r && r.engin).map((r) => ({
-  engin: String(r.engin).slice(0, 40), valeur: r.valeur, unite: r.unite === "h" ? "h" : "km", enDirect: r.enDirect === true,
+  engin: String(r.engin).slice(0, 40), valeur: r.horsService === true ? null : r.valeur, unite: r.unite === "h" ? "h" : "km", enDirect: r.enDirect === true,
+  ...(r.horsService === true ? { horsService: true } : {}),
   photo: photoPropre(r.photo, now),
 }));
 /** Valeurs du formulaire avec des proformas et des photos de compteur vérifiées */

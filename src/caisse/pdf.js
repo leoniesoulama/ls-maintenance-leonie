@@ -247,7 +247,7 @@ export async function exporterFicheDemande(d, { config, auteur, autres = [] }) {
       body: d.releves.map((r) => {
         const u = r.unite === "h" ? "h" : "km";
         const p = r.precedent;
-        return [r.engin, r.valeur != null ? `${Number(r.valeur).toLocaleString("fr-FR")} ${u}` : "",
+        return [r.engin, r.horsService ? "Compteur hors service" : r.valeur != null ? `${Number(r.valeur).toLocaleString("fr-FR")} ${u}` : "",
           p ? `${Number(p.valeur).toLocaleString("fr-FR")} ${p.unite === "h" ? "h" : "km"}${p.date ? ` le ${p.date.split("-").reverse().join("/")}` : ""}${p.source ? ` (${p.source})` : ""}` : "",
           r.photo?.url ? (r.enDirect ? "Prise dans l'application" : "Non prise dans l'application") : "Aucune"];
       }),

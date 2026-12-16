@@ -353,7 +353,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
                   ) : <span className="w-20 h-16 rounded-xl border-2 border-dashed border-red-300 text-[10px] font-bold text-red-600 flex items-center justify-center text-center shrink-0">Pas de photo</span>}
                   <div className="min-w-0 text-xs space-y-0.5">
                     <div className="font-mono font-black text-[#0B1E45]">{r.engin}</div>
-                    <div className="text-sm font-black font-chiffres text-slate-900">{r.valeur != null ? `${Number(r.valeur).toLocaleString("fr-FR")} ${u}` : "Compteur non saisi"}</div>
+                    <div className="text-sm font-black font-chiffres text-slate-900">{r.horsService ? <span className="text-amber-700">Compteur hors service : à faire réparer</span> : r.valeur != null ? `${Number(r.valeur).toLocaleString("fr-FR")} ${u}` : "Compteur non saisi"}</div>
                     {p && <div className="text-slate-500">Dernier relevé : {Number(p.valeur).toLocaleString("fr-FR")} {p.unite === "h" ? "h" : "km"}{p.date ? ` le ${p.date.split("-").reverse().join("/")}` : ""}{p.source ? ` (${p.source})` : ""}{ecart != null ? ` · +${ecart.toLocaleString("fr-FR")} ${u}` : ""}</div>}
                     <div className={r.enDirect ? "text-emerald-700 font-bold" : "text-red-700 font-bold"}>{r.enDirect ? "Photo prise dans l'application" : "Photo non prise dans l'application"}</div>
                   </div>
