@@ -1,0 +1,167 @@
+// =============================================================
+// Accueil des Opérations (maquette du 16/12/2026) : 10 indicateurs cliquables. Chaque chiffre est le nombre de lignes
+// de sa liste : la même fonction calcule les deux, à partir des mêmes données, du même site et du même jour.
+//   Personnel et pointages : affectés, pointés, à pointer
+//   Camions et engins      : affectés, immobilisés, disponibles (affectés = immobilisés + disponibles)
+//   Convois et bons        : convois réalisés, bons de livraison
+//   Alertes à traiter      : en cours, prioritaires
+// Chaque personne ou véhicule n'est compté qu'une fois. Aucune dépendance Firebase.
+// =============================================================
+import { HORS_SITE, cleVehiculeOps, voyagesDe, moisDe, heuresLocation, uniteCourte } from "./index.js";
+import { etatPointe } from "./accueil.js";
+import { estIndisponible, cleMateriel } from "../maintenance/etats.js";
+import { cleMotsPointage } from "../pointage/index.js";
+import { siteActuel } from "../sites.js";
+
+export const INDICATEURS_OPS = {
+  affectes: { carte: "personnel", libelle: "Affectés", titre: "Personnel affecté", vide: "Aucune personne affectée à ce site." },
+  pointes: { carte: "personnel", libelle: "Pointés", titre: "Personnes pointées", vide: "Personne n'a pointé sur ce site à cette date." },
+  apointer: { carte: "personnel", libelle: "À pointer", titre: "Personnes à pointer", vide: "Toutes les personnes affectées ont pointé à cette date." },
+  vehicules: { carte: "camions", libelle: "Affectés", titre: "Camions et engins affectés", vide: "Aucun camion ni engin affecté à ce site." },
+  immobilises: { carte: "camions", libelle: "Immobilisés", titre: "Camions immobilisés", vide: "Aucun camion immobilisé sur ce site." },
+  disponibles: { carte: "camions", libelle: "Disponibles", titre: "Camions et engins disponibles", vide: "Aucun camion ni engin disponible sur ce site." },
+  convois: { carte: "convois", libelle: "Convois réalisés", titre: "Convois réalisés", vide: "Aucun convoi réalisé pour ce site à cette date." },
+  bons: { carte: "convois", libelle: "Bons de livraison", titre: "Bons de livraison", vide: "Aucun bon de livraison pour ce site à cette date." },
+  alertes: { carte: "alertes", libelle: "En cours", titre: "Alertes en cours", vide: "Aucune alerte en cours pour ce site." },
+  prioritaires: { carte: "alertes", libelle: "Prioritaires", titre: "Alertes prioritaires", vide: "Aucune alerte prioritaire pour ce site." },
+};
+
+const msDe = (v) => (typeof v === "number" ? v : v?.seconds ? v.seconds * 1000 : Date.parse(v || "") || 0);
+const finDuJour = (date) => Date.parse(`${date}T23:59:59.999Z`);
+const memeSite = (site) => (s) => !site || (siteActuel(s || "") || s) === site;
+/** Statut de pointage lisible : confirmé, en attente de validation, retourné (à refaire), pas pointé */
+export const STATUTS_POINTAGE_OPS = { confirme: "Confirmé", attente: "En attente de validation", retourne: "Retourné : à refaire", aucun: "Pas pointé" };
+
+/**
+ * @param site        site choisi ("" = tous les sites)
+ * @param date        jour affiché (AAAA-MM-JJ) ; aujourdhui = jour du serveur
+ * @param jours       journées du Pointage de ce jour (null = illisible, undefined = en cours de lecture)
+ * @param immobilisations liste du serveur (listerImmobilisations) ; null = indisponible (repli sur l'état de la Maintenance)
+ */
+export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [], personnes = [], jours, parc = [], convois = [], alertes = [], immobilisations = null }) {
+  const surSite = memeSite(site);
+  const passe = date < aujourdhui;
+  const fin = finDuJour(date);
+  const enCours = jours === undefined;
+  const pointageLisible = Array.isArray(jours);
+
+  // ---- Personnel : affectations actives (les affectations prises après ce jour ne comptent pas)
+  const posteDe = new Map(personnes.map((p) => [p.cle, p]));
+  const journees = new Map();
+  for (const j of pointageLisible ? jours : []) {
+    if (!j?.situation) continue;
+    const k = cleMotsPointage(j.nom);
+    const avant = journees.get(k);
+    // Une personne une seule fois : la journée retenue passe avant une journée retournée
+    if (!avant || (etatPointe(avant) === "retourne" && etatPointe(j) !== "retourne")) journees.set(k, j);
+  }
+  const siteJournee = (j) => siteActuel(j.site || j.affectationOps?.siteAffecte || "") || j.site || "";
+  const vusP = new Set();
+  const affectes = [];
+  for (const a of actives) {
+    if (a.statut === "clos" || a.type !== "personne" || a.transit || !surSite(a.contexte)) continue;
+    if (passe && msDe(a.depuis) > fin) continue;
+    const k = cleMotsPointage(a.nom);
+    if (!k || vusP.has(k)) continue;
+    vusP.add(k);
+    const j = journees.get(k);
+    const etat = !pointageLisible ? "" : j ? etatPointe(j) : "aucun";
+    affectes.push({ cle: k, nom: a.nom, fonction: posteDe.get(a.cle)?.poste || a.poste || j?.fonction || "", site: a.contexte, etat,
+      autreSite: j && etat !== "retourne" && site && siteJournee(j) !== site ? siteJournee(j) : "" });
+  }
+  affectes.sort((x, y) => String(x.nom).localeCompare(String(y.nom)));
+  const pointes = [];
+  for (const [k, j] of journees) {
+    if (etatPointe(j) === "retourne" || !surSite(siteJournee(j))) continue;
+    pointes.push({ cle: k, nom: j.nom, fonction: j.fonction || posteDe.get(j.cle)?.poste || "", site: siteJournee(j), etat: etatPointe(j),
+      heure: j.declaration?.recuLe || j.declaration?.heureAppareil || 0, situation: j.situation, service: j.service || "" });
+  }
+  pointes.sort((x, y) => (x.heure || 0) - (y.heure || 0) || String(x.nom).localeCompare(String(y.nom)));
+  const apointer = affectes.filter((a) => a.etat === "aucun" || a.etat === "retourne");
+
+  // ---- Camions et engins : affectés = immobilisés + disponibles
+  const etatParc = new Map(parc.map((m) => [m.cle || cleMateriel(m.immat), m]));
+  const immo = Array.isArray(immobilisations) ? new Map(immobilisations.map((x) => [cleMateriel(x.immat), x])) : null;
+  const partis = convois.filter((c) => c.date === date && ["en_route", "arrive"].includes(c.statut));
+  const enConvoi = new Set(partis.flatMap((c) => (c.vehicules || []).map((l) => l.cleVehicule || cleVehiculeOps(l.immat))));
+  const auPointage = new Set();
+  for (const j of pointageLisible ? jours : []) {
+    if (etatPointe(j) === "retourne") continue;
+    if (j.details?.vehicule) auPointage.add(cleVehiculeOps(j.details.vehicule));
+    if (j.soir?.changement?.vehicule) auPointage.add(cleVehiculeOps(j.soir.changement.vehicule));
+  }
+  const vusV = new Set();
+  const vehicules = [];
+  for (const a of actives) {
+    if (a.statut === "clos" || a.type !== "vehicule" || !surSite(a.contexte)) continue;
+    if (passe && msDe(a.depuis) > fin) continue;
+    const k = cleMateriel(a.nom);
+    if (!k || vusV.has(k)) continue;
+    vusV.add(k);
+    const m = etatParc.get(k);
+    const x = immo ? immo.get(k) : null;
+    const immobilise = immo ? !!x : !!(m && estIndisponible(m.etat));
+    const cle = a.cle || cleVehiculeOps(a.nom);
+    const travail = enConvoi.has(cle) || auPointage.has(cle);
+    vehicules.push({ cle: k, nom: a.nom, type: a.nature === "engin" ? "Engin" : "Camion", sousTraitant: a.sousTraitant || "", site: a.contexte,
+      etat: immobilise ? "immobilise" : travail ? "travail" : "disponible", source: travail ? (enConvoi.has(cle) ? "convoi" : "pointage") : "",
+      etatMaintenance: m?.etat || "", jours: x?.jours ?? null, depuis: x?.depuis || "", cause: x?.cause || m?.motif || "", chauffeur: x?.chauffeur || "", sources: x?.sources || (immobilise ? ["maintenance"] : []) });
+  }
+  const ordre = { immobilise: 0, travail: 1, disponible: 2 };
+  vehicules.sort((x, y) => ordre[x.etat] - ordre[y.etat] || String(x.nom).localeCompare(String(y.nom)));
+  const immobilises = vehicules.filter((v) => v.etat === "immobilise").sort((x, y) => (y.jours || 0) - (x.jours || 0) || String(x.nom).localeCompare(String(y.nom)));
+  const disponibles = vehicules.filter((v) => v.etat !== "immobilise");
+
+  // ---- Convois réalisés (partis ou arrivés ce jour-là) et leurs bons de livraison (un par camion)
+  const realises = partis.filter((c) => surSite(c.contexte))
+    .map((c) => ({ id: c.id, convoi: c, journee: c.mode === "journee", trajet: c.mode === "journee" ? `Camion journalier · ${c.contexte}` : `${c.depart || c.contexte || "?"} → ${c.destination || "?"}`,
+      vehicules: (c.vehicules || []).map((l) => l.immat).filter(Boolean), statut: c.statut, site: c.contexte, at: c.departAt || 0 }))
+    .sort((x, y) => (x.at || 0) - (y.at || 0) || String(x.id).localeCompare(String(y.id)));
+  const vusB = new Set();
+  const bons = [];
+  for (const r of realises) {
+    for (const l of r.convoi.vehicules || []) {
+      const bl = String(l.bl || "").trim();
+      if (!bl) continue;
+      const k = `${r.id}|${bl}|${cleVehiculeOps(l.immat)}`;
+      if (vusB.has(k)) continue;
+      vusB.add(k);
+      bons.push({ cle: k, bl, convoi: r.id, convoiObj: r.convoi, immat: l.immat, site: r.site, photo: l.blPhoto?.url || "", quantite: quantiteBon(l) });
+    }
+  }
+
+  // ---- Alertes ouvertes ce jour-là (aujourd'hui : actives ; jour passé : créées avant la fin du jour et pas encore résolues)
+  const ouvertes = alertes.filter((a) => {
+    if (passe) return msDe(a.at) <= fin && (a.statut === "active" || msDe(a.resolution?.at) > fin);
+    return a.statut === "active";
+  }).filter((a) => !site || !a.contexte || surSite(a.contexte) || surSite(a.contexteOrigine))
+    .map((a) => ({ id: a.id, titre: String(a.titre || a.regle || "Alerte").replace(/^[^\p{L}\p{N}]+/u, ""), regle: a.regle || "", niveau: a.niveau || "", prioritaire: a.niveau === "rouge",
+      statut: a.statut === "active" ? "En cours" : "Résolue depuis", lue: !!Object.keys(a.lus || {}).length, site: a.contexte || "", at: msDe(a.at), alerte: a }))
+    .sort((x, y) => Number(y.prioritaire) - Number(x.prioritaire) || y.at - x.at);
+  const uniques = [...new Map(ouvertes.map((a) => [a.id, a])).values()];
+
+  const lot = (lignes, extra = {}) => ({ lignes, nombre: lignes.length, ...extra });
+  const notePointage = !pointageLisible ? (enCours ? "Lecture du pointage…" : "") : "";
+  const noteAffect = passe ? "Affectations : état actuel (sans celles prises après ce jour). L'historique des affectations terminées n'est pas chargé ici." : "";
+  return {
+    affectes: lot(affectes, { note: noteAffect }),
+    pointes: lot(pointes, { indisponible: !pointageLisible && !enCours, chargement: enCours, note: notePointage }),
+    apointer: lot(pointageLisible ? apointer : [], { indisponible: !pointageLisible && !enCours, chargement: enCours, note: notePointage || noteAffect }),
+    vehicules: lot(vehicules, { note: passe ? "Affectations et immobilisations : état actuel. Pour un jour passé, seuls les convois et le pointage sont historiques." : "" }),
+    immobilises: lot(immobilises, { note: [passe ? "Immobilisations : état actuel (la Maintenance ne garde pas l'état d'un jour passé)." : "",
+      !immo ? "Liste du serveur indisponible : état de la Maintenance seul." : ""].filter(Boolean).join(" ") }),
+    disponibles: lot(disponibles, { note: passe ? "État actuel des camions ; « au travail » d'après les convois et le pointage de ce jour." : "" }),
+    convois: lot(realises),
+    bons: lot(bons),
+    alertes: lot(uniques, { note: passe ? "Alertes ouvertes à la fin de ce jour." : "" }),
+    prioritaires: lot(uniques.filter((a) => a.prioritaire), { note: "Prioritaire = alerte rouge (règles des Opérations)." }),
+    horsSite: site === HORS_SITE,
+  };
+}
+
+/** Quantité d'un bon avec son unité : « 32 t », « 2 voyage(s) », « 3 j » ; vide si pas encore saisie */
+export function quantiteBon(l) {
+  const f = l?.facturation || "tonnage";
+  const q = f === "tonnage" ? Number(l.tonnage) || 0 : f === "voyage" ? voyagesDe(l) : f === "mois" ? moisDe(l) : f === "heure" ? heuresLocation(l) : Number(l.duree) || 0;
+  return q ? `${String(q).replace(".", ",")} ${uniteCourte(f)}` : "";
+}

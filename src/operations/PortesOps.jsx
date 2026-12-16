@@ -1,6 +1,6 @@
 // =============================================================
-// Accueil des Opérations rangé en portes (validé par Mme SOULAMA le 12/12/2026, comme la Maintenance) : 3 chiffres,
-// « À faire pour vous », puis 4 portes : Convois et bons, Sites et personnel, Camions et engins, Rapports et alertes.
+// Accueil des Opérations : depuis le 16/12/2026, maquette « Accueil Opérations » (10 indicateurs cliquables, AccueilOperations.jsx),
+// puis « À faire pour vous » et 4 portes : Convois et bons, Sites et personnel, Camions et engins, Rapports et alertes.
 // Une porte ouvre la liste de ses écrans (une ligne d'explication et un compteur chacun). Rien n'est retiré : toutes les
 // vues de l'ancien accueil (16 tuiles, 10 chiffres, activité par site) restent accessibles depuis une porte.
 // =============================================================
@@ -21,6 +21,13 @@ import { Tuile } from "../hse/habillageHse";
 import Tableau from "../Tableau";
 import { nonLues } from "./ControleOps";
 import { ouvrirModule } from "./AccueilOps";
+import AccueilOperations from "./AccueilOperations";
+import { indicateursAccueilOps } from "../../functions/shared/operations/indicateurs-accueil.js";
+import { cleMateriel } from "../../functions/shared/maintenance/etats.js";
+import { useVuePersistante } from "../vuePersistante";
+import FicheActivite from "../FicheActivite";
+import { ficheConvoi, ficheEntree } from "../fiches";
+import { habillageConvoi } from "./HabillageConvoi";
 
 export const PORTES_OPS = {
   convois: { titre: "Convois et bons", sous: "Convois, journées, BL et production", Icone: Route, degrade: "from-emerald-600 to-emerald-500", clair: "bg-emerald-50 text-emerald-600" },
@@ -123,11 +130,69 @@ export function useCompteursOps(ctx, filtre, donnees) {
   }, [ctx, filtre, donnees]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-const jourPointe = (d) => (!d || d === new Date().toISOString().slice(0, 10) ? "aujourd'hui" : `le ${d.slice(8, 10)}/${d.slice(5, 7)}`);
-
-export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onPresents }) {
+/**
+ * Accueil des Opérations (maquette du 16/12/2026) : bandeau, Site et Date, 4 cartes et 10 indicateurs cliquables, détail
+ * sous les cartes ; puis « À faire pour vous » et les 4 portes (toutes les sections restent accessibles).
+ */
+export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltre }) {
   const c = useCompteursOps(ctx, filtre, donnees);
-  const { s } = c;
+  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const date = ctx.datePointage || aujourdhui;
+  const [choix, setChoix] = useVuePersistante("ops-indicateur", "immobilises");
+  // Camions immobilisés (15/12/2026) : Maintenance + pointage des chauffeurs (liste du serveur), « à vérifier » à part
+  const [immo, setImmo] = useState(undefined);
+  const [aVerifier, setAVerifier] = useState([]);
+  useEffect(() => {
+    commandeOps("listerImmobilisations", {}).then((r) => { setImmo(r.liste || []); setAVerifier(r.aVerifier || []); }).catch(() => setImmo(null));
+  }, []);
+  const ind = useMemo(() => indicateursAccueilOps({ site: filtre.site, date, aujourdhui, actives: ctx.actives, personnes: ctx.personnes, jours: ctx.joursPointage,
+    parc: donnees.parc || [], convois: ctx.convois, alertes: ctx.alertes, immobilisations: immo === undefined ? null : immo }),
+  [filtre.site, date, aujourdhui, ctx.actives, ctx.personnes, ctx.joursPointage, donnees.parc, ctx.convois, ctx.alertes, immo]);
+  const [fiche, setFiche] = useState(null);
+  const [envoi, setEnvoi] = useState(false);
+  const ouvrirVehicule = (l) => {
+    const p = (donnees.pannes || []).filter((e) => e.type === "panne" && e.statut !== "termine" && cleMateriel(e.camion) === cleMateriel(l.nom))
+      .sort((a, b) => String(b.ts || "").localeCompare(String(a.ts || "")))[0];
+    if (p) { setFiche({ f: ficheEntree(p) }); return; }
+    try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(l.nom)); } catch { /* rien */ }
+    ouvrirModule("flotte");
+  };
+  const onLigne = (k, l) => {
+    if (["vehicules", "immobilises", "disponibles"].includes(k)) ouvrirVehicule(l);
+    else if (k === "convois") setFiche({ f: ficheConvoi(l.convoi), h: habillageConvoi(l.convoi) });
+    else if (k === "bons") setFiche({ f: ficheConvoi(l.convoiObj), h: habillageConvoi(l.convoiObj) });
+    else if (k === "alertes" || k === "prioritaires") onVue("alertes");
+  };
+  const aVerifierSite = aVerifier.filter((x) => !filtre.site || x.site === filtre.site);
+  const jj = (d) => String(d || "").split("-").reverse().join("/");
+  const piedDetail = (k) => {
+    if (k === "immobilises") return (
+      <div className="mt-3 space-y-2">
+        {aVerifierSite.length > 0 && (
+          <details className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
+            <summary className="text-[12px] font-bold text-amber-900 cursor-pointer">{aVerifierSite.length} état{aVerifierSite.length > 1 ? "s" : ""} de la Maintenance à mettre à jour (non comptés)</summary>
+            <p className="text-[11px] text-amber-900 mt-1">En panne pour la Maintenance, mais un chauffeur les a pointés au travail depuis : la Maintenance doit remettre leur état à jour.</p>
+            <div className="mt-1.5 space-y-1">
+              {aVerifierSite.map((x) => (
+                <div key={`v-${x.site}-${x.immat}`} className="rounded-lg bg-white border border-amber-100 px-2 py-1.5 text-[12px]">
+                  <b className="font-mono text-slate-900">{x.immat}</b>{!filtre.site && x.site ? <span className="text-slate-500"> · {x.site}</span> : null}
+                  <span className="block text-slate-600 mot-entier">En panne depuis le {jj(x.depuis)} ({x.cause}) · pointé au travail le {jj(x.dernierTravail)}{x.chauffeur ? ` par ${x.chauffeur}` : ""}</span>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => onVue("maintenance")} className="flex-1 min-w-[160px] px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-ls-blue-700">Voir les pannes ouvertes ›</button>
+          <button disabled={envoi} onClick={async () => { setEnvoi(true); await lancer(ctx.onToast, "envoyerImmobilisations", {}, "Liste envoyée à la Direction, aux Opérations et à la Maintenance"); setEnvoi(false); }}
+            className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white text-xs font-bold disabled:from-slate-300 disabled:to-slate-300">Envoyer la liste maintenant</button>
+        </div>
+      </div>
+    );
+    if (k === "apointer" || k === "pointes" || k === "affectes") return <button onClick={() => onVue("sites")} className="mt-3 w-full text-xs font-bold text-ls-blue-700 py-1.5">Ouvrir la rotation du site ›</button>;
+    if (k === "bons") return <button onClick={() => onVue("bl")} className="mt-3 w-full text-xs font-bold text-ls-blue-700 py-1.5">BL et documents : bons manquants, photos ›</button>;
+    return null;
+  };
   const aFaire = [
     c.refusees > 0 && ["refus", "Affectations refusées (7 derniers jours)", AlertTriangle, () => onVue("alertes"), c.refusees, "red"],
     c.arrivees > 0 && ["arrivees", "Arrivées à confirmer sur vos sites", Flag, () => onVue("arrivees"), c.arrivees, "purple"],
@@ -136,54 +201,46 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onPrese
     c.blManquants > 0 && ["bl", "BL manquants à régulariser", FileText, () => onVue("bl"), c.blManquants, "amber"],
     c.alertes > 0 && ["alertes", "Alertes non lues", Bell, () => onVue("alertes"), c.alertes, "red"],
   ].filter(Boolean);
-  const dispo = (s.production || 0) + (s.disponibles || 0);
-  const chiffre = (valeur, libelle, sous, couleur, action) => (
-    <button onClick={action} className="rounded-2xl bg-white border border-slate-200 shadow-sm px-1.5 py-2.5 text-center active:scale-[0.98]">
-      <div className={`text-lg font-black leading-none font-chiffres tabular-nums ${couleur}`}>{valeur}</div>
-      <div className="text-[10.5px] text-slate-700 font-bold mt-1 leading-tight">{libelle}</div>
-      <div className="text-[10px] text-slate-500 leading-tight">{sous}</div>
-    </button>
-  );
   const nombres = { convois: c.convoisOuverts + c.blManquants, personnel: c.arrivees + c.departs, camions: c.immobilises, rapports: c.alertes };
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 auto-rows-fr">
-        {chiffre(`${nf(dispo)} / ${nf(s.camions)}`, "Camions disponibles", `${nf(s.immobilises)} immobilisé(s)`, "text-emerald-700", () => onVue("suivi"))}
-        {chiffre(nf(s.convois), "Convois réalisés", `${nf(s.tonnage)} t transportées`, "text-ls-blue-800", () => onVue("production"))}
-        {chiffre(nf(s.personnel ?? s.chauffeurs), "Personnes affectées", `${nf(s.chauffeursEnService)} chauffeur(s) en service`, "text-purple-700", () => onVue("sites"))}
-        {/* Pointage → Opérations (13/12/2026) : pointés du jour affiché, confirmés ou en attente de validation du superviseur */}
-        {chiffre(nf(s.pointes), `Pointés ${jourPointe(ctx.datePointage)}`, `${nf(s.pointesConfirmes)} confirmé(s) · ${nf(s.pointesEnAttente)} en attente`, "text-rose-700", onPresents)}
-      </div>
-      <TableauSiteOps ctx={ctx} donnees={donnees} site={filtre.site} onPresents={onPresents} onSite={ctx.setSiteGlobal} onVue={onVue} />
-      {!aFaire.length ? (
-        <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
-      ) : (
-        <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
-          <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />À faire pour vous</h2>
-          <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-            {aFaire.map(([k, libelle, I, action, nombre, couleur]) => (
-              <button key={k} onClick={action} className={`w-full rounded-xl border px-2.5 py-2 flex items-center gap-2.5 text-left text-sm font-bold ${COULEURS_AFAIRE[couleur]}`}>
-                <span className="ic w-8 h-8 rounded-lg text-white flex items-center justify-center shrink-0"><I className="w-4 h-4" /></span>
-                <span className="flex-1 min-w-0 mot-entier leading-tight">{libelle}</span>
-                {nombre > 0 && <span className="text-base font-black font-chiffres">{nombre}</span>}
-                <span className="text-lg font-black opacity-60">›</span>
+    <>
+      <AccueilOperations site={filtre.site} sites={ctx.contextes || []} onSite={(s) => onFiltre({ site: s })}
+        date={date} aujourdhui={aujourdhui} onDate={(d) => onFiltre(d === aujourdhui ? { periode: "jour", date: "" } : { periode: "date", date: d })}
+        ind={ind} choix={choix} onChoix={setChoix} onLigne={onLigne} cliquable={(k) => !["affectes", "pointes", "apointer"].includes(k)} piedDetail={piedDetail}>
+        {!aFaire.length ? (
+          <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
+        ) : (
+          <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
+            <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />À faire pour vous</h2>
+            <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+              {aFaire.map(([k, libelle, I, action, nombre, couleur]) => (
+                <button key={k} onClick={action} className={`w-full rounded-xl border px-2.5 py-2 flex items-center gap-2.5 text-left text-sm font-bold ${COULEURS_AFAIRE[couleur]}`}>
+                  <span className="ic w-8 h-8 rounded-lg text-white flex items-center justify-center shrink-0"><I className="w-4 h-4" /></span>
+                  <span className="flex-1 min-w-0 mot-entier leading-tight">{libelle}</span>
+                  {nombre > 0 && <span className="text-base font-black font-chiffres">{nombre}</span>}
+                  <span className="text-lg font-black opacity-60">›</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        <div>
+          <h2 className="px-1 mb-2 text-[15px] font-black text-[#0B1E45]">Toutes les sections</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 auto-rows-fr">
+            {Object.entries(PORTES_OPS).map(([k, p]) => (
+              <button key={k} onClick={() => onPorte(k)} className={`relative rounded-3xl bg-gradient-to-br ${p.degrade} text-white p-3 min-h-[100px] flex flex-col items-center justify-center text-center gap-1.5 shadow-md active:scale-[0.98]`}>
+                {nombres[k] > 0 && <span className="absolute top-2 right-2 min-w-[22px] h-[22px] px-1.5 rounded-full bg-white text-ls-orange-600 text-xs font-black flex items-center justify-center font-chiffres">{nombres[k]}</span>}
+                <span className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center"><p.Icone className="w-5 h-5" /></span>
+                <span className="text-[14px] font-black leading-tight">{p.titre}</span>
+                <span className="text-[10.5px] text-white/85 leading-tight">{p.sous}</span>
               </button>
             ))}
           </div>
-        </section>
-      )}
-      <div className="grid grid-cols-2 gap-2.5 auto-rows-fr">
-        {Object.entries(PORTES_OPS).map(([k, p]) => (
-          <button key={k} onClick={() => onPorte(k)} className={`relative rounded-3xl bg-gradient-to-br ${p.degrade} text-white p-3.5 min-h-[118px] flex flex-col items-center justify-center text-center gap-2 shadow-md active:scale-[0.98]`}>
-            {nombres[k] > 0 && <span className="absolute top-2 right-2 min-w-[22px] h-[22px] px-1.5 rounded-full bg-white text-ls-orange-600 text-xs font-black flex items-center justify-center font-chiffres">{nombres[k]}</span>}
-            <span className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center"><p.Icone className="w-6 h-6" /></span>
-            <span className="text-[15px] font-black leading-tight">{p.titre}</span>
-            <span className="text-[11px] text-white/85 leading-tight">{p.sous}</span>
-          </button>
-        ))}
-      </div>
-      {filtre.site === HORS_SITE && <p className="text-[11px] text-slate-500 text-center">Hors site : camions et personnes en transit ou en mission.</p>}
-    </div>
+        </div>
+        {filtre.site === HORS_SITE && <p className="text-[11px] text-slate-500 text-center">Hors site : camions et personnes en transit ou en mission.</p>}
+      </AccueilOperations>
+      {fiche && <FicheActivite fiche={fiche.f} habillage={fiche.h} auteur={ctx.u?.nom} onClose={() => setFiche(null)} />}
+    </>
   );
 }
 

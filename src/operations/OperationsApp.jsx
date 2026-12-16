@@ -9,7 +9,6 @@ import { EmettreSignalementRH, peutSignalerRH } from "../rh/SignalementsRH";
 import { sitePrefere } from "../sitePrefere";
 import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
-import { IllustrationOperations } from "../IllustrationsModules";
 import {
   User, Loader2, LayoutDashboard, Send, Users, Settings, AlertTriangle, Truck, LogOut, ArrowRightLeft, Check, X, Plus, FileCheck2, Bell, BarChart3,
   Home, MapPin, Route, Wrench, Boxes, Wallet, Ellipsis, CalendarDays, ChevronLeft, ShieldCheck, FileText, Fuel, LineChart, MapPinned, Flag, Inbox } from "lucide-react";
@@ -151,9 +150,8 @@ export default function OperationsApp({ session, onMenu, onToast }) {
         </button>
       </EnTeteModule>
       <main className={`${vue === "accueil" || vue === "tableau" ? "max-w-6xl" : "max-w-3xl"} mx-auto px-4 py-4 space-y-4`}>
-        {vue === "accueil" && !porte && <EnTetePage Icone={Route} decor={<IllustrationOperations />} titre="Exploitation du jour" sousTitre="Camions, convois, chauffeurs et production sur les sites" />}
-        {/* Filtres hors de l'en-tête, comme le Pointage (demande de David du 13/11/2026) : carte bleue de la période, carte blanche du site */}
-        <div className="grid gap-3 sm:grid-cols-2">
+        {/* Accueil (maquette du 16/12/2026) : bandeau, Site et Date dans AccueilOperations ; les autres écrans gardent leurs filtres */}
+        {!(vue === "accueil" && !PORTES_OPS[porte]) && <div className="grid gap-3 sm:grid-cols-2">
           <div className="relative z-20 rounded-3xl bg-gradient-to-br from-ls-blue-900 via-ls-blue-800 to-ls-blue-600 text-white px-4 py-3 shadow-lg flex flex-wrap items-center gap-3">
             <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0"><CalendarDays className="w-5 h-5" /></span>
             <div className="min-w-0 flex-1">
@@ -174,7 +172,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
               <option value="">Tous les sites</option>{contextes.map((c) => <option key={c} value={c}>{c}</option>)}
             </Select>
           </div>
-        </div>
+        </div>}
         {!ecriture.length && !peutPreenregistrer(u, cfg) && (
           <div className="rounded-xl border-2 border-slate-200 bg-white p-3 text-sm text-slate-600">Consultation seulement : la saisie est réservée aux rôles Opérations attribués par la Direction.</div>
         )}
@@ -184,7 +182,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
             <EnTetePage Icone={ENTETES_OPS[vue][0]} titre={ENTETES_OPS[vue][1]} sousTitre={ENTETES_OPS[vue][2]} />
           </div>
         )}
-        {vue === "accueil" && !PORTES_OPS[porte] && <AccueilPortesOps ctx={ctx} filtre={filtre} donnees={donnees} onVue={aller} onPresents={() => setSitePresents(filtre.site || "*")} onPorte={(k) => { setPorte(k); window.scrollTo(0, 0); }} />}
+        {vue === "accueil" && !PORTES_OPS[porte] && <AccueilPortesOps ctx={ctx} filtre={filtre} donnees={donnees} onVue={aller} onFiltre={(x) => setFiltre((f) => ({ ...f, ...x }))} onPorte={(k) => { setPorte(k); window.scrollTo(0, 0); }} />}
         {vue === "accueil" && PORTES_OPS[porte] && <PagePorteOps porte={porte} onRetour={() => setPorte("")} onVue={aller} onPanne={() => setPanne(true)}
           peutRH={peutSignalerRH(u, cfg)} peutRegler={peutParametrerOps(u)} ctx={ctx} filtre={filtre} donnees={donnees} />}
         {vue === "synthese" && <AccueilOps ctx={ctx} filtre={filtre} donnees={donnees} onVue={aller} onPanne={() => setPanne(true)} sansTuiles />}
