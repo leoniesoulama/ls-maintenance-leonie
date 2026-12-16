@@ -702,6 +702,15 @@ export const QUESTIONS = [
       { t: "Indiquez l'entreprise, ce que vous avez fait et le résultat ; une date de relance si besoin. La fiche du client est créée d'office.",
         img: { e: "RÉPERTOIRE", t: "Démarche commerciale", b: [["champ", "Entreprise", "Mine exemple"], ["choix", ["Intéressé", "À relancer", "Devis"], 1], ["bouton", "Enregistrer la démarche", "orange"]], f: 2 } },
     ] },
+  { id: "rapports-activite", module: "rapports", q: "Combien de camions et de salariés ont travaillé aujourd'hui, cette semaine ou ce mois-ci ?", mots: ["rapport", "journalier", "hebdomadaire", "mensuel", "camion", "flotte", "travaille", "salarie", "site", "taux", "utilisation"], cible: { module: "rapports", vue: "jour" },
+    etapes: [
+      { t: "À l'accueil, ouvrez « Direction et indicateurs » puis « Rapports d'activité » (réservé à l'encadrement).",
+        img: { e: "ACCUEIL", t: "Direction et indicateurs", b: [["carte", "Rapports d'activité", "Camions vs flotte, salariés sur site"], ["carte", "Rapports et coûts", "Indicateurs de la Maintenance"]], f: 0 } },
+      { t: "Choisissez Journalier, Hebdomadaire ou Mensuel, puis la date avec les flèches. Le bandeau donne les camions et engins qui ont travaillé sur toute la flotte, et les salariés au travail sur ceux présents sur site.",
+        img: { e: "RAPPORTS", t: "Rapports d'activité", b: [["choix", ["Journalier", "Hebdomadaire", "Mensuel"], 1], ["tuiles", ["Camions 42 / 60", "Salariés 120 / 140"]]], f: 0 } },
+      { t: "Le tableau « Par site » compare chaque site à sa flotte. Touchez un site pour voir les camions qui ont travaillé, ceux restés sans travail et les salariés. « Télécharger (Excel) » donne tout le rapport.",
+        img: { e: "RAPPORTS", t: "Par site", b: [["carte", "Site A", "Camions 12 / 15 · salariés 30 / 34"], ["carte", "Site B", "Camions 8 / 10 · salariés 20 / 22"], ["bouton", "Télécharger (Excel)", "bleu"]], f: 0 } },
+    ] },
   { id: "classement-soir", module: "general", q: "Pourquoi je reçois chaque soir un message sur ma place (prime) ?", mots: ["prime", "classement", "premier", "tete", "felicitations", "coursier", "chauffeur", "soir"],
     etapes: [
       { t: "Chaque soir à 19 h 30, le coursier qui a fait le plus de courses depuis le début du mois est félicité ; les autres coursiers sont prévenus qu'ils ne sont pas en tête.",
@@ -716,6 +725,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-16", version: 486, titre: "Rapports d'activité : jour, semaine, mois", texte: "Nombre de camions et engins qui ont travaillé par rapport à la flotte intégrale, pour toute l'entreprise et par site ; pareil pour les salariés présents sur site. Détail de chaque site et export Excel.", question: "rapports-activite" },
   { date: "2026-12-16", version: 485, titre: "Répertoire des fournisseurs et clients", texte: "Tous les fournisseurs et clients au même endroit : téléphone, localisation, ce qui a été acheté chez chacun, à quel prix et pour quel engin ; la recherche retrouve une pièce chez un fournisseur. Démarches commerciales notées dans le Répertoire.", question: "repertoire-fournisseur" },
   { date: "2026-12-16", version: 485, titre: "Classement du soir des coursiers et des chauffeurs", texte: "Chaque soir, le premier des coursiers et le premier chauffeur de chaque site sont félicités (prime en fin de mois) ; les autres sont prévenus.", question: "classement-soir" },
   { date: "2026-12-16", version: 485, titre: "Transport : départ sur site ou départ en repos", texte: "Le type de la demande de transport se choisit une fois, en tête de la demande, pour tous les trajets.", question: "demande-transport" },

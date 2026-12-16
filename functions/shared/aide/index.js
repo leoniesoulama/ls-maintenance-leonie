@@ -44,6 +44,7 @@ export const MODULES_AIDE = [
   { k: "parametres", titre: "Paramètres", sous: "Engins, personnel, sites, mots de passe", couleur: "#64748B", icone: "Settings" },
   { k: "dossier", titre: "Mon dossier", sous: "Fiches de paie, jours de travail, pièces", couleur: "#9333EA", icone: "FolderOpen" },
   { k: "repertoire", titre: "Répertoire", sous: "Fournisseurs, clients, prix des pièces, démarches", couleur: "#0369A1", icone: "BookUser" },
+  { k: "rapports", titre: "Rapports", sous: "Camions et salariés au travail : jour, semaine, mois", couleur: "#7C3AED", icone: "BarChart3" },
 ];
 export const moduleAide = (k) => MODULES_AIDE.find((m) => m.k === k) || null;
 
@@ -54,7 +55,7 @@ export function cleModuleDepuisLibelle(libelle) {
   const table = [
     ["maintenance", "maintenance"], ["coursier", "coursiers"], ["flotte", "flotte"], ["planning", "planning"], ["parametre", "parametres"],
     ["caisse aa", "caisseaa"], ["abidjanaise", "caisseaa"], ["caisse", "caisse"], ["mon dossier", "dossier"], ["ressources humaines", "rh"],
-    ["financier", "financier"], ["repertoire", "repertoire"], ["operation", "operations"], ["pointage", "pointage"], ["hse", "hse"], ["terrain", "terrain"],
+    ["financier", "financier"], ["repertoire", "repertoire"], ["rapport", "rapports"], ["operation", "operations"], ["pointage", "pointage"], ["hse", "hse"], ["terrain", "terrain"],
   ];
   for (const [mot, k] of table) if (n.includes(mot)) return k;
   return "";
@@ -141,6 +142,11 @@ export const ECRANS_MODULES = {
   flotte: [
     ["liste", "Liste des engins", "dossier de chaque engin"],
     ["fichiers", "Fichiers de la flotte", "documents de tous les engins"],
+  ],
+  rapports: [
+    ["jour", "Rapport journalier", "camions et salariés au travail ce jour-là, par site"],
+    ["semaine", "Rapport hebdomadaire", "semaine du lundi au dimanche, jour par jour"],
+    ["mois", "Rapport mensuel", "mois civil, utilisation de la flotte"],
   ],
   repertoire: [
     ["tous", "Répertoire", "tous les fournisseurs et clients, téléphones, localisation"],
