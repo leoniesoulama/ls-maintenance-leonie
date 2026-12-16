@@ -37,7 +37,7 @@ import { confirmationSuperviseur, siteControle } from "./shared/pointage/zones.j
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule, dateDuService, controlerSecondService } from "./shared/pointage/jour-nuit.js";
-import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur, SITE_MOBILE, mobilesDuSite } from "./shared/pointage/validateurs.js";
+import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur, SITE_MOBILE, mobilesDuSite, suppleantsDuSite } from "./shared/pointage/validateurs.js";
 import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -89,6 +89,7 @@ const lireConfig = async () => {
   let brut = p.exists && p.data()?.validateursSites === undefined ? { ...p.data(), validateursSites: await validateursInitiaux() } : p.data();
   if (p.exists && brut?.suppresseurs === undefined) brut = { ...brut, suppresseurs: await suppresseursInitiaux() };
   if (p.exists && !brut?.mobilesInitiaux) brut = { ...brut, validateursSites: await mobilesInitiaux(brut.validateursSites) };
+  if (p.exists && !brut?.suppleantsInitiaux) brut = { ...brut, suppleantsSites: await suppleantsInitiaux(brut) };
   const c = avecCoordinateurs(fusionnerConfigPointage(brut), o.data());
   return avecSitesMobiles(c);
 };
@@ -103,6 +104,26 @@ async function mobilesInitiaux(actuels = {}) {
   const ajout = MOBILES_INITIAUX.map((n) => comptes.filter((c) => cleSansOrdre(c.nom) === cleSansOrdre(n))).filter((l) => l.length === 1).map(([c]) => ({ uid: c.uid, nom: c.nom }));
   const v = nettoyerValidateurs({ ...(actuels || {}), [SITE_MOBILE]: [...((actuels || {})[SITE_MOBILE] || []), ...ajout] });
   await db().doc("pointage_config/config").set({ validateursSites: v, validateurUids: validateurUids(v), mobilesInitiaux: true }, { merge: true });
+  return v;
+}
+
+/**
+ * Suppléant du valideur absent (Mme SOULAMA, 16/12/2026 : « quand Stone n'est pas là, Landry peut remplacer Stone ») :
+ * posé une fois, réglable ensuite dans Pointage > Réglages
+ */
+const SUPPLEANTS_INITIAUX = { Tongon: ["N'DRI KONAN ERIC-LANDRY"] };
+async function suppleantsInitiaux(brut = {}) {
+  const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, nom: d.data().nom, actif: d.data().actif }))
+    .filter((c) => c.actif !== false && c.nom);
+  const actuels = { ...(brut.suppleantsSites || {}) };
+  for (const [site, noms] of Object.entries(SUPPLEANTS_INITIAUX)) {
+    const ajout = noms.map((n) => comptes.filter((c) => cleSansOrdre(c.nom) === cleSansOrdre(n))).filter((l) => l.length === 1).map(([c]) => ({ uid: c.uid, nom: c.nom }));
+    actuels[site] = [...(actuels[site] || []), ...ajout];
+  }
+  const v = nettoyerValidateurs(actuels);
+  delete v[SITE_MOBILE];
+  const uids = [...new Set([...validateurUids(nettoyerValidateurs(brut.validateursSites)), ...validateurUids(v)])];
+  await db().doc("pointage_config/config").set({ suppleantsSites: v, validateurUids: uids, suppleantsInitiaux: true }, { merge: true });
   return v;
 }
 
@@ -521,7 +542,7 @@ async function prevenirPanneBloquante({ j, journee, date, u, config }) {
   const dg = (await db().collection("utilisateurs").where("roleCaisse", "in", ["DG", "TECH"]).get()).docs.filter((d) => d.data().actif !== false).map((d) => d.id);
   const site = siteActuel(j.site);
   const uids = [
-    ...validateursDuSite(config, site).map((x) => x.uid), ...mobilesDuSite(config, site).map((x) => x.uid), ...(config.rhUids || []), ...rh,
+    ...validateursDuSite(config, site).map((x) => x.uid), ...mobilesDuSite(config, site).map((x) => x.uid), ...suppleantsDuSite(config, site).map((x) => x.uid), ...(config.rhUids || []), ...rh,
     ...(cfgOps.superviseurs || []).filter((x) => (x.sites || []).some((y) => siteActuel(y) === site)).map((x) => x.uid),
     ...(cfgOps.coordinateurs || []).map((x) => x.uid), ...(cfgOps.responsables || []).map((x) => x.uid), ...(cfgOps.maintenance || []).map((x) => x.uid),
     ...dg,
@@ -596,7 +617,8 @@ async function enregistrerConfigPointage(request) {
   const avant = await lireConfig();
   // Une ancienne version de l'écran n'envoie pas les valideurs par site : ils sont gardés
   const c = fusionnerConfigPointage({ ...(request.data || {}), ...(request.data?.validateursSites === undefined ? { validateursSites: avant.validateursSites } : {}),
-    ...(request.data?.suppresseurs === undefined ? { suppresseurs: avant.suppresseurs } : {}) });
+    ...(request.data?.suppresseurs === undefined ? { suppresseurs: avant.suppresseurs } : {}),
+    ...(request.data?.suppleantsSites === undefined ? { suppleantsSites: avant.suppleantsSites } : {}) });
   const service = periodeService(avant, c.actif, horloge().date);
   await db().doc("pointage_config/config").set({ ...c, ...service, majLe: FieldValue.serverTimestamp(), majPar: { uid: u.uid, nom: u.nom } });
   // Responsables (superviseurs) : mot de passe personnel obligatoire (décision de David du 14/10/2026)

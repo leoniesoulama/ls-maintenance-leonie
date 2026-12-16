@@ -58,6 +58,43 @@ export function mobilesDuSite(config, site) {
   return (config?.validateursSites?.[SITE_MOBILE] || []).filter((x) => cleS(config?.sitesMobiles?.[x.uid]) === c);
 }
 
+/**
+ * Suppléant du valideur d'un site (Mme SOULAMA, 16/12/2026 : « quand Stone n'est pas là, Landry peut remplacer Stone au
+ * niveau des validations et de son rôle ») : pointage_config/config.suppleantsSites { site: [{uid, nom}] }. Le suppléant
+ * valide le site seulement les jours où aucun valideur titulaire n'est au travail sur ce site (pas encore pointé, en
+ * repos, malade, en congé, en mission, pointé ailleurs, journée retournée). Résolu à la lecture : `suppleancesActives`
+ * = clés des sites dont le titulaire est absent ce jour-là.
+ */
+const SITUATIONS_PRESENT = ["en_fonction_camion", "sans_camion", "demi_journee", "mixte"];
+export const titulairePresent = (j, site) => !!j && SITUATIONS_PRESENT.includes(j.situation)
+  && !["retournee", "attendu", "non_renseignee"].includes(j.etat) && cleS(j.site) === cleS(site);
+
+/** Clés des sites où le suppléant remplace le titulaire, d'après les journées du jour des titulaires */
+export function suppleancesActives(config, journees = []) {
+  const out = [];
+  for (const site of Object.keys(config?.suppleantsSites || {})) {
+    if (site === SITE_MOBILE) continue;
+    const titulaires = validateursDuSite(config, site).map((x) => x.uid);
+    if (!titulaires.length) continue;
+    const present = (journees || []).some((j) => titulaires.includes(j?.uid) && titulairePresent(j, site));
+    if (!present) out.push(cleS(site));
+  }
+  return out;
+}
+
+/** Suppléants désignés d'un site, actifs ou non */
+export function suppleantsDesignes(config, site) {
+  const c = cleS(site);
+  if (!c) return [];
+  for (const [s, l] of Object.entries(config?.suppleantsSites || {})) if (s !== SITE_MOBILE && cleS(s) === c) return Array.isArray(l) ? l : [];
+  return [];
+}
+
+/** Suppléants qui remplacent aujourd'hui le valideur absent du site */
+export function suppleantsDuSite(config, site) {
+  return (config?.suppleancesActives || []).includes(cleS(site)) ? suppleantsDesignes(config, site) : [];
+}
+
 /** Tous les comptes valideurs (lecture des journées, accès aux Rations) */
 export const validateurUids = (v) => [...new Set(Object.values(v || {}).flat().map((x) => x?.uid).filter(Boolean))];
 
@@ -65,7 +102,10 @@ export const validateurUids = (v) => [...new Set(Object.values(v || {}).flat().m
 export function sitesValidesPar(config, uid) {
   const fixes = Object.entries(config?.validateursSites || {}).filter(([s, l]) => s !== SITE_MOBILE && (l || []).some((x) => x.uid === uid)).map(([s]) => s);
   const mobile = (config?.validateursSites?.[SITE_MOBILE] || []).some((x) => x.uid === uid) ? config?.sitesMobiles?.[uid] : "";
-  return mobile && !fixes.some((s) => cleS(s) === cleS(mobile)) ? [...fixes, siteActuel(mobile) || mobile] : fixes;
+  const avecMobile = mobile && !fixes.some((s) => cleS(s) === cleS(mobile)) ? [...fixes, siteActuel(mobile) || mobile] : fixes;
+  const supplees = Object.keys(config?.suppleantsSites || {})
+    .filter((s) => suppleantsDuSite(config, s).some((x) => x.uid === uid) && !avecMobile.some((f) => cleS(f) === cleS(s)));
+  return [...avecMobile, ...supplees];
 }
 
 /**
@@ -77,6 +117,7 @@ export function sitesValidesPar(config, uid) {
 export function peutValiderSite({ uid, direction = false, general = false }, config, site) {
   if (direction) return true;
   if (mobilesDuSite(config, site).some((x) => x.uid === uid)) return true;
+  if (suppleantsDuSite(config, site).some((x) => x.uid === uid)) return true;
   const l = validateursDuSite(config, site);
   if (l.length) return l.some((x) => x.uid === uid);
   return !!general;
@@ -84,8 +125,10 @@ export function peutValiderSite({ uid, direction = false, general = false }, con
 
 /** Refus expliqué */
 export function messageValidateur(config, site) {
-  const l = [...validateursDuSite(config, site), ...mobilesDuSite(config, site)];
+  const l = [...validateursDuSite(config, site), ...mobilesDuSite(config, site), ...suppleantsDuSite(config, site)];
   const s = siteActuel(site) || site;
   if (!l.length) return "Réservé aux responsables du pointage.";
-  return `À ${s}, les pointages et les rations sont validés par ${l.map((x) => x.nom).join(" ou ")}. La Direction peut le suppléer.`;
+  const sup = suppleantsDesignes(config, site).filter((x) => !l.some((y) => y.uid === x.uid));
+  const absence = sup.length ? ` En son absence : ${sup.map((x) => x.nom).join(" ou ")}.` : "";
+  return `À ${s}, les pointages et les rations sont validés par ${l.map((x) => x.nom).join(" ou ")}.${absence} La Direction peut le suppléer.`;
 }

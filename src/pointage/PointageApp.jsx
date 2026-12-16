@@ -21,7 +21,7 @@ import {
   Truck, HardHat, Clock, Shuffle, Gauge, MessageSquare, ArrowRightLeft, CalendarDays, ChevronLeft, ChevronRight, ChevronDown,
   Pencil, Trash2, CheckCircle2, AlertCircle, SlidersHorizontal, Headphones, ClipboardCheck, Coffee, Thermometer, Palmtree, Plane, HelpCircle, Sun, Moon, Power, ShieldCheck, UserPlus, Save, Inbox } from "lucide-react";
 import { Plus } from "lucide-react";
-import { peutValiderSite, sitesValidesPar, SITE_MOBILE, LIBELLE_SITE_MOBILE } from "../../functions/shared/pointage/validateurs.js";
+import { peutValiderSite, sitesValidesPar, SITE_MOBILE, LIBELLE_SITE_MOBILE, suppleancesActives } from "../../functions/shared/pointage/validateurs.js";
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
 import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
@@ -114,8 +114,16 @@ export default function PointageApp({ session, onMenu, onToast }) {
   // Liste unique des personnes attendues : les chauffeurs ne sont pas fixes sur un site
   const planning = usePlanning();
   // Valideur « là où il se trouve » (15/12/2026) : son site du jour = son entrée sur site (fiche du planning), comme le serveur
+  // Suppléant du valideur absent (16/12/2026) : journées du jour, lues seulement pour un suppléant (même calcul que le serveur)
+  const estSuppleant = !!configBase && Object.values(configBase.suppleantsSites || {}).some((l) => (l || []).some((x) => x.uid === session.uid));
+  const [joursTitulaires, setJoursTitulaires] = useState([]);
+  useEffect(() => (estSuppleant ? suivreJoursDuJour(horloge().date, session.uid, setJoursTitulaires) : undefined), [estSuppleant, session.uid]);
   const config = useMemo(() => {
     if (!configBase) return configBase;
+    const avecSup = estSuppleant ? { ...configBase, suppleancesActives: suppleancesActives(configBase, joursTitulaires) } : configBase;
+    return avecMobiles(avecSup);
+  }, [configBase, estSuppleant, joursTitulaires, planning.docs]); // eslint-disable-line react-hooks/exhaustive-deps
+  function avecMobiles(configBase) {
     const mobiles = configBase.validateursSites?.[SITE_MOBILE] || [];
     if (!mobiles.length) return configBase;
     const sitesMobiles = {};
@@ -124,7 +132,7 @@ export default function PointageApp({ session, onMenu, onToast }) {
       if (f?.site) sitesMobiles[x.uid] = f.site;
     }
     return { ...configBase, sitesMobiles };
-  }, [configBase, planning.docs]);
+  }
   // Chauffeurs ajoutés au personnel (Caisse > Paramètres) : attendus tout de suite (même calcul que le serveur)
   const [personnelCaisse, setPersonnelCaisse] = useState(null);
   useEffect(() => suivrePersonnel(setPersonnelCaisse), []);
@@ -1622,8 +1630,55 @@ function ValideursSites({ c, setC, sites, utilisateurs }) {
         </Select>
         <button type="button" disabled={!site || !uid} onClick={ajouter} className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"><Plus className="w-4 h-4" /> Ajouter</button>
       </div>
+      <SuppleantsSites c={c} setC={setC} utilisateurs={utilisateurs} />
       <p className="text-[11px] text-slate-500">N’oubliez pas « Enregistrer les réglages » en bas de la page.</p>
     </Carte>
+  );
+}
+
+/** Suppléant du valideur (Mme SOULAMA, 16/12/2026 : « quand Stone n'est pas là, Landry peut le remplacer ») */
+function SuppleantsSites({ c, setC, utilisateurs }) {
+  const [site, setSite] = useState("");
+  const [uid, setUid] = useState("");
+  const v = c.suppleantsSites || {};
+  const sitesTitulaires = Object.entries(c.validateursSites || {}).filter(([s, l]) => s !== SITE_MOBILE && (l || []).length).map(([s]) => s).sort((a, b) => a.localeCompare(b, "fr"));
+  const lignes = Object.entries(v).filter(([, l]) => (l || []).length).sort(([a], [b]) => a.localeCompare(b, "fr"));
+  const maj = (s, l) => { const x = { ...v }; if (l.length) x[s] = l; else delete x[s]; setC({ ...c, suppleantsSites: x }); };
+  const ajouter = () => {
+    const u = utilisateurs.find((x) => x.uid === uid);
+    if (!site || !u) return;
+    const l = v[site] || [];
+    if (!l.some((x) => x.uid === u.uid)) maj(site, [...l, { uid: u.uid, nom: u.nom }]);
+    setUid("");
+  };
+  return (
+    <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+      <p className="text-sm font-black text-ls-blue-900 flex items-center gap-1.5"><UserCheck className="w-4 h-4 text-amber-600" /> Suppléant quand le valideur est absent</p>
+      <p className="text-xs text-slate-600">Le suppléant valide les pointages et envoie les rations du site les jours où le valideur n’est pas au travail sur ce site (pas encore pointé, repos, malade, congé, mission, pointé ailleurs).</p>
+      {lignes.map(([s, l]) => (
+        <div key={s} className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-ls-blue-900 mot-entier min-w-[8rem]"><MapPin className="w-4 h-4 text-ls-orange-500 shrink-0" />{s}</span>
+          {l.map((x) => (
+            <span key={x.uid} className="inline-flex items-center gap-1.5 pl-1 pr-1 py-1 rounded-full bg-white border border-amber-300 text-amber-900 text-xs font-bold">
+              <span className="w-6 h-6 rounded-full bg-amber-500 text-white text-[10px] font-black flex items-center justify-center">{initialesNom(x.nom)}</span>
+              <span className="mot-entier">{x.nom}</span>
+              <button type="button" onClick={() => maj(s, l.filter((y) => y.uid !== x.uid))} className="w-5 h-5 rounded-full hover:bg-amber-200 flex items-center justify-center" aria-label={`Retirer ${x.nom} de ${s}`}><X className="w-3 h-3" /></button>
+            </span>
+          ))}
+        </div>
+      ))}
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+        <Select value={site} onChange={(e) => setSite(e.target.value)} className={classeChamp} aria-label="Site du valideur">
+          <option value="">Choisir le site…</option>
+          {sitesTitulaires.map((x) => <option key={x} value={x}>{x}</option>)}
+        </Select>
+        <Select value={uid} onChange={(e) => setUid(e.target.value)} className={classeChamp} aria-label="Suppléant">
+          <option value="">Choisir le suppléant…</option>
+          {utilisateurs.filter((u) => u.actif !== false).map((u) => <option key={u.uid} value={u.uid}>{u.nom}{u.poste ? ` — ${u.poste}` : ""}</option>)}
+        </Select>
+        <button type="button" disabled={!site || !uid} onClick={ajouter} className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-600 text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"><Plus className="w-4 h-4" /> Ajouter</button>
+      </div>
+    </div>
   );
 }
 

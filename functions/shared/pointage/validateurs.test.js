@@ -60,3 +60,30 @@ describe("Valideur mobile et responsables", () => {
     expect(c.validateursSites["*"]).toHaveLength(1);
   });
 });
+
+import { suppleancesActives, suppleantsDuSite } from "./validateurs.js";
+import { fusionnerConfigPointage as fusionner2 } from "./index.js";
+describe("Suppléant du valideur absent (16/12/2026)", () => {
+  const base = { validateursSites: { Tongon: [{ uid: "s", nom: "STONE" }] }, suppleantsSites: { Tongon: [{ uid: "landry", nom: "N'DRI KONAN ERIC-LANDRY" }] } };
+  const avec = (journees) => ({ ...base, suppleancesActives: suppleancesActives(base, journees) });
+  it("Stone au travail à Tongon : Landry ne valide pas", () => {
+    const c = avec([{ uid: "s", situation: "sans_camion", site: "Tongon", etat: "validee" }]);
+    expect(peutValiderSite({ uid: "landry" }, c, "Tongon")).toBe(false);
+    expect(peutValiderSite({ uid: "s" }, c, "Tongon")).toBe(true);
+  });
+  it("Stone pas pointé, en repos ou ailleurs : Landry valide Tongon, pas un autre site", () => {
+    for (const j of [[], [{ uid: "s", situation: "repos", site: "Tongon", etat: "validee" }], [{ uid: "s", situation: "sans_camion", site: "Siège LS", etat: "validee" }], [{ uid: "s", situation: "sans_camion", site: "Tongon", etat: "retournee" }]]) {
+      const c = avec(j);
+      expect(peutValiderSite({ uid: "landry" }, c, "Tongon")).toBe(true);
+      expect(peutValiderSite({ uid: "landry" }, c, "PFO Soubré")).toBe(false);
+      expect(suppleantsDuSite(c, "Tongon")).toHaveLength(1);
+      expect(sitesValidesPar(c, "landry")).toContain("Tongon");
+      expect(messageValidateur(c, "Tongon")).toMatch(/LANDRY/);
+    }
+  });
+  it("lecture des journées : le suppléant est dans validateurUids", () => {
+    const c = fusionner2(base);
+    expect(c.validateurUids).toContain("landry");
+    expect(c.suppleantsSites.Tongon).toHaveLength(1);
+  });
+});

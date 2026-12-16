@@ -21,7 +21,7 @@ import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_
   demandeRegroupable, lotAvecAjout, demandeAvecAjout, MESSAGE_DEJA_VALIDEE } from "./shared/rations/index.js";
 import { fusionnerConfig, avecEtat, estMobileMoney, cleCompteur, formaterNumero, modesPermis, MESSAGE_RATION_WAVE } from "./shared/caisse/index.js";
 import { fusionnerConfigPointage, estResponsableNomme, horloge } from "./shared/pointage/index.js";
-import { peutValiderSite, messageValidateur, validateursDuSite, mobilesDuSite } from "./shared/pointage/validateurs.js";
+import { peutValiderSite, messageValidateur, validateursDuSite, mobilesDuSite, suppleantsDuSite } from "./shared/pointage/validateurs.js";
 import { avecSitesMobiles } from "./pointage-mobiles.js";
 import { indexPlanning, clePlanning } from "./shared/planning/index.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -119,7 +119,7 @@ async function apercuRations(request) {
   // Un numéro Wave par personne (13/12/2026) : celui déjà connu est proposé, le superviseur le vérifie
   const annuaire = droits.preparer ? await lireAnnuaireWaves() : null;
   return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: avecWavesConnus(r.droits, annuaire).map(avecActions), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparerSite(r.site || request.data?.site), baremes,
-    valideurs: (() => { const p = droits.pointage; const s = r.site || request.data?.site; return [...validateursDuSite(p, s), ...mobilesDuSite(p, s)].map((x) => x.nom); })(),
+    valideurs: (() => { const p = droits.pointage; const s = r.site || request.data?.site; return [...validateursDuSite(p, s), ...mobilesDuSite(p, s), ...suppleantsDuSite(p, s)].map((x) => x.nom); })(),
     regroupables: droits.preparerSite(r.site || request.data?.site) ? await demandesRegroupables(r.site || request.data?.site) : [] };
 }
 

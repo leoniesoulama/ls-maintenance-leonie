@@ -207,7 +207,11 @@ export function fusionnerConfigPointage(c) {
     vus.add(v.uid);
     x.superviseurs.push({ uid: v.uid, nom: v.nom, validateur: true });
   }
-  x.validateurUids = validateurUids(x.validateursSites);
+  // Suppléants du valideur absent (16/12/2026) : lecture des journées comme les valideurs
+  const sup = nettoyerValidateurs(x.suppleantsSites);
+  delete sup["*"];
+  x.suppleantsSites = sup;
+  x.validateurUids = [...new Set([...validateurUids(x.validateursSites), ...validateurUids(sup)])];
   // Suppression d'un pointage erroné, même confirmé (Mme SOULAMA, 15/12/2026 : « donner l'autorisation à Seka ») :
   // en plus de la RAF, de la Direction et du support
   const vusS = new Set();
