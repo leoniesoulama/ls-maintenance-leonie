@@ -126,4 +126,35 @@ describe("« Réparé » (serveur, 16/12/2026)", () => {
     expect(parPlaque["AA-1"]).toMatchObject({ site: "Tongon", etat: "immobilise" });
     expect(parPlaque["DD-4"]).toBeUndefined(); // affecté, sans preuve ce jour-là
   });
+  it("confirmation : superviseur puis chauffeur au pointage → confirmée", async () => {
+    const r = await C.declarerRepare(req("meca", { m: "saisie", nom: "SAMBLE MOHAMED" }, { entreeId: "p1", note: "Démarreur changé" }));
+    expect(base.get(`mnt_reparations/${r.reparation}`).data.statut).toBe("a_confirmer");
+    expect(envoyes.some((x) => x.data.titre.includes("à confirmer") && x.tokens.includes("jeton-sup"))).toBe(true);
+    await expect(C.confirmerReparation(req("chauffeur", {}, { id: r.reparation, reponse: "oui" }))).rejects.toMatchObject({ code: "permission-denied" });
+    await C.confirmerReparation(req("sup", { c: "SUP", nom: "OUATTARA IBRAHIMA" }, { id: r.reparation, reponse: "oui" }));
+    const { controlerReparationsPointage, enregistrerReparationsPointage } = await import("./reparations.js");
+    await expect(controlerReparationsPointage({ vehicule: "AA-1", nom: "BAMBA ISSA", situation: "en_fonction_camion", reponses: {} })).rejects.toThrow(/déclaré réparé/);
+    const reponses = { [r.reparation]: { reponse: "oui" } };
+    const l = await controlerReparationsPointage({ vehicule: "AA-1", nom: "BAMBA ISSA", situation: "en_fonction_camion", reponses });
+    envoyes.length = 0;
+    await enregistrerReparationsPointage(l, reponses, { uid: "chauffeur2", nom: "BAMBA ISSA" });
+    expect(base.get(`mnt_reparations/${r.reparation}`).data.statut).toBe("confirmee");
+    expect(envoyes[0].tokens).toEqual(["jeton-meca"]);
+    expect(base.get("mnt_parc/AA1").data.etat).toBe("operationnel");
+  });
+  it("le dernier chauffeur dit « non » : camion de nouveau en panne, panne rouverte, Direction, Maintenance, superviseur et maintenancier prévenus", async () => {
+    ecrire("utilisateurs/boris", { nom: "ANOMAN BORIS", roleCaisse: "TECH" });
+    ecrire("push_tokens/j-boris", { uid: "boris", token: "jeton-boris" });
+    const r = await C.declarerRepare(req("meca", { m: "saisie", nom: "SAMBLE MOHAMED" }, { entreeId: "p1", note: "Démarreur changé" }));
+    const { controlerReparationsPointage, enregistrerReparationsPointage } = await import("./reparations.js");
+    const reponses = { [r.reparation]: { reponse: "non", motif: "Ne démarre toujours pas" } };
+    const l = await controlerReparationsPointage({ vehicule: "", nom: "ALI KONE", situation: "sans_camion", reponses });
+    expect(l).toHaveLength(1);
+    envoyes.length = 0;
+    await enregistrerReparationsPointage(l, reponses, { uid: "chauffeur", nom: "KONE ALI" });
+    expect(base.get(`mnt_reparations/${r.reparation}`).data.statut).toBe("contestee");
+    expect(base.get("mnt_parc/AA1").data).toMatchObject({ etat: "panne", panneActive: "p1" });
+    expect(base.get("entries/p1").data.statut).toBe("en_cours");
+    expect(new Set(destinataires())).toEqual(new Set(["dg", "boris", "sup", "meca"]));
+  });
 });

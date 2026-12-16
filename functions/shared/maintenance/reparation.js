@@ -119,3 +119,56 @@ export const messageRepare = (immat, nom, note) => ({
   titre: `✅ ${immat} réparé : vous pouvez reprendre le travail`,
   corps: `Réparé par ${nom}${note ? ` : ${note}` : ""}. Vous pouvez de nouveau pointer « En fonction avec camion ».`,
 });
+
+// ---------------------------------------------------------------- Confirmation de la réparation (16/12/2026)
+// Mme SOULAMA : « quand un maintenancier confirme avoir réparé un camion, le responsable des opérations et le superviseur
+// confirment ; le chauffeur aussi : quand il pointera, il devra confirmer, ou le dernier chauffeur qui a été sur le camion
+// peut également confirmer, au moment du pointage. Si les réponses sont négatives, notifier la Direction, le responsable
+// de la Maintenance, le superviseur et le maintenancier. »
+// Une réparation (mnt_reparations) attend deux réponses : « superviseur » (superviseur, responsable des opérations) et
+// « chauffeur » (celui qui pointe sur le camion, ou le dernier chauffeur). Deux « oui » : confirmée ; un « non » : contestée
+// (le camion repasse en panne, la panne est rouverte).
+export const STATUTS_REPARATION = { a_confirmer: "À confirmer", confirmee: "Confirmée", contestee: "Contestée" };
+export const REPONSES_CHAUFFEUR = { oui: "Oui, il est bien réparé", non: "Non, il n'est pas réparé", pas_vu: "Je n'étais pas sur ce camion" };
+export const MESSAGE_CONFIRMER_REPARATION = (immat) => `Le camion ${immat} a été déclaré réparé : confirmez s'il est bien réparé avant d'enregistrer.`;
+export const MESSAGE_NON_REPARE_AVEC_CAMION = (immat) => `Vous dites que ${immat} n'est pas réparé : déclarez « Sur site sans camion », motif « Camion en panne ».`;
+
+/** Réparations qui attendent la réponse du chauffeur pour ce pointage : celles du camion pointé (obligatoires) et celles
+ * dont la personne était le chauffeur (facultatives) */
+export function reparationsPourPointage({ reparations = [], vehicule = "", nom = "", cleNom = (s) => String(s || "").trim().toUpperCase() }) {
+  const k = cleMateriel(vehicule);
+  const n = cleNom(nom);
+  const attente = reparations.filter((r) => r.statut === "a_confirmer" && !r.chauffeur);
+  const obligatoires = k ? attente.filter((r) => r.cle === k) : [];
+  const facultatives = n ? attente.filter((r) => r.cle !== k && (r.chauffeursCles || []).includes(n)) : [];
+  return { obligatoires, facultatives };
+}
+
+/** Contrôle des réponses du chauffeur : { [id]: { reponse, motif } } */
+export function controlerReponsesChauffeur({ obligatoires = [], facultatives = [], reponses = {}, situation }) {
+  for (const r of obligatoires) {
+    const x = reponses[r.id];
+    if (!x || !["oui", "non"].includes(x.reponse)) return MESSAGE_CONFIRMER_REPARATION(r.immat);
+    if (x.reponse === "non" && situation === "en_fonction_camion") return MESSAGE_NON_REPARE_AVEC_CAMION(r.immat);
+  }
+  for (const r of [...obligatoires, ...facultatives]) {
+    const x = reponses[r.id];
+    if (x?.reponse === "non" && String(x.motif || "").trim().length < 3) return `Dites ce qui ne va pas sur ${r.immat}.`;
+  }
+  return null;
+}
+
+/** Applique une réponse (« superviseur » ou « chauffeur ») et recalcule le statut */
+export function appliquerReponseReparation(r, { role, reponse, motif = "", par, at }) {
+  if (!["superviseur", "chauffeur"].includes(role)) throw new Error("Réponse inconnue.");
+  if (r.statut !== "a_confirmer") throw new Error(`Cette réparation est déjà ${STATUTS_REPARATION[r.statut]?.toLowerCase() || "traitée"}.`);
+  if (r[role]) throw new Error(role === "superviseur" ? "Le superviseur a déjà répondu." : "Le chauffeur a déjà répondu.");
+  if (!["oui", "non"].includes(reponse)) throw new Error("Répondez oui ou non.");
+  if (reponse === "non" && String(motif).trim().length < 3) throw new Error("Dites ce qui ne va pas.");
+  if (par?.uid && r.par?.uid === par.uid) throw new Error("Le maintenancier qui a réparé ne confirme pas sa propre réparation.");
+  const apres = { ...r, [role]: { reponse, motif: String(motif).trim().slice(0, 250), par, at } };
+  apres.statut = reponse === "non" ? "contestee" : apres.superviseur?.reponse === "oui" && apres.chauffeur?.reponse === "oui" ? "confirmee" : "a_confirmer";
+  return apres;
+}
+
+export const etatReponse = (x) => (!x ? "En attente" : x.reponse === "oui" ? `Oui · ${x.par?.nom || ""}` : `Non · ${x.par?.nom || ""}${x.motif ? ` : ${x.motif}` : ""}`);

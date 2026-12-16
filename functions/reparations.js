@@ -12,7 +12,12 @@ import { indicateursAccueilOps } from "./shared/operations/indicateurs-accueil.j
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { cleMateriel, jourDe } from "./shared/maintenance/etats.js";
 import { etapeCycle } from "./shared/maintenance/cycle.js";
-import { peutDeclarerRepare, MESSAGE_REPARE_RESERVE, controlerRepare, chauffeursDeLaPanne, estOuverte, messageRepare } from "./shared/maintenance/reparation.js";
+import {
+  peutDeclarerRepare, MESSAGE_REPARE_RESERVE, controlerRepare, chauffeursDeLaPanne, estOuverte, messageRepare,
+  reparationsPourPointage, controlerReponsesChauffeur, appliquerReponseReparation,
+} from "./shared/maintenance/reparation.js";
+import { peutEcrireSur, HORS_SITE } from "./shared/operations/index.js";
+import { siteActuel } from "./shared/sites.js";
 import { cleSansOrdre } from "./shared/planning/index.js";
 import { horloge } from "./shared/pointage/index.js";
 import { couperAuMot } from "./shared/texte.js";
@@ -20,6 +25,8 @@ import { lireSitesConfig } from "./parametres.js";
 import { lireCamionsJour } from "./clotures.js";
 import { lireImmobilisations } from "./immobilisations.js";
 import { changerEtat } from "./maintenance-parc.js";
+import { journaliser } from "./journal-notifications.js";
+import { getMessaging } from "firebase-admin/messaging";
 import { envoyer } from "./pointage.js";
 
 const db = () => getFirestore();
@@ -111,11 +118,147 @@ async function declarerRepare(request) {
     });
   }
   await db().collection("mnt_activite").doc(`repare_${cleMateriel(immat)}_${at}`).set({ site: m?.site || entree?.site || "Non affecté", nature: "mise_a_jour", materiel: cleMateriel(immat), at, cle: `repare_${cleMateriel(immat)}_${at}`, par });
-  // Le chauffeur peut reprendre le travail
+  // Confirmation demandée (16/12/2026) : au superviseur du site et au responsable des opérations, et au chauffeur (au pointage)
+  const site = siteActuel(m?.site || entree?.site || "") || m?.site || entree?.site || "";
+  let reparation = null;
+  if (!autrePanne) {
+    reparation = { id: `${cleMateriel(immat)}_${at}`, cle: cleMateriel(immat), immat, site, entreeId: entree?.id || null, numero: entree?.ticket_numero || entree?.ot_numero || "",
+      panne: entree?.description || "", par, at, note, chauffeurs: chauffeurs.noms, chauffeursUids: chauffeurs.uids, chauffeursCles: chauffeurs.noms.map(cleSansOrdre),
+      statut: "a_confirmer", superviseur: null, chauffeur: null };
+    await db().doc(`mnt_reparations/${reparation.id}`).set(reparation);
+    await db().doc(`mnt_parc/${cleMateriel(immat)}`).set({ reparationAConfirmer: reparation.id }, { merge: true });
+  }
   const uids = [...new Set([...chauffeurs.uids, ...(await uidsDesNoms(chauffeurs.noms))])].filter((x) => x !== u.uid);
   const msg = messageRepare(immat, u.nom, note);
-  const prevenus = autrePanne ? 0 : await envoyer(uids, { titre: msg.titre, corps: couperAuMot(msg.corps, 300), tag: `repare-${cleMateriel(immat)}-${jourDe(at)}` }).catch(() => 0);
-  return { ok: true, immat, etat, autrePanne: !!autrePanne, chauffeurs: chauffeurs.noms, prevenus: autrePanne ? 0 : uids.length, envoyes: prevenus };
+  if (!autrePanne) {
+    await envoyer(uids, { titre: msg.titre, corps: couperAuMot(`${msg.corps} À votre pointage, confirmez qu'il est bien réparé.`, 300), tag: `repare-${cleMateriel(immat)}-${jourDe(at)}` }).catch(() => 0);
+    await prevenir(superviseursEtResponsables(cfg, site).filter((x) => x !== u.uid), {
+      titre: `🔧 ${immat} déclaré réparé : à confirmer`, corps: couperAuMot(`${site || "Site ?"} · réparé par ${u.nom} : ${note}. Confirmez qu'il est bien réparé (Opérations > Maintenance).`, 300),
+      tag: `repare-conf-${reparation.id}` }, "/?module=operations").catch(() => 0);
+  }
+  return { ok: true, immat, etat, autrePanne: !!autrePanne, chauffeurs: chauffeurs.noms, prevenus: autrePanne ? 0 : uids.length, reparation: reparation?.id || null };
 }
 
-export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare };
+// ---------------------------------------------------------------- Confirmation de la réparation
+const JETON_INVALIDE = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token", "messaging/invalid-argument"]);
+async function prevenir(uids, message, url = "/") {
+  const liste = [...new Set(uids.filter(Boolean))];
+  if (!liste.length) return 0;
+  await journaliser(liste, { ...message, url }, "maintenance");
+  const jetons = (await Promise.all(Array.from({ length: Math.ceil(liste.length / 30) }, (_, i) =>
+    db().collection("push_tokens").where("uid", "in", liste.slice(i * 30, i * 30 + 30)).get()))).flatMap((x) => x.docs);
+  if (!jetons.length) return 0;
+  const res = await getMessaging().sendEachForMulticast({ tokens: jetons.map((d) => d.data().token),
+    data: { titre: message.titre, corps: message.corps, url, tag: message.tag }, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
+  await Promise.all(res.responses.map((r, i) => (!r.success && JETON_INVALIDE.has(r.error?.code) ? jetons[i].ref.delete() : null)));
+  return res.successCount;
+}
+/** Superviseurs du site (cochés pour ce site) et responsables des opérations */
+const superviseursEtResponsables = (cfg, site) => [
+  ...(cfg.superviseurs || []).filter((x) => (site === HORS_SITE ? x.horsSite : (x.sites || []).map((y) => siteActuel(y) || y).includes(site))).map((x) => x.uid),
+  ...(cfg.responsables || []).map((x) => x.uid),
+];
+async function uidsDirectionEtMaintenance(cfg) {
+  const s = await db().collection("utilisateurs").get();
+  return [...s.docs.filter((d) => d.data().actif !== false && (d.data().roleCaisse === "DG" || d.data().roleCaisse === "TECH" || d.data().roleMaintenance === "responsable")).map((d) => d.id),
+    ...(cfg.maintenance || []).map((x) => x.uid)];
+}
+
+/** Une réponse négative : le camion repasse en panne, la panne est rouverte, tout le monde est prévenu */
+async function contester(r, cfg) {
+  const qui = r.superviseur?.reponse === "non" ? r.superviseur : r.chauffeur;
+  const role = r.superviseur?.reponse === "non" ? "le superviseur" : "le chauffeur";
+  const motif = `Réparation contestée par ${role} ${qui.par?.nom || ""} : ${qui.motif}`;
+  await changerEtat(r.immat, { etat: "panne", at: qui.at, motif, source: "reparation_contestee", sourceId: r.id, par: qui.par, site: r.site || null,
+    ...(r.entreeId ? { panneActive: r.entreeId } : {}) }).catch((e) => console.error("Réparation contestée :", e.message));
+  await db().doc(`mnt_parc/${r.cle}`).set({ reparationAConfirmer: null }, { merge: true });
+  if (r.entreeId) {
+    await db().doc(`entries/${r.entreeId}`).update({ statut: "en_cours", closed_at: null, closed_by: null, duration_ms: null,
+      reouvertures: FieldValue.arrayUnion({ at: qui.at, par: qui.par, motif, reparation: r.id }),
+      cycle: FieldValue.arrayUnion(etapeCycle("intervention", { at: qui.at, par: qui.par, note: motif })) }).catch(() => {});
+  }
+  const uids = [...await uidsDirectionEtMaintenance(cfg), ...superviseursEtResponsables(cfg, r.site), r.par?.uid].filter((x) => x && x !== qui.par?.uid);
+  await prevenir(uids, { titre: `❌ ${r.immat} : réparation contestée`, corps: couperAuMot(`${r.site || ""} · ${motif}. Réparé par ${r.par?.nom || "?"} le ${jourDe(r.at).split("-").reverse().join("/")}. Le camion repasse en panne.`, 300),
+    tag: `repare-non-${r.id}` }, "/?vue=dispo");
+}
+/** Les deux « oui » : le maintenancier est prévenu */
+async function apresReponse(r, cfg) {
+  if (r.statut === "contestee") return contester(r, cfg);
+  if (r.statut === "confirmee") {
+    await db().doc(`mnt_parc/${r.cle}`).set({ reparationAConfirmer: null }, { merge: true });
+    await prevenir([r.par?.uid], { titre: `✅ ${r.immat} : réparation confirmée`, corps: `Confirmée par ${r.superviseur?.par?.nom || "le superviseur"} et ${r.chauffeur?.par?.nom || "le chauffeur"}.`, tag: `repare-ok-${r.id}` }, "/?vue=dispo").catch(() => 0);
+  }
+}
+
+async function repondre(id, reponse) {
+  const ref = db().doc(`mnt_reparations/${id}`);
+  const r = await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) refus("Réparation introuvable.", "not-found");
+    let apres;
+    try { apres = appliquerReponseReparation(s.data(), reponse); } catch (e) { refus(e.message); }
+    tx.set(ref, apres);
+    return apres;
+  });
+  return r;
+}
+
+/** Superviseur ou responsable des opérations : « le camion est-il bien réparé ? » */
+async function confirmerReparation(request) {
+  const u = utilisateur(request);
+  const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  const v = request.data || {};
+  const s = await db().doc(`mnt_reparations/${texte(v.id, 80)}`).get();
+  if (!s.exists) refus("Réparation introuvable.", "not-found");
+  if (!(u.support || u.roleCaisse === "DG" || peutEcrireSur(u, cfg, s.data().site || HORS_SITE))) refus("Réservé aux superviseurs et aux responsables des opérations.", "permission-denied");
+  const r = await repondre(s.id, { role: "superviseur", reponse: v.reponse, motif: texte(v.motif, 250), par: { uid: u.uid, nom: u.nom }, at: Date.now() });
+  await apresReponse(r, cfg);
+  return { ok: true, statut: r.statut };
+}
+
+/** Réparations à confirmer et contestées récentes (14 jours), d'un site ou de tous */
+async function listerReparations(request) {
+  const u = utilisateur(request);
+  const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  const depuis = Date.now() - 14 * 86400000;
+  const s = await db().collection("mnt_reparations").where("at", ">=", depuis).get();
+  const site = texte(request.data?.site, 80);
+  const liste = s.docs.map((d) => d.data()).filter((r) => (!site || r.site === site) && r.statut !== "confirmee")
+    .sort((a, b) => b.at - a.at).map(({ chauffeursUids, chauffeursCles, ...r }) => r); // eslint-disable-line no-unused-vars
+  return { reparations: liste, peutConfirmer: !!(u.support || u.roleCaisse === "DG" || peutEcrireSur(u, cfg, site || HORS_SITE)) };
+}
+
+/** Pour le formulaire du pointage : réparations à confirmer par cette personne (camion pointé, ou dernier chauffeur) */
+export async function reparationsAConfirmer({ vehicule = "", nom = "" }) {
+  const s = await db().collection("mnt_reparations").where("statut", "==", "a_confirmer").get();
+  return reparationsPourPointage({ reparations: s.docs.map((d) => d.data()), vehicule, nom, cleNom: cleSansOrdre });
+}
+async function reparationsPourPointageCmd(request) {
+  utilisateur(request);
+  const { obligatoires, facultatives } = await reparationsAConfirmer({ vehicule: texte(request.data?.vehicule, 40), nom: texte(request.data?.nom, 120) });
+  const slim = (r) => ({ id: r.id, immat: r.immat, site: r.site, numero: r.numero, panne: r.panne, note: r.note, par: r.par?.nom || "", at: r.at });
+  return { obligatoires: obligatoires.map(slim), facultatives: facultatives.map(slim) };
+}
+
+/** Pointage : contrôle avant l'enregistrement (refus si la réponse manque), puis enregistrement des réponses */
+export async function controlerReparationsPointage({ vehicule, nom, situation, reponses }) {
+  const { obligatoires, facultatives } = await reparationsAConfirmer({ vehicule, nom });
+  const erreur = controlerReponsesChauffeur({ obligatoires, facultatives, reponses: reponses || {}, situation });
+  if (erreur) refus(erreur);
+  return [...obligatoires, ...facultatives].filter((r) => ["oui", "non"].includes(reponses?.[r.id]?.reponse));
+}
+export async function enregistrerReparationsPointage(liste, reponses, par) {
+  if (!liste?.length) return [];
+  const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  const res = [];
+  for (const r0 of liste) {
+    try {
+      const r = await repondre(r0.id, { role: "chauffeur", reponse: reponses[r0.id].reponse, motif: texte(reponses[r0.id].motif, 250), par, at: Date.now() });
+      await apresReponse(r, cfg);
+      res.push({ immat: r.immat, statut: r.statut });
+    } catch (e) { console.error("Réponse du chauffeur :", e.message); }
+  }
+  return res;
+}
+
+export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd };

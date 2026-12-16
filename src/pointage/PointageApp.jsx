@@ -38,6 +38,7 @@ import Logo from "../Logo";
 import { BarreBas, EnTeteModule, EnTetePage } from "../habillage";
 import BonsTravail from "../bons/BonsTravail";
 import ClotureSite from "./ClotureSite";
+import ConfirmationReparation from "./ConfirmationReparation";
 import AnnonceCamions from "./AnnonceCamions";
 import { SITUATIONS_SUR_SITE } from "../../functions/shared/pointage/cloture.js";
 import Remplacements, { FenetreRemplacer } from "../remplacements/Remplacements";
@@ -743,6 +744,10 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   const relocaliser = () => { setGps(undefined); positionPonctuelle(15000).then(setGps); };
   // Annonce du matin des camions (16/12/2026) : superviseurs et responsable des opérations, sur un site de travail
   const [annonceOk, setAnnonceOk] = useState(true);
+  // Réparation à confirmer (16/12/2026) : camion pointé déclaré réparé, ou dernier chauffeur d'un camion réparé
+  const [repReponses, setRepReponses] = useState({});
+  const [repOk, setRepOk] = useState(true);
+  const avecReparation = !second && !datePassee;
   const avecAnnonce = !assiste && !second && !datePassee && !!v.site && v.site !== "Hors site" && SITUATIONS_SUR_SITE.includes(v.situation);
   useEffect(() => { if (!avecAnnonce) setAnnonceOk(true); }, [avecAnnonce]);
 
@@ -766,6 +771,8 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
         ...donnees, situation: v.situation, vehicule: v.vehicule, compteur: v.compteur, unite, motif: v.motif, lieu: v.lieu,
         commentaire: v.commentaire, motifAssistance: v.motifAssistance, gps: gps || null, site: v.site, precisionSite: v.site === "Hors site" ? v.precisionSite : "", photoGalerie: galerie,
         ...(choixService ? { service: v.service, ...(v.service === "nuit" ? { nuit: true } : {}) } : {}), ...(datePassee ? { datePassee } : {}),
+        ...(avecReparation && Object.values(repReponses).some((x) => ["oui", "non"].includes(x?.reponse))
+          ? { reparations: Object.fromEntries(Object.entries(repReponses).filter(([, x]) => ["oui", "non"].includes(x?.reponse))) } : {}),
       };
       setEnvoi("Enregistrement…");
       const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, assiste, nomPersonne });
@@ -932,10 +939,12 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       {sansLocalisation && (!ecart || siege) && (
         <button type="button" onClick={relocaliser} className="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md flex items-center justify-center gap-2"><MapPin className="w-4 h-4" /> Activer / réessayer la localisation</button>
       )}
+      {avecReparation && v.situation && <ConfirmationReparation vehicule={situationDe(v.situation)?.vehicule ? v.vehicule : ""} nom={nomPersonne || nomPlanning} situation={v.situation}
+        valeur={repReponses} onChange={setRepReponses} onEtat={setRepOk} />}
       {avecAnnonce && !siege && <AnnonceCamions key={v.site} site={v.site} onEtat={setAnnonceOk} onToast={onToast} />}
       {s && erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
       {s && !annonceOk && <p className="text-xs font-bold text-ls-orange-700">Enregistrez d'abord les camions du site (ci-dessus) : votre pointage sera ensuite validé.</p>}
-      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && photo)) || !!sansEntree || !annonceOk}
+      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && photo)) || !!sansEntree || !annonceOk || (avecReparation && !repOk)}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
         {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />} {envoi || "Enregistrer"}
       </button>

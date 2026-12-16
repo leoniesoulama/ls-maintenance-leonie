@@ -6,11 +6,11 @@
 // Logique : functions/shared/maintenance/reparation.js ; serveur : functions/reparations.js (declarerRepare).
 // =============================================================
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Truck, Wrench, CheckCircle2, User, Clock, FileText, Siren, Inbox, Loader2, Smartphone } from "lucide-react";
+import { AlertTriangle, Truck, Wrench, CheckCircle2, XCircle, User, Clock, FileText, Siren, Inbox, Loader2, Smartphone, ShieldCheck } from "lucide-react";
 import { Carte, Fenetre, classeChamp } from "../caisse/ui";
 import { Champ } from "../hse/habillageHse";
 import { appeler, messageErreur } from "../session";
-import { pannesDuSite, peutDeclarerRepare } from "../../functions/shared/maintenance/reparation.js";
+import { pannesDuSite, peutDeclarerRepare, etatReponse, STATUTS_REPARATION } from "../../functions/shared/maintenance/reparation.js";
 
 const jjh = (ms) => { if (!ms) return "—"; const d = new Date(ms); return `${d.toLocaleDateString("fr-FR")} ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`; };
 
@@ -50,7 +50,7 @@ function FenetreRepare({ ligne, onToast, onClose, onFait }) {
         </Champ>
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[12.5px] text-emerald-900 flex gap-2">
           <Smartphone className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>Le camion redevient opérationnel tout de suite.{chauffeurs.length ? ` ${chauffeurs.join(", ")} ${chauffeurs.length > 1 ? "sont prévenus qu'ils peuvent" : "est prévenu qu'il peut"} reprendre le travail.` : " Le chauffeur n'est pas connu : prévenez-le de vive voix."} Les Opérations du site et la Direction sont aussi prévenues.</span>
+          <span>Le camion redevient opérationnel tout de suite.{chauffeurs.length ? ` ${chauffeurs.join(", ")} ${chauffeurs.length > 1 ? "sont prévenus qu'ils peuvent" : "est prévenu qu'il peut"} reprendre le travail ; il confirmera la réparation à son pointage (ou le chauffeur qui pointera sur ce camion).` : " Le chauffeur n'est pas connu : celui qui pointera sur ce camion confirmera la réparation."} Le superviseur et le responsable des opérations confirment aussi. Si l'un d'eux répond non, le camion repasse en panne et la Direction est prévenue.</span>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <button onClick={onClose} className="py-3 rounded-xl bg-white border border-slate-200 font-bold text-sm text-slate-700">Annuler</button>
@@ -64,19 +64,106 @@ function FenetreRepare({ ligne, onToast, onClose, onFait }) {
   );
 }
 
+/** Réparations déclarées : confirmation du superviseur ou du responsable des opérations (16/12/2026) */
+export function useReparations(site, demo) {
+  const [etat, setEtat] = useState(demo !== undefined ? demo : { reparations: [], peutConfirmer: false });
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (demo !== undefined) return undefined;
+    let vivant = true;
+    appeler("listerReparations", site ? { site } : {}).then((r) => vivant && setEtat({ reparations: r.reparations || [], peutConfirmer: !!r.peutConfirmer })).catch(() => {});
+    return () => { vivant = false; };
+  }, [site, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { ...etat, relire: () => setN((x) => x + 1) };
+}
+
+function FenetreConfirmer({ rep, reponse, onToast, onClose, onFait }) {
+  const [motif, setMotif] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  const non = reponse === "non";
+  const valider = async () => {
+    setEnvoi(true);
+    try {
+      const r = await appeler("confirmerReparation", { id: rep.id, reponse, motif });
+      onToast(non ? `❌ Réparation de ${rep.immat} contestée : le camion repasse en panne, la Direction et la Maintenance sont prévenues.`
+        : r.statut === "confirmee" ? `✅ Réparation de ${rep.immat} confirmée.` : `✅ Votre confirmation est enregistrée ; le chauffeur confirmera à son pointage.`);
+      onFait?.(); onClose();
+    } catch (e) { onToast("❌ " + messageErreur(e), "err"); setEnvoi(false); }
+  };
+  return (
+    <Fenetre titre={non ? `${rep.immat} n'est pas réparé` : `${rep.immat} est bien réparé`} Icone={non ? XCircle : CheckCircle2} sous={`Réparé par ${rep.par?.nom || "?"} : ${rep.note}`} onClose={onClose}>
+      <div className="space-y-3">
+        {non ? (
+          <Champ label="Ce qui ne va pas" requis Icone={AlertTriangle} teinte="rose">
+            <textarea value={motif} onChange={(e) => setMotif(e.target.value)} rows={3} maxLength={250} className={classeChamp} placeholder="Ex. le moteur chauffe encore" />
+          </Champ>
+        ) : <p className="text-sm text-slate-700">Vous confirmez que le camion a été vérifié et qu'il peut travailler.</p>}
+        {non && <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[12.5px] text-red-900">Le camion repasse en panne, la panne est rouverte. La Direction, le responsable de la Maintenance, le superviseur et le maintenancier sont prévenus.</p>}
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={onClose} className="py-3 rounded-xl bg-white border border-slate-200 font-bold text-sm text-slate-700">Annuler</button>
+          <button onClick={valider} disabled={envoi || (non && motif.trim().length < 3)}
+            className={`py-3 rounded-xl bg-gradient-to-r ${non ? "from-red-600 to-red-500 hover:from-red-700" : "from-emerald-600 to-emerald-500 hover:from-emerald-700"} disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-black text-sm shadow-md inline-flex items-center justify-center gap-1.5`}>
+            {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : non ? <XCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}{non ? "Pas réparé" : "Bien réparé"}
+          </button>
+        </div>
+      </div>
+    </Fenetre>
+  );
+}
+
+function ReparationsAConfirmer({ site, onToast, demo, cle }) {
+  const { reparations, peutConfirmer, relire } = useReparations(site, demo);
+  useEffect(() => { if (cle) relire(); }, [cle]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [conf, setConf] = useState(null);
+  if (!reparations.length) return null;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-1.5 text-[13px] font-black text-[#0B1E45]"><ShieldCheck className="w-4 h-4 text-emerald-600" />Réparations déclarées ({reparations.length})</div>
+      {reparations.map((r) => {
+        const conteste = r.statut === "contestee";
+        return (
+          <div key={r.id} className={`rounded-2xl border border-l-4 bg-white shadow-sm p-3 space-y-2 ${conteste ? "border-red-200 border-l-red-600" : "border-slate-200 border-l-emerald-500"}`}>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <b className="font-mono text-[#0B1E45]">{r.immat}</b>
+              {r.numero && <span className="font-mono text-[11px] font-bold text-ls-blue-700">{r.numero}</span>}
+              <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${conteste ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{STATUTS_REPARATION[r.statut]}</span>
+              {!site && r.site && <span className="rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10.5px] font-bold">{r.site}</span>}
+            </div>
+            <div className="text-[12.5px] text-slate-800 mot-entier"><b>Réparé par {r.par?.nom}</b> le {new Date(r.at).toLocaleDateString("fr-FR")} : {r.note}</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11.5px]">
+              <div className={`rounded-lg px-2 py-1.5 ${r.superviseur ? (r.superviseur.reponse === "oui" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800") : "bg-slate-50 text-slate-600"}`}><b>Superviseur : </b>{etatReponse(r.superviseur)}</div>
+              <div className={`rounded-lg px-2 py-1.5 ${r.chauffeur ? (r.chauffeur.reponse === "oui" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800") : "bg-slate-50 text-slate-600"}`}><b>Chauffeur : </b>{r.chauffeur ? etatReponse(r.chauffeur) : `à son pointage${r.chauffeurs?.length ? ` (${r.chauffeurs.join(", ")})` : ""}`}</div>
+            </div>
+            {peutConfirmer && r.statut === "a_confirmer" && !r.superviseur && (
+              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
+                <button onClick={() => setConf({ rep: r, reponse: "oui" })} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-xs font-black"><CheckCircle2 className="w-3.5 h-3.5" />Bien réparé</button>
+                <button onClick={() => setConf({ rep: r, reponse: "non" })} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white text-xs font-black"><XCircle className="w-3.5 h-3.5" />Pas réparé</button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {conf && <FenetreConfirmer rep={conf.rep} reponse={conf.reponse} onToast={onToast} onClose={() => setConf(null)} onFait={relire} />}
+    </div>
+  );
+}
+
 /**
  * @param site     site affiché ("" = tous les sites)
  * @param entries  saisies de la Maintenance (au moins les pannes ouvertes)
  * @param presences Map clé matériel → { site } (camions du jour), facultatif
  */
-export default function PannesSite({ site = "", entries = [], presences = null, session, cfgOps, onToast, onOuvrirEntree, immobilisations: immoDemo }) {
-  const { liste: immobilisations, relire } = useImmobilisationsPointage(immoDemo);
+export default function PannesSite({ site = "", entries = [], presences = null, session, cfgOps, onToast, onOuvrirEntree, immobilisations: immoDemo, reparations: repDemo }) {
+  const { liste: immobilisations, relire: relireImmo } = useImmobilisationsPointage(immoDemo);
   const [repare, setRepare] = useState(null);
+  const [tour, setTour] = useState(0);
+  const relire = () => { relireImmo(); setTour((x) => x + 1); };
   const lignes = useMemo(() => pannesDuSite({ entries, immobilisations, presences, site }), [entries, immobilisations, presences, site]);
   const peut = peutDeclarerRepare(session, cfgOps || {});
   return (
     <Carte titre={`Pannes en cours${site ? ` à ${site}` : ""} (${lignes.length})`} Icone={Siren} classe="bg-red-100 text-red-700">
-      <p className="text-[11.5px] text-slate-500 -mt-1">Déclarées par les chauffeurs au pointage, le journal du jour, les Opérations ou la Maintenance.{peut ? " Touchez « Réparé » quand le camion peut repartir : le chauffeur est prévenu." : ""}</p>
+      <p className="text-[11.5px] text-slate-500 -mt-1">Déclarées par les chauffeurs au pointage, le journal du jour, les Opérations ou la Maintenance.{peut ? " Touchez « Réparé » quand le camion peut repartir : le superviseur et le chauffeur confirment ensuite." : ""}</p>
+      <ReparationsAConfirmer site={site} onToast={onToast} demo={repDemo} cle={tour} />
       {!lignes.length ? (
         <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox className="w-4 h-4 text-slate-400" />Aucune panne en cours{site ? " sur ce site" : ""}.</div>
       ) : (

@@ -70,3 +70,31 @@ describe("Pannes du site et « Réparé » (16/12/2026)", () => {
     expect(analyseImmobilisations({ parc, jours: plusTard, aujourdhui: "2026-12-17" }).liste).toHaveLength(1);
   });
 });
+
+import { reparationsPourPointage, controlerReponsesChauffeur, appliquerReponseReparation } from "./reparation.js";
+describe("Confirmation de la réparation (16/12/2026)", () => {
+  const rep = { id: "r1", cle: "AA1", immat: "AA-1", statut: "a_confirmer", chauffeursCles: ["ALI KONE"], par: { uid: "meca", nom: "SAMBLE" }, superviseur: null, chauffeur: null };
+  const cleNom = (s) => String(s).split(" ").sort().join(" ");
+  it("chauffeur sur le camion : obligatoire ; dernier chauffeur ailleurs : facultatif", () => {
+    expect(reparationsPourPointage({ reparations: [rep], vehicule: "aa-1", nom: "BAMBA", cleNom }).obligatoires).toHaveLength(1);
+    const f = reparationsPourPointage({ reparations: [rep], vehicule: "BB-2", nom: "KONE ALI", cleNom });
+    expect([f.obligatoires.length, f.facultatives.length]).toEqual([0, 1]);
+    expect(reparationsPourPointage({ reparations: [{ ...rep, chauffeur: { reponse: "oui" } }], vehicule: "AA-1", cleNom }).obligatoires).toHaveLength(0);
+  });
+  it("réponse obligatoire ; « non » avec motif, et pas « avec camion »", () => {
+    const o = [rep];
+    expect(controlerReponsesChauffeur({ obligatoires: o, reponses: {}, situation: "en_fonction_camion" })).toMatch(/confirmez/);
+    expect(controlerReponsesChauffeur({ obligatoires: o, reponses: { r1: { reponse: "non", motif: "fume encore" } }, situation: "en_fonction_camion" })).toMatch(/sans camion/);
+    expect(controlerReponsesChauffeur({ obligatoires: o, reponses: { r1: { reponse: "non" } }, situation: "sans_camion" })).toMatch(/ne va pas/);
+    expect(controlerReponsesChauffeur({ obligatoires: o, reponses: { r1: { reponse: "oui" } }, situation: "en_fonction_camion" })).toBeNull();
+    expect(controlerReponsesChauffeur({ facultatives: o, reponses: {}, situation: "repos" })).toBeNull();
+  });
+  it("deux « oui » : confirmée ; un « non » : contestée ; jamais le maintenancier lui-même", () => {
+    const a = appliquerReponseReparation(rep, { role: "superviseur", reponse: "oui", par: { uid: "sup", nom: "S" }, at: 1 });
+    expect(a.statut).toBe("a_confirmer");
+    expect(appliquerReponseReparation(a, { role: "chauffeur", reponse: "oui", par: { uid: "c", nom: "C" }, at: 2 }).statut).toBe("confirmee");
+    expect(appliquerReponseReparation(rep, { role: "chauffeur", reponse: "non", motif: "Fume encore", par: { uid: "c" }, at: 2 }).statut).toBe("contestee");
+    expect(() => appliquerReponseReparation(rep, { role: "superviseur", reponse: "oui", par: { uid: "meca" }, at: 1 })).toThrow(/propre/);
+    expect(() => appliquerReponseReparation(a, { role: "superviseur", reponse: "oui", par: { uid: "x" }, at: 1 })).toThrow(/déjà/);
+  });
+});

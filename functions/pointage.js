@@ -260,6 +260,10 @@ async function declarerSituation(request) {
   }
   if (assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const s = situationDe(v.situation);
+  // Réparation à confirmer (Mme SOULAMA, 16/12/2026) : le chauffeur qui pointe sur un camion déclaré réparé dit s'il est bien
+  // réparé (obligatoire) ; le dernier chauffeur du camion peut aussi répondre. Pas pour un jour passé ni la file hors connexion.
+  const repar = !second && !passe && !v.depuisFile && s ? await import("./reparations.js") : null;
+  const reparationsRepondues = repar ? await repar.controlerReparationsPointage({ vehicule: s.vehicule ? texte(v.vehicule, 40) : "", nom: membre.nom, situation: s.k, reponses: v.reparations }) : [];
   // Annonce du matin (Mme SOULAMA, 16/12/2026) : le superviseur (ou le responsable des opérations) dit d'abord, pour chaque
   // camion de son site, s'il travaille aujourd'hui. Pas pour une déclaration gardée hors connexion (réseau absent).
   if (!assiste && !second && !passe && !v.depuisFile && s) {
@@ -353,7 +357,10 @@ async function declarerSituation(request) {
   });
   // Superviseur confirmé d'office : sa ration rejoint la demande du site déjà envoyée ce jour-là, comme une confirmation
   const ration = confirmation?.auto ? await ajouterRationApresConfirmation(u, idJour(date, cle)).catch(() => null) : null;
-  return { ok: true, date, ...(confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}) };
+  const reparations = repar && reparationsRepondues.length
+    ? await repar.enregistrerReparationsPointage(reparationsRepondues, v.reparations, { uid: assiste ? u.uid : membre.uid || u.uid, nom: assiste ? `${membre.nom} (pointé par ${u.nom})` : membre.nom }).catch(() => [])
+    : [];
+  return { ok: true, date, ...(confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}), ...(reparations.length ? { reparations } : {}) };
 }
 
 /** Second service d'un porte-char : contrôles, compteur, écriture dans `second` (transaction en cours) */
