@@ -72,6 +72,8 @@ import { COMMANDES_HSE_STOCKS } from "./hse-stocks.js";
 import { COMMANDES_HSE_FORMATIONS } from "./hse-formations.js";
 import { COMMANDES_HSE_INSPECTIONS } from "./hse-inspections.js";
 import { COMMANDES_BONS } from "./bons.js";
+import { COMMANDES_BENNAGES } from "./bennages.js";
+import { estBenneur } from "./shared/bennages/index.js";
 import { COMMANDES_CLOTURES } from "./clotures.js";
 import { COMMANDES_IMMOBILISATIONS } from "./immobilisations.js";
 import { COMMANDES_REPARATIONS } from "./reparations.js";
@@ -183,7 +185,7 @@ async function creer(p, parUid, motDePasse = null) {
   await getAuth().setCustomUserClaims(user.uid, claims(profil));
   const batch = db().batch();
   batch.set(db().doc(`annuaire/${user.uid}`), {
-    nom, categorie: profil.categorie, email, actif: true, motDePasse: sorteMotDePasse(profil),
+    nom, categorie: profil.categorie, email, actif: true, motDePasse: sorteMotDePasse(profil), ...(estBenneur(profil.poste) ? { benneur: true } : {}),
   });
   batch.set(db().doc(`utilisateurs/${user.uid}`), {
     ...profil, email, creeLe: FieldValue.serverTimestamp(), creePar: parUid || null,
@@ -514,6 +516,7 @@ const COMMANDES = {
   ...COMMANDES_HSE_FORMATIONS,
   ...COMMANDES_HSE_INSPECTIONS,
   ...COMMANDES_BONS,
+  ...COMMANDES_BENNAGES,
   ...COMMANDES_CLOTURES,
   ...COMMANDES_IMMOBILISATIONS,
   ...COMMANDES_REPARATIONS,

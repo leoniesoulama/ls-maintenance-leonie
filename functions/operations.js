@@ -474,7 +474,8 @@ async function sortirRessource(request) {
 /** Pannes ouvertes d'un camion dans la Maintenance (la clôture est un acte de la Maintenance) */
 async function panneOuverte(immat) {
   const snap = await db().collection("entries").where("camion", "==", immat).get();
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).find((e) => e.type === "panne" && e.statut !== "termine") || null;
+  // Panne roulante (16/12/2026) : le camion travaille encore, il n'est pas bloqué
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).find((e) => e.type === "panne" && e.statut !== "termine" && e.roule !== true) || null;
 }
 /**
  * Créneaux d'un camion ; la fin d'une PANNE est celle de la Maintenance (fermeture de la tâche) : tant qu'elle

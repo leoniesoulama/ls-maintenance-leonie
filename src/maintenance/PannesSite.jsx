@@ -11,6 +11,7 @@ import { Carte, Fenetre, classeChamp } from "../caisse/ui";
 import { Champ } from "../hse/habillageHse";
 import { appeler, messageErreur } from "../session";
 import { pannesDuSite, peutDeclarerRepare, etatReponse, STATUTS_REPARATION } from "../../functions/shared/maintenance/reparation.js";
+import { libelleRoulante, delaiDepasse } from "../../functions/shared/maintenance/panne-roulante.js";
 
 const jjh = (ms) => { if (!ms) return "—"; const d = new Date(ms); return `${d.toLocaleDateString("fr-FR")} ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`; };
 
@@ -203,7 +204,7 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
       ) : (
         <div className="space-y-2">
           {lignes.map((l) => (
-            <div key={l.id} className="rounded-2xl border border-slate-200 border-l-4 border-l-red-600 bg-white shadow-sm p-3 space-y-2">
+            <div key={l.id} className={`rounded-2xl border border-slate-200 border-l-4 ${l.roule ? "border-l-amber-500" : "border-l-red-600"} bg-white shadow-sm p-3 space-y-2`}>
               <div className="flex items-start gap-2.5">
                 <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">{l.type === "accident" ? <AlertTriangle className="w-5 h-5" /> : <Truck className="w-5 h-5" />}</span>
                 <div className="flex-1 min-w-0">
@@ -211,6 +212,7 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
                     <b className="font-mono text-[#0B1E45]">{l.immat}</b>
                     {l.numero && <span className="font-mono text-[11px] font-bold text-ls-blue-700">{l.numero}</span>}
                     {l.jours != null && <span className="inline-flex items-center gap-1 rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-[10.5px] font-bold"><Clock className="w-3 h-3" />J{l.jours}</span>}
+                    {l.roule && l.entree && <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${delaiDepasse(l.entree) ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"}`}>{libelleRoulante(l.entree)}</span>}
                     {!site && l.site && <span className="rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10.5px] font-bold">{l.site}</span>}
                   </div>
                   {l.description && <div className="text-sm font-bold text-slate-900 mot-entier mt-0.5">{l.description}</div>}

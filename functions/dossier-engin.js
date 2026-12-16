@@ -13,6 +13,7 @@ import { fusionnerConfigOps, cleVehiculeOps } from "./shared/operations/index.js
 import { cleMateriel } from "./shared/maintenance/etats.js";
 import { plateKey } from "./shared/maintenance/parc-base.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
+import { kmDeLaJournee, kilometresEngin, relevesDuPointage, relevesDesSaisies, planification, JOURS_MOYENNE } from "./shared/maintenance/planification.js";
 import { joursEngin, casesDesLignes, casesEngin, totauxJours, debutFenetre, joursDuMois } from "./shared/jours-travailles.js";
 import { accesFlotte, ecrituresEngin, clesEngin, conduiteEngin, sitesEngin, depensesEngin } from "./shared/flotte/dossier.js";
 import { nettoyerDocument, controlerDocument, peutAjouterDocument, peutRetirerDocument, dossierDocument, DOSSIERS_SAISIE, fichiersFlotte } from "./shared/flotte/documents.js";
@@ -98,7 +99,11 @@ async function dossierEngin(request) {
   const unique = (l) => [...new Map(l.map((x) => [x.id, x])).values()];
   const depenses = depensesEngin({ demandes: unique([...demandesCaisse, ...demandesCamion]), achats: unique([...achats, ...achatsMulti]) });
   const e0 = etat[0] || null;
+  // Kilomètres enregistrés par les chauffeurs (16/12/2026) : chaque journée pointée avec ce camion (départ → fin)
+  const clesKm = new Set(ecritures.map((x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "")));
+  const km = kilometresEngin(jours.flatMap(kmDeLaJournee).filter((l) => clesKm.has(l.cle)));
   return {
+    kilometres: { ...km, lignes: km.lignes.slice(0, 400) },
     engin: { id: engin.id, alias: engin.alias || [], famille: engin.famille || "", marque: engin.marque || "", compteur: engin.compteur || null, attelage: engin.attelage || "",
       retire: engin.retire || null, sousTraitant: affectation?.sousTraitant || null },
     etat: e0 ? { etat: e0.etat || null, site: e0.site || null, depuis: e0.depuis || e0.majLe || null, motif: e0.motif || "", episode: e0.episode || null } : null,
@@ -173,4 +178,33 @@ async function fichiersDeLaFlotte(request) {
   return { fichiers: fichiersFlotte({ deposes, saisies }) };
 }
 
-export const COMMANDES_FLOTTE = { dossierEngin, ajouterDocumentFlotte, retirerDocumentFlotte, fichiersDeLaFlotte };
+/**
+ * Planification de la maintenance (16/12/2026) : prochaine vidange de chaque engin d'après le kilométrage journalier
+ * moyen (pointage des chauffeurs + compteurs de la Maintenance, 30 derniers jours).
+ */
+const msDe = (t) => (typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : typeof t?.toMillis === "function" ? t.toMillis() : t?.seconds ? t.seconds * 1000 : 0) || 0;
+async function planificationMaintenance(request) {
+  await contexte(request);
+  const maintenant = Date.now();
+  const depuis = new Date(maintenant - (JOURS_MOYENNE + 5) * 86400000).toISOString().slice(0, 10);
+  const manques = [];
+  const [registreDoc, parc, jours, saisies] = await Promise.all([
+    db().doc("mnt_config/parc").get(),
+    lire("état Maintenance", async () => docs(await db().collection("mnt_parc").get()), manques),
+    lire("pointage", async () => docs(await db().collection("pointage_jours").where("date", ">=", depuis).get()), manques),
+    lire("saisies", async () => docs(await db().collection("entries").where("type", "in", ["vidange", "releve_compteur", "maintenance_journaliere", "reparation", "panne", "lavage", "piece_changee"]).get()), manques),
+  ]);
+  const engins = fusionnerRegistre(registreDoc.data()?.fiches || {}).filter((e) => !e.retire && e.compteur);
+  const cle = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const releves = [...relevesDuPointage(jours), ...relevesDesSaisies(saisies, msDe)];
+  const vidanges = saisies.filter((e) => e.type === "vidange" && e.camion).map((e) => ({ cle: cle(e.camion), ms: msDe(e.ts), valeur: Number(e.km ?? e.heures) }))
+    .filter((v) => v.ms);
+  const sites = new Map(parc.map((m) => [m.cle, m]));
+  const plan = planification({ engins, releves, vidanges, maintenant }).map((p) => {
+    const m = sites.get(cleMateriel(p.engin.id));
+    return { ...p, engin: { id: p.engin.id, famille: p.engin.famille || "", marque: p.engin.marque || "", compteur: p.engin.compteur }, site: m?.site || "", etat: m?.etat || "" };
+  });
+  return { plan, maintenant, manques, joursMoyenne: JOURS_MOYENNE };
+}
+
+export const COMMANDES_FLOTTE = { planificationMaintenance, dossierEngin, ajouterDocumentFlotte, retirerDocumentFlotte, fichiersDeLaFlotte };

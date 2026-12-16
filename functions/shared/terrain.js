@@ -20,14 +20,20 @@ export const PROFILS_ACCUEIL = {
   chauffeur: { libelle: "Je suis un chauffeur ou un opérateur", court: "Chauffeur ou opérateur" },
   maintenancier: { libelle: "Je suis un maintenancier", court: "Maintenancier" },
   agent: { libelle: "Je suis un agent", court: "Agent" },
+  // Benneurs (16/12/2026) : pointage, bennages effectués, dossier administratif
+  benneur: { libelle: "Je suis un benneur", court: "Benneur" },
 };
 
 /** Profil d'une personne de l'annuaire d'après sa catégorie (liste des noms de l'écran de connexion) */
 export function profilDe(p) {
+  if (p?.benneur === true || /BENN/.test(majuscules(p?.poste))) return "benneur";
   if (p?.terrain === true || estCategorieTerrain(p?.categorie)) return "chauffeur";
   if (majuscules(p?.categorie) === "MAINTENANCE") return "maintenancier";
   return "agent";
 }
+
+/** La personne apparaît-elle sous ce profil ? Benneur : poste « Benneur », ou personnel de manutention */
+export const correspondProfil = (p, profil) => profilDe(p) === profil || (profil === "benneur" && majuscules(p?.categorie) === "MANUTENTION");
 
 /**
  * Personnes de terrain de la liste du personnel sans compte (même nom, mots dans n'importe quel ordre).

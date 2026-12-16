@@ -231,3 +231,30 @@ describe("Sortie d'un matériel d'un site (demande du 09/11/2026)", () => {
     await expect(sortir("boris", "1791LR01", "encore une fois")).rejects.toThrow(/aucun site/);
   });
 });
+
+describe("Panne déclarée, le camion travaille encore (16/12/2026)", () => {
+  it("pas d'immobilisation, alerte quotidienne à la Maintenance et aux Opérations, Direction après 7 jours ; puis immobilisé à la demande", async () => {
+    const r = await C.declarerPanneTerrain(req("chauf", { immat: "1791LR01", chauffeur: "FOFANA HAROUNA", description: "Voyant moteur allumé", roule: true }));
+    expect(r.roule).toBe(true);
+    const e = base.get(`entries/${r.id}`).data;
+    expect(e).toMatchObject({ roule: true, type: "panne" });
+    await declencherEntree(r.id, undefined, e);
+    const m = parc("1791LR01");
+    expect(m.etat).not.toBe("panne");
+    expect(m.panneActive).toBe(r.id);
+    expect(m.panneRoulante.id).toBe(r.id);
+    expect(envoyes.some((x) => x.data.titre.includes("le camion travaille encore"))).toBe(true);
+    envoyes.length = 0;
+    const res = await M.tournerPannesRoulantes(Date.now());
+    expect(res.camions).toBe(1);
+    expect(envoyes.some((x) => x.data.titre.includes("en panne qui travaille encore") && x.tokens.includes("jeton-boris"))).toBe(true);
+    expect((await M.tournerPannesRoulantes(Date.now())).deja).toBe(true);
+    // Le superviseur déclare cette fois le camion immobilisé
+    const r2 = await C.declarerPanneTerrain(req("chauf", { immat: "1791LR01", chauffeur: "FOFANA HAROUNA", description: "Ne démarre plus" }));
+    expect(r2.immobilise).toBe(true);
+    const e2 = base.get(`entries/${r.id}`).data;
+    expect(e2.roule).toBe(false);
+    await declencherEntree(r.id, e, e2);
+    expect(parc("1791LR01")).toMatchObject({ etat: "panne", panneActive: r.id, panneRoulante: null });
+  });
+});

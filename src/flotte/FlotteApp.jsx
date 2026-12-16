@@ -11,6 +11,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Truck, FileText, Users, MapPin, AlertTriangle, Wrench, Droplets, CircleDot, Package, Wallet, Gauge, CalendarDays,
   RefreshCw, Inbox, History, Clock, ChevronRight, CalendarCheck, ClipboardCheck, Lock,
+  Route as IconeRoute,
 } from "lucide-react";
 import FicheActivite from "../FicheActivite";
 import { ficheInspection, PastilleInspection } from "../hse/InspectionsHse";
@@ -55,6 +56,8 @@ const TYPES = {
 const SECTIONS = [
   { id: "documents", libelle: "Documents", Icone: FileText, teinte: "indigo" },
   { id: "conducteurs", libelle: "Qui l'a conduit", Icone: Users, teinte: "orange" },
+  // Kilomètres enregistrés par les chauffeurs au pointage (16/12/2026)
+  { id: "kilometres", libelle: "Kilomètres", Icone: IconeRoute, teinte: "bleu" },
   { id: "sites", libelle: "Sites et états", Icone: MapPin, teinte: "vert" },
   { id: "pannes", libelle: "Pannes", Icone: AlertTriangle, teinte: "rose" },
   { id: "reparations", libelle: "Réparations", Icone: Wrench, teinte: "bleu" },
@@ -164,11 +167,16 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 auto-rows-fr">
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 auto-rows-fr">
         {/* Jours travaillés (13/12/2026) : toute la largeur sur téléphone, même taille que les autres sur ordinateur */}
         <div className="col-span-2 sm:col-span-1 grid">
           <Tuile Icone={CalendarCheck} teinte="vert" libelle="Jours travaillés (12 mois)" valeur={enAttente ? "…" : String(distant?.joursTravailles?.total ?? 0).replace(".", ",")}
             sous={enAttente ? "" : `dont ${String(distant?.joursTravailles?.ceMois ?? 0).replace(".", ",")} ce mois-ci`} actif={section === "jours"} onClick={() => setSection("jours")} />
+        </div>
+        <div className="col-span-2 sm:col-span-1 grid">
+          <Tuile Icone={IconeRoute} teinte="bleu" libelle={`${distant?.kilometres?.unite === "h" ? "Heures" : "Kilomètres"} des chauffeurs`}
+            valeur={enAttente ? "…" : nombre(distant?.kilometres?.total ?? 0)}
+            sous={enAttente ? "" : `${distant?.kilometres?.journees ?? 0} journée(s) pointée(s)`} actif={section === "kilometres"} onClick={() => setSection("kilometres")} />
         </div>
         <Tuile Icone={AlertTriangle} teinte="rose" libelle="Pannes sur 12 mois" valeur={resume.pannes12mois} sous={resume.ouvertes ? `${resume.ouvertes} en cours` : "Aucune en cours"} alerte={resume.ouvertes > 0} onClick={() => setSection("pannes")} />
         <Tuile Icone={Droplets} teinte="sarcelle" libelle="Dernière vidange" valeur={resume.derniereVidange ? iso(resume.derniereVidange) : "—"} onClick={() => setSection("entretien")} />
@@ -200,6 +208,47 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
           <DetailJoursTravailles donnees={distant.joursTravailles} sorte="engin" ouvertDepart />
         </Carte>
       ))}
+
+      {section === "kilometres" && blocDistant(() => {
+        const k = distant.kilometres || { total: 0, parMois: [], parChauffeur: [], lignes: [], unite: "km" };
+        const u = k.unite || "km";
+        return (
+          <>
+            <Carte titre={`Kilomètres enregistrés par les chauffeurs : ${nombre(k.total)} ${u}`} Icone={IconeRoute}>
+              <p className="text-xs text-slate-500 mb-2">Chaque journée pointée avec ce camion : compteur du matin → compteur de fin de journée (changement de camion compris). Les relevés impossibles ne sont pas comptés.</p>
+              {!k.parMois.length ? <Vide>Aucun kilomètre pointé par un chauffeur sur cet engin.</Vide> : (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {k.parMois.map((m) => (
+                    <div key={m.mois} className="rounded-2xl border border-slate-200 bg-white p-3 text-center">
+                      <div className="text-[11px] font-bold text-slate-500">{m.mois.split("-").reverse().join("/")}</div>
+                      <div className="font-chiffres text-lg font-black text-[#0B1E45]">{nombre(m.km)} <span className="text-xs font-bold">{u}</span></div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Carte>
+            {k.parChauffeur.length > 0 && (
+              <Carte titre="Par chauffeur" Icone={Users}>
+                <Tableau lignes={k.parChauffeur} cle={(c) => c.nom} largeurMin={300} colonnes={[
+                  { titre: "Chauffeur", rendu: (c) => <span className="font-bold mot-entier">{c.nom}</span> },
+                  { titre: "Journées", classe: "text-right", rendu: (c) => c.jours },
+                  { titre: u === "h" ? "Heures" : "Kilomètres", classe: "text-right", rendu: (c) => `${nombre(c.km)} ${u}` },
+                ]} />
+              </Carte>
+            )}
+            {k.lignes.length > 0 && (
+              <Carte titre="Journée par journée" Icone={CalendarCheck}>
+                <Tableau lignes={k.lignes} cle={(l, i) => `${l.date}-${l.nom}-${i}`} largeurMin={420} hauteurMax={420} colonnes={[
+                  { titre: "Date", rendu: (l) => iso(l.date) },
+                  { titre: "Chauffeur", rendu: (l) => <span className="mot-entier">{l.nom || "—"}</span> },
+                  { titre: "Compteurs", classe: "text-right", rendu: (l) => `${nombre(l.depart)} → ${nombre(l.fin)}` },
+                  { titre: "Distance", classe: "text-right", rendu: (l) => <span>{nombre(l.km)} {l.unite}{l.service === "second" ? <Pastille classe="bg-indigo-100 text-indigo-700 ml-1">2e service</Pastille> : null}</span> },
+                ]} />
+              </Carte>
+            )}
+          </>
+        );
+      })}
 
       {section === "conducteurs" && blocDistant(() => (
         <>

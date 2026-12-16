@@ -4,7 +4,8 @@
 // (sessionStorage) ; effacé à la déconnexion. Les écrans qui dépendent d'une fiche ouverte (détail, nouvelle saisie)
 // sont listés dans `exclure` : on revient alors à l'écran de départ.
 // =============================================================
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { enregistrerSetter, noterPas, viderNavigation } from "./navigation";
 
 const PREFIXE = "ls-vue-";
 
@@ -26,10 +27,22 @@ export function useVuePersistante(cle, initial, { exclure = [], impose = null } 
       else sessionStorage.setItem(PREFIXE + cle, JSON.stringify(v));
     } catch { /* stockage interdit */ }
   }, [cle, v]); // eslint-disable-line react-hooks/exhaustive-deps
-  return [v, setV];
+  // Flèche « retour » (16/12/2026) : chaque changement d'écran est noté, le retour rétablit la vue d'avant
+  const courant = useRef(v);
+  courant.current = v;
+  useEffect(() => enregistrerSetter(cle, setV), [cle]);
+  const changer = useCallback((nv) => {
+    const avant = courant.current;
+    const apres = typeof nv === "function" ? nv(avant) : nv;
+    courant.current = apres;
+    noterPas(cle, avant, apres);
+    setV(apres);
+  }, [cle]);
+  return [v, changer];
 }
 
 /** À la déconnexion : la personne suivante repart de l'accueil */
 export function oublierVues() {
+  viderNavigation();
   try { Object.keys(sessionStorage).filter((k) => k.startsWith(PREFIXE)).forEach((k) => sessionStorage.removeItem(k)); } catch { /* rien */ }
 }

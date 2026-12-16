@@ -23,6 +23,8 @@ import { siteActuel } from "./shared/sites.js";
 import { couperAuMot } from "./shared/texte.js";
 import { lireSitesConfig } from "./parametres.js";
 import { journaliser } from "./journal-notifications.js";
+import { bonsAvecBennages } from "./shared/bennages/index.js";
+import { bennagesDepuis } from "./bennages.js";
 
 const db = () => getFirestore();
 class ErreurBon extends Error {
@@ -186,7 +188,13 @@ async function listerBons(request) {
   const depuisGris = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
   const bons = [...ouverts.docs.filter((d) => d.data().statut !== "non_produit" || String(d.data().date || "") >= depuisGris), ...recus.docs.filter((d) => d.data().statut === "recu")].map((d) => ({ cle: d.id, ...d.data() })).filter((b) => voitBon(u, b, sites))
     .map((b) => ({ ...b, peutRemettre: peutRemettreBon(u, b, cfg) }));
-  return { bons, sites, finance: peutConfirmerBon(u), compte: compteBons(bons), maintenant: Date.now() };
+  // Bennages (16/12/2026) : chaque camion benné = un voyage estimé sur son bon
+  const depuisBen = new Date(Date.now() - 32 * 86400000).toISOString().slice(0, 10);
+  let bennages = [];
+  try { bennages = await bennagesDepuis(depuisBen); } catch { bennages = []; }
+  const visibles = bennages.filter((b) => sites === null || (sites || []).includes(b.site));
+  const avec = bonsAvecBennages(bons, visibles);
+  return { bons: avec.bons, bennagesSansBon: avec.sansBon.slice(0, 200), sites, finance: peutConfirmerBon(u), compte: compteBons(bons), maintenant: Date.now() };
 }
 
 async function remettreBon(request) {

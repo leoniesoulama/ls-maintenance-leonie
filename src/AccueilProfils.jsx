@@ -4,7 +4,7 @@
 // Le choix filtre la liste des noms de la connexion et décide de l'écran d'arrivée.
 // =====================================================================
 import React from "react";
-import { Truck, Wrench, BriefcaseBusiness, ChevronRight } from "lucide-react";
+import { Truck, Wrench, BriefcaseBusiness, ChevronRight, Container } from "lucide-react";
 import Logo from "./Logo";
 import { PROFILS_ACCUEIL } from "../functions/shared/terrain.js";
 
@@ -13,6 +13,7 @@ export const PHOTO_ACCUEIL = "/accueil-lions.jpg";
 const CHOIX = [
   { k: "chauffeur", Icone: Truck, teinte: "from-ls-orange-500 to-ls-orange-600" },
   { k: "maintenancier", Icone: Wrench, teinte: "from-ls-blue-700 to-ls-blue-500" },
+  { k: "benneur", Icone: Container, teinte: "from-amber-500 to-amber-400" },
   { k: "agent", Icone: BriefcaseBusiness, teinte: "from-emerald-600 to-emerald-500" },
 ];
 

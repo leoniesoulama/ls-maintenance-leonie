@@ -1,10 +1,12 @@
 import GardeErreur from "./GardeErreur.jsx";
 import { definirContexteAide } from "./aide/store";
+import { noterPas, enregistrerSetter } from "./navigation";
+import { DELAI_ROULANTE_JOURS, estRoulante, libelleRoulante, delaiDepasse } from "../functions/shared/maintenance/panne-roulante.js";
 import Select from "./Select";
 import { LIEN_ENTRANT } from "./lienEntrant";
 import { useVuePersistante } from "./vuePersistante";
 import { corrigerChamps } from "./correction.js";
-import React, { createContext, useContext, useEffect, useMemo, useState, lazy, Suspense } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { IllustrationMaintenance } from "./IllustrationsModules";
 import { createPortal } from "react-dom";
 import fichesInitiales from "./data/fiches-engins-initial.json";
@@ -48,6 +50,7 @@ import { accesHse, estValideurHse } from "./hse/acces.js";
 const DepensesMaintenance = lazy(() => import("./financier/Depenses").then((m) => ({ default: m.DepensesMaintenance })));
 import { voitDepensesMaintenance } from "./financier/accesDepenses.js";
 import { AccueilTuiles, TableauDispo, JournalJour, FicheDiagnostic } from "./maintenance/ParcMaintenance";
+import Planification from "./maintenance/Planification";
 import { DemandesPieces } from "./maintenance/DemandesPieces";
 import { sitePrefere, siteDejaChoisi, choisirSitePrefere } from "./sitePrefere";
 import { correspondRecherche } from "../functions/shared/caisse/outils.js";
@@ -115,7 +118,7 @@ import {
   CircleDot, ArrowLeftRight, Lightbulb, Sparkles, Flag, UserCheck, Activity,
   Store, Hash, CalendarClock, Banknote, ShieldAlert, Recycle, Repeat, ChevronDown, Stethoscope,
 } from "lucide-react";
-import { Settings as IconeRouage, Coins as IconePieces, CalendarCheck2, Bike as IconeCoursier } from "lucide-react";
+import { CalendarDays, Settings as IconeRouage, Coins as IconePieces, CalendarCheck2, Bike as IconeCoursier } from "lucide-react";
 import { BarreEtapes, PointsEtape, Recapitulatif, TEINTES_ETAPES, DEGRADES_ETAPES } from "./EtapesSaisie";
 import {
   subscribeEntries,
@@ -721,10 +724,29 @@ export default function App() {
   // Formation du 19/10/2026 (point 3) : service financier sans rôle Maintenance (ou rôle « consultation ») = consultation seule
   const lectureSeule = modeComptes && !!session && (!session.roleMaintenance || session.roleMaintenance === "consultation");
   const [ouverture, setOuverture] = useState(0);
-  const choisirModule = (m) => {
+  const changerModuleBrut = (m) => {
     setModule(m);
     try { m ? sessionStorage.setItem("ls-module", m) : sessionStorage.removeItem("ls-module"); } catch {}
   };
+  // Flèche « retour » (16/12/2026) : changer de module est noté, le retour rouvre le module d'avant
+  const choisirModule = (m) => { noterPas("__module", module ?? null, m ?? null); changerModuleBrut(m); };
+  useEffect(() => enregistrerSetter("__module", changerModuleBrut), []);
+  // Bouton « Accueil » des en-têtes : l'accueil de la personne (et les 4 portes de la Maintenance)
+  useEffect(() => {
+    const allerAccueilApp = () => {
+      try { sessionStorage.removeItem("ls-vue-mnt-porte"); } catch { /* rien */ }
+      setAccueilCle((n) => n + 1);
+      setView("home");
+      setMenuOuvert(false);
+      setNotifsOuvert(false);
+      choisirModuleRef.current(null);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("ls-accueil", allerAccueilApp);
+    return () => window.removeEventListener("ls-accueil", allerAccueilApp);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const choisirModuleRef = useRef(choisirModule);
+  choisirModuleRef.current = choisirModule;
   // L'adresse suit le module ouvert (09/11/2026) : un rafraîchissement rouvre ce module, pas celui d'un ancien lien
   useEffect(() => {
     try {
@@ -1309,7 +1331,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 482 — 16/12/2026`;
+  const VERSION = `VERSION 483 — 16/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1380,9 +1402,9 @@ export default function App() {
   const espace = modeComptes && session ? espaceDe(session, monCompte || {}, cfgsEspace) : null;
   if (modeComptes && session && !arriveeFaite()) marquerArrivee();
   // Compte terrain : son espace d'abord ; les courses s'ouvrent depuis son espace (14/12/2026)
-  const moduleActif = modules.includes(module) ? module : terrainSeul ? "terrain" : modules.length === 1 && espace !== "atelier" && espace !== "coursier" ? modules[0] : null;
+  const moduleActif = modules.includes(module) ? module : terrainSeul ? "terrain" : modules.length === 1 && !["atelier", "coursier", "benneur"].includes(espace) ? modules[0] : null;
   // Formation du 19/10/2026 (point 4) : choix du site en premier, à chaque connexion (vue générale possible) ; pas pour l'atelier
-  if (modeComptes && session && !siteChoisi && !terrainSeul && espace !== "atelier" && espace !== "coursier") {
+  if (modeComptes && session && !siteChoisi && !terrainSeul && espace !== "atelier" && espace !== "coursier" && espace !== "benneur") {
     return (
       <div className="min-h-screen bg-gradient-to-b from-ls-blue-700 to-[#14294F] flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl w-full max-w-md p-5 space-y-3">
@@ -1451,6 +1473,14 @@ export default function App() {
       {fenetresAccueil}
     </>);
   }
+  // Benneur avec un compte qui n'est pas « terrain » (16/12/2026) : le même espace (pointage, bennages, dossier)
+  if (modeComptes && !moduleActif && espace === "benneur") {
+    return (<>
+      <Suspense fallback={<Chargement />}><EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast}
+        onCourses={modules.includes("coursiers") ? () => choisirModule("coursiers") : null} onCloche={() => setNotifsOuvert(true)} benneur /></Suspense>
+      {fenetresAccueil}
+    </>);
+  }
   if (modeComptes && !moduleActif && espace === "atelier") {
     return (<>
       <EspaceAtelier session={session} entries={loading ? null : entries} libelleType={(t) => EVENT_TYPES.find((x) => x.id === t)?.label || t}
@@ -1497,7 +1527,7 @@ export default function App() {
           ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} onRetour={terrainSeul ? () => choisirModule("terrain") : espace === "coursier" ? () => choisirModule(null) : null} />
           : moduleActif === "terrain"
           ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCourses={() => choisirModule("coursiers")}
-              onCloche={() => setNotifsOuvert(true)} />
+              onCloche={() => setNotifsOuvert(true)} benneur={espace === "benneur"} />
           : moduleActif === "caisse"
           ? <CaisseApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "rh" ? <RhApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCloche={() => setNotifsOuvert(true)}
@@ -1687,6 +1717,7 @@ export default function App() {
           </div>
         )}
         {view === "depenses" && <Suspense fallback={<Chargement />}><DepensesMaintenance onBack={() => setView("synthese")} /></Suspense>}
+        {view === "planification" && <Planification sites={SITES} onBack={() => setView("home")} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "dispo" && <TableauDispo session={session} cfgOps={configOps} sites={SITES} entries={entries} onBack={() => setView("home")} onToast={showToast}
           onOuvrirEntree={(e) => setFicheDiagId(e.id)} />}
         {view === "journal" && <JournalJour session={session} cfgOps={configOps} sites={SITES} personnes={(annuaire || []).filter((p) => p.actif !== false)}
@@ -2555,6 +2586,9 @@ function EntryCard({ entry, compact, onDelete, onCloseTask, isAdmin, onOpenOt, o
                 <Camera className="w-3.5 h-3.5" /> {LIBELLES_PHOTO[statutPhotos(entry)]}
               </div>
             )}
+            {estRoulante(entry) && (
+              <div className={`mt-2 mr-1 inline-flex items-center gap-1.5 text-xs font-bold px-2 py-1 rounded-full border ${delaiDepasse(entry) ? "bg-red-50 text-red-800 border-red-300" : "bg-amber-50 text-amber-900 border-amber-300"}`}><TruckIcon className="w-3.5 h-3.5" /> {libelleRoulante(entry)}</div>
+            )}
             {entry.type === "panne" && entry.statut !== "termine" && !entry.doublon_de && !intervenantsDe(entry).length && (
               <div className="mt-2 mr-1 inline-flex items-center gap-1.5 text-xs font-bold px-2 py-1 rounded-full bg-red-50 text-red-800 border border-red-200"><Wrench className="w-3.5 h-3.5" /> Affectation Maintenance en attente</div>
             )}
@@ -2786,6 +2820,8 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   const [accidentTemoins, setAccidentTemoins] = useState("");
   const [accidentMesures, setAccidentMesures] = useState("");
   const [indisponible, setIndisponible] = useState(false);
+  // Panne déclarée, le camion travaille encore (16/12/2026) : 7 jours au plus, alertes quotidiennes
+  const [roule, setRoule] = useState(false);
   const [lavageType, setLavageType] = useState("");
   // Incident pneu
   const [incidentType, setIncidentType] = useState("");
@@ -3121,6 +3157,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
       lavage_type: isLavage ? lavageType || null : undefined,
       // Entretien ou lavage qui rend le matériel indisponible (sinon : événement parallèle, matériel opérationnel)
       indisponible: isLavage || isDaily ? indisponible : undefined,
+      ...(type === "panne" && roule ? { roule: true, roule_depuis: Date.now() } : {}),
     };
     try {
       await onSave(entry, photoFile);
@@ -3315,6 +3352,12 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
               <input value={accidentTemoins} onChange={(e) => setAccidentTemoins(e.target.value)} placeholder="Conducteur et témoins concernés (si connus)" className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none" />
               <input value={accidentMesures} onChange={(e) => setAccidentMesures(e.target.value)} placeholder="Mesures immédiates prises" className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none" />
               <p className="text-xs text-rose-900 italic">En cas de danger ou de blessure : protéger les personnes d'abord (procédure HSE). Les photos peuvent être ajoutées plus tard ; aucun diagnostic médical ici.</p>
+            </section>
+          )}
+          {type === "panne" && vis(3) && (
+            <section className="!border-l-4 !border-l-amber-500 space-y-2">
+              <label className="flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-0.5" checked={roule} onChange={(e) => setRoule(e.target.checked)} /> Le camion peut encore travailler (réparation sous {DELAI_ROULANTE_JOURS} jours)</label>
+              <p className="text-xs text-amber-900">Il n'est pas immobilisé : le chauffeur continue de pointer avec. La Maintenance et les Opérations reçoivent une alerte chaque jour ; après {DELAI_ROULANTE_JOURS} jours, la Direction aussi.</p>
             </section>
           )}
           {(isLavage || isDaily) && vis(3) && (
@@ -7982,12 +8025,13 @@ function BottomNav({ view, setView, pendingCount = 0, tachesCount = 0, saisie = 
     { id: "open", label: "Tâches", icon: Timer, badge: tachesCount },
     ...(saisie ? [{ id: "new", label: "Saisir", icon: Plus, central: true }] : []),
     { id: "control", label: "Contrôle", icon: ClipboardCheck, badge: pendingCount },
+    { id: "planification", label: "Planif.", icon: CalendarDays },
     { id: "history", label: "Historique", icon: HistoryIcon },
   ];
   return (
     <BarreBas large z="z-40" items={tabs.map((t) => ({
       id: t.id, Icone: t.icon, libelle: t.label, badge: t.badge, central: t.central, onClick: () => setView(t.id),
-      actif: view === t.id || (t.id === "home" && !["open", "new", "control", "history"].includes(view)),
+      actif: view === t.id || (t.id === "home" && !["open", "new", "control", "history", "planification"].includes(view)),
     }))} />
   );
 }

@@ -4,9 +4,10 @@
 // Uniquement l'apparence : aucun calcul ni aucune donnée ici.
 // =============================================================
 import React, { useLayoutEffect, useRef } from "react";
-import { AlertTriangle, BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Headphones, Info, Loader2, Search, User } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, Home, ChevronLeft, ChevronRight, Headphones, Info, Loader2, Search, User } from "lucide-react";
 import Logo from "./Logo";
 import { ouvrirRecherche, ouvrirAide } from "./aide/store";
+import { revenir, allerAccueil } from "./navigation";
 import { cleModuleDepuisLibelle, moduleAide } from "../functions/shared/aide/index.js";
 
 /** Pastille de l'en-tête (alertes, hors ligne, envois en attente…) : même forme partout */
@@ -15,6 +16,23 @@ export const PASTILLE_CLAIRE = `${PASTILLE_ENTETE} bg-white/5 hover:bg-white/10 
 
 /** Nom en majuscule initiale (« SUPPORT TECHNIQUE » → « Support Technique ») pour la pastille du compte */
 export const nomAffiche = (n) => String(n || "").toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (x) => x.toUpperCase());
+
+/** Flèche « retour » et bouton « Accueil » des en-têtes (demande de Mme SOULAMA du 16/12/2026) */
+export const BOUTON_NAV = "w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 flex items-center justify-center shrink-0";
+export function FlecheRetour({ className = BOUTON_NAV }) {
+  return (
+    <button type="button" onClick={revenir} title="Retour" aria-label="Retour à l'écran précédent" className={className}>
+      <ArrowLeft className="w-[18px] h-[18px]" strokeWidth={2.6} />
+    </button>
+  );
+}
+export function BoutonAccueil({ className = BOUTON_NAV }) {
+  return (
+    <button type="button" onClick={allerAccueil} title="Accueil" aria-label="Accueil" className={className}>
+      <Home className="w-[18px] h-[18px]" strokeWidth={2.4} />
+    </button>
+  );
+}
 
 /**
  * En-tête moderne d'un module (style du Pointage, v314) : logo nu, séparateur, « LS LOGISTIC » et nom du module
@@ -40,8 +58,9 @@ export function EnTeteModule({ module, session, onMenu, children = null, largeur
   return (
     <header className="relative overflow-clip bg-gradient-to-br from-[#0B1E45] via-ls-blue-900 to-ls-blue-800 text-white shadow-lg sticky top-0 z-30 rounded-b-[1.75rem]">
       <div className={`${largeur} mx-auto px-4 py-3 flex items-center justify-between gap-2`}>
-        <div className="flex items-center gap-2.5 shrink-0">
-          <span className="shrink-0 drop-shadow"><Logo size={34} /></span>
+        <div className="flex items-center gap-2 min-[400px]:gap-2.5 shrink-0">
+          <FlecheRetour />
+          <span className="shrink-0 drop-shadow"><Logo size={30} /></span>
           <span aria-hidden className="w-px h-8 bg-white/30 shrink-0" />
           <div className="min-w-0">
             <div className="font-black text-base tracking-tight leading-tight whitespace-nowrap">LS <span className="text-ls-orange-400">LOGISTIC</span></div>
@@ -50,10 +69,11 @@ export function EnTeteModule({ module, session, onMenu, children = null, largeur
         </div>
         <div className="flex items-center gap-1.5 min-w-0">
           {children}
+          <BoutonAccueil />
           <button onClick={onMenu} title={titreCompte}
             className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-sm border border-white/25 min-w-0 max-w-[40vw] sm:max-w-[45vw]">
             {session.support ? <Headphones className="w-4 h-4 shrink-0" /> : <User className="w-4 h-4 shrink-0" />}
-            <span className={`mot-entier text-left text-[12.5px] leading-tight ${nomMasqueMobile ? "hidden min-[440px]:inline" : ""}`}>{nomAffiche(session.nom)}</span>
+            <span className={`mot-entier text-left text-[12.5px] leading-tight ${nomMasqueMobile ? "hidden min-[440px]:inline" : "hidden min-[420px]:inline"}`}>{nomAffiche(session.nom)}</span>
             <ChevronRight className="w-4 h-4 text-white/70 shrink-0" />
           </button>
         </div>

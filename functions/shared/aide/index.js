@@ -156,6 +156,7 @@ export const ECRANS_MODULES = {
     ["stock_general", "Stock général", "par site, par rayon, entrées et sorties"],
     ["pneus", "Pneus", "schéma, position de chaque pneu, journal"],
     ["dispo", "Disponibilité du parc", "camions sur site, immobilisés, pannes du site"],
+    ["planification", "Planification", "vidanges prévues, kilométrage journalier moyen, entretien"],
     ["journal", "Enregistrer la journée", "journal du jour, RAS"],
     ["administratif", "Documents des engins", "visite technique, assurance, carte de transport"],
     ["control", "Contrôle", "saisies à valider, achats"],

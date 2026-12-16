@@ -10,7 +10,7 @@ import { ChevronRight, ArrowLeft, Loader2, Lock, Search, ShieldCheck, Eye, EyeOf
 import Logo from "./Logo";
 import { seConnecter, connexionSansMotDePasse, definirPremierMotDePasse, connexionSupport, appeler, messageErreur, LONGUEUR_MIN_MDP } from "./session";
 import { BoutonRetour, ChargementZone } from "./habillage";
-import { profilDe, PROFILS_ACCUEIL } from "../functions/shared/terrain.js";
+import { correspondProfil, PROFILS_ACCUEIL } from "../functions/shared/terrain.js";
 
 const ORDRE_CATEGORIES = ["CONDUITE POIDS LOURDS", "CONDUITE D'ENGINS", "MANUTENTION", "ADMINISTRATION", "DIRECTION DE SITE", "MAINTENANCE"];
 
@@ -105,13 +105,13 @@ export default function Connexion({ annuaire, version, profil = "", onChangerPro
   };
 
   // Profil sans aucun nom (comptes pas encore créés…) : tout le personnel est montré, jamais une liste vide (v403)
-  const profilVide = useMemo(() => !!profil && !(annuaire || []).some((p) => p.actif !== false && profilDe(p) === profil), [annuaire, profil]);
+  const profilVide = useMemo(() => !!profil && !(annuaire || []).some((p) => p.actif !== false && correspondProfil(p, profil)), [annuaire, profil]);
   const toutLeMonde = tous || profilVide;
 
   const groupes = useMemo(() => {
     const q = recherche.trim().toLowerCase();
     const g = {};
-    (annuaire || []).filter((p) => p.actif !== false && (!profil || toutLeMonde || profilDe(p) === profil) && (!q || correspondRecherche({ libelle: p.nom }, q)))
+    (annuaire || []).filter((p) => p.actif !== false && (!profil || toutLeMonde || correspondProfil(p, profil)) && (!q || correspondRecherche({ libelle: p.nom }, q)))
       .forEach((p) => { (g[p.categorie || "AUTRES"] ||= []).push(p); });
     return Object.entries(g).sort(([a], [b]) => {
       const ia = ORDRE_CATEGORIES.indexOf(a); const ib = ORDRE_CATEGORIES.indexOf(b);

@@ -12,7 +12,7 @@ import {
 import Logo from "../Logo";
 import Select from "../Select";
 import { Cloche } from "../accueils/Accueils";
-import { ChargementZone } from "../habillage";
+import { ChargementZone, FlecheRetour, BoutonAccueil } from "../habillage";
 import { FriseCompacte } from "../caisse/ui";
 import { appeler, messageErreur } from "../session";
 import { filtrerSite, STATUTS_POINTAGE } from "../../functions/shared/rh/aujourdhui.js";
@@ -107,8 +107,9 @@ export default function RhAujourdhui({ session, onMenu, onCloche, onAller, ouvri
       <header className="sticky top-0 z-30 shadow-lg overflow-hidden" style={{ background: MARINE }}>
         <div className="max-w-6xl mx-auto h-[64px] sm:h-[76px] flex items-center gap-2 sm:gap-4 px-3 sm:px-5 relative">
           <span className="flex items-center gap-2 shrink-0 relative z-10">
+            <FlecheRetour />
             <Logo size={30} />
-            <span className="text-white leading-[1.05] hidden min-[360px]:block">
+            <span className="text-white leading-[1.05] hidden min-[420px]:block">
               <span className="block font-black text-[15px] sm:text-[19px] tracking-tight">LOGISTIC</span>
               <span className="block font-bold text-[10px] sm:text-[13px] tracking-tight">&amp;TRANSPORT</span>
             </span>
@@ -122,6 +123,7 @@ export default function RhAujourdhui({ session, onMenu, onCloche, onAller, ouvri
           </div>
           <span aria-hidden className="hidden md:block absolute inset-y-0 right-24 w-[44%] max-w-[560px] pointer-events-none"
             style={{ clipPath: "polygon(10% 0,12% 0,2% 100%,0 100%)", background: "#F57F17" }} />
+          <span className="relative z-10 text-white"><BoutonAccueil /></span>
           {onMenu && (
             <button onClick={onMenu} title="Mon compte" aria-label="Mon compte"
               className="relative z-10 w-9 h-9 rounded-full bg-white/10 border border-white/30 text-white text-xs font-black flex items-center justify-center shrink-0 hover:bg-white/20">

@@ -464,6 +464,7 @@ async function declarerFinDeJournee(request) {
   }
   const now = Date.now();
   let aPrevenir = null;
+  let roulante = null;
   await db().runTransaction(async (tx) => {
     aPrevenir = null;
     const s = await tx.get(ref);
@@ -493,6 +494,8 @@ async function declarerFinDeJournee(request) {
     const saisi = v.compteurFin !== "" && v.compteurFin !== null && v.compteurFin !== undefined && Number.isFinite(Number(v.compteurFin));
     const panneSoir = journee ? journee.panne && journee.empeche === true : v.panne === true && !changement;
     if (journee?.panne && journee.empeche && !(j.soir?.journee?.panne && j.soir?.journee?.empeche)) aPrevenir = { j, journee };
+    // 16/12/2026 : panne qui n'a pas empêché la journée → ticket « le camion travaille encore » (7 jours au plus)
+    else if (journee?.reponse === "panne" && !journee.empeche && !(j.soir?.journee?.reponse === "panne")) roulante = { j, journee };
     const soir = {
       etat: "declaree",
       ...(vehicule ? { compteurFin: saisi ? Number(v.compteurFin) : null, motifEcart: texte(v.motifEcart, 200), changement, panne: panneSoir, ...(journee ? { journee } : {}) } : {}),
@@ -522,6 +525,13 @@ async function declarerFinDeJournee(request) {
   });
   // Panne qui a empêché la journée complète : ticket dans la Maintenance et notification à tout le monde (jamais bloquant)
   if (aPrevenir) await prevenirPanneBloquante({ ...aPrevenir, date, u, config }).catch((e) => console.error("Panne du soir :", e.message));
+  if (roulante && roulante.j.details?.vehicule) {
+    const { COMMANDES_MAINTENANCE } = await import("./maintenance-parc.js");
+    await COMMANDES_MAINTENANCE.declarerPanneTerrain({ auth: { uid: u.uid, nom: u.nom, token: { actif: true } }, data: {
+      immat: roulante.j.details.vehicule, chauffeur: roulante.j.nom || u.nom, roule: true, site: roulante.j.site || "",
+      description: `Panne signalée en fin de journée (${date.split("-").reverse().join("/")}) : ${libelleJourneeSoir(roulante.journee)}. Le camion a pu travailler.` } })
+      .catch((e) => console.error("Panne roulante du soir :", e.message));
+  }
   return { ok: true, panneBloquante: !!aPrevenir };
 }
 

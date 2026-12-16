@@ -143,6 +143,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   ]} />;
   if (porte === "suivre") return <PagePorte porte="suivre" onRetour={() => setPorte(null)} entrees={[
     ["dispo", "Tableau de bord", LayoutDashboard, aller("dispo"), "État de chaque camion et engin, site par site"],
+    ["planification", "Planification", CalendarDays, aller("planification"), "Prochaines vidanges d'après le kilométrage journalier moyen"],
     ["tickets", "Tickets de panne", Siren, aller("tickets"), "Toutes les pannes, accidents et incidents, avec leurs coûts", pannes],
     ["open", "Tâches ouvertes", ClipboardList, aller("open"), "Pannes, réparations et attentes de pièces à fermer", tachesOuvertes],
     ["alertes", "Alertes", Bell, aller("alertes"), "Échéances, vidanges, photos manquantes, ruptures de stock"],
@@ -156,6 +157,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     pilotage && ["direction_pieces", "Vue Direction des pièces", Activity, aller("direction_pieces"), "Coûts, achats répétés, changements trop rapprochés"],
   ]} />;
   if (porte === "parc") return <PagePorte porte="parc" onRetour={() => setPorte(null)} entrees={[
+    ["planification", "Planification de la maintenance", CalendarDays, aller("planification"), "Vidanges prévues d'après le kilométrage journalier moyen"],
     ["flotte", "Flotte : camions et engins", Truck, aller("flotte"), "Registre du parc : ajouter, modifier, retirer"],
     ["entretien", "Vidanges et compteurs", Gauge, aller("entretien"), "Dernier relevé et prochaine vidange de chaque engin"],
     ["administratif", "Documents des engins", FileText, aller("administratif"), "Touchez un engin pour voir ses papiers"],

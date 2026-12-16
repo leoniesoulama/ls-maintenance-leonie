@@ -106,7 +106,7 @@ async function declarerRepare(request) {
   const autrePanne = m?.panneActive && (!entree || m.panneActive !== entree.id);
   let etat = m?.etat || null;
   if (!autrePanne) {
-    const r = await changerEtat(immat, { repare: { par, at, note }, site: m?.site || entree?.site || null, panneActive: null });
+    const r = await changerEtat(immat, { repare: { par, at, note }, site: m?.site || entree?.site || null, panneActive: null, panneRoulante: null });
     etat = r.apres.etat;
   }
   if (entree) {

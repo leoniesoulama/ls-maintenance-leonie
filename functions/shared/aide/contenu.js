@@ -288,6 +288,26 @@ export const QUESTIONS = [
       { t: "Envoyez : un ticket de panne est créé et la Maintenance est prévenue.",
         img: { e: "PANNE", t: "Déclarer une panne", b: [["bouton", "Envoyer", "orange"], ["etat", "Ticket PAN-2026-12-0042", "vert"]], f: 0 } },
     ] },
+  { id: "panne-camion-travaille", module: "terrain", q: "Mon camion a une panne mais il peut encore travailler : que faire ?", mots: ["panne", "travaille", "rouler", "continuer", "7", "jours", "reparation"],
+    etapes: [
+      { t: "Déclarez la panne et répondez « Oui, il peut encore travailler ». Le camion reste au travail : vous pouvez vous pointer avec lui.",
+        img: { e: "PANNE", t: "Déclarer une panne", b: [["champ", "Ce qui ne va pas", "Feu arrière cassé"], ["choix", ["Oui, il peut encore travailler", "Non, il est immobilisé"], 0]], f: 1 } },
+      { t: "La Maintenance et les Opérations reçoivent une alerte chaque jour. La réparation est attendue sous 7 jours ; après, la Direction est alertée aussi.",
+        img: { e: "MAINTENANCE", t: "Pannes du site", b: [["carte", "AA-000-XX01", "Roule encore · J3/7"], ["alerte", "Délai de 7 jours dépassé : la Direction est prévenue"]], f: 0 } },
+      { t: "Si le camion ne peut plus travailler, déclarez de nouveau la panne avec « Non, il est immobilisé ».",
+        img: { e: "PANNE", t: "Déclarer une panne", b: [["choix", ["Oui, il peut encore travailler", "Non, il est immobilisé"], 1], ["bouton", "Déclarer", "orange"]], f: 0 } },
+    ] },
+  { id: "bennages", module: "terrain", q: "Je suis benneur : comment enregistrer un bennage ?", mots: ["benneur", "bennage", "benne", "camion", "voyage", "bon", "trajet"],
+    etapes: [
+      { t: "À l'entrée de l'application, touchez « Je suis un benneur », puis votre nom.",
+        img: { e: "ACCUEIL", t: "Qui êtes-vous ?", b: [["tuiles", ["Chauffeur ou opérateur", "Maintenancier", "Benneur", "Agent"], 2]], f: 0 } },
+      { t: "Touchez « Mes bennages », puis « Nouveau bennage ».",
+        img: { e: "MON ESPACE", t: "Mon espace benneur", b: [["bouton", "Pointage", "bleu"], ["bouton", "Mes bennages", "vert"], ["bouton", "Mon dossier administratif", "orange"]], f: 1 } },
+      { t: "Choisissez le camion, vérifiez l'heure, prenez la photo du camion, puis enregistrez. La date et le site sont posés d'office.",
+        img: { e: "BENNAGES", t: "Nouveau bennage", b: [["champ", "Camion benné", "AA-000-XX01"], ["champ", "Heure du bennage", "10:15"], ["photo", "Photo du camion"], ["bouton", "Enregistrer le bennage", "vert"]], f: 3 } },
+      { t: "Chaque camion benné compte un voyage complet sur le bon de travail du camion. Une erreur s'annule pendant 30 minutes (croix rouge).",
+        img: { e: "BENNAGES", t: "Mes bennages", b: [["tuiles", ["2 bennages", "2 camions"]], ["carte", "AA-000-XX01", "10:15 · Tongon · bon de jour"]], f: 1 } },
+    ] },
   { id: "epi-manquant", module: "terrain", q: "Il me manque un ÉPI (casque, gilet, chaussures) : comment le signaler ?", mots: ["epi", "casque", "gilet", "chaussures", "gants", "securite", "manque"],
     etapes: [
       { t: "Touchez « ÉPI manquant », choisissez l'équipement et envoyez. Le HSE est prévenu et vous répond.",
@@ -618,6 +638,15 @@ export const QUESTIONS = [
     ] },
 
   // ============================================================ Financier
+  { id: "planification-maintenance", module: "maintenance", q: "Comment voir quand faire la prochaine vidange de chaque camion ?", mots: ["planification", "vidange", "entretien", "prevoir", "kilometrage", "moyenne", "date"], cible: { module: "maintenance", vue: "planification" },
+    etapes: [
+      { t: "Dans la Maintenance, touchez « Planif. » dans la barre du bas (ou Suivre > Planification).",
+        img: { e: "MAINTENANCE", t: "Maintenance", b: [["barre", ["Accueil", "Tâches", "Saisir", "Contrôle", "Planif.", "Historique"], 4]], f: 0 } },
+      { t: "Chaque engin montre son dernier compteur, sa moyenne par jour, la prochaine vidange et la date prévue. Touchez « En retard » ou « Cette semaine » pour filtrer.",
+        img: { e: "MAINTENANCE", t: "Planification de la maintenance", b: [["tuiles", ["En retard", "Cette semaine", "Dans le mois", "À compléter"], 0], ["carte", "AA-000-XX01", "Vidange le 26/12 · dans 10 j"]], f: 0 } },
+      { t: "« À compléter » : il manque une vidange enregistrée avec son compteur, ou des relevés récents. Enregistrez la vidange avec le compteur dans la Maintenance.",
+        img: { e: "MAINTENANCE", t: "Planification de la maintenance", b: [["alerte", "Aucune vidange enregistrée"], ["bouton", "Recalculer", "bleu"]], f: 1 } },
+    ] },
   { id: "financier-cheque", module: "financier", q: "Comment enregistrer un chèque client ?", mots: ["cheque", "client", "depose", "encaisse", "banque"], cible: { module: "financier", vue: "client" },
     etapes: [
       { t: "Onglet « Clients » → « Nouveau ». Client, numéro du chèque, banque, montant, photo.",
@@ -646,6 +675,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-16", version: 483, titre: "Panne qui laisse travailler, planification, benneurs", texte: "Une panne peut être déclarée sans immobiliser le camion (réparation sous 7 jours, alerte chaque jour). Nouvel onglet Planification dans la Maintenance. Profil « Je suis un benneur » : chaque bennage compte un voyage sur le bon. Flèche de retour et bouton Accueil en haut de chaque module.", question: "panne-camion-travaille" },
   { date: "2026-12-16", version: 482, titre: "Mode d'emploi et recherche dans chaque module", texte: "Ce mode d'emploi s'ouvre depuis l'accueil. Dans chaque module, la barre « Rechercher dans… » sous l'en-tête cherche un écran, une question, un engin ou une personne.", question: "recherche-module" },
   { date: "2026-12-16", version: 481, titre: "Valideur du siège", texte: "Le valideur d'un site confirme aussi sa propre journée sur ce site ; la RH confirme les coursiers depuis le Pointage.", question: "confirmer-pointages" },
   { date: "2026-12-16", version: 480, titre: "Journal du mois dans les dossiers", texte: "Chaque dossier montre les jours du mois : site, camion, ration, observation du superviseur.", question: "mes-jours" },

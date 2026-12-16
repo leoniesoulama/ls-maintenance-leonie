@@ -99,7 +99,8 @@ export function pannesDuSite({ entries = [], immobilisations = [], presences = n
     const debut = msDe(e.ts);
     lignes.push({ id: e.id, sorte: "ticket", entree: e, immat: String(e.camion).toUpperCase(), cle: cleMateriel(e.camion), site: s, numero: e.ticket_numero || e.ot_numero || "",
       type: e.type, description: e.description || "", origine: d.origine, declarant: d.nom, chauffeurs: chauffeursDeLaPanne(e).noms, depuis: debut,
-      jours: debut ? Math.max(1, Math.ceil((maintenant - debut) / 86400000)) : null, signalements: (e.signalements || []).length });
+      jours: debut ? Math.max(1, Math.ceil((maintenant - debut) / 86400000)) : null, signalements: (e.signalements || []).length,
+      roule: e.roule === true });
     vus.add(cleMateriel(e.camion));
   }
   for (const x of immobilisations || []) {

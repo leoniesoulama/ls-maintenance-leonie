@@ -16,7 +16,8 @@ import { ouvrirAide } from "../aide/store";
 import { db } from "../firebase";
 import Logo from "../Logo";
 import { consommerLien } from "../lienEntrant";
-import { BoutonRetour, ChargementZone } from "../habillage";
+import { BoutonRetour, ChargementZone, FlecheRetour } from "../habillage";
+import { useNavigation } from "../navigation";
 import { cartesAutorisees, rechercherAccueil, peutDemanderPaiement } from "../../functions/shared/espaces.js";
 import { intervenantsDe } from "../../functions/shared/maintenance/cycle.js";
 import { cleMotsTries } from "../../functions/shared/caisse/personnel.js";
@@ -53,9 +54,11 @@ const initiales = (nom) => String(nom || "?").split(/\s+/).filter(Boolean).slice
 
 /** En-tête bleu marine commun : logo LS, titre facultatif, compte, cloche */
 export function EnTeteAccueil({ titre = "", session, onMenu, onCloche }) {
+  const pas = useNavigation();
   return (
     <header className="sticky top-0 z-30 shadow-lg" style={{ background: MARINE }}>
       <div className="max-w-5xl mx-auto px-3 sm:px-5 h-[64px] sm:h-[68px] flex items-center gap-2 sm:gap-3">
+        {pas > 0 && <span className="text-white"><FlecheRetour /></span>}
         <span className="flex items-center gap-2 shrink-0">
           <Logo size={30} />
           <span className="text-white leading-[1.05]">

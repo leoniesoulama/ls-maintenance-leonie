@@ -30,6 +30,7 @@ import { GRAVITES } from "./shared/maintenance/etats.js";
 import { couperAuMot } from "./shared/texte.js";
 import { reparerMateriel } from "./shared/maintenance/reparation.js";
 import { cleMotsTries } from "./shared/caisse/personnel.js";
+import { estRoulante, pannesRoulantes, texteAlerteRoulantes, DELAI_ROULANTE_JOURS, debutRoulante } from "./shared/maintenance/panne-roulante.js";
 
 const db = () => getFirestore();
 class ErreurMnt extends Error {
@@ -98,7 +99,8 @@ export async function changerEtat(immat, demande) {
     const m = s.exists ? s.data() : { cle, immat: String(immat).toUpperCase(), site: demande.site || null, etat: "a_confirmer" };
     let r;
     try { r = demande.repare ? reparerMateriel(m, demande.repare) : demande.retour ? attesterRetour(m, demande.retour) : appliquerEtat(m, demande); } catch (e) { refus(e.message); }
-    const apres = { ...r.materiel, cle, immat: m.immat || String(immat).toUpperCase(), majLe: Date.now(), ...(demande.panneActive !== undefined ? { panneActive: demande.panneActive } : {}) };
+    const apres = { ...r.materiel, cle, immat: m.immat || String(immat).toUpperCase(), majLe: Date.now(), ...(demande.panneActive !== undefined ? { panneActive: demande.panneActive } : {}),
+      ...(demande.panneRoulante !== undefined ? { panneRoulante: demande.panneRoulante } : {}) };
     if (r.evenement) {
       // Créneau miroir dans les Opérations : celui de la Maintenance se ferme à chaque changement d'état
       if (m.creneauOps) tx.update(db().doc(`ops_etats_camions/${m.creneauOps}`), { fin: r.evenement.effectifLe, finPar: r.evenement.par || null });
@@ -390,6 +392,16 @@ async function declarerPanneTerrain(request) {
   if (v.horsSite === true && lieu.length < 2) refus("Hors site : indiquer le lieu (ville, axe).");
   const site = lieu ? HORS_SITE : m?.site || texte(v.site, 60) || HORS_SITE;
   const now = Date.now();
+  // 16/12/2026 : panne déclarée, le camion travaille encore (7 jours au plus) → pas d'immobilisation
+  const roule = v.roule === true;
+  // Une panne roulante est active et on déclare cette fois le camion immobilisé : la panne devient bloquante
+  if (m?.panneActive && m.panneRoulante?.id === m.panneActive && !roule) {
+    await db().doc(`entries/${m.panneActive}`).update({ roule: false, roule_fin: now,
+      signalements: FieldValue.arrayUnion({ at: now, par: signature(u), description, gravite, photo, origine: "pointage", chauffeur, immobilise: true }),
+      cycle: FieldValue.arrayUnion(etapeCycle("declaration", { at: now, par: signature(u), note: `Camion immobilisé : ${couperAuMot(description, 120)}` })) });
+    // Le déclencheur des saisies (roule : true → false) immobilise le camion
+    return { ok: true, id: m.panneActive, existant: true, immobilise: true };
+  }
   if (m?.panneActive) {
     await db().doc(`entries/${m.panneActive}`).update({ signalements: FieldValue.arrayUnion({ at: now, par: signature(u), description, gravite, photo, origine: "pointage", chauffeur }),
       cycle: FieldValue.arrayUnion(etapeCycle("declaration", { at: now, par: signature(u), note: `Nouveau signalement (Pointage) : ${couperAuMot(description, 120)}` })) });
@@ -399,9 +411,9 @@ async function declarerPanneTerrain(request) {
   }
   const ref = db().collection("entries").doc();
   await ref.set({ ts: Timestamp.fromMillis(now), type: "panne", maintenancier: u.nom, camion: immat, site, description, statut: "en_cours", gravite,
-    closed_at: null, closed_by: null, resolution_note: null, duration_ms: null, origine: "pointage", declarant: signature(u), chauffeur_nom: chauffeur, photoURL: photo, t0: now, diagnostic_a_completer: true, ...(lieu ? { lieu } : {}),
+    closed_at: null, closed_by: null, resolution_note: null, duration_ms: null, origine: "pointage", declarant: signature(u), chauffeur_nom: chauffeur, photoURL: photo, t0: now, diagnostic_a_completer: true, ...(lieu ? { lieu } : {}), ...(roule ? { roule: true, roule_depuis: now } : {}),
     ...(Number.isFinite(compteur) && compteur > 0 ? { [v.unite === "h" ? "heures" : "km"]: compteur } : {}) });
-  return { ok: true, id: ref.id, existant: false };
+  return { ok: true, id: ref.id, existant: false, roule };
 }
 
 export const COMMANDES_MAINTENANCE = { changerEtatMateriel, attesterRemiseEnService, signerJournal, initialiserParcMaintenance, declarerPanneTerrain };
@@ -451,17 +463,41 @@ export const onEntreeParc = onDocumentWritten({ document: "entries/{id}", region
   const at = (apres.ts?.toMillis?.() ?? Date.parse(apres.ts)) || Date.now();
   // Panne ouverte (nouvelle) → indisponible, avec le ticket
   if (apres.type === "panne" && apres.statut !== "termine" && (!avant || avant.type !== "panne")) {
-    const m = (await db().doc(`mnt_parc/${cleMateriel(apres.camion)}`).get()).data();
-    if (m?.panneActive && m.panneActive !== id) return; // une panne active existe déjà : pas de seconde panne (PAN-04)
+    const refM = db().doc(`mnt_parc/${cleMateriel(apres.camion)}`);
+    const m = (await refM.get()).data();
+    // Panne déclarée, le camion travaille encore (16/12/2026) : ticket ouvert, pas d'immobilisation
+    if (apres.roule === true) {
+      if (m?.panneActive && m.panneActive !== id) return;
+      await refM.set({ cle: cleMateriel(apres.camion), immat: String(apres.camion).toUpperCase(), panneActive: id,
+        panneRoulante: { id, depuis: debutRoulante(apres) || at, motif: apres.description || "" }, majLe: Date.now(), ...(m ? {} : { site: site || null, etat: "a_confirmer" }) }, { merge: true });
+      const cfg = await lireCfgOps();
+      const siteP = m?.site || site || HORS_SITE;
+      await prevenir([...(await uidsResponsablesMaintenance(cfg)), ...operationsDuSite(cfg, siteP)], {
+        titre: `🛠️ ${String(apres.camion).toUpperCase()} : panne, le camion travaille encore`,
+        corps: couperAuMot(`${siteP} · ${apres.description || ""} · à réparer sous ${DELAI_ROULANTE_JOURS} jours.`, 200), tag: `mnt-roule-${id}` }, "/?vue=dispo").catch(() => {});
+      return;
+    }
+    // Une panne roulante était active : la nouvelle panne immobilise le camion
+    if (m?.panneActive && m.panneActive !== id && m.panneRoulante?.id !== m.panneActive) return; // une panne active existe déjà : pas de seconde panne (PAN-04)
     await changerEtat(apres.camion, { etat: m?.etat === "attente_piece" ? "attente_piece" : "panne", at: Math.min(at, Date.now()), motif: apres.description || "Panne déclarée",
-      source: "panne", sourceId: id, par, site: m?.site || site, panneActive: id }).catch((e) => console.error("État après panne :", e.message));
+      source: "panne", sourceId: id, par, site: m?.site || site, panneActive: id, ...(m?.panneRoulante ? { panneRoulante: null } : {}) }).catch((e) => console.error("État après panne :", e.message));
+    return;
+  }
+  // Panne roulante passée en panne bloquante dans la Maintenance (« le camion ne peut plus travailler »)
+  if (apres.type === "panne" && apres.statut !== "termine" && avant?.roule === true && apres.roule === false) {
+    const m = (await db().doc(`mnt_parc/${cleMateriel(apres.camion)}`).get()).data();
+    if (!estIndisponible(m?.etat)) {
+      await changerEtat(apres.camion, { etat: "panne", at: Date.now(), motif: apres.description || "Panne", source: "panne", sourceId: id, par, site: m?.site || site, panneActive: id, panneRoulante: null })
+        .catch((e) => console.error("Panne roulante bloquante :", e.message));
+    }
     return;
   }
   // Panne clôturée dans la Maintenance → reste indisponible jusqu'aux deux attestations ; on prévient les attestataires
   if (apres.type === "panne" && avant?.statut !== "termine" && apres.statut === "termine") {
     const ref = db().doc(`mnt_parc/${cleMateriel(apres.camion)}`);
     const m = (await ref.get()).data();
-    if (m?.panneActive === id) await ref.update({ panneActive: null, panneCloseLe: Date.now(), dernierePanne: id });
+    if (m?.panneActive === id) await ref.update({ panneActive: null, panneCloseLe: Date.now(), dernierePanne: id, ...(m.panneRoulante?.id === id ? { panneRoulante: null } : {}) });
+    else if (m?.panneRoulante?.id === id) await ref.update({ panneRoulante: null });
     if (m && estIndisponible(m.etat)) {
       const cfg = await lireCfgOps();
       await prevenir([...superviseursDuSite(cfg, m.site || HORS_SITE), ...(await uidsResponsablesMaintenance(cfg))],
@@ -529,4 +565,38 @@ export async function tournerPhotosMaintenance(maintenant = Date.now()) {
   console.log(`Photos Maintenance : ${relances} relance(s), ${rouges} escalade(s) rouge(s), ${enRouge.length} dossier(s) rouge(s)`);
   return { relances, rouges, enRouge: enRouge.length };
 }
+// ---------------------------------------------------------------- Pannes roulantes : alerte quotidienne (16/12/2026)
+/**
+ * Chaque jour : par site, les camions en panne qui travaillent encore → Maintenance (responsables, M. Boris) et
+ * Opérations du site ; au-delà de 7 jours, la Direction aussi (sans blocage).
+ */
+export async function tournerPannesRoulantes(maintenant = Date.now()) {
+  const jour = jourDe(maintenant);
+  const etat = db().doc("config/pannesRoulantes");
+  if ((await etat.get()).data()?.dernierJour === jour) return { deja: true };
+  const entrees = (await db().collection("entries").where("type", "==", "panne").get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter(estRoulante);
+  if (!entrees.length) { await etat.set({ dernierJour: jour, sites: 0, camions: 0 }); return { sites: 0, camions: 0 }; }
+  const parc = (await db().collection("mnt_parc").get()).docs.map((d) => d.data());
+  const bloques = new Set(parc.filter((m) => estIndisponible(m.etat)).map((m) => m.cle));
+  const sitesParc = new Map(parc.map((m) => [m.cle, m.site]));
+  const groupes = pannesRoulantes(entrees.map((e) => ({ ...e, site: sitesParc.get(cleMateriel(e.camion)) || e.site || HORS_SITE })), { maintenant, bloques, cleDe: cleMateriel });
+  const cfg = await lireCfgOps();
+  const maintenance = await uidsResponsablesMaintenance(cfg);
+  const tech = (await db().collection("utilisateurs").where("roleCaisse", "==", "TECH").get()).docs.filter((d) => d.data().actif !== false).map((d) => d.id);
+  const dg = await uidsDG();
+  let camions = 0;
+  for (const g of groupes) {
+    camions += g.lignes.length;
+    const t = texteAlerteRoulantes(g);
+    const uids = [...maintenance, ...tech, ...operationsDuSite(cfg, g.site || HORS_SITE), ...(g.depassees ? dg : [])];
+    await prevenir(uids, { titre: t.titre, corps: couperAuMot(t.corps, 300), tag: `mnt-roule-${cleMateriel(g.site || "hors")}-${jour}` }, "/?vue=dispo").catch(() => {});
+  }
+  await etat.set({ dernierJour: jour, sites: groupes.length, camions, at: maintenant });
+  return { sites: groupes.length, camions };
+}
+export const pannesRoulantesQuotidien = onSchedule({ schedule: "every 60 minutes", timeZone: "Africa/Abidjan", region: "europe-west1" }, () => {
+  if (new Date().getUTCHours() < 7) return null;
+  return tournerPannesRoulantes();
+});
+
 export const photosMaintenance = onSchedule({ schedule: "every 60 minutes", timeZone: "Africa/Abidjan", region: "europe-west1" }, () => tournerPhotosMaintenance());

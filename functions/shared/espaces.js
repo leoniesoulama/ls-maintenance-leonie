@@ -17,6 +17,7 @@ export const ESPACES = {
   terrain: { titre: "Mon espace terrain" },
   atelier: { titre: "Mon espace atelier" },
   coursier: { titre: "Mon espace coursier" },
+  benneur: { titre: "Mon espace benneur" },
   general: { titre: "Accueil général" },
 };
 
@@ -45,6 +46,8 @@ export function estEncadrement(u, { cfgOps, cfgRH, cfgParametres, cfgPointage } 
  */
 export function espaceDe(u, compte = {}, cfgs = {}) {
   if (!u?.uid) return null;
+  // Benneur (poste « Benneur », 16/12/2026) : son pointage, ses bennages, son dossier administratif
+  if (!u.support && /BENN/.test(majuscules(compte?.poste)) && !estEncadrement(u, cfgs)) return "benneur";
   if (u.terrain === true && !u.roleMaintenance && !u.roleCaisse) return "terrain";
   // Coursier (rôle COURSIER ou poste « Coursier », même classé en Maintenance) : comme les chauffeurs, son menu seulement :
   // ses courses, la Caisse, son dossier administratif (Mme SOULAMA, 16/12/2026)

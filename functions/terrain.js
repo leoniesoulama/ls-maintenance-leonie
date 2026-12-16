@@ -7,6 +7,7 @@
 //    mes jours et rations (lecture de ses pointages et des sommes reçues).
 // =============================================================
 import { getAuth } from "firebase-admin/auth";
+import { estBenneur } from "./shared/bennages/index.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
@@ -43,7 +44,7 @@ async function creerCompteTerrain(p) {
   await getAuth().setCustomUserClaims(user.uid, { tr: true, actif: true });
   const batch = db().batch();
   batch.set(db().doc(`comptes_prives/${user.uid}`), { mdp });
-  batch.set(db().doc(`annuaire/${user.uid}`), { nom: p.nom, categorie: p.categorie, email, actif: true, motDePasse: null, terrain: true });
+  batch.set(db().doc(`annuaire/${user.uid}`), { nom: p.nom, categorie: p.categorie, email, actif: true, motDePasse: null, terrain: true, ...(estBenneur(p.poste) ? { benneur: true } : {}) });
   batch.set(db().doc(`utilisateurs/${user.uid}`), {
     nom: p.nom, poste: p.poste, categorie: p.categorie, site: p.site, roleMaintenance: null, roleCaisse: null, terrain: true, actif: true,
     email, creeLe: FieldValue.serverTimestamp(), creePar: null, origine: "liste du personnel (compte terrain)",
