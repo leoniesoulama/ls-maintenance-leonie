@@ -11,7 +11,7 @@ import ListeCoches from "../ListeCoches";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Camera, ImagePlus, Wrench, Check, X, AlertTriangle, Loader2, Search, Users, FileText, Wallet, ShieldCheck, Send,
   Layers, ListChecks, Building2, HardHat, MapPin, CalendarDays, Truck, UserCheck, Store, Car, ClipboardList, CreditCard, Smartphone, Banknote, Receipt, Landmark,
-  HandCoins, UserRound, MessageSquareText, RotateCcw, Briefcase, Coins, Route, Pencil, Gauge, ShieldAlert } from "lucide-react";
+  HandCoins, UserRound, MessageSquareText, RotateCcw, Briefcase, Coins, Route, Pencil, Gauge, ShieldAlert, Moon } from "lucide-react";
 import { vehiculesCarburant, cleVehicule, incoherence, MESSAGE_PHOTO_NON_CONFORME } from "../../functions/shared/caisse/carburant.js";
 import { estPhotoDirecte } from "../cameraDirecte.js";
 import {
@@ -23,7 +23,7 @@ import {
   estDemandeMaintenance, alerteAchatMaintenance, TEXTE_ALERTE_MAINTENANCE, COULEUR_ALERTE_MAINTENANCE,
   sorteLignes, enginsParLigne, nettoyerLigne, derniersWaves, wavesAvecTelephones, cleWave, estChauffeurRoute, nonChauffeursRoute, texteNonChauffeursRoute, camionsDesLignes, chauffeursDesLignes, NATURES_ADMIN, postesRation, correspondRecherche,
   achatsRepetes, texteRepetition,
-  personnesTransport, SENS_TRAJET, sensDe, nomAvecFonction, chauffeurExige, chauffeurPropose, estServiceHse, postesHse, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
+  personnesTransport, SENS_TRAJET, sensDe, typeTransport, nomAvecFonction, chauffeurExige, chauffeurPropose, estServiceHse, postesHse, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
   justificatifsEnRetard, texteRetardJustificatif,
 } from "../../functions/shared/caisse/index.js";
 import { messageErreur } from "../session";
@@ -1796,6 +1796,9 @@ function EditeurGroupe({ groupe, personnes, mobile, onChange }) {
 function EditeurTrajets({ groupe, personnes, onChange }) {
   const maj = (i, champs) => onChange(lignes.map((p, j) => (j === i ? { ...p, ...champs } : p)));
   const lignes = groupe.length ? groupe : [{ lib: "", sens: "", nom: "", wave: "", montant: "" }];
+  // Type de la demande (16/12/2026) : choisi une fois en tête, appliqué à tous les trajets
+  const type = typeTransport(lignes);
+  const choisirType = (k) => onChange(lignes.map((p) => ({ ...p, sens: k })));
   const total = lignes.reduce((s, p) => s + (Math.round(Number(p.montant)) || 0), 0);
   // Tout le personnel : chauffeurs, conducteurs d'engins et superviseurs d'abord (personnesTransport)
   const liste = personnesTransport(personnes);
@@ -1820,20 +1823,26 @@ function EditeurTrajets({ groupe, personnes, onChange }) {
   }, [candidats, liste]);
   return (
     <div className="space-y-2">
-      <p className="text-xs text-slate-500">Une ligne par trajet. <b className="text-red-700">Sens du trajet, libellé, chauffeur, numéro Wave (10 chiffres) et montant sont obligatoires.</b></p>
+      <div className="space-y-1.5 rounded-2xl border-2 border-ls-blue-100 bg-white p-3">
+        <span className="block text-sm font-black text-[#0B1E45]">Type de demande de transport <span className="text-red-600">*</span></span>
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Type de demande de transport">
+          {SENS_TRAJET.map((x) => {
+            const I = x.k === "remontee" ? Truck : x.k === "repos" ? Moon : MapPin;
+            return (
+              <button key={x.k} type="button" onClick={() => choisirType(x.k)} aria-pressed={type === x.k}
+                className={`rounded-xl border-2 py-2.5 px-1 text-[11px] sm:text-sm font-black flex flex-col sm:flex-row items-center justify-center gap-1 ${type === x.k ? "border-transparent bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : type ? "border-slate-200 bg-white text-slate-700" : "border-red-300 bg-red-50 text-slate-700"}`}>
+                <I className="w-4 h-4" /> {x.libelle}
+              </button>
+            );
+          })}
+        </div>
+        {type === "repos" && <span className="block text-[11px] text-slate-500">Après le paiement, les chauffeurs ne peuvent plus se pointer sur site jusqu’au paiement de leur départ sur site.</span>}
+        {type === "remontee" && <span className="block text-[11px] text-slate-500">Les chauffeurs en repos depuis 7 jours ou plus sont proposés d’abord, les moins sollicités en tête. Le paiement ouvre une nouvelle rotation de 14 jours.</span>}
+        {!type && lignes.some((p) => p.sens) && <span className="block text-[11px] text-red-700 font-bold">Les trajets n’ont pas tous le même type : choisissez-en un pour toute la demande.</span>}
+      </div>
+      <p className="text-xs text-slate-500">Une ligne par trajet. <b className="text-red-700">Libellé, chauffeur, numéro Wave (10 chiffres) et montant sont obligatoires.</b></p>
       {lignes.map((p, i) => (
         <div key={i} className="rounded-xl border-2 border-slate-200 bg-slate-50 p-2.5 space-y-2">
-          <div className="space-y-1">
-            <span className="block text-xs font-bold text-[#0B1E45]">Sens du trajet <span className="text-red-600">*</span></span>
-            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Sens du trajet">
-              {SENS_TRAJET.map((x) => (
-                <button key={x.k} type="button" onClick={() => maj(i, { sens: x.k })} aria-pressed={p.sens === x.k}
-                  className={`rounded-xl border-2 py-2 text-[11px] sm:text-xs font-black ${p.sens === x.k ? "border-transparent bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : p.sens ? "border-slate-200 bg-white text-slate-700" : "border-red-300 bg-red-50 text-slate-700"}`}>{x.libelle}</button>
-              ))}
-            </div>
-            {p.sens === "repos" && <span className="block text-[11px] text-slate-500">Après le paiement, le chauffeur ne peut plus se pointer sur site jusqu’au paiement de sa remontée.</span>}
-            {p.sens === "remontee" && <span className="block text-[11px] text-slate-500">Les chauffeurs en repos depuis 7 jours ou plus sont proposés d’abord, les moins sollicités en tête. Le paiement ouvre une nouvelle rotation de 14 jours.</span>}
-          </div>
           <div className="grid grid-cols-2 sm:grid-cols-[1fr_14rem_9rem_7rem_auto] gap-2 items-end">
             <Champ label="1. Libellé" requis className="col-span-2 sm:col-span-1">
               <input value={p.lib || ""} onChange={(e) => maj(i, { lib: e.target.value })} placeholder="ex. Transport Tongon → Abidjan pour repos"
@@ -1855,7 +1864,7 @@ function EditeurTrajets({ groupe, personnes, onChange }) {
           </div>
         </div>
       ))}
-      <button type="button" onClick={() => onChange([...lignes, { lib: "", sens: "", nom: "", wave: "", montant: "" }])}
+      <button type="button" onClick={() => onChange([...lignes, { lib: "", sens: type, nom: "", wave: "", montant: "" }])}
         className="flex items-center gap-1 px-3 py-2 rounded-xl bg-ls-blue-50 text-ls-blue-700 font-bold text-sm"><Plus className="w-4 h-4" /> Ajouter un trajet</button>
       <p className="text-sm font-bold text-ls-blue-800">{groupe.length} ligne(s) · {formatF(total)}</p>
     </div>

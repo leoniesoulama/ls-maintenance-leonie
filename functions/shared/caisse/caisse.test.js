@@ -631,7 +631,7 @@ describe("transport du personnel : une ligne par trajet (SAF, 13/10/2026)", () =
   });
   it("chaque champ manquant bloque, numéro Wave exigé même hors mobile money", () => {
     expect(() => creerDemande(v([T({ lib: "" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow("libellé du trajet");
-    expect(() => creerDemande(v([T({ sens: "" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow("sens du trajet");
+    expect(() => creerDemande(v([T({ sens: "" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow("type de demande de transport");
     expect(() => creerDemande(v([T({ nom: "" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow("chauffeur manquant");
     expect(() => creerDemande(v([T({ wave: "07 07 12" })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow("numéro Wave");
     expect(() => creerDemande(v([T({ montant: 0 })]), SUP, config, { now: NOW, num: "n", photos: [PHOTO] })).toThrow(/montant/);

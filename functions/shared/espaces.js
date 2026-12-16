@@ -96,6 +96,7 @@ export const CARTES_GENERAL = [
     { k: "pieces", titre: "Demandes d'achat", sous: "Pièces et fournitures de la Maintenance", module: "maintenance", vue: "pieces", acces: a("maintenance") },
     { k: "stock", titre: "Stock général", sous: "Par site, par rayon, entrées et sorties", module: "maintenance", vue: "stock_general", acces: a("maintenance") },
     { k: "carburant", titre: "Carburant", sous: "Demandes de carburant de la Caisse", module: "caisse", vue: "liste", acces: a("caisse") },
+    { k: "repertoire", titre: "Répertoire des fournisseurs", sous: "Ce qui a été acheté chez chacun, à quel prix, pour quel engin", module: "repertoire", acces: a("repertoire") },
   ] },
   { k: "rh", titre: "Ressources humaines", sous: "Personnel, pointage, planning", rubriques: [
     { k: "aujourdhui", titre: "RH aujourd'hui", sous: "Présences, relèves, dossiers, recrutement", module: "rh", vue: "aujourdhui", acces: a("rh") },
@@ -109,6 +110,7 @@ export const CARTES_GENERAL = [
     { k: "fichiers_flotte", titre: "Fichiers de la flotte", sous: "Tous les documents de tous les engins", module: "flotte", vue: "fichiers", acces: a("flotte") },
     { k: "parametres", titre: "Paramètres", sous: "Engins, personnel, sites, mots de passe", module: "parametres", acces: a("parametres") },
     { k: "coursiers", titre: "Coursiers", sous: "Demander une course, courses en cours", module: "coursiers", acces: a("coursiers") },
+    { k: "repertoire", titre: "Répertoire fournisseurs et clients", sous: "Téléphones, localisation, achats", module: "repertoire", acces: a("repertoire") },
     { k: "comptes", titre: "Comptes et droits", sous: "Accès de chaque collaborateur", module: "maintenance", vue: "comptes",
       acces: (ctx) => a("maintenance")(ctx) && !!ctx.u && (ctx.u.support === true || ["DG", "RAF"].includes(ctx.u.roleCaisse)) },
   ] },
@@ -117,7 +119,11 @@ export const CARTES_GENERAL = [
     { k: "financier", titre: "Financier", sous: "Banques, chèques, CNPS, impôts", module: "financier", acces: a("financier") },
     { k: "caisseaa", titre: "Caisse AA", sous: "Caisse de L'Abidjanaise d'Assurances", module: "caisseaa", acces: a("caisseaa") },
   ] },
-  { k: "commercial", titre: "Commercial et contrats", sous: "Bientôt disponible", bientot: true, rubriques: [] },
+  // Démarches commerciales (16/12/2026) : clients et clients potentiels du Répertoire
+  { k: "commercial", titre: "Commercial et contrats", sous: "Clients, démarches commerciales", rubriques: [
+    { k: "clients", titre: "Clients", sous: "Coordonnées, chèques, démarches", module: "repertoire", vue: "clients", acces: a("repertoire") },
+    { k: "demarche", titre: "Noter une démarche commerciale", sous: "Visite, appel, devis, relance", module: "repertoire", vue: "demarche", acces: a("repertoire") },
+  ] },
   { k: "facturation", titre: "Facturation et recouvrement", sous: "Bientôt disponible", bientot: true, rubriques: [] },
   { k: "taches", titre: "Tâches et validations", sous: "Ce qui attend votre accord", rubriques: [
     { k: "caisse", titre: "Demandes à valider ou payer", sous: "Caisse : à faire par moi", module: "caisse", vue: "liste", acces: a("caisse") },

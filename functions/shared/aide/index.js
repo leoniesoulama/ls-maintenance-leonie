@@ -43,6 +43,7 @@ export const MODULES_AIDE = [
   { k: "financier", titre: "Financier", sous: "Banques, chèques, dépenses, bons", couleur: "#15803D", icone: "Landmark" },
   { k: "parametres", titre: "Paramètres", sous: "Engins, personnel, sites, mots de passe", couleur: "#64748B", icone: "Settings" },
   { k: "dossier", titre: "Mon dossier", sous: "Fiches de paie, jours de travail, pièces", couleur: "#9333EA", icone: "FolderOpen" },
+  { k: "repertoire", titre: "Répertoire", sous: "Fournisseurs, clients, prix des pièces, démarches", couleur: "#0369A1", icone: "BookUser" },
 ];
 export const moduleAide = (k) => MODULES_AIDE.find((m) => m.k === k) || null;
 
@@ -53,7 +54,7 @@ export function cleModuleDepuisLibelle(libelle) {
   const table = [
     ["maintenance", "maintenance"], ["coursier", "coursiers"], ["flotte", "flotte"], ["planning", "planning"], ["parametre", "parametres"],
     ["caisse aa", "caisseaa"], ["abidjanaise", "caisseaa"], ["caisse", "caisse"], ["mon dossier", "dossier"], ["ressources humaines", "rh"],
-    ["financier", "financier"], ["operation", "operations"], ["pointage", "pointage"], ["hse", "hse"], ["terrain", "terrain"],
+    ["financier", "financier"], ["repertoire", "repertoire"], ["operation", "operations"], ["pointage", "pointage"], ["hse", "hse"], ["terrain", "terrain"],
   ];
   for (const [mot, k] of table) if (n.includes(mot)) return k;
   return "";
@@ -140,6 +141,12 @@ export const ECRANS_MODULES = {
   flotte: [
     ["liste", "Liste des engins", "dossier de chaque engin"],
     ["fichiers", "Fichiers de la flotte", "documents de tous les engins"],
+  ],
+  repertoire: [
+    ["tous", "Répertoire", "tous les fournisseurs et clients, téléphones, localisation"],
+    ["fournisseurs", "Fournisseurs", "ce qui a été acheté chez chacun, prix, immatriculations"],
+    ["clients", "Clients", "clients, clients potentiels, chèques reçus"],
+    ["demarche", "Noter une démarche commerciale", "visite, appel, devis, relance"],
   ],
   parametres: [
     ["vehicules", "Véhicules", "ajouter, modifier, retirer un engin"],

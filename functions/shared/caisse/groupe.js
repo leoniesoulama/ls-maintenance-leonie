@@ -14,13 +14,17 @@ export const groupeParTrajet = (k) => TYPES_PAR_TRAJET.includes(k);
  * transport. Le paiement d'un « départ en repos » bloque le pointage sur site jusqu'au paiement d'une « remontée sur
  * site », qui ouvre une nouvelle rotation de 14 jours de présence (functions/shared/pointage/rotation.js).
  */
+// 16/12/2026 (Mme SOULAMA) : deux types de demande de transport, « Départ sur site » et « Départ en repos », choisis
+// une fois en tête de la demande (le sens de chaque trajet suit) ; « remontee » reste la clé enregistrée.
 export const SENS_TRAJET = [
-  { k: "repos", libelle: "Départ en repos", court: "Repos" },
-  { k: "remontee", libelle: "Remontée sur site", court: "Remontée" },
+  { k: "remontee", libelle: "Départ sur site", court: "Départ sur site" },
+  { k: "repos", libelle: "Départ en repos", court: "Départ en repos" },
   { k: "autre", libelle: "Autre trajet", court: "Autre" },
 ];
 export const sensDe = (k) => SENS_TRAJET.find((x) => x.k === k) || null;
-export const MESSAGE_SENS_TRAJET = "choisir le sens du trajet : départ en repos, remontée sur site ou autre trajet";
+export const MESSAGE_SENS_TRAJET = "choisir le type de demande de transport : départ sur site, départ en repos ou autre trajet";
+/** Type de la demande de transport : le sens commun à tous les trajets (vide s'ils diffèrent ou ne sont pas choisis) */
+export const typeTransport = (groupe = []) => { const s = [...new Set((groupe || []).map((p) => p?.sens || ""))]; return s.length === 1 && sensDe(s[0]) ? s[0] : ""; };
 
 /**
  * Personnes proposées dans un trajet (demande de Yannick SEKA, 17/10/2026 : conducteurs d'engins et superviseurs

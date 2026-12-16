@@ -43,15 +43,17 @@ describe("espaceDe", () => {
 });
 
 describe("cartes de l'accueil général", () => {
-  it("seules les rubriques autorisées ; Commercial et Facturation grisés", () => {
+  it("seules les rubriques autorisées ; Facturation grisée ; Commercial avec le Répertoire", () => {
     const cartes = cartesAutorisees({ modules: ["caisse", "coursiers", "planning"], u: { uid: "a", roleCaisse: "SUP" }, encadrement: false });
     const ks = cartes.map((c) => c.k);
-    expect(ks).toEqual(["achats", "rh", "administration", "comptabilite", "commercial", "facturation", "taches"]);
+    expect(ks).toEqual(["achats", "rh", "administration", "comptabilite", "facturation", "taches"]);
     expect(cartes.find((c) => c.k === "administration").rubriques.map((r) => r.k)).toEqual(["coursiers"]);
-    expect(cartes.find((c) => c.k === "commercial").bientot).toBe(true);
+    expect(cartes.find((c) => c.k === "facturation").bientot).toBe(true);
+    const avec = cartesAutorisees({ modules: ["caisse", "repertoire"], u: { uid: "a", roleCaisse: "SUP" }, encadrement: false });
+    expect(avec.find((c) => c.k === "commercial").rubriques.map((r) => r.k)).toEqual(["clients", "demarche"]);
   });
   it("Direction : douze cartes", () => {
-    const mods = ["operations", "flotte", "maintenance", "hse", "caisse", "rh", "pointage", "planning", "parametres", "coursiers", "financier", "caisseaa"];
+    const mods = ["operations", "flotte", "maintenance", "hse", "caisse", "rh", "pointage", "planning", "parametres", "coursiers", "financier", "caisseaa", "repertoire"];
     const cartes = cartesAutorisees({ modules: mods, u: { uid: "dg", roleCaisse: "DG" }, encadrement: true });
     expect(cartes).toHaveLength(12);
   });

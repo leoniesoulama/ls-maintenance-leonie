@@ -20,7 +20,7 @@ export const MOTIFS_COURSE = [
   "Dépôt de courrier", "Retrait de courrier", "Dépôt de facture", "Retrait de chèque", "Dépôt de dossier",
   "Retrait d'attestation", "Opération bancaire", "Formalités fiscales", "Formalités douanières", "CNPS",
   "Achat de pièces", "Retrait de pièces", "Livraison de documents", "Visite technique", "Dépôt d'appel d'offres",
-  "Recouvrement", "Course Direction", "Autre motif",
+  "Recouvrement", "Démarche commerciale", "Course Direction", "Autre motif",
 ];
 export const LIEUX_COURSE = [
   "Siège LS", "L'Abidjanaise d'Assurances", "Plateau - Banques", "Plateau - Administration", "Plateau - Impôts (DGI)",
@@ -127,7 +127,16 @@ export function nettoyerCourse(v = {}, aujourdhui = "") {
     date: jourOk(v.date) ? v.date : aujourdhui,
     heureLimite: /^\d{2}:\d{2}$/.test(String(v.heureLimite || "")) ? v.heureLimite : "",
     coursier: texte(v.coursier, 80),
+    // Répertoire (16/12/2026) : fournisseur, client ou administration où va le coursier (facultatif)
+    tiers: tiersCourse(v.tiers),
   };
+}
+const TYPES_TIERS_COURSE = ["fournisseur", "prestataire", "client", "prospect", "administration", "autre"];
+/** Établissement visité : { nom, type, telephone } ou null */
+export function tiersCourse(t) {
+  const nom = texte(t?.nom, 120);
+  if (nom.length < 2) return null;
+  return { nom, type: TYPES_TIERS_COURSE.includes(t.type) ? t.type : "autre", ...(chiffres(t.telephone).length >= 8 ? { telephone: chiffres(t.telephone).slice(0, 13) } : {}) };
 }
 
 /** Contrôle de la demande ; @returns liste d'erreurs */
@@ -371,7 +380,7 @@ export function agirSurCourse(c, action, u, donnees = {}, now = Date.now(), aujo
     if (parLeCoursier && !donnees.gps) throw new Error("Activez la localisation du téléphone pour confirmer la course sur place.");
     const remisA = texte(donnees.remisA, 120);
     return {
-      maj: { statut: "faite", attente: null, fini: { at: now, date: aujourdhui, par, remisA, note, moyen, ...(donnees.photo ? { photo: donnees.photo } : {}), ...(donnees.gps ? { gps: donnees.gps } : {}) } },
+      maj: { statut: "faite", attente: null, fini: { at: now, date: aujourdhui, par, remisA, note, moyen, ...(donnees.photo ? { photo: donnees.photo } : {}), ...(donnees.gps ? { gps: donnees.gps } : {}), ...(tiersCourse(donnees.tiers) ? { tiers: tiersCourse(donnees.tiers) } : {}) } },
       histo: { at: now, par, action: `Course faite (${MOYENS_COURSE[moyen].toLowerCase()})${remisA ? `, remis à ${remisA}` : ""}`, note },
     };
   }

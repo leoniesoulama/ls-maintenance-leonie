@@ -18,6 +18,7 @@ import { compresserImage } from "../caisse/caisse-service";
 import { EnTeteModule, EnTetePage, BarreBas, ChargementZone, BoutonRetour } from "../habillage";
 import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
 import Select from "../Select";
+import { TYPE_DU_MOTIF } from "../../functions/shared/repertoire/index.js";
 import { MaJournee } from "../pointage/PointageApp";
 import { suivreConfigPointage } from "../pointage/pointage-service";
 import { useVuePersistante } from "../vuePersistante";
@@ -125,6 +126,7 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChe
           {ligne(Navigation, "Zone :", libelleZone(c))}
           {ligne(MapPin, "Lieu :", c.destination === "Autre lieu" ? c.precisionLieu : c.destination)}
           {ligne(Clock, "Pour le :", `${dateFr(c.date)}${c.heureLimite ? ` avant ${c.heureLimite}` : ""}`)}
+          {ligne(Building2, "Établissement :", (c.fini?.tiers || c.tiers)?.nom)}
           {ligne(User, "Contact :", c.contact)}
           {c.telephone && <div className="flex items-center gap-2 text-sm"><Phone className="w-4 h-4 text-ls-blue-600" /><a href={`tel:${c.telephone}`} className="font-bold text-ls-blue-700 underline">{c.telephone}</a></div>}
           {ligne(User, "Demandée par :", c.demandeur?.nom)}
@@ -183,6 +185,31 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChe
  * Fin d'une course (Mme SOULAMA, 14/12/2026) : comment elle a été faite (moto, taxi, avec le superviseur, véhicule) ;
  * sur place, le coursier confirme avec une photo et la localisation du téléphone.
  */
+// Répertoire (16/12/2026) : l'établissement où va ou arrive le coursier (fournisseur, client…) rejoint le Répertoire
+const TYPES_ETABLISSEMENT = [["fournisseur", "Fournisseur"], ["client", "Client"], ["prospect", "Client potentiel"], ["administration", "Administration / banque"], ["autre", "Autre"]];
+function ChampTiers({ valeur, onChange, telephone = false, titre }) {
+  const t = valeur || { nom: "", type: "", telephone: "" };
+  const maj = (x) => onChange({ ...t, ...x });
+  return (
+    <div className="rounded-2xl border-2 border-ls-blue-100 bg-ls-blue-50/40 p-2.5 space-y-2">
+      <p className="text-sm font-black text-[#0B1E45] flex items-center gap-1.5"><Building2 className="w-4 h-4 text-ls-blue-600" /> {titre}</p>
+      <input value={t.nom} onChange={(e) => maj({ nom: e.target.value })} placeholder="ex. Ets Koné Pièces, Total Vridi, SODECI…" className={classeChamp} />
+      {t.nom.trim().length >= 2 && (
+        <>
+          <div className="flex flex-wrap gap-1.5">
+            {TYPES_ETABLISSEMENT.map(([k, l]) => (
+              <button key={k} type="button" onClick={() => maj({ type: k })}
+                className={`px-3 py-1.5 rounded-full border-2 text-xs font-black ${t.type === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 border-transparent text-white" : "bg-white border-slate-200 text-slate-700"}`}>{l}</button>
+            ))}
+          </div>
+          {telephone && <input inputMode="tel" value={t.telephone || ""} onChange={(e) => maj({ telephone: e.target.value })} placeholder="Téléphone de l'établissement (facultatif)" className={classeChamp} />}
+        </>
+      )}
+      <p className="text-[11px] text-slate-500">Facultatif : le nom, le téléphone et la position s'ajoutent au Répertoire des fournisseurs et clients.</p>
+    </div>
+  );
+}
+
 function FenetreFin({ c, action, moi, onClose, onValider }) {
   const faite = action === "terminer";
   const parLeCoursier = c.coursier?.uid === moi.uid;
@@ -193,6 +220,7 @@ function FenetreFin({ c, action, moi, onClose, onValider }) {
   const [apercu, setApercu] = useState("");
   const [gps, setGps] = useState(undefined);
   const [envoi, setEnvoi] = useState(false);
+  const [tiers, setTiers] = useState(() => ({ nom: c.tiers?.nom || "", type: c.tiers?.type || TYPE_DU_MOTIF[c.motif] || "", telephone: c.tiers?.telephone || c.telephone || "" }));
   const localiser = () => { setGps(undefined); positionPonctuelle(15000).then(setGps); };
   useEffect(localiser, []);
   const choisir = async (file, depuisGalerie) => {
@@ -210,7 +238,7 @@ function FenetreFin({ c, action, moi, onClose, onValider }) {
     setEnvoi(true);
     try {
       const p = photo ? await envoyerPhotoCourse(photo, galerie) : null;
-      await onValider({ moyen, ...(faite ? { remisA: texte } : { motif: texte }), photo: p, gps: gps || null });
+      await onValider({ moyen, ...(faite ? { remisA: texte, ...(tiers.nom.trim().length >= 2 ? { tiers } : {}) } : { motif: texte }), photo: p, gps: gps || null });
     } finally { setEnvoi(false); }
   };
   return (
@@ -233,6 +261,7 @@ function FenetreFin({ c, action, moi, onClose, onValider }) {
         <Champ label={faite ? "Remis à (facultatif)" : "Pourquoi la course n'a pas pu être faite ?"} requis={!faite}>
           <input value={texte} onChange={(e) => setTexte(e.target.value)} className={classeChamp} placeholder={faite ? "ex. Mme Koné, accueil de la banque" : "ex. bureau fermé, personne absente"} />
         </Champ>
+        {faite && <ChampTiers valeur={tiers} onChange={setTiers} telephone titre="Où êtes-vous ? (fournisseur, client…)" />}
         {(faite || photo) && (
           <div className="space-y-1.5">
             <p className="text-sm font-black text-[#0B1E45]">Photo sur place {faite && parLeCoursier ? "" : "(facultative)"}</p>
@@ -369,7 +398,7 @@ function TuileCoursier({ x, choisi, onClick, conseille }) {
 
 /** Formulaire de demande de course */
 function DemandeCourse({ donnees, onEnvoyee, onToast }) {
-  const vide = { motif: "", precisionMotif: "", depart: "Siège LS", zone: "", precisionZone: "", destination: "", precisionLieu: "", objet: "", contact: "", telephone: "", urgence: "normale", date: donnees.aujourdhui, heureLimite: "", coursier: "" };
+  const vide = { motif: "", precisionMotif: "", depart: "Siège LS", zone: "", precisionZone: "", destination: "", precisionLieu: "", objet: "", contact: "", telephone: "", urgence: "normale", date: donnees.aujourdhui, heureLimite: "", coursier: "", tiers: null };
   const [v, setV] = useState(vide);
   const [envoi, setEnvoi] = useState(false);
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
@@ -435,6 +464,7 @@ function DemandeCourse({ donnees, onEnvoyee, onToast }) {
             <Champ label="Personne à voir (facultatif)"><input value={v.contact} onChange={(e) => set("contact", e.target.value)} className={classeChamp} /></Champ>
             <Champ label="Téléphone du contact (facultatif)"><input inputMode="tel" value={v.telephone} onChange={(e) => set("telephone", e.target.value)} className={classeChamp} /></Champ>
           </div>
+          <ChampTiers valeur={v.tiers ? v.tiers : { nom: "", type: TYPE_DU_MOTIF[v.motif] || "", telephone: "" }} onChange={(t) => set("tiers", { ...t, type: t.type || TYPE_DU_MOTIF[v.motif] || "autre" })} titre="Fournisseur, client ou établissement (facultatif)" />
         </div>
       </Carte>
       <Carte titre="Quand" Icone={Clock}>

@@ -215,7 +215,7 @@ function FormTransport({ session, sites, site: siteDefaut, onToast, onFini }) {
   return (
     <Carte titre="Demander mon transport" Icone={Bus}>
       <p className="text-sm text-slate-600">La demande part dans la Caisse à votre nom : validation par les responsables, puis paiement sur votre Wave.</p>
-      <Champ label="Pourquoi ce trajet ?" requis>
+      <Champ label="Type de demande de transport" requis>
         <div className="grid grid-cols-3 gap-2">
           {SENS_TRAJET.map((x) => (
             <button key={x.k} type="button" onClick={() => setSens(x.k)}

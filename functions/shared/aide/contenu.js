@@ -325,7 +325,7 @@ export const QUESTIONS = [
   { id: "mon-transport", module: "terrain", q: "Comment demander mon transport pour monter sur site ou partir en repos ?", mots: ["transport", "remontee", "repos", "voyage", "trajet", "car"],
     etapes: [
       { t: "Touchez « Mon transport ». Choisissez le sens : remontée sur site ou départ en repos.",
-        img: { e: "MON ESPACE", t: "Mon transport", b: [["choix", ["Remontée sur site", "Départ en repos"], 0], ["champ", "Trajet", "Abidjan → Tongon"]], f: 0 } },
+        img: { e: "MON ESPACE", t: "Mon transport", b: [["choix", ["Départ sur site", "Départ en repos"], 0], ["champ", "Trajet", "Abidjan → Tongon"]], f: 0 } },
       { t: "Indiquez le montant et votre numéro Wave, puis envoyez. La demande suit le circuit de validation de la Caisse.",
         img: { e: "MON ESPACE", t: "Mon transport", b: [["champ", "Montant", "15 000 F"], ["champ", "N° Wave", "07 00 00 00 00"], ["bouton", "Envoyer", "orange"]], f: 2 } },
     ] },
@@ -388,9 +388,11 @@ export const QUESTIONS = [
     ] },
   { id: "demande-transport", module: "caisse", q: "Comment faire une demande de transport du personnel ?", mots: ["transport", "trajet", "remontee", "repos", "car", "billet"], cible: { module: "caisse", vue: "nouvelle" },
     etapes: [
-      { t: "Nature « Transport ». Une ligne par trajet : libellé, sens (repos, remontée, autre), personne, numéro Wave, montant.",
-        img: { e: "CAISSE", t: "Trajet 1", b: [["champ", "Trajet", "Abidjan → Tongon"], ["choix", ["Repos", "Remontée", "Autre"], 1], ["champ", "Personne", "CHAUFFEUR EXEMPLE"], ["champ", "Montant", "15 000 F"]], f: 1 } },
-      { t: "Pour une remontée, les chauffeurs en repos depuis le plus longtemps sont proposés en premier.",
+      { t: "Nature « Transport ». En tête, choisissez le type de demande : « Départ sur site » ou « Départ en repos » (ou « Autre trajet ») ; il vaut pour tous les trajets.",
+        img: { e: "CAISSE", t: "Type de demande de transport", b: [["choix", ["Départ sur site", "Départ en repos", "Autre trajet"], 0]], f: 0 } },
+      { t: "Puis une ligne par trajet : libellé, personne, numéro Wave, montant.",
+        img: { e: "CAISSE", t: "Trajet 1", b: [["champ", "Trajet", "Abidjan → Tongon"], ["champ", "Personne", "CHAUFFEUR EXEMPLE"], ["champ", "Montant", "15 000 F"]], f: 1 } },
+      { t: "Pour un départ sur site, les chauffeurs en repos depuis le plus longtemps sont proposés en premier.",
         img: { e: "CAISSE", t: "Personne", b: [["liste", ["CHAUFFEUR B · 8 jours de repos", "CHAUFFEUR C · 5 jours"]]], f: 0 } },
     ] },
   { id: "frais-route", module: "caisse", q: "Comment demander les frais de route d'un chauffeur ?", mots: ["frais de route", "peage", "route", "corridor", "deplacement"], cible: { module: "caisse", vue: "nouvelle" },
@@ -677,6 +679,36 @@ export const QUESTIONS = [
       { t: "Paramètres → « Véhicules » → « Ajouter ». Immatriculation, famille, marque, compteur (km ou heures).",
         img: { e: "PARAMÈTRES", t: "Nouvel engin", b: [["champ", "Immatriculation", "AA-000-XX09"], ["champ", "Famille", "Bennes"], ["choix", ["km", "heures"], 0], ["bouton", "Enregistrer", "orange"]], f: 3 } },
     ] },
+  { id: "repertoire-fournisseur", module: "repertoire", q: "Comment retrouver un fournisseur, son téléphone et ce qu'on a acheté chez lui ?", mots: ["repertoire", "fournisseur", "client", "telephone", "prix", "piece", "achete", "immatriculation", "localisation"], cible: { module: "repertoire", vue: "fournisseurs" },
+    etapes: [
+      { t: "À l'accueil, ouvrez « Achats, stocks et carburant » puis « Répertoire des fournisseurs ». Les fournisseurs et clients s'y ajoutent d'office depuis la Caisse, les demandes d'achat, le Financier et les courses.",
+        img: { e: "RÉPERTOIRE", t: "Répertoire", b: [["tuiles", ["Fournisseurs", "Clients", "Avec téléphone", "Total des achats"]], ["carte", "ETS EXEMPLE PIÈCES", "07 00 00 00 00 · Adjamé · 12 achats"]], f: 1 } },
+      { t: "Touchez un fournisseur : téléphone, localisation, puis tout ce qui a été acheté chez lui, avec la date, le prix et l'immatriculation.",
+        img: { e: "RÉPERTOIRE", t: "ETS EXEMPLE PIÈCES", b: [["bouton", "Compléter la fiche", "bleu"], ["carte", "Filtre à huile", "15 000 F · AA-000-XX01 · 02/12"], ["carte", "Joint de culasse", "50 000 F · BB-000-XX01"]], f: 1 } },
+      { t: "Un numéro ou une adresse manque ? Touchez « Compléter la fiche ». Sur place, « Je suis ici » enregistre la localisation.",
+        img: { e: "RÉPERTOIRE", t: "Compléter la fiche", b: [["champ", "Téléphones", "07 00 00 00 00"], ["champ", "Zone ou quartier", "Adjamé"], ["bouton", "Je suis ici", "vert"], ["bouton", "Enregistrer dans le Répertoire", "orange"]], f: 2 } },
+    ] },
+  { id: "repertoire-piece", module: "repertoire", q: "Chez quel fournisseur trouver une pièce, et à quel prix ?", mots: ["piece", "trouver", "fournisseur", "prix", "moins cher", "recherche", "filtre", "reference"], cible: { module: "repertoire", vue: "tous" },
+    etapes: [
+      { t: "Dans le Répertoire, tapez le nom ou la référence de la pièce dans la barre de recherche.",
+        img: { e: "RÉPERTOIRE", t: "Répertoire", b: [["recherche", "filtre à huile"]], f: 0 } },
+      { t: "Le tableau « Pièces trouvées » donne chaque fournisseur, le dernier prix, le prix le plus bas, le nombre d'achats et les immatriculations. Touchez une ligne pour ouvrir le fournisseur.",
+        img: { e: "RÉPERTOIRE", t: "Pièces trouvées", b: [["carte", "Filtre à huile · ETS EXEMPLE", "Dernier prix 16 000 F · le plus bas 15 000 F"], ["carte", "Filtre à huile · GARAGE EXEMPLE", "14 000 F · DD-000-XX01"]], f: 0 } },
+    ] },
+  { id: "demarche-commerciale", module: "repertoire", q: "Comment noter une démarche commerciale (visite d'un client, devis) ?", mots: ["demarche", "commerciale", "client", "prospect", "visite", "devis", "relance", "contrat"], cible: { module: "repertoire", vue: "demarche" },
+    etapes: [
+      { t: "À l'accueil, « Commercial et contrats » puis « Noter une démarche commerciale » (ou le bouton « Démarche » du Répertoire).",
+        img: { e: "ACCUEIL", t: "Commercial et contrats", b: [["carte", "Clients", "Coordonnées, chèques, démarches"], ["carte", "Noter une démarche commerciale", "Visite, appel, devis, relance"]], f: 1 } },
+      { t: "Indiquez l'entreprise, ce que vous avez fait et le résultat ; une date de relance si besoin. La fiche du client est créée d'office.",
+        img: { e: "RÉPERTOIRE", t: "Démarche commerciale", b: [["champ", "Entreprise", "Mine exemple"], ["choix", ["Intéressé", "À relancer", "Devis"], 1], ["bouton", "Enregistrer la démarche", "orange"]], f: 2 } },
+    ] },
+  { id: "classement-soir", module: "general", q: "Pourquoi je reçois chaque soir un message sur ma place (prime) ?", mots: ["prime", "classement", "premier", "tete", "felicitations", "coursier", "chauffeur", "soir"],
+    etapes: [
+      { t: "Chaque soir à 19 h 30, le coursier qui a fait le plus de courses depuis le début du mois est félicité ; les autres coursiers sont prévenus qu'ils ne sont pas en tête.",
+        img: { e: "NOTIFICATION", t: "Bravo, vous êtes en tête !", b: [["alerte", "12 courses faites ce mois-ci : une prime vous attend si vous continuez."]], f: 0 } },
+      { t: "Pour les chauffeurs, le premier de chaque site : un point par jour de travail, par kilométrage juste (matin et soir, jamais corrigé) et par panne déclarée.",
+        img: { e: "NOTIFICATION", t: "Vous n'êtes pas en tête de votre site", b: [["alerte", "Pointez chaque jour, donnez votre vrai kilométrage matin et soir, et déclarez chaque panne."]], f: 0 } },
+    ] },
 ];
 
 /**
@@ -684,6 +716,9 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-16", version: 485, titre: "Répertoire des fournisseurs et clients", texte: "Tous les fournisseurs et clients au même endroit : téléphone, localisation, ce qui a été acheté chez chacun, à quel prix et pour quel engin ; la recherche retrouve une pièce chez un fournisseur. Démarches commerciales notées dans le Répertoire.", question: "repertoire-fournisseur" },
+  { date: "2026-12-16", version: 485, titre: "Classement du soir des coursiers et des chauffeurs", texte: "Chaque soir, le premier des coursiers et le premier chauffeur de chaque site sont félicités (prime en fin de mois) ; les autres sont prévenus.", question: "classement-soir" },
+  { date: "2026-12-16", version: 485, titre: "Transport : départ sur site ou départ en repos", texte: "Le type de la demande de transport se choisit une fois, en tête de la demande, pour tous les trajets.", question: "demande-transport" },
   { date: "2026-12-16", version: 484, titre: "Chauffeur sans camion : bennage, courses du superviseur, villa", texte: "Un chauffeur sur site sans son camion dit s'il est agent de bennage, commissionné par un superviseur (2 jours au plus sur 14) ou en repos à la villa. Bennage et courses : 5 000 F ; villa : ration de repos.", question: "chauffeur-sans-camion" },
   { date: "2026-12-16", version: 483, titre: "Panne qui laisse travailler, planification, benneurs", texte: "Une panne peut être déclarée sans immobiliser le camion (réparation sous 7 jours, alerte chaque jour). Nouvel onglet Planification dans la Maintenance. Profil « Je suis un benneur » : chaque bennage compte un voyage sur le bon. Flèche de retour et bouton Accueil en haut de chaque module.", question: "panne-camion-travaille" },
   { date: "2026-12-16", version: 482, titre: "Mode d'emploi et recherche dans chaque module", texte: "Ce mode d'emploi s'ouvre depuis l'accueil. Dans chaque module, la barre « Rechercher dans… » sous l'en-tête cherche un écran, une question, un engin ou une personne.", question: "recherche-module" },
