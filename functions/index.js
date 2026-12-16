@@ -211,3 +211,5 @@ export { rappelInspectionsHse } from "./hse-inspections.js";
 export { onPointageJourBons, alertesBons, resumeBonsFinance } from "./bons.js";
 export { immobilisationsQuotidiennes, onPointageCamionEnPanne } from "./immobilisations.js";
 export { zonesPointage } from "./pointage-zones.js";
+// Mode d'emploi (16/12/2026) : synthèse quotidienne des recherches et des consultations
+export { syntheseAideQuotidienne } from "./aide.js";

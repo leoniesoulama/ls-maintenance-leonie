@@ -10,8 +10,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot, query, where, orderBy, limit } from "firebase/firestore";
 import {
   Bell, Search, CreditCard, ChevronRight, HardHat, Truck, Wrench, ShieldCheck, Boxes, Users, Files, Coins, Handshake, ReceiptText,
-  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet,
+  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet, BookOpen, HelpCircle,
 } from "lucide-react";
+import { ouvrirAide } from "../aide/store";
 import { db } from "../firebase";
 import Logo from "../Logo";
 import { consommerLien } from "../lienEntrant";
@@ -64,6 +65,10 @@ export function EnTeteAccueil({ titre = "", session, onMenu, onCloche }) {
         </span>
         <span aria-hidden className="w-px h-9 bg-white/40 shrink-0" />
         <span className="flex-1 min-w-0 text-white font-black text-[15px] min-[400px]:text-lg sm:text-xl truncate">{titre}</span>
+        <button onClick={() => ouvrirAide({})} title="Mode d'emploi" aria-label="Mode d'emploi"
+          className="w-10 h-10 rounded-full bg-ls-orange-500 hover:bg-ls-orange-600 text-white flex items-center justify-center shrink-0 shadow">
+          <BookOpen className="w-5 h-5" />
+        </button>
         {onMenu && (
           <button onClick={onMenu} title="Mon compte" aria-label="Mon compte"
             className="w-9 h-9 rounded-full bg-white/10 border border-white/30 text-white text-xs font-black flex items-center justify-center shrink-0 hover:bg-white/20">
@@ -106,6 +111,21 @@ export function GrandBouton({ couleur, Icone, titre, sous = "", onClick, grand =
         <ChevronRight className="w-7 h-7 shrink-0" strokeWidth={2.6} />
       </span>
       {sous && <span className="block mt-2.5 text-center text-[13px] sm:text-sm font-bold text-white/95">{sous}</span>}
+    </button>
+  );
+}
+
+/** Entrée « Mode d'emploi » des accueils (16/12/2026) : questions illustrées sur toute l'application */
+export function CarteModeEmploi({ compact = false }) {
+  return (
+    <button onClick={() => ouvrirAide({})}
+      className={`w-full rounded-2xl bg-white border-2 border-ls-orange-200 shadow-sm hover:shadow-md flex items-center gap-3 text-left ${compact ? "p-3" : "p-4"}`}>
+      <span className="w-12 h-12 rounded-2xl bg-gradient-to-br from-ls-orange-500 to-[#E25E12] text-white flex items-center justify-center shadow shrink-0"><BookOpen className="w-7 h-7" /></span>
+      <span className="flex-1 min-w-0">
+        <span className="block font-black text-[#0B1E45] text-[16px] leading-tight">Mode d'emploi</span>
+        <span className="block text-[12px] text-slate-500 leading-snug mt-0.5">Comment faire ? Toutes les questions, avec des images</span>
+      </span>
+      <ChevronRight className="w-6 h-6 text-ls-orange-500 shrink-0" />
     </button>
   );
 }
@@ -162,6 +182,13 @@ export function AccueilGeneral({ session, modules, encadrement, sites = [], engi
   const [q, setQ] = useState("");
   const [carte, setCarte] = useState(null);
   const resultats = useMemo(() => rechercherAccueil(q, { cartes, sites, engins, personnes, modules }), [q, cartes, sites, engins, personnes, modules]);
+  // Questions du mode d'emploi dans la recherche de l'accueil (chargées à la demande)
+  const [aide, setAide] = useState(null);
+  useEffect(() => {
+    if (q.trim().length < 2) return;
+    if (!aide) Promise.all([import("../../functions/shared/aide/contenu.js"), import("../../functions/shared/aide/index.js")]).then(([c, i]) => setAide({ c, i })).catch(() => {});
+  }, [q, aide]);
+  const questions = useMemo(() => (aide && q.trim().length >= 2 ? aide.i.rechercherAide(q, aide.c.QUESTIONS, { modules, max: 4 }) : []), [aide, q, modules]);
   const ouvrirCarte = (c) => {
     if (c.bientot) { onToast?.("Ce module sera bientôt disponible.", "info"); return; }
     if (c.direct || c.rubriques.length === 1) { onOuvrir(c.rubriques[0]); return; }
@@ -207,7 +234,17 @@ export function AccueilGeneral({ session, modules, encadrement, sites = [], engi
               className="w-full pl-11 pr-3 py-3 rounded-xl border border-slate-300 bg-white text-sm sm:text-[15px] shadow-sm focus:outline-none focus:ring-2 focus:ring-ls-blue-300" />
             {q.trim().length >= 2 && (
               <div className="absolute z-20 left-0 right-0 mt-1.5 rounded-2xl bg-white border border-slate-200 shadow-xl max-h-[60vh] overflow-y-auto overscroll-contain">
-                {!resultats.length ? <p className="p-4 text-sm text-slate-500 text-center">Aucun résultat parmi ce que vous pouvez consulter.</p>
+                {questions.map((x) => (
+                  <button key={x.id} onClick={() => { setQ(""); ouvrirAide({ question: x.id }); }} className="w-full px-3 py-2.5 flex items-center gap-3 text-left hover:bg-ls-orange-50 border-b border-slate-100">
+                    <span className="w-9 h-9 rounded-xl bg-ls-orange-50 text-ls-orange-700 flex items-center justify-center shrink-0"><HelpCircle className="w-5 h-5" /></span>
+                    <span className="min-w-0"><span className="block font-bold text-slate-800 mot-entier">{x.q}</span><span className="block text-[11px] text-slate-500">Mode d'emploi</span></span>
+                  </button>
+                ))}
+                {!resultats.length ? (
+                  <button onClick={() => { const t = q; setQ(""); ouvrirAide({ q: t }); }} className="w-full p-4 text-sm text-slate-500 text-center hover:bg-slate-50">
+                    {questions.length ? "Rien d'autre parmi ce que vous pouvez consulter." : "Aucun résultat parmi ce que vous pouvez consulter."} <span className="font-black text-ls-blue-700">Chercher dans le mode d'emploi</span>
+                  </button>
+                )
                   : resultats.map((r, i) => {
                     const I = ICONES_RESULTAT[r.sorte] || ChevronRight;
                     return (
@@ -233,6 +270,7 @@ export function AccueilGeneral({ session, modules, encadrement, sites = [], engi
             {cartes.map((c) => <CarteModule key={c.k} c={c} onClick={() => ouvrirCarte(c)} />)}
           </div>
         )}
+        <CarteModeEmploi />
         {version && <p className="text-center text-xs text-slate-400 pt-2">{version}</p>}
       </main>
     </div>
@@ -325,6 +363,7 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
         <GrandBouton couleur="vert" Icone={Wrench} titre="Mes interventions" badge={ouvertes.length} onClick={() => setVue("interventions")} />
         <GrandBouton couleur="orange" Icone={Cog} titre="Demander une pièce" onClick={() => onDemanderPiece?.(null)} />
         <GrandBouton couleur="violet" Icone={FolderOpen} titre={<>Mon dossier<br />administratif</>} onClick={() => setVue("dossier")} />
+        <CarteModeEmploi compact />
         {onOuvrirMaintenance && (
           <button onClick={onOuvrirMaintenance} className="w-full pt-2 text-center text-sm font-bold text-ls-blue-700 underline underline-offset-4 flex items-center justify-center gap-1.5">
             <Wrench className="w-4 h-4" /> Ouvrir la Maintenance (saisies, tâches, stock)
@@ -375,6 +414,7 @@ export function EspaceCoursier({ session, onMenu, onCloche, onCourses, onCaisse,
         <GrandBouton couleur="vert" Icone={Bike} titre="Mes courses" sous="Courses à faire · Mon pointage" grand onClick={onCourses} />
         {onCaisse && <GrandBouton couleur="orange" Icone={Wallet} titre="Caisse" sous="Mes demandes de paiement" onClick={onCaisse} />}
         <GrandBouton couleur="violet" Icone={FolderOpen} titre={<>Mon dossier<br />administratif</>} onClick={() => setVue("dossier")} />
+        <CarteModeEmploi compact />
       </main>
     </div>
   );

@@ -1,4 +1,5 @@
 import GardeErreur from "./GardeErreur.jsx";
+import { definirContexteAide } from "./aide/store";
 import Select from "./Select";
 import { LIEN_ENTRANT } from "./lienEntrant";
 import { useVuePersistante } from "./vuePersistante";
@@ -719,6 +720,7 @@ export default function App() {
   useEffect(() => { if (session === null) setProfilVisite(profilDeLaVisite()); }, [session]);
   // Formation du 19/10/2026 (point 3) : service financier sans rôle Maintenance (ou rôle « consultation ») = consultation seule
   const lectureSeule = modeComptes && !!session && (!session.roleMaintenance || session.roleMaintenance === "consultation");
+  const [ouverture, setOuverture] = useState(0);
   const choisirModule = (m) => {
     setModule(m);
     try { m ? sessionStorage.setItem("ls-module", m) : sessionStorage.removeItem("ls-module"); } catch {}
@@ -1307,7 +1309,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 481 — 16/12/2026`;
+  const VERSION = `VERSION 482 — 16/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1403,12 +1405,20 @@ export default function App() {
     try {
       if (c.site) choisirSitePrefere(c.site);
       if (c.engin) sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(c.engin));
-      if (c.vue && c.module !== "maintenance") sessionStorage.setItem(`ls-vue-${c.module}`, JSON.stringify(c.vue));
+      if (c.vue && c.module !== "maintenance") {
+        // Vue faite d'un objet (Planning) : complétée, pas remplacée (le reste de l'état est gardé)
+        let v = c.vue;
+        if (typeof v === "object") { try { v = { ...(JSON.parse(sessionStorage.getItem(`ls-vue-${c.module}`) || "{}") || {}), ...v }; } catch { /* état illisible */ } }
+        sessionStorage.setItem(`ls-vue-${c.module}`, JSON.stringify(v));
+      }
     } catch { /* stockage indisponible */ }
     if (c.module === "maintenance") setView(c.vue || "home");
+    // Module déjà ouvert : il est rechargé pour afficher l'écran demandé (recherche, mode d'emploi)
+    setOuverture((n) => n + 1);
     choisirModule(c.module);
     window.scrollTo(0, 0);
   };
+  definirContexteAide({ modules, engins: ENGINS, personnes: (annuaire || []).filter((p) => p.actif !== false), sites: SITES, espace, ouvrir: ouvrirCible, session });
   const ficheSaisie = (e, fermer, pied = null) => (
     <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={pied}
       habillage={habillageSaisie({ e, typeObj: EVENT_TYPES.find((t) => t.id === e.type), statut: STATUSES.find((x) => x.id === e.statut), etat: etatTicket(e) })}
@@ -1481,7 +1491,7 @@ export default function App() {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
-        <GardeErreur key={moduleActif} onRetour={() => choisirModule(null)} libelleRetour="Retour à l'accueil">
+        <GardeErreur key={`${moduleActif}-${ouverture}`} onRetour={() => choisirModule(null)} libelleRetour="Retour à l'accueil">
         <Suspense fallback={<Chargement />}>
         {moduleActif === "coursiers"
           ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} onRetour={terrainSeul ? () => choisirModule("terrain") : espace === "coursier" ? () => choisirModule(null) : null} />

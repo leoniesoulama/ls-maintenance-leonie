@@ -4,8 +4,10 @@
 // Uniquement l'apparence : aucun calcul ni aucune donnée ici.
 // =============================================================
 import React, { useLayoutEffect, useRef } from "react";
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Headphones, Info, Loader2, User } from "lucide-react";
+import { AlertTriangle, BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Headphones, Info, Loader2, Search, User } from "lucide-react";
 import Logo from "./Logo";
+import { ouvrirRecherche, ouvrirAide } from "./aide/store";
+import { cleModuleDepuisLibelle, moduleAide } from "../functions/shared/aide/index.js";
 
 /** Pastille de l'en-tête (alertes, hors ligne, envois en attente…) : même forme partout */
 export const PASTILLE_ENTETE = "relative flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border shrink-0";
@@ -18,8 +20,23 @@ export const nomAffiche = (n) => String(n || "").toLowerCase().replace(/(^|[\s'-
  * En-tête moderne d'un module (style du Pointage, v314) : logo nu, séparateur, « LS LOGISTIC » et nom du module
  * espacé, pastilles à droite (`children`), compte en pastille, trait orange en bas à droite.
  */
-export function EnTeteModule({ module, session, onMenu, children = null, largeur = "max-w-3xl", dessous = null, titreCompte = "Mon compte", nomMasqueMobile = false }) {
+export function EnTeteModule({ module, session, onMenu, children = null, largeur = "max-w-3xl", dessous = null, titreCompte = "Mon compte", nomMasqueMobile = false, cle = "", recherche = true }) {
   const espacement = "tracking-[0.16em]"; // même espacement pour tous les modules (v351)
+  // Barre de recherche du module (16/12/2026) : cherche dans ce module (écrans, mode d'emploi, engins, personnes)
+  const cleModule = cle || cleModuleDepuisLibelle(module);
+  const barre = recherche && onMenu ? (
+    <div className="flex items-center gap-2">
+      <button type="button" onClick={() => ouvrirRecherche(cleModule)}
+        className="flex-1 min-w-0 flex items-center gap-2 pl-3 pr-2 py-2 rounded-full bg-white/95 hover:bg-white text-slate-500 text-[13px] shadow-inner text-left">
+        <Search className="w-4 h-4 text-ls-blue-600 shrink-0" />
+        <span className="truncate">Rechercher dans {moduleAide(cleModule)?.titre || String(module || "").toLowerCase()}…</span>
+      </button>
+      <button type="button" onClick={() => ouvrirAide({ chapitre: moduleAide(cleModule) ? cleModule : "" })} title="Mode d'emploi"
+        className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-full bg-ls-orange-500 hover:bg-ls-orange-600 text-white text-[12.5px] font-black shadow">
+        <BookOpen className="w-4 h-4" /><span className="hidden min-[400px]:inline">Mode d'emploi</span>
+      </button>
+    </div>
+  ) : null;
   return (
     <header className="relative overflow-clip bg-gradient-to-br from-[#0B1E45] via-ls-blue-900 to-ls-blue-800 text-white shadow-lg sticky top-0 z-30 rounded-b-[1.75rem]">
       <div className={`${largeur} mx-auto px-4 py-3 flex items-center justify-between gap-2`}>
@@ -42,6 +59,7 @@ export function EnTeteModule({ module, session, onMenu, children = null, largeur
         </div>
       </div>
       {dessous && <div className={`${largeur} mx-auto px-4 pb-4 -mt-1 relative`}>{dessous}</div>}
+      {barre && <div className={`${largeur} mx-auto px-4 pb-4 -mt-0.5 relative z-[1]`}>{barre}</div>}
       <span aria-hidden className="pointer-events-none absolute -bottom-4 -right-6 w-1/2 h-8 rounded-[100%] border-t-[3px] border-ls-orange-500 -rotate-[4deg]" />
     </header>
   );

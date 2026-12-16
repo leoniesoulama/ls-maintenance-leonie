@@ -7,7 +7,7 @@ import React, { useEffect, useState } from "react";
 import {
   Home, CalendarCheck, AlertTriangle, HardHat, Bus, HandCoins, Wallet, CheckCircle2, Send, Inbox, ArrowRight, Bike, Clock, FolderOpen,
 } from "lucide-react";
-import { EnTeteAccueil, Banniere, GrandBouton, PetitBouton } from "../accueils/Accueils";
+import { EnTeteAccueil, Banniere, GrandBouton, PetitBouton, CarteModeEmploi } from "../accueils/Accueils";
 import DossierAdministratif from "../accueils/DossierAdministratif";
 import { consommerLien } from "../lienEntrant";
 import { EnTeteModule, EnTetePage, BarreBas, BoutonRetour, ChargementZone, ValeurAjustee } from "../habillage";
@@ -85,6 +85,7 @@ export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onC
           {onCourses && (
             <button onClick={onCourses} className="w-full text-center text-sm font-bold text-ls-blue-700 underline underline-offset-4 flex items-center justify-center gap-1.5 pt-1"><Bike className="w-4 h-4" /> Demander une course</button>
           )}
+          <CarteModeEmploi compact />
         </main>
         {panne && <FenetrePanne vehicule={vehicule} site={site} chauffeurDefaut={session.nom || ""} onToast={onToast} onClose={() => setPanne(false)} />}
       </div>

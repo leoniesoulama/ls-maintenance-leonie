@@ -77,6 +77,7 @@ import { COMMANDES_IMMOBILISATIONS } from "./immobilisations.js";
 import { COMMANDES_REPARATIONS } from "./reparations.js";
 import { COMMANDES_DOSSIER_ADMIN } from "./dossier-administratif.js";
 import { COMMANDES_COURSIERS } from "./coursiers.js";
+import { COMMANDES_AIDE } from "./aide.js";
 import { COMMANDES_ROTATIONS } from "./rotations.js";
 import { COMMANDES_REMPLACEMENTS } from "./remplacements.js";
 import { COMMANDES_RH_AUJOURDHUI } from "./rh-aujourdhui.js";
@@ -518,6 +519,7 @@ const COMMANDES = {
   ...COMMANDES_REPARATIONS,
   ...COMMANDES_DOSSIER_ADMIN,
   ...COMMANDES_COURSIERS,
+  ...COMMANDES_AIDE,
   ...COMMANDES_ROTATIONS,
   ...COMMANDES_REMPLACEMENTS,
   ...COMMANDES_RH_AUJOURDHUI,
