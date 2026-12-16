@@ -23,7 +23,7 @@ import {
 import { Plus } from "lucide-react";
 import { peutValiderSite, sitesValidesPar, SITE_MOBILE, LIBELLE_SITE_MOBILE, suppleancesActives, estValideurTitulaire } from "../../functions/shared/pointage/validateurs.js";
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
-import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase } from "lucide-react";
+import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase, Send as IconeEnvoi } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
 import { CaseConfirmation, ChoixBoutons } from "../hse/habillageHse";
 import MesActivites from "./MesActivites";
@@ -47,7 +47,7 @@ import VerrouModule from "../VerrouModule";
 import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur, appeler } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
-  SITUATIONS, MOTIFS_SANS_CAMION, ETATS_JOUR, situationsDuSite, situationsPour, estSuperviseurFonction, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
+  SITUATIONS, MOTIFS_SANS_CAMION, MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, ETATS_JOUR, situationsDuSite, situationsPour, estSuperviseurFonction, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
   cadenceRappels, resumeJour, bilanEquipe, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
   QUESTION_JOURNEE, QUESTION_EMPECHE, REPONSES_JOURNEE, MOTIFS_PANNE_SOIR, MOTIFS_ARRET_SOIR, AUTRE_MOTIF_SOIR, nettoyerJourneeSoir,
@@ -723,7 +723,7 @@ function DernierReleve({ vehicule, saisie, peutCorriger, onToast }) {
 export function FormSituation({ uid, donnees, assiste = false, administratif = false, superviseur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", onToast, onFini }) {
   // Second service d'un porte-char (15/12/2026) : l'autre service, une situation de travail
   const second = donnees?.second === true;
-  const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", lieu: "", commentaire: "", motifAssistance: "", service: serviceImpose || "" });
+  const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", superviseurCommission: "", lieu: "", commentaire: "", motifAssistance: "", service: serviceImpose || "" });
   const [photo, setPhoto] = useState(null);
   const [galerie, setGalerie] = useState(false);
   const [apercu, setApercu] = useState(null);
@@ -776,7 +776,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
     try {
       const declaration = {
-        ...donnees, situation: v.situation, vehicule: v.vehicule, compteur: v.compteur, unite, motif: v.motif, lieu: v.lieu,
+        ...donnees, situation: v.situation, vehicule: v.vehicule, compteur: v.compteur, unite, motif: v.motif, ...(v.motif === MOTIF_COMMISSION ? { superviseurCommission: v.superviseurCommission } : {}), lieu: v.lieu,
         commentaire: v.commentaire, motifAssistance: v.motifAssistance, gps: gps || null, site: v.site, precisionSite: v.site === "Hors site" ? v.precisionSite : "", photoGalerie: galerie,
         ...(choixService ? { service: v.service, ...(v.service === "nuit" ? { nuit: true } : {}) } : {}), ...(datePassee ? { datePassee } : {}),
         ...(avecReparation && Object.values(repReponses).some((x) => ["oui", "non"].includes(x?.reponse))
@@ -897,11 +897,30 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
         <p className="text-[11px] font-bold text-red-700 flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />Saisissez le compteur exact. {MESSAGE_VERITE_COMPTEUR}</p>
       )}
       {s?.motif && !siege && !sup && (
-        <Champ label="Ce que vous faites sans camion" requis>
-          <Select value={v.motif} onChange={(e) => set("motif", e.target.value)} className={classeChamp}>
-            <option value="">Choisir…</option>{MOTIFS_SANS_CAMION.map((m) => <option key={m}>{m}</option>)}
-          </Select>
+        <Champ label="Sans votre camion aujourd'hui, vous êtes :" requis>
+          {/* Chauffeur sur site sans son camion (16/12/2026) : agent de bennage, commissionné par un superviseur, repos à la villa */}
+          <ChoixBoutons options={[[MOTIF_BENNAGE, "Agent de bennage", Truck], [MOTIF_COMMISSION, "Commissionné par un superviseur", IconeEnvoi], [MOTIF_VILLA, "Repos à la villa", Moon], [MOTIF_PANNE, "Mon camion est en panne", AlertTriangle]]}
+            value={[MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE].includes(v.motif) ? v.motif : ""} onChange={(x) => set("motif", x)} colonnes={2} couleur="bleu" />
+          <div className="mt-2">
+            <Select value={[MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE].includes(v.motif) ? "" : v.motif} onChange={(e) => set("motif", e.target.value)} className={classeChamp} aria-label="Autre raison">
+              <option value="">Autre raison…</option>{MOTIFS_SANS_CAMION.filter((m) => ![MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE].includes(m)).map((m) => <option key={m}>{m}</option>)}
+            </Select>
+          </div>
         </Champ>
+      )}
+      {s?.motif && !siege && !sup && v.motif === MOTIF_COMMISSION && (
+        <>
+          <Champ label="Superviseur qui vous a commissionné" requis>
+            <input value={v.superviseurCommission} onChange={(e) => set("superviseurCommission", e.target.value)} className={classeChamp} placeholder="Nom du superviseur" />
+          </Champ>
+          <p className="rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50 px-3 py-2 text-sm font-bold text-ls-blue-900">Ration de 5 000 F. Les courses pour un superviseur : {MAX_JOURS_COMMISSION} jours au plus sur {FENETRE_COMMISSION_JOURS} jours.</p>
+        </>
+      )}
+      {s?.motif && !siege && !sup && v.motif === MOTIF_BENNAGE && (
+        <p className="rounded-2xl border-2 border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-900">Ration de 5 000 F. Enregistrez chaque camion benné dans « Mes bennages ».</p>
+      )}
+      {s?.motif && !siege && !sup && v.motif === MOTIF_VILLA && (
+        <p className="rounded-2xl border-2 border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700">Repos à la villa : ration de repos (2 500 F).</p>
       )}
       {s?.motif && v.motif === MOTIF_PANNE && (
         <p className="rounded-2xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0 text-amber-600" />{MESSAGE_RATION_PANNE} Pensez à déclarer la panne.</p>

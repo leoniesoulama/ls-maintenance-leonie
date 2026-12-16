@@ -154,7 +154,7 @@ export function ficheJourPointage(j) {
   return {
     titre: `Pointage du ${String(j.date || "").split("-").reverse().join("/")}${j.nom ? ` — ${j.nom}` : ""}`, sousTitre: [j.site, s?.libelle].filter(Boolean).join(" · "), rubrique: "POINTAGE · JOURNÉE",
     sections: [
-      { titre: "Matin", lignes: [["Situation", s?.libelle || j.situation], ["Site déclaré", j.site], ["Véhicule", j.details?.vehicule], ["Compteur de départ", j.details?.compteur], ["Motif", j.details?.motif],
+      { titre: "Matin", lignes: [["Situation", s?.libelle || j.situation], ["Site déclaré", j.site], ["Véhicule", j.details?.vehicule], ["Compteur de départ", j.details?.compteur], ["Motif", j.details?.motif], ["Commissionné par", j.details?.superviseurCommission],
         ["Lieu", j.details?.lieu], ["Commentaire", j.details?.commentaire], ["Déclaré à", j.declaration?.recuLe ? dateLisible(j.declaration.recuLe) : ""], ["Pointé par", j.declaration?.assiste ? `${j.declaration.par?.nom} (${j.declaration.motifAssistance || ""})` : ""],
         ["État", j.etat], ["Décision", j.decision ? `${j.decision.par?.nom || ""}${j.decision.motif ? ` : ${j.decision.motif}` : ""}` : ""], ["Affectation Opérations", j.affectationOps?.siteAffecte]] },
       { titre: "Soir", lignes: [["État", j.soir?.etat],

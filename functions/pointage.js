@@ -30,7 +30,7 @@ import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { synthesePointageJour } from "./shared/operations/accueil.js";
 import {
   situationDe, controlerDeclaration, fusionnerConfigPointage, avecCoordinateurs, nettoyerEquipe, cleSite, idJour, horloge, participantsDe, ID_PARTICIPANTS, avecSuperviseurs,
-  attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif, estSiege, MOTIF_SIEGE,
+  attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, MOTIF_COMMISSION, joursCommission, messageCommissionDepassee, FENETRE_COMMISSION_JOURS, MAX_JOURS_COMMISSION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif, estSiege, MOTIF_SIEGE,
   nettoyerJourneeSoir, libelleJourneeSoir, estSuperviseurFonction, MOTIF_SUPERVISEUR,
 } from "./shared/pointage/index.js";
 import { confirmationSuperviseur, siteControle } from "./shared/pointage/zones.js";
@@ -306,6 +306,7 @@ async function declarerSituation(request) {
     ...(s?.vehicule ? { vehicule: texte(v.vehicule, 40).toUpperCase(), compteur: v.compteur === "" || v.compteur == null ? "" : Number(v.compteur), unite: v.unite === "h" ? "h" : "km" } : {}),
     // Siège = administratif (14/12/2026) : « Au bureau », motif posé d'office
     ...(s?.motif ? { motif: estSiege(site) ? MOTIF_SIEGE : superviseur ? MOTIF_SUPERVISEUR : MOTIFS_SANS_CAMION.includes(v.motif) ? v.motif : "" } : {}),
+    ...(s?.motif && !estSiege(site) && !superviseur && v.motif === MOTIF_COMMISSION ? { superviseurCommission: texte(v.superviseurCommission, 80) } : {}),
     ...(s?.lieu ? { lieu: texte(v.lieu, 120) } : {}),
     ...(s?.commentaire || v.commentaire ? { commentaire: texte(v.commentaire, 300) } : {}),
   };
@@ -318,6 +319,13 @@ async function declarerSituation(request) {
   // Décisions de David du 09/11/2026 : en cas d'écart avec le planning, la localisation du téléphone est obligatoire,
   // sauf en pointage assisté (le responsable pointe pour une autre personne)
   if (!assiste && !estSiege(site) && localisationManquante(ecart, gpsPropre(v.gps))) refus(`${ecart}. ${MESSAGE_LOCALISATION_ECART}`, "failed-precondition");
+  // Courses pour un superviseur (16/12/2026) : 2 jours au plus sur 14 jours glissants
+  if (details.motif === MOTIF_COMMISSION && s?.k === "sans_camion") {
+    const refs = Array.from({ length: FENETRE_COMMISSION_JOURS - 1 }, (_, i) => db().doc(`pointage_jours/${idJour(new Date(Date.parse(`${date}T12:00:00Z`) - (i + 1) * 86400000).toISOString().slice(0, 10), cle)}`));
+    const prec = (await Promise.all(refs.map((r) => r.get()))).filter((x) => x.exists).map((x) => x.data());
+    const deja = joursCommission(prec, date);
+    if (deja.length >= MAX_JOURS_COMMISSION) refus(messageCommissionDepassee(deja), "failed-precondition");
+  }
   const refJour = db().doc(`pointage_jours/${idJour(date, cle)}`);
   const refCompteur = s?.vehicule ? db().doc(`pointage_compteurs/${cleVehicule(details.vehicule)}`) : null;
   const now = Date.now();

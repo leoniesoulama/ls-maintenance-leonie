@@ -297,6 +297,15 @@ export const QUESTIONS = [
       { t: "Si le camion ne peut plus travailler, déclarez de nouveau la panne avec « Non, il est immobilisé ».",
         img: { e: "PANNE", t: "Déclarer une panne", b: [["choix", ["Oui, il peut encore travailler", "Non, il est immobilisé"], 1], ["bouton", "Déclarer", "orange"]], f: 0 } },
     ] },
+  { id: "chauffeur-sans-camion", module: "pointage", q: "Je suis chauffeur sur le site mais sans mon camion : que choisir au pointage ?", mots: ["sans", "camion", "bennage", "commissionne", "superviseur", "course", "villa", "repos", "ration"],
+    etapes: [
+      { t: "Choisissez « Sur site sans camion », puis dites ce que vous faites : agent de bennage, commissionné par un superviseur, repos à la villa, ou camion en panne.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["choix", ["Agent de bennage", "Commissionné", "Repos à la villa", "Camion en panne"], 1]], f: 0 } },
+      { t: "Commissionné : écrivez le nom du superviseur. Ration de 5 000 F, mais 2 jours au plus sur 14 jours. Au 3e jour, l'application refuse : choisissez autre chose.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["champ", "Superviseur qui vous a commissionné", "SUPERVISEUR X"], ["alerte", "Ration de 5 000 F. 2 jours au plus sur 14 jours."]], f: 0 } },
+      { t: "Agent de bennage : ration de 5 000 F, et vous enregistrez chaque camion benné dans « Mes bennages ». Repos à la villa : ration de repos (2 500 F).",
+        img: { e: "MON ESPACE", t: "Mon espace terrain", b: [["bouton", "Pointage", "bleu"], ["bouton", "Mes bennages", "vert"]], f: 1 } },
+    ] },
   { id: "bennages", module: "terrain", q: "Je suis benneur : comment enregistrer un bennage ?", mots: ["benneur", "bennage", "benne", "camion", "voyage", "bon", "trajet"],
     etapes: [
       { t: "À l'entrée de l'application, touchez « Je suis un benneur », puis votre nom.",
@@ -675,6 +684,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-16", version: 484, titre: "Chauffeur sans camion : bennage, courses du superviseur, villa", texte: "Un chauffeur sur site sans son camion dit s'il est agent de bennage, commissionné par un superviseur (2 jours au plus sur 14) ou en repos à la villa. Bennage et courses : 5 000 F ; villa : ration de repos.", question: "chauffeur-sans-camion" },
   { date: "2026-12-16", version: 483, titre: "Panne qui laisse travailler, planification, benneurs", texte: "Une panne peut être déclarée sans immobiliser le camion (réparation sous 7 jours, alerte chaque jour). Nouvel onglet Planification dans la Maintenance. Profil « Je suis un benneur » : chaque bennage compte un voyage sur le bon. Flèche de retour et bouton Accueil en haut de chaque module.", question: "panne-camion-travaille" },
   { date: "2026-12-16", version: 482, titre: "Mode d'emploi et recherche dans chaque module", texte: "Ce mode d'emploi s'ouvre depuis l'accueil. Dans chaque module, la barre « Rechercher dans… » sous l'en-tête cherche un écran, une question, un engin ou une personne.", question: "recherche-module" },
   { date: "2026-12-16", version: 481, titre: "Valideur du siège", texte: "Le valideur d'un site confirme aussi sa propre journée sur ce site ; la RH confirme les coursiers depuis le Pointage.", question: "confirmer-pointages" },

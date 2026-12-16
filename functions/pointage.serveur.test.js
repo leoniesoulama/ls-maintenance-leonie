@@ -502,6 +502,15 @@ describe("jours passés, une seule fois par jour, service de nuit (13/12/2026)",
     await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente" }));
     expect(base.get("pointage_jours/2026-10-14_n:yao-paul")).toMatchObject({ etat: "declaree", situation: "sans_camion" });
   });
+  it("chauffeur sans camion commissionné par un superviseur : 2 jours au plus sur 14 jours (16/12/2026)", async () => {
+    const commission = { situation: "sans_camion", motif: "Commissionné par un superviseur" };
+    await expect(COMMANDES_POINTAGE.declarerSituation(assiste(commission))).rejects.toThrow(/superviseur qui vous a commissionné/);
+    for (const d of ["10", "12"]) base.set(`pointage_jours/2026-10-${d}_n:yao-paul`, { date: `2026-10-${d}`, cle: "n:yao-paul", etat: "validee", situation: "sans_camion", details: { motif: "Commissionné par un superviseur" } });
+    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ ...commission, superviseurCommission: "KAMARA" }))).rejects.toThrow(/2 jours au plus/);
+    base.set("pointage_jours/2026-10-12_n:yao-paul", { ...base.get("pointage_jours/2026-10-12_n:yao-paul"), etat: "retournee" });
+    await COMMANDES_POINTAGE.declarerSituation(assiste({ ...commission, superviseurCommission: "KAMARA" }));
+    expect(base.get("pointage_jours/2026-10-14_n:yao-paul").details).toMatchObject({ motif: "Commissionné par un superviseur", superviseurCommission: "KAMARA" });
+  });
   it("service de nuit : seulement à Tongon et Fonondara ; jour et nuit le même jour impossibles", async () => {
     await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ site: "Nassian", situation: "sans_camion", motif: "Attente", nuit: true }))).rejects.toThrow(/ne se pointe qu/);
     await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente", nuit: true }));

@@ -22,7 +22,7 @@ import { FenetrePanne } from "../maintenance/DeclarerPanne";
 import { useVuePersistante } from "../vuePersistante";
 import { appeler, messageErreur, suivreSitesAjoutes } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
-import { situationDe } from "../../functions/shared/pointage/index.js";
+import { situationDe, MOTIF_BENNAGE } from "../../functions/shared/pointage/index.js";
 import { EPI_SIGNALABLES, SORTES_AVANCE, MONTANT_MAX_TERRAIN } from "../../functions/shared/terrain.js";
 import { SENS_TRAJET } from "../../functions/shared/caisse/groupe.js";
 
@@ -60,6 +60,8 @@ export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onC
   const site = dernier?.site || "";
   const vehicule = dernier?.details?.vehicule || "";
   const [panne, setPanne] = useState(false);
+  // Chauffeur pointé « agent de bennage » aujourd'hui (16/12/2026) : il enregistre aussi les bennages
+  const agentBennage = !benneur && dernier?.date === aujourdhui && dernier?.situation === "sans_camion" && dernier?.details?.motif === MOTIF_BENNAGE && dernier?.etat !== "retournee";
   const nomEspace = benneur ? "Mon espace benneur" : "Mon espace terrain";
   const retour = <BoutonRetour onClick={() => setVue("accueil")}>{nomEspace}</BoutonRetour>;
 
@@ -78,7 +80,7 @@ export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onC
             </button>
           )}
           <GrandBouton couleur="bleu" Icone={Clock} titre="Pointage" grand onClick={() => setVue("pointage")} />
-          {benneur && <GrandBouton couleur="vert" Icone={Truck} titre="Mes bennages" sous="Chaque camion benné = un voyage sur son bon" grand onClick={() => setVue("bennages")} />}
+          {(benneur || agentBennage) && <GrandBouton couleur="vert" Icone={Truck} titre="Mes bennages" sous="Chaque camion benné = un voyage sur son bon" grand onClick={() => setVue("bennages")} />}
           <GrandBouton couleur="orange" Icone={FolderOpen} titre={<>Mon dossier<br />administratif</>} sous="Fiches de paie · Prochaine montée sur site" grand onClick={() => setVue("dossier")} />
           <div className="grid grid-cols-2 gap-2.5 pt-1">
             {SERVICES.filter((x) => ["panne", "epi", "transport", "avance"].includes(x.k)).map(({ k, titre, sous, Icone, teinte }) => (

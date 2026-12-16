@@ -12,7 +12,7 @@ import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { cleMotsTries } from "./shared/caisse/personnel.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { siteActuel } from "./shared/sites.js";
-import { idJour } from "./shared/pointage/index.js";
+import { idJour, MOTIF_BENNAGE } from "./shared/pointage/index.js";
 
 const db = () => getFirestore();
 class ErreurBennage extends Error {
@@ -43,14 +43,19 @@ async function contexte(request) {
   return { u, benneur, encadrement, cfgOps, profil: p };
 }
 
-/** Site du jour du benneur : son pointage du jour, sinon le site choisi à l'écran */
-async function siteDuJour(u, date, choisi) {
+/** Journée de pointage du jour de la personne connectée */
+async function journeeDuJour(u, date) {
   const direct = await db().doc(`pointage_jours/${idJour(date, `u:${u.uid}`)}`).get();
-  let j = direct.exists ? direct.data() : null;
-  if (!j) {
-    const s = await db().collection("pointage_jours").where("uid", "==", u.uid).where("date", "==", date).limit(1).get();
-    j = s.docs[0]?.data() || null;
-  }
+  if (direct.exists) return direct.data();
+  const s = await db().collection("pointage_jours").where("uid", "==", u.uid).where("date", "==", date).limit(1).get();
+  return s.docs[0]?.data() || null;
+}
+/** Chauffeur pointé « sur site sans camion » comme agent de bennage ce jour-là (16/12/2026) */
+const agentDeBennage = (j) => !!j && j.etat !== "retournee" && j.situation === "sans_camion" && j.details?.motif === MOTIF_BENNAGE;
+
+/** Site du jour du benneur : son pointage du jour, sinon le site choisi à l'écran */
+async function siteDuJour(u, date, choisi, jour) {
+  const j = jour === undefined ? await journeeDuJour(u, date) : jour;
   if (j?.site && j.etat !== "retournee") return { site: siteActuel(j.site), source: "pointage" };
   const c = texte(choisi, 80);
   return c ? { site: siteActuel(c), source: "choisi" } : null;
@@ -58,9 +63,10 @@ async function siteDuJour(u, date, choisi) {
 
 async function enregistrerBennage(request) {
   const { u, benneur, encadrement } = await contexte(request);
-  if (!benneur && !encadrement) refus("Saisie des bennages réservée aux benneurs et aux superviseurs.", "permission-denied");
-  const d = request.data || {};
   const maintenant = Date.now();
+  const jour = await journeeDuJour(u, new Date(maintenant).toISOString().slice(0, 10));
+  if (!benneur && !encadrement && !agentDeBennage(jour)) refus("Saisie des bennages réservée aux benneurs, aux agents de bennage du jour et aux superviseurs.", "permission-denied");
+  const d = request.data || {};
   const at = Number(d.at) || maintenant;
   const immat = texte(d.immat, 30).toUpperCase();
   const p = d.photo;
@@ -72,7 +78,7 @@ async function enregistrerBennage(request) {
   const erreur = controlerBennage({ immat, at, photo, maintenant, derniers });
   if (erreur) refus(erreur, "invalid-argument");
   const date = new Date(maintenant).toISOString().slice(0, 10);
-  const lieu = await siteDuJour(u, date, d.site);
+  const lieu = await siteDuJour(u, date, d.site, jour);
   if (!lieu) refus("Pointez-vous d'abord, ou choisissez le site du bennage.", "invalid-argument");
   const registre = fusionnerRegistre((await db().doc("mnt_config/parc").get()).data()?.fiches || {});
   const engin = registre.find((e) => [e.id, ...(e.alias || [])].some((x) => cleImmat(x) === cleImmat(immat)));
@@ -89,7 +95,7 @@ async function enregistrerBennage(request) {
 
 async function listerBennages(request) {
   const { u, benneur, encadrement, cfgOps } = await contexte(request);
-  if (!benneur && !encadrement) refus("Réservé aux benneurs et aux superviseurs.", "permission-denied");
+  if (!benneur && !encadrement && !agentDeBennage(await journeeDuJour(u, new Date().toISOString().slice(0, 10)))) refus("Réservé aux benneurs, aux agents de bennage du jour et aux superviseurs.", "permission-denied");
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(request.data?.date || "")) ? request.data.date : new Date().toISOString().slice(0, 10);
   const s = await db().collection("bennages").where("date", "==", date).get();
   let liste = s.docs.map((x) => ({ id: x.id, ...x.data() }));

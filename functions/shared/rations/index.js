@@ -9,6 +9,7 @@ import { nettoyerLigne, derniersWaves } from "../caisse/lignes.js";
 import { waveValide } from "../caisse/groupe.js";
 import { cleSansOrdre } from "../planning/index.js";
 import { RAISON_FIN_ROTATION } from "../pointage/rotation.js";
+import { MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, joursCommission } from "../pointage/index.js";
 
 /** Barèmes datés (REF-06) : un changement ajoute une ligne à venir, les journées passées gardent leur barème. Premier barème : décisions de David */
 export const BAREMES = [{ depuis: "2026-11-03", plein: 5000, reduit: 2500 }];
@@ -62,6 +63,11 @@ export function droitJour(j, { chauffeur = false, baremes = BAREMES } = {}) {
     case "sans_camion":
       if (!chauffeur) return droit(b.plein, "En fonction");
       if (j.details?.motif === "Camion en panne") return droit(b.reduit, "Camion en panne");
+      // Chauffeur sans son camion (16/12/2026) : agent de bennage ou commissionné par un superviseur = ration pleine ;
+      // repos à la villa = ration de repos ; les courses du superviseur : 2 jours au plus (contrôle dans calculerRations)
+      if (j.details?.motif === MOTIF_BENNAGE) return droit(b.plein, "Agent de bennage");
+      if (j.details?.motif === MOTIF_COMMISSION) return droit(b.plein, `Commissionné par un superviseur${j.details.superviseurCommission ? ` (${j.details.superviseurCommission})` : ""}`);
+      if (j.details?.motif === MOTIF_VILLA) return droit(b.reduit, "Repos à la villa");
       if (j.exception?.etat === "validee") return droit(b.reduit, "Sans camion : exception validée par la Direction");
       if (j.exception?.etat === "refusee") return sansDroit("Sans camion : exception refusée");
       return j.exception ? aConfirmer("Sans camion : exception en cours") : sansDroit("Sans camion : pas de ration sans justification");
@@ -80,8 +86,16 @@ const enginDe = (j) => j.details?.vehicule || (j.situation === "malade" ? "Malad
 /** Calcul d'un site sur une période ; `posteDe(nom)` : poste du planning ; `engages` : clés date_cle déjà dans un lot actif ; `corriges` : clé → montant */
 export function calculerRations(jours, { site, du, au, posteDe = () => "", engages = new Set(), baremes = BAREMES, corriges = new Map(), sanctionDe = () => null, finRotation = () => false }) {
   const r = { droits: [], aConfirmer: [], sansDroit: [], dejaEngages: [], total: 0 };
+  // Courses pour un superviseur : au-delà de 2 jours sur 14 jours glissants, pas de ration (16/12/2026)
+  const parCle = new Map();
+  for (const j of jours) { if (!parCle.has(j.cle)) parCle.set(j.cle, []); parCle.get(j.cle).push(j); }
   for (const j of jours) {
     if (j.site !== site || j.date < du || j.date > au) continue;
+    if (j.situation === "sans_camion" && j.details?.motif === MOTIF_COMMISSION && joursCommission(parCle.get(j.cle) || [], j.date).length >= MAX_JOURS_COMMISSION) {
+      r.sansDroit.push({ id: j.id, date: j.date, cle: j.cle, nom: j.nom, poste: j.fonction || posteDe(j.nom), engin: enginDe(j), situation: j.situation, sorte: "sans_droit", montant: 0,
+        raison: `Courses pour un superviseur : plus de ${MAX_JOURS_COMMISSION} jours sur ${FENETRE_COMMISSION_JOURS} jours` });
+      continue;
+    }
     const poste = posteDe(j.nom);
     const chauffeur = estChauffeur(j.fonction, poste);
     // Sanction validée par la Direction ce jour-là : aucun droit (David, 10/11/2026)
