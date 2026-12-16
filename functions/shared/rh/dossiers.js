@@ -88,6 +88,8 @@ export const RUBRIQUES = {
   qualifications: "Qualifications et recrutement",
   contrat: "Contrat et évolution",
   permis: "Permis et autorisations",
+  // Fiches de paie déposées par la RH chaque mois (maquette des accueils, 16/12/2026) : visibles du salarié seul
+  paie: "Fiches de paie",
   autres: "Autres documents",
 };
 /** echeance : aucune (jamais de fausse expiration), facultative (CDD…), obligatoire */
@@ -99,6 +101,7 @@ export const TYPES_PIECE_DEFAUT = [
   { id: "diplome", libelle: "Diplôme / certificat", rubrique: "qualifications", echeance: "aucune", numero: false, obligatoirePour: ["administratifs"], confidentiel: false },
   { id: "contrat", libelle: "Contrat / avenant", rubrique: "contrat", echeance: "facultative", numero: false, obligatoirePour: Object.keys(GROUPES_RH), confidentiel: true },
   { id: "aptitude", libelle: "Aptitude au poste (conclusion seulement, sans diagnostic)", rubrique: "contrat", echeance: "facultative", numero: false, obligatoirePour: [], confidentiel: true },
+  { id: "fiche_paie", libelle: "Fiche de paie", rubrique: "paie", echeance: "aucune", numero: false, obligatoirePour: [], confidentiel: false, mois: true },
   { id: "autre", libelle: "Autre document", rubrique: "autres", echeance: "facultative", numero: false, obligatoirePour: [], confidentiel: false },
 ];
 export const ECHEANCES = { aucune: "Sans échéance", facultative: "Échéance facultative", obligatoire: "Échéance obligatoire" };
@@ -112,6 +115,7 @@ export function fusionnerReferentiel(r) {
     id: texte(t.id, 40).toLowerCase().replace(/[^a-z0-9_]/g, "_"), libelle: texte(t.libelle, 100), rubrique: RUBRIQUES[t.rubrique] ? t.rubrique : "autres",
     echeance: ECHEANCES[t.echeance] ? t.echeance : "facultative", numero: !!t.numero, categories: !!t.categories,
     obligatoirePour: (Array.isArray(t.obligatoirePour) ? t.obligatoirePour : []).filter((g) => GROUPES_RH[g]), confidentiel: !!t.confidentiel,
+    ...(t.mois ? { mois: true } : {}),
   });
   const types = TYPES_PIECE_DEFAUT.map((d) => propre({ ...d, ...(enreg.find((t) => t.id === d.id) || {}), id: d.id }));
   enreg.filter((t) => t?.id && !types.some((x) => x.id === t.id) && texte(t.libelle)).forEach((t) => types.push(propre(t)));
@@ -138,6 +142,7 @@ export function controlerPiece(p, ref) {
   if (p.fin && p.dateDocument && p.fin < p.dateDocument) return "La fin de validité précède la date du document.";
   if (t.categories && !(Array.isArray(p.categories) && p.categories.length)) return "Indiquer la ou les catégories du permis.";
   if (t.id === "autre" && texte(p.titre).length < 3) return "Indiquer le titre du document.";
+  if (t.mois && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(p.mois || ""))) return "Indiquer le mois de la fiche de paie.";
   return null;
 }
 

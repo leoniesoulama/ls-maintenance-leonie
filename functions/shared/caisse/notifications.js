@@ -67,6 +67,7 @@ export function notificationValidation(avant, apres, id = "") {
     corps: [apres.num, apres.site, apres.demandeur?.nom && `Demandée par ${apres.demandeur.nom}`].filter(Boolean).join(" · "),
     tag: `caisse-${id || apres.num}`,
     // Responsable HSE : il voit les demandes du service dans le module HSE (06/11/2026)
-    ...(e.hse ? { url: "/?module=hse" } : {}),
+    // Accueils du 16/12/2026 : la notification ouvre directement la demande (selon les droits du destinataire)
+    url: e.hse ? "/?module=hse" : `/?module=caisse&demande=${encodeURIComponent(id || "")}`,
   };
 }

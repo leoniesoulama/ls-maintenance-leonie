@@ -29,6 +29,7 @@ import { TYPES_TICKET, cleCompteurTicket, formatTicket } from "./shared/maintena
 import { GRAVITES } from "./shared/maintenance/etats.js";
 import { couperAuMot } from "./shared/texte.js";
 import { reparerMateriel } from "./shared/maintenance/reparation.js";
+import { cleMotsTries } from "./shared/caisse/personnel.js";
 
 const db = () => getFirestore();
 class ErreurMnt extends Error {
@@ -182,17 +183,37 @@ async function ouvrirTicket(ref, id, e) {
   if (Object.keys(maj).length) await ref.update(maj);
   // Doublon rattaché au ticket existant : pas de nouveau numéro de ticket
   const numero = maj.doublon_de ? null : await numeroterTicket(ref, e).catch((er) => { console.error("Numéro de ticket :", er.message); return null; });
+  if (!maj.doublon_de && intervenantsDe(e).length && e.statut !== "termine") {
+    await prevenirIntervenants(id, { ...e, ...maj, ticket_numero: numero || e.ticket_numero }, intervenantsDe(e), e.affecte_par || e.maintenancier).catch((er) => console.error("Notification intervention :", er.message));
+  }
   if (!maj.doublon_de && !intervenantsDe(e).length && e.statut !== "termine") {
     const cfg = await lireCfgOps();
     await prevenir(await uidsResponsablesMaintenance(cfg), { titre: `🛠️ Panne à affecter : ${e.camion}`, corps: `${numero || maj.ot_numero || e.ot_numero || ""} · ${e.site || ""} · ${String(e.description || "").slice(0, 90)} (${ORIGINES_PANNE[e.origine] || "Maintenance"})`,
       tag: `mnt-affecter-${id}` }, "/").catch(() => {});
   }
 }
+/**
+ * « Une intervention vous a été attribuée » (accueils du 16/12/2026) : chaque maintenancier nouvellement affecté reçoit une
+ * notification qui ouvre l'intervention dans son espace atelier ; pas celui qui s'est affecté lui-même.
+ */
+export async function prevenirIntervenants(id, e, nouveaux, auteur = "") {
+  const cles = new Set(nouveaux.map(cleMotsTries).filter((k) => k && k !== cleMotsTries(String(auteur).split(" (")[0])));
+  if (!cles.size) return;
+  const uids = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, ...d.data() }))
+    .filter((c) => c.actif !== false && cles.has(cleMotsTries(c.nom))).map((c) => c.uid);
+  if (!uids.length) return;
+  const numero = e.ticket_numero || e.ot_numero || "";
+  await prevenir(uids, { titre: `🔧 Une intervention vous a été attribuée : ${e.camion || "engin"}`, corps: couperAuMot([numero, e.site, e.description].filter(Boolean).join(" · "), 140),
+    tag: `mnt-intervention-${id}` }, `/?espace=intervention&id=${encodeURIComponent(id)}`);
+}
+
 /** Étapes saisies dans la Maintenance : affectation des maintenanciers, diagnostic, réparation terminée */
 async function suivreTicket(id, avant, apres) {
   const par = { nom: apres.closed_by || apres.maj_par || apres.maintenancier || "" };
   if (JSON.stringify(intervenantsDe(avant)) !== JSON.stringify(intervenantsDe(apres)) && intervenantsDe(apres).length) {
     await ajouterEtape(id, "affectation", { par: { nom: apres.affecte_par || par.nom }, note: intervenantsDe(apres).join(", ") });
+    const deja = new Set(intervenantsDe(avant).map(cleMotsTries));
+    await prevenirIntervenants(id, apres, intervenantsDe(apres).filter((n) => !deja.has(cleMotsTries(n))), apres.affecte_par || par.nom).catch((er) => console.error("Notification intervention :", er.message));
   }
   if (!avant.diagnostic?.at && apres.diagnostic?.at) await ajouterEtape(id, "diagnostic", { at: Date.parse(apres.diagnostic.at) || Date.now(), par: { nom: apres.diagnostic.par || "" } });
   if (avant.statut !== "termine" && apres.statut === "termine") await ajouterEtape(id, "reparation", { par: { nom: apres.closed_by || "" }, note: apres.resolution_note || "" });

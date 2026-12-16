@@ -4,6 +4,7 @@
 // =============================================================
 import { Search } from "lucide-react";
 import { useVuePersistante } from "../vuePersistante";
+import { consommerLien } from "../lienEntrant";
 import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -62,8 +63,15 @@ export default function CaisseApp({ session, onMenu, onToast }) {
   // Superviseurs désignés dans les Opérations : ajout de chauffeurs (04/11/2026) ; illisible → rôle SUP seulement
   const [cfgOps, setCfgOps] = useState(null);
   useEffect(() => suivreConfigOps(setCfgOps), []);
-  const [vue, setVue] = useVuePersistante("caisse", "liste", { exclure: ["detail", "nouvelle"] });
-  const [detailId, setDetailId] = useState(null);
+  // Accueils du 16/12/2026 : « Demande de paiement » de l'accueil général, et notification qui ouvre la demande
+  const [arrivee] = useState(() => {
+    let nouvelle = null;
+    try { nouvelle = sessionStorage.getItem("ls-caisse-nouvelle"); sessionStorage.removeItem("ls-caisse-nouvelle"); } catch { /* rien */ }
+    const demande = consommerLien("demande");
+    return demande ? { vue: "detail", id: demande } : nouvelle ? { vue: "nouvelle", id: null } : { vue: null, id: null };
+  });
+  const [vue, setVue] = useVuePersistante("caisse", "liste", { exclure: ["detail", "nouvelle"], impose: arrivee.vue });
+  const [detailId, setDetailId] = useState(arrivee.id);
   const [modif, setModif] = useState(null);
   // Onglet « En attente » du superviseur (14/12/2026) : fiches lues par commande, gardées ici pour la fiche ouverte
   const [extra, setExtra] = useState([]);

@@ -22,7 +22,7 @@ const ESSAIS_MAX = 5;
 const empreinteCode = (code, sel) => scryptSync(String(code), sel, 32).toString("hex");
 
 /** Modules ouverts avec le code personnel, et durée d'un déverrouillage (une journée de travail) */
-export const MODULES_A_CODE = ["rh", "pointage", "financier"];
+export const MODULES_A_CODE = ["rh", "pointage", "financier", "dossier"];
 export const DUREE_DEVERROUILLAGE_MS = 12 * 60 * 60 * 1000;
 
 function compteActif(request) {

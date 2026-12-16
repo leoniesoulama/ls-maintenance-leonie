@@ -32,6 +32,7 @@ import { MaterielRemis } from "./MaterielRemis";
 import { JoursTravaillesPersonne } from "../JoursTravailles";
 import { nettoyerLigneContrat, controlerContrat, etatContrat, joursAvantFin, ETATS_CONTRAT, TYPES_CONTRAT, fichesProches } from "../../functions/shared/rh/contrats.js";
 import { lireXlsx, lireCsv } from "./lireXlsx";
+import { rapprocherFichier, controlerDepotFiches } from "../../functions/shared/rh/fiches-paie.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 const aujourdhui = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -108,6 +109,7 @@ export function Dossiers({ u, dossiers, onToast, ouvert, setOuvert, personnes })
   const [creation, setCreation] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [importContrats, setImportContrats] = useState(false);
+  const [fichesPaie, setFichesPaie] = useState(false);
   // Marquage en lot des chauffeurs communautaires (filtre « Contrat non renseigné »)
   const [choix, setChoix] = useState([]);
   const [alignement, setAlignement] = useState(false);
@@ -173,6 +175,7 @@ export function Dossiers({ u, dossiers, onToast, ouvert, setOuvert, personnes })
         </div>
         <button onClick={() => setAlignement(true)} className="w-full py-2.5 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black text-sm shadow-md flex items-center justify-center gap-2"><RefreshCw className="w-4 h-4" /> Aligner le fichier RH sur le planning</button>
         <button onClick={() => setImportContrats(true)} className="w-full py-2.5 rounded-full bg-white border-2 border-ls-blue-700 text-ls-blue-700 font-bold text-sm shadow-sm flex items-center justify-center gap-2"><Upload className="w-4 h-4" /> Importer les contrats (tableur .xlsx)</button>
+        <button onClick={() => setFichesPaie(true)} className="w-full py-2.5 rounded-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-bold text-sm shadow-md flex items-center justify-center gap-2"><FileText className="w-4 h-4" /> Déposer les fiches de paie du mois</button>
         {(filtre === "contrat_absent" || filtre === "communautaires") && lignes.length > 0 && (
           <div className="rounded-2xl border border-teal-200 border-l-[5px] border-l-teal-500 bg-teal-50 p-3 space-y-2 text-sm">
             <div className="text-teal-900">{filtre === "contrat_absent"
@@ -208,6 +211,7 @@ export function Dossiers({ u, dossiers, onToast, ouvert, setOuvert, personnes })
       </>)}
       {alignement && <FenetreAlignement onToast={onToast} onClose={() => setAlignement(false)} />}
       {importContrats && <FenetreImportContrats salaries={salaries} onToast={onToast} onClose={() => setImportContrats(false)} />}
+      {fichesPaie && <FenetreFichesPaie salaries={salaries} onToast={onToast} onClose={() => setFichesPaie(false)} />}
       {creation && <FenetreSalarie titre="Nouvelle fiche" personnes={personnes} onClose={() => setCreation(false)}
         onValider={async (v) => { const r = await lancer(onToast, "creerSalarieRH", v); if (r) { onToast(`✅ Fiche ${r.matricule} créée`); setOuvert(r.matricule); } return !!r; }} />}
     </div>
@@ -455,10 +459,82 @@ function FenetreMotifRH({ titre, onClose, onValider }) {
   );
 }
 
+/**
+ * Dépôt des fiches de paie du mois en une fois (accueils du 16/12/2026) : la RH choisit tous les fichiers ; chacun est
+ * rattaché au salarié d'après son nom de fichier (matricule ou nom), à vérifier ; chaque salarié est prévenu et la
+ * retrouve dans « Mon dossier administratif ».
+ */
+function FenetreFichesPaie({ salaries, onToast, onClose }) {
+  const [mois, setMois] = useState(moisPrecedent());
+  const [lignes, setLignes] = useState([]);
+  const [envoi, setEnvoi] = useState(null);
+  const actifs = useMemo(() => (salaries || []).filter((x) => x.statut !== "sorti").sort((a, b) => a.nom.localeCompare(b.nom, "fr")), [salaries]);
+  const choisir = (files) => setLignes([...files].map((f) => { const r = rapprocherFichier(f.name, actifs); return { f, matricule: r?.matricule || "", sur: !!r?.sur, ignorer: false, etat: "" }; }));
+  const err = controlerDepotFiches(lignes, mois);
+  const maj = (i, p) => setLignes((l) => l.map((x, k) => (k === i ? { ...x, ...p } : x)));
+  const envoyer = async () => {
+    let ok = 0;
+    for (let i = 0; i < lignes.length; i += 1) {
+      const l = lignes[i];
+      if (l.ignorer || l.etat === "ok") continue;
+      setEnvoi(`${i + 1} / ${lignes.length}`);
+      try {
+        const f = await envoyerFichierDossier(l.f, l.matricule);
+        await commandeRH("deposerPieceRH", { matricule: l.matricule, type: "fiche_paie", mois, fichier: f, valider: true });
+        maj(i, { etat: "ok" }); ok += 1;
+      } catch (e) { maj(i, { etat: messageErreur(e) }); }
+    }
+    setEnvoi(null);
+    onToast(`✅ ${ok} fiche(s) de paie déposée(s) ; chaque salarié est prévenu`);
+  };
+  const fini = lignes.length > 0 && lignes.every((l) => l.ignorer || l.etat === "ok");
+  return (
+    <Fenetre titre="Fiches de paie du mois" Icone={FileText} onClose={onClose}>
+      <Champ label="Mois des fiches de paie" requis><input type="month" value={mois} onChange={(e) => setMois(e.target.value)} className={classeChamp} /></Champ>
+      <Champ label="Fichiers (un PDF ou une photo par salarié)" requis>
+        <input type="file" multiple accept="application/pdf,image/jpeg,image/png" data-sans-camera onChange={(e) => choisir(e.target.files || [])} className="text-sm" />
+      </Champ>
+      <p className="text-xs text-slate-500 mb-2">Astuce : mettez le matricule (LS-0123) ou le nom du salarié dans le nom de chaque fichier, l'application le rattache toute seule.</p>
+      {lignes.length > 0 && (
+        <ul className="space-y-2 mb-3 max-h-[45vh] overflow-y-auto">
+          {lignes.map((l, i) => (
+            <li key={i} className={`rounded-2xl border p-2.5 space-y-1.5 ${l.etat === "ok" ? "border-emerald-200 bg-emerald-50" : l.ignorer ? "border-slate-200 bg-slate-50 opacity-60" : !l.matricule ? "border-red-200 bg-red-50" : !l.sur ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-white"}`}>
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-700"><FileText className="w-4 h-4 shrink-0" /><span className="flex-1 min-w-0 mot-entier">{l.f.name}</span>
+                {l.etat === "ok" ? <Check className="w-4 h-4 text-emerald-600" /> : (
+                  <button type="button" onClick={() => maj(i, { ignorer: !l.ignorer })} className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[11px]">{l.ignorer ? "Reprendre" : "Écarter"}</button>
+                )}
+              </div>
+              {!l.ignorer && l.etat !== "ok" && (
+                <Select value={l.matricule} onChange={(e) => maj(i, { matricule: e.target.value, sur: true })} recherche aria-label="Salarié" className={classeChamp}>
+                  <option value="">— Choisir le salarié —</option>
+                  {actifs.map((x) => <option key={x.matricule} value={x.matricule}>{x.nom} · {x.matricule}</option>)}
+                </Select>
+              )}
+              {!l.ignorer && l.matricule && !l.sur && l.etat !== "ok" && <p className="text-[11px] text-amber-800">Nom proche : vérifiez que c'est la bonne personne.</p>}
+              {l.etat && l.etat !== "ok" && <p className="text-[11px] text-red-700">{l.etat}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {lignes.length > 0 && err && <p className="text-xs text-red-700 mb-2">{err}</p>}
+      {fini ? (
+        <button onClick={onClose} className="w-full py-3 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black text-sm">Terminé</button>
+      ) : (
+        <button disabled={!!err || !!envoi} onClick={envoyer} className="w-full py-3 rounded-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm">
+          {envoi ? `Envoi ${envoi}…` : `Déposer ${lignes.filter((l) => !l.ignorer).length} fiche(s) de paie`}
+        </button>
+      )}
+    </Fenetre>
+  );
+}
+
+/** Mois précédent (AAAA-MM) : les fiches de paie se déposent après la paie du mois */
+const moisPrecedent = () => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); };
+
 /** Dépôt d'une pièce ou d'une nouvelle version (même type) */
 function FenetrePiece({ matricule, referentiel, gestion, remplace, onClose, onToast }) {
   const types = referentiel.types.filter((t) => gestion || !t.confidentiel);
-  const [v, setV] = useState({ type: remplace?.type || "", titre: remplace?.titre || "", dateDocument: "", fin: "", categories: remplace?.categories || [], numero: "", emetteur: "", valider: !!gestion });
+  const [v, setV] = useState({ type: remplace?.type || "", titre: remplace?.titre || "", dateDocument: "", fin: "", categories: remplace?.categories || [], numero: "", emetteur: "", valider: !!gestion, mois: remplace?.mois || moisPrecedent() });
   const [fichier, setFichier] = useState(null);
   const [envoi, setEnvoi] = useState(false);
   const t = typePiece(referentiel, v.type);
@@ -489,6 +565,7 @@ function FenetrePiece({ matricule, referentiel, gestion, remplace, onClose, onTo
             ))}</div>
           </Champ>
         )}
+        {t.mois && <Champ label="Mois de la fiche de paie" requis><input type="month" value={v.mois} onChange={(e) => setV({ ...v, mois: e.target.value })} className={classeChamp} /></Champ>}
         {t.numero && <Champ label="Numéro (affiché masqué)"><input value={v.numero} onChange={(e) => setV({ ...v, numero: e.target.value })} className={classeChamp} autoComplete="off" /></Champ>}
         <div className="grid grid-cols-2 gap-2">
           <Champ label="Date du document"><input type="date" value={v.dateDocument} onChange={(e) => setV({ ...v, dateDocument: e.target.value })} className={classeChamp} /></Champ>

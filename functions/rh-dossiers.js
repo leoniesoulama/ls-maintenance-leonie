@@ -223,11 +223,12 @@ async function deposerPieceRH(request) {
     type: texte(v.type, 40), titre: texte(v.titre, 120), dateDocument: texte(v.dateDocument, 10), fin: texte(v.fin, 10),
     categories: (Array.isArray(v.categories) ? v.categories : []).map((c) => texte(c, 4).toUpperCase()).filter(Boolean).slice(0, 12),
     emetteur: texte(v.emetteur, 120), observation: texte(v.observation, 500),
+    ...(v.mois ? { mois: texte(v.mois, 7) } : {}),
   };
   const err = controlerPiece(piece, ref);
   if (err) refus(err);
   const t = typePiece(ref, piece.type);
-  if (!estGestionnaire && t.confidentiel) refus("Ce type de document est déposé par le service RH.", "permission-denied");
+  if (!estGestionnaire && (t.confidentiel || t.id === "fiche_paie")) refus("Ce type de document est déposé par le service RH.", "permission-denied");
   const fichier = await fichierPropre(v.fichier, sal.matricule);
   const numero = t.numero ? texte(v.numero, 40) : "";
   const valider = estGestionnaire && v.valider === true;
@@ -261,7 +262,32 @@ async function deposerPieceRH(request) {
     await prevenir(await uidsGestionnaires(config), { titre: "📄 Pièce RH à vérifier", corps: "Un salarié a déposé une pièce dans son dossier.", tag: `rh-depot-${docRef.id}` })
       .catch((e) => console.error("Notification dépôt RH :", e));
   }
+  // Fiche de paie déposée par la RH : le salarié est prévenu ; le lien ouvre son dossier administratif (accueils du 16/12/2026)
+  if (t.id === "fiche_paie") {
+    await prevenirSalarieFichePaie(sal, piece.mois, docRef.id).catch((e) => console.error("Notification fiche de paie :", e));
+  }
   return { ok: true, id: docRef.id };
+}
+
+const MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const libelleMois = (m) => { const [a, n] = String(m || "").split("-"); return MOIS_FR[Number(n) - 1] ? `${MOIS_FR[Number(n) - 1]} ${a}` : String(m || ""); };
+/** Compte du salarié : celui rattaché à la fiche, sinon le compte actif de même nom (mots dans n'importe quel ordre) */
+export async function uidDuSalarie(sal) {
+  if (sal?.uid) return sal.uid;
+  const cle = cleSansOrdre(sal?.nom);
+  if (!cle) return null;
+  const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, ...d.data() }))
+    .filter((c) => c.actif !== false && cleSansOrdre(c.nom) === cle);
+  return comptes.length === 1 ? comptes[0].uid : null;
+}
+async function prevenirSalarieFichePaie(sal, mois, id) {
+  const uid = await uidDuSalarie(sal);
+  if (!uid) return;
+  const message = { titre: "📄 Votre fiche de paie est disponible", corps: `Fiche de paie de ${libelleMois(mois)} : touchez pour l'ouvrir dans votre dossier.`, tag: `paie-${id}`, url: "/?espace=dossier" };
+  await journaliser([uid], message, "rh");
+  const jetons = (await db().collection("push_tokens").where("uid", "==", uid).get()).docs;
+  if (!jetons.length) return;
+  await getMessaging().sendEachForMulticast({ tokens: jetons.map((d) => d.data().token), data: { titre: message.titre, corps: message.corps, url: message.url, tag: message.tag } });
 }
 
 /** Vérification : validée ou rejetée (motif obligatoire) */

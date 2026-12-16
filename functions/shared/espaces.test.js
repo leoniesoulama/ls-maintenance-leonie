@@ -1,0 +1,97 @@
+import { describe, it, expect } from "vitest";
+import { espaceDe, estEncadrement, cartesAutorisees, rechercherAccueil, prochaineMontee, peutDemanderPaiement } from "./espaces.js";
+
+const cfgs = { cfgOps: { acteurUids: ["sup1"] }, cfgRH: { habiliteUids: ["rh1"] }, cfgParametres: { gestionnaire: { uid: "par1" } }, cfgPointage: { superviseurUids: ["pt1"] } };
+
+describe("espaceDe", () => {
+  it("chauffeur (compte terrain) → terrain", () => {
+    expect(espaceDe({ uid: "c1", terrain: true }, { categorie: "CONDUITE POIDS LOURDS" }, cfgs)).toBe("terrain");
+  });
+  it("débâcheur (manutention) → terrain", () => {
+    expect(espaceDe({ uid: "d1", terrain: true }, { categorie: "MANUTENTION", poste: "DEBACHEUR" }, cfgs)).toBe("terrain");
+  });
+  it("maintenancier (saisie ou catégorie MAINTENANCE) → atelier", () => {
+    expect(espaceDe({ uid: "m1", roleMaintenance: "saisie" }, {}, cfgs)).toBe("atelier");
+    expect(espaceDe({ uid: "m2", roleMaintenance: "consultation" }, { categorie: "Maintenance" }, cfgs)).toBe("atelier");
+  });
+  it("encadrement seulement sur habilitation explicite", () => {
+    expect(espaceDe({ uid: "m3", roleMaintenance: "responsable" }, { categorie: "MAINTENANCE" }, cfgs)).toBe("general");
+    expect(espaceDe({ uid: "sup1", roleMaintenance: "saisie" }, { categorie: "MAINTENANCE" }, cfgs)).toBe("general");
+    expect(espaceDe({ uid: "x", roleCaisse: "TECH" }, { categorie: "MAINTENANCE" }, cfgs)).toBe("general");
+    expect(estEncadrement({ uid: "y", roleCaisse: "SUP" }, cfgs)).toBe(false);
+    expect(estEncadrement({ uid: "rh1" }, cfgs)).toBe(true);
+    expect(estEncadrement({ uid: "par1" }, cfgs)).toBe(true);
+    expect(estEncadrement({ uid: "pt1" }, cfgs)).toBe(true);
+  });
+  it("agent administratif sans habilitation → accueil général", () => {
+    expect(espaceDe({ uid: "a1", roleCaisse: "SUP" }, { categorie: "ADMINISTRATION" }, cfgs)).toBe("general");
+  });
+  it("chauffeur avec un rôle Caisse de demandeur reste sur le terrain", () => {
+    expect(espaceDe({ uid: "c2", roleCaisse: "SUP" }, { categorie: "CONDUITE D'ENGINS" }, cfgs)).toBe("terrain");
+  });
+  it("sans session → null", () => { expect(espaceDe(null)).toBe(null); });
+});
+
+describe("cartes de l'accueil général", () => {
+  it("seules les rubriques autorisées ; Commercial et Facturation grisés", () => {
+    const cartes = cartesAutorisees({ modules: ["caisse", "coursiers", "planning"], u: { uid: "a", roleCaisse: "SUP" }, encadrement: false });
+    const ks = cartes.map((c) => c.k);
+    expect(ks).toEqual(["achats", "rh", "administration", "comptabilite", "commercial", "facturation", "taches"]);
+    expect(cartes.find((c) => c.k === "administration").rubriques.map((r) => r.k)).toEqual(["coursiers"]);
+    expect(cartes.find((c) => c.k === "commercial").bientot).toBe(true);
+  });
+  it("Direction : douze cartes", () => {
+    const mods = ["operations", "flotte", "maintenance", "hse", "caisse", "rh", "pointage", "planning", "parametres", "coursiers", "financier", "caisseaa"];
+    const cartes = cartesAutorisees({ modules: mods, u: { uid: "dg", roleCaisse: "DG" }, encadrement: true });
+    expect(cartes).toHaveLength(12);
+  });
+  it("Demande de paiement : rôle Caisse et module Caisse", () => {
+    expect(peutDemanderPaiement({ roleCaisse: "SUP" }, ["caisse"])).toBe(true);
+    expect(peutDemanderPaiement({ roleMaintenance: "saisie" }, ["maintenance"])).toBe(false);
+  });
+});
+
+describe("recherche de l'accueil", () => {
+  const donnees = { sites: ["Tongon", "PFO Soubré"], engins: [{ id: "AA-721-FZ01", marque: "SINOTRUCK" }], personnes: [{ nom: "KONE ALI", poste: "Chauffeur" }] };
+  it("respecte les droits", () => {
+    const cartes = cartesAutorisees({ modules: ["caisse"], u: { uid: "a", roleCaisse: "SUP" }, encadrement: false });
+    expect(rechercherAccueil("AA721", { ...donnees, cartes, modules: ["caisse"] })).toEqual([]);
+    expect(rechercherAccueil("kone", { ...donnees, cartes, modules: ["caisse"] })).toEqual([]);
+  });
+  it("trouve sites, engins (sans tirets), personnes", () => {
+    const modules = ["operations", "flotte", "rh"];
+    const cartes = cartesAutorisees({ modules, u: { uid: "dg", roleCaisse: "DG" }, encadrement: true });
+    expect(rechercherAccueil("soubre", { ...donnees, cartes, modules })[0]).toMatchObject({ sorte: "site", titre: "PFO Soubré" });
+    expect(rechercherAccueil("aa721", { ...donnees, cartes, modules }).find((r) => r.sorte === "engin")?.titre).toBe("AA-721-FZ01");
+    expect(rechercherAccueil("ali kone", { ...donnees, cartes, modules }).find((r) => r.sorte === "personne")?.titre).toBe("KONE ALI");
+  });
+});
+
+describe("prochaine montée sur site", () => {
+  const auj = "2026-12-16";
+  const transport = (payee, extra = {}) => ({ type: "transport", num: "LS-2612-001", date: "2026-12-15", sites: ["Tongon"], statut: payee ? "paye" : "attente",
+    paiement: payee ? { at: 1 } : null, groupe: [{ nom: "ALI KONE", sens: "remontee", lib: "Remontée sur Tongon" }], ...extra });
+  it("transport payé : montée confirmée avec la date et le site", () => {
+    expect(prochaineMontee({ nom: "KONE ALI", aujourdhui: auj, demandes: [transport(true)] })).toMatchObject({ statut: "confirmee", date: "2026-12-15", site: "Tongon" });
+  });
+  it("transport pas encore payé : date à confirmer", () => {
+    expect(prochaineMontee({ nom: "KONE ALI", aujourdhui: auj, demandes: [transport(false)] })).toMatchObject({ statut: "a_confirmer", date: null, site: "Tongon" });
+  });
+  it("transport refusé ignoré ; départ en repos ignoré", () => {
+    const d = transport(true, { statut: "refuse" });
+    const r = transport(true, { groupe: [{ nom: "ALI KONE", sens: "repos" }] });
+    expect(prochaineMontee({ nom: "KONE ALI", aujourdhui: auj, demandes: [d, r] }).statut).toBe("inconnue");
+  });
+  it("déjà monté (pointé sur site après le transport) : sur site", () => {
+    const pointages = [{ date: "2026-12-16", site: "Tongon", situation: "en_fonction_camion", etat: "validee" }];
+    expect(prochaineMontee({ nom: "KONE ALI", aujourdhui: auj, demandes: [transport(true)], pointages })).toMatchObject({ statut: "sur_site", site: "Tongon" });
+  });
+  it("planning de la RH quand la personne est en repos", () => {
+    const cases = { "2026-12-20": { c: "R" }, "2026-12-22": { c: "J", s: "PFO Soubré" } };
+    expect(prochaineMontee({ nom: "KONE ALI", aujourdhui: auj, cases })).toMatchObject({ statut: "confirmee", date: "2026-12-22", site: "PFO Soubré", source: "planning" });
+  });
+  it("remplacement : à confirmer", () => {
+    const remplacements = [{ remplacant: "KONE ALI", site: "Gabiadji", dateDebut: "2026-12-18", statut: "transport_a_completer" }];
+    expect(prochaineMontee({ nom: "ALI KONE", aujourdhui: auj, remplacements })).toMatchObject({ statut: "a_confirmer", site: "Gabiadji" });
+  });
+});

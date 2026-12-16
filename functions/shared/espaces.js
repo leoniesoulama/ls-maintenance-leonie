@@ -1,0 +1,222 @@
+// =============================================================
+// Trois accueils selon le profil (maquette « Accueils LS » de Mme SOULAMA, 16/12/2026) :
+//   - « Mon espace terrain » : chauffeurs, opérateurs d'engins, débâcheurs, manutention ;
+//   - « Mon espace atelier » : maintenanciers ;
+//   - « Accueil général » : administratif, superviseurs, responsables, Direction (douze modules selon les droits).
+// Le profil est lu dans le compte (rôles du jeton, catégorie et poste du profil) : rien n'est demandé à la personne.
+// L'encadrement suppose toujours une habilitation explicite (rôle ou désignation nominative).
+// Logique pure, sans Firebase.
+// =============================================================
+import { cleMotsTries } from "./caisse/personnel.js";
+import { estCategorieTerrain } from "./terrain.js";
+
+const majuscules = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
+
+export const ESPACES = {
+  terrain: { titre: "Mon espace terrain" },
+  atelier: { titre: "Mon espace atelier" },
+  general: { titre: "Accueil général" },
+};
+
+/** Rôles Caisse qui sont en eux-mêmes une habilitation d'encadrement */
+export const ROLES_ENCADREMENT = ["DG", "RAF", "TECH", "OPS", "N1", "CAISSE", "HSE"];
+
+/**
+ * Encadrement : habilitation explicite seulement (rôle Caisse d'encadrement, responsable Maintenance, désignation
+ * dans les Opérations, habilité RH, responsable des paramètres, responsable du Pointage, support).
+ */
+export function estEncadrement(u, { cfgOps, cfgRH, cfgParametres, cfgPointage } = {}) {
+  if (!u?.uid) return false;
+  if (u.support === true) return true;
+  if (ROLES_ENCADREMENT.includes(u.roleCaisse)) return true;
+  if (u.roleMaintenance === "responsable") return true;
+  if ((cfgOps?.acteurUids || []).includes(u.uid)) return true;
+  if ((cfgRH?.habiliteUids || []).includes(u.uid)) return true;
+  if (cfgParametres?.gestionnaire?.uid && cfgParametres.gestionnaire.uid === u.uid) return true;
+  if ((cfgPointage?.superviseurUids || []).includes(u.uid)) return true;
+  return false;
+}
+
+/**
+ * Accueil d'une personne connectée : « terrain », « atelier » ou « general » ; null sans session.
+ * `compte` = profil `utilisateurs/{uid}` (catégorie, poste).
+ */
+export function espaceDe(u, compte = {}, cfgs = {}) {
+  if (!u?.uid) return null;
+  if (u.terrain === true && !u.roleMaintenance && !u.roleCaisse) return "terrain";
+  if (estEncadrement(u, cfgs)) return "general";
+  const cat = majuscules(compte?.categorie);
+  if (u.roleMaintenance === "saisie" || cat === "MAINTENANCE") return "atelier";
+  if (estCategorieTerrain(cat) || u.terrain === true) return "terrain";
+  return "general";
+}
+
+// ---------------------------------------------------------------- Accueil général : douze modules
+/**
+ * Sous-rubriques : `module` à ouvrir, `vue` facultative (écran du module), `acces(ctx)` = droit de la voir.
+ * ctx = { modules (modules du compte), u, encadrement, demandeCaisse }.
+ * `bientot` : module pas encore construit (carte grisée).
+ */
+const a = (m) => (ctx) => ctx.modules.includes(m);
+const direction = (ctx) => !!ctx.u && (ctx.u.support === true || ["DG", "RAF", "TECH"].includes(ctx.u.roleCaisse) || ctx.u.roleMaintenance === "responsable");
+
+export const CARTES_GENERAL = [
+  { k: "operations", titre: "Opérations", sous: "Tableau de bord des sites", direct: "operations", rubriques: [
+    { k: "ops", titre: "Tableau de bord des sites", module: "operations", acces: a("operations") },
+  ] },
+  { k: "flotte", titre: "Flotte et engins", sous: "Dossier de chaque engin", rubriques: [
+    { k: "flotte", titre: "Dossier de chaque engin", sous: "Papiers, conducteurs, pannes, entretien", module: "flotte", acces: a("flotte") },
+    { k: "documents", titre: "Documents des engins", sous: "Visite technique, assurance, carte de transport", module: "maintenance", vue: "administratif", acces: a("maintenance") },
+    { k: "parc", titre: "Disponibilité du parc", sous: "Camions sur site, immobilisés", module: "maintenance", vue: "dispo", acces: a("maintenance") },
+  ] },
+  { k: "maintenance", titre: "Maintenance et atelier", sous: "Pannes, interventions, pneus", rubriques: [
+    { k: "maintenance", titre: "Accueil Maintenance", sous: "Déclarer, suivre, pièces, parc", module: "maintenance", vue: "home", acces: a("maintenance") },
+    { k: "tickets", titre: "Tickets de panne", sous: "Pannes, incidents, accidents", module: "maintenance", vue: "tickets", acces: a("maintenance") },
+    { k: "pneus", titre: "Pneus", sous: "Position de chaque pneu, journal", module: "maintenance", vue: "pneus", acces: a("maintenance") },
+  ] },
+  { k: "hse", titre: "HSE et sécurité", sous: "ÉPI, inspections, formations", rubriques: [
+    { k: "hse", titre: "Demandes HSE", sous: "Demandes de paiement du service HSE", module: "hse", vue: "demandes", acces: a("hse") },
+    { k: "stocks", titre: "Stocks et dotations ÉPI", sous: "Entrées, sorties, dotations", module: "hse", vue: "stocks", acces: a("hse") },
+    { k: "inspections", titre: "Inspections des véhicules", sous: "Fiche du jour par camion", module: "hse", vue: "inspections", acces: a("hse") },
+    { k: "formations", titre: "Formations", sous: "Sessions et participants", module: "hse", vue: "formations", acces: a("hse") },
+  ] },
+  { k: "achats", titre: "Achats, stocks et carburant", sous: "Demandes d'achat, stock général", rubriques: [
+    { k: "pieces", titre: "Demandes d'achat", sous: "Pièces et fournitures de la Maintenance", module: "maintenance", vue: "pieces", acces: a("maintenance") },
+    { k: "stock", titre: "Stock général", sous: "Par site, par rayon, entrées et sorties", module: "maintenance", vue: "stock_general", acces: a("maintenance") },
+    { k: "carburant", titre: "Carburant", sous: "Demandes de carburant de la Caisse", module: "caisse", vue: "liste", acces: a("caisse") },
+  ] },
+  { k: "rh", titre: "Ressources humaines", sous: "Personnel, pointage, planning", rubriques: [
+    { k: "rh", titre: "Module RH", sous: "Dossiers, absences, congés", module: "rh", acces: a("rh") },
+    { k: "pointage", titre: "Pointage", sous: "Ma journée, équipe du jour", module: "pointage", acces: a("pointage") },
+    { k: "planning", titre: "Planning", sous: "Planning par site, Mon planning", module: "planning", acces: a("planning") },
+    { k: "dossier", titre: "Mon dossier RH", sous: "Mes pièces et leurs échéances", module: "dossier", acces: a("dossier") },
+  ] },
+  { k: "administration", titre: "Administration et documents", sous: "Paramètres, coursiers, comptes", rubriques: [
+    { k: "parametres", titre: "Paramètres", sous: "Engins, personnel, sites, mots de passe", module: "parametres", acces: a("parametres") },
+    { k: "coursiers", titre: "Coursiers", sous: "Demander une course, courses en cours", module: "coursiers", acces: a("coursiers") },
+    { k: "comptes", titre: "Comptes et droits", sous: "Accès de chaque collaborateur", module: "maintenance", vue: "comptes",
+      acces: (ctx) => a("maintenance")(ctx) && !!ctx.u && (ctx.u.support === true || ["DG", "RAF"].includes(ctx.u.roleCaisse)) },
+  ] },
+  { k: "comptabilite", titre: "Comptabilité et trésorerie", sous: "Caisse, banque, chèques", rubriques: [
+    { k: "caisse", titre: "Caisse", sous: "Demandes de dépenses, validations, paiements", module: "caisse", vue: "liste", acces: a("caisse") },
+    { k: "financier", titre: "Financier", sous: "Banques, chèques, CNPS, impôts", module: "financier", acces: a("financier") },
+    { k: "caisseaa", titre: "Caisse AA", sous: "Caisse de L'Abidjanaise d'Assurances", module: "caisseaa", acces: a("caisseaa") },
+  ] },
+  { k: "commercial", titre: "Commercial et contrats", sous: "Bientôt disponible", bientot: true, rubriques: [] },
+  { k: "facturation", titre: "Facturation et recouvrement", sous: "Bientôt disponible", bientot: true, rubriques: [] },
+  { k: "taches", titre: "Tâches et validations", sous: "Ce qui attend votre accord", rubriques: [
+    { k: "caisse", titre: "Demandes à valider ou payer", sous: "Caisse : à faire par moi", module: "caisse", vue: "liste", acces: a("caisse") },
+    { k: "pieces", titre: "Demandes d'achat à viser", sous: "Maintenance : à approuver par moi", module: "maintenance", vue: "pieces", acces: a("maintenance") },
+    { k: "controle", titre: "Saisies à valider", sous: "Sorties de stock, achats", module: "maintenance", vue: "controle", acces: (ctx) => a("maintenance")(ctx) && direction(ctx) },
+    { k: "entrees", titre: "Entrées sur site", sous: "Superviseur, coordinateur, RH", module: "pointage", vue: "entrees", acces: (ctx) => a("pointage")(ctx) && ctx.encadrement },
+    { k: "activites", titre: "Rapports et tâches affectées", sous: "Mes activités du jour", module: "pointage", vue: "activites", acces: a("pointage") },
+  ] },
+  { k: "direction", titre: "Direction et indicateurs", sous: "Synthèses et tableaux de bord", rubriques: [
+    { k: "rapports", titre: "Rapports et coûts", sous: "Indicateurs de la Maintenance", module: "maintenance", vue: "rapports", acces: (ctx) => a("maintenance")(ctx) && direction(ctx) },
+    { k: "pieces_dir", titre: "Pièces : vue Direction", sous: "3e achat, coûts par matériel", module: "maintenance", vue: "direction_pieces", acces: (ctx) => a("maintenance")(ctx) && direction(ctx) },
+    { k: "sites", titre: "Contrôle des sites", sous: "Journée, RAS, sites silencieux", module: "maintenance", vue: "sites", acces: (ctx) => a("maintenance")(ctx) && direction(ctx) },
+    { k: "depenses", titre: "Dépenses et journées", sous: "Module Financier", module: "financier", vue: "depenses", acces: a("financier") },
+  ] },
+];
+
+/** Cartes visibles pour la personne : rubriques autorisées ; une carte sans rubrique autorisée disparaît (sauf « bientôt ») */
+export function cartesAutorisees(ctx) {
+  return CARTES_GENERAL.map((c) => ({ ...c, rubriques: c.rubriques.filter((r) => r.acces(ctx)) }))
+    .filter((c) => c.bientot || c.rubriques.length > 0);
+}
+
+/** Raccourci « Demande de paiement » : toute personne qui a un rôle Caisse (elle peut créer une demande) */
+export const peutDemanderPaiement = (u, modules = []) => !!u?.roleCaisse && modules.includes("caisse");
+
+// ---------------------------------------------------------------- Recherche de l'accueil général
+const sansAccents = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const compact = (s) => sansAccents(s).replace(/[^a-z0-9]/g, "");
+const correspond = (texte, q) => {
+  const mots = sansAccents(q).split(/\s+/).filter(Boolean);
+  const t = sansAccents(texte);
+  const tc = compact(texte);
+  return mots.length > 0 && mots.every((m) => t.includes(m) || (m.length >= 3 && tc.includes(compact(m))));
+};
+
+/**
+ * Résultats de la recherche, limités aux droits : sites (Opérations, sinon Pointage), engins (Flotte), dossiers du personnel
+ * (RH), rubriques autorisées. `cartes` = résultat de cartesAutorisees.
+ */
+export function rechercherAccueil(q, { cartes = [], sites = [], engins = [], personnes = [], modules = [] } = {}, max = 12) {
+  const texte = String(q || "").trim();
+  if (texte.length < 2) return [];
+  const out = [];
+  for (const c of cartes) {
+    if (c.bientot) continue;
+    for (const r of c.rubriques) if (correspond(`${c.titre} ${r.titre} ${r.sous || ""}`, texte)) out.push({ sorte: "rubrique", titre: r.titre, sous: c.titre, cible: { module: r.module, vue: r.vue } });
+  }
+  const moduleSite = modules.includes("operations") ? "operations" : modules.includes("pointage") ? "pointage" : null;
+  if (moduleSite) for (const s of sites) if (correspond(s, texte)) out.push({ sorte: "site", titre: s, sous: moduleSite === "operations" ? "Opérations du site" : "Pointage du site", cible: { module: moduleSite, site: s } });
+  if (modules.includes("flotte")) {
+    for (const e of engins) {
+      const lib = [e.id, ...(e.alias || []), e.marque || "", e.modele || ""].join(" ");
+      if (correspond(lib, texte)) out.push({ sorte: "engin", titre: e.id, sous: [e.marque, e.modele].filter(Boolean).join(" ") || "Dossier de l'engin", cible: { module: "flotte", engin: e.id } });
+    }
+  }
+  if (modules.includes("rh")) {
+    for (const p of personnes) if (correspond(`${p.nom} ${p.poste || ""}`, texte)) out.push({ sorte: "personne", titre: p.nom, sous: p.poste || "Dossier du personnel", cible: { module: "rh", vue: "dossiers", nom: p.nom } });
+  }
+  return out.slice(0, max);
+}
+
+// ---------------------------------------------------------------- Prochaine montée sur site
+const payee = (d) => !!d?.paiement || (Array.isArray(d?.acomptes) && d.acomptes.length > 0);
+const ecartee = (d) => ["refuse", "annule"].includes(d?.statut) || ["refuse", "annule"].includes(d?.etat);
+const siteDuLibelle = (lib) => { const m = /remont[ée]e sur ([^:—\-,]+)/i.exec(String(lib || "")); return m ? m[1].trim() : ""; };
+const premierSite = (d) => (Array.isArray(d?.sites) && d.sites[0]) || String(d?.site || "").split(",")[0].trim();
+
+/**
+ * Prochaine montée sur site d'une personne.
+ *   - transports « remontée sur site » à son nom (demande de la Caisse) : confirmée si payée, sinon « Date à confirmer » ;
+ *   - remplacement où elle est le remplaçant : à confirmer tant que son transport n'est pas payé ;
+ *   - planning : premier jour de travail à venir après un repos (prévu par la RH) ;
+ *   - sinon, si elle est au travail sur un site : « sur site ».
+ * Retour : { statut: "confirmee" | "a_confirmer" | "sur_site" | "inconnue", date, site, source, detail }.
+ */
+export function prochaineMontee({ nom, aujourdhui, demandes = [], remplacements = [], cases = {}, pointages = [] }) {
+  const cle = cleMotsTries(nom);
+  if (!cle) return { statut: "inconnue", date: null, site: "", source: "" };
+  const lim = (j, n) => { const d = new Date(`${j}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const derniere = [...pointages].filter((j) => j?.date && j.etat !== "retournee").sort((x, y) => (x.date < y.date ? 1 : -1))[0] || null;
+  // 1. Transport de remontée (le plus récent, pas plus vieux que 10 jours), et pas déjà consommé par un pointage sur site
+  const transports = [];
+  for (const d of demandes) {
+    if (d?.type !== "transport" || ecartee(d) || d?.entrainement) continue;
+    for (const g of Array.isArray(d.groupe) ? d.groupe : []) {
+      if (g?.sens !== "remontee" || cleMotsTries(g.nom) !== cle) continue;
+      const date = String(d.date || "").slice(0, 10) || (d.createdAt ? new Date(d.createdAt).toISOString().slice(0, 10) : "");
+      if (!date || date < lim(aujourdhui, -10)) continue;
+      transports.push({ date, site: siteDuLibelle(g.lib) || premierSite(d), payee: payee(d), num: d.num || d.id });
+    }
+  }
+  transports.sort((x, y) => (x.date < y.date ? 1 : -1));
+  const t = transports[0];
+  const surSiteDepuis = (date) => derniere && derniere.date >= date && derniere.site && !["Siège LS", "Hors site"].includes(derniere.site)
+    && !["conge", "malade", "mission"].includes(derniere.situation);
+  if (t && !surSiteDepuis(t.date)) {
+    return { statut: t.payee ? "confirmee" : "a_confirmer", date: t.payee ? t.date : null, site: t.site, source: "transport",
+      detail: t.payee ? `Transport payé (${t.num})` : `Transport demandé (${t.num}), en attente de paiement` };
+  }
+  // 2. Remplacement : la personne est désignée pour remplacer quelqu'un sur un site
+  const r = remplacements.filter((x) => cleMotsTries(x?.remplacant) === cle && !["annule", "sans_remplacant"].includes(x?.statut)
+    && String(x?.dateDebut || "") >= aujourdhui).sort((x, y) => (x.dateDebut > y.dateDebut ? 1 : -1))[0];
+  if (r) return { statut: "a_confirmer", date: null, site: r.site || "", source: "remplacement", detail: `Remplacement prévu à partir du ${r.dateDebut}` };
+  // 3. Planning de la RH : premier jour de travail à venir
+  const futurs = Object.keys(cases || {}).filter((j) => j > aujourdhui).sort();
+  // Absent du site : pas de pointage depuis plus de 2 jours (repos à la maison après un départ en repos), congé ou maladie
+  const enRepos = !derniere || ["conge", "malade"].includes(derniere.situation) || derniere.date < lim(aujourdhui, -2);
+  if (enRepos) {
+    for (const j of futurs) {
+      const c = cases[j];
+      if (c && ["J", "N", "V", "M", "B", "F"].includes(c.c) && c.s) return { statut: "confirmee", date: j, site: c.s, source: "planning", detail: "Prévue au planning par la RH" };
+    }
+  }
+  // 4. Déjà au travail sur un site
+  if (derniere && !enRepos && derniere.site) return { statut: "sur_site", date: null, site: derniere.site, source: "pointage", detail: `Pointé(e) sur ${derniere.site} le ${derniere.date}` };
+  return { statut: "inconnue", date: null, site: "", source: "" };
+}

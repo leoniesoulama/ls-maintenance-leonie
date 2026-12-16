@@ -5,8 +5,11 @@
 // =====================================================================
 import React, { useEffect, useState } from "react";
 import {
-  Home, CalendarCheck, AlertTriangle, HardHat, Bus, HandCoins, Wallet, CheckCircle2, Send, Inbox, ArrowRight, Bike,
+  Home, CalendarCheck, AlertTriangle, HardHat, Bus, HandCoins, Wallet, CheckCircle2, Send, Inbox, ArrowRight, Bike, Clock, FolderOpen,
 } from "lucide-react";
+import { EnTeteAccueil, Banniere, GrandBouton, PetitBouton } from "../accueils/Accueils";
+import DossierAdministratif from "../accueils/DossierAdministratif";
+import { consommerLien } from "../lienEntrant";
 import { EnTeteModule, EnTetePage, BarreBas, BoutonRetour, ChargementZone, ValeurAjustee } from "../habillage";
 import { IllustrationOperations } from "../IllustrationsModules";
 import { Carte, Champ, classeChamp } from "../caisse/ui";
@@ -38,8 +41,10 @@ const SERVICES = [
   { k: "courses", titre: "Courses", sous: "Demander une course, voir celles en cours", Icone: Bike, teinte: "from-ls-orange-500 to-ls-orange-600" },
 ];
 
-export default function EspaceTerrain({ session, onMenu, onToast, onCourses }) {
-  const [vue, setVue] = useVuePersistante("terrain", "accueil", { exclure: ["panne"] });
+export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onCloche }) {
+  // Lien d'une notification (« /?espace=dossier » : montée confirmée, fiche de paie) : ouvre le dossier
+  const [lien] = useState(() => consommerLien("espace"));
+  const [vue, setVue] = useVuePersistante("terrain", "accueil", { exclure: ["panne"], impose: lien === "dossier" ? "dossier" : null });
   const [config, setConfig] = useState(null);
   const [sitesAjoutes, setSitesAjoutes] = useState([]);
   useEffect(() => suivreConfigPointage(setConfig), []);
@@ -54,40 +59,48 @@ export default function EspaceTerrain({ session, onMenu, onToast, onCourses }) {
   const site = dernier?.site || "";
   const vehicule = dernier?.details?.vehicule || "";
   const [panne, setPanne] = useState(false);
-  const retour = <BoutonRetour onClick={() => setVue("accueil")}>Mon espace</BoutonRetour>;
+  const retour = <BoutonRetour onClick={() => setVue("accueil")}>Mon espace terrain</BoutonRetour>;
 
   const ouvrir = (k) => (k === "panne" ? setPanne(true) : k === "courses" ? onCourses?.() : setVue(k));
+  // Accueil (maquette du 16/12/2026) : deux grands boutons, puis les quatre services du chauffeur
+  if (vue === "accueil") {
+    return (
+      <div className="min-h-screen bg-slate-50 pb-10">
+        <EnTeteAccueil session={session} onMenu={onMenu} onCloche={onCloche} />
+        <div className="max-w-3xl mx-auto"><Banniere titre={<>Mon espace<br />terrain</>} photo="/banniere-terrain.jpg" coupe={36} haut="h-[170px] sm:h-[190px]" /></div>
+        <main className="max-w-3xl mx-auto px-3 sm:px-4 py-5 space-y-4">
+          {finAPointer && (
+            <button onClick={() => setVue("pointage")} className="w-full rounded-2xl border-2 border-ls-orange-300 bg-ls-orange-50 p-3 text-left flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-ls-orange-500 to-ls-orange-600 text-white flex items-center justify-center shrink-0"><CalendarCheck className="w-5 h-5" /></span>
+              <span className="flex-1 text-sm text-ls-orange-900"><b>Ce soir, pointez votre fin de journée.</b> Sans elle, pas de ration.</span>
+            </button>
+          )}
+          <GrandBouton couleur="bleu" Icone={Clock} titre="Pointage" grand onClick={() => setVue("pointage")} />
+          <GrandBouton couleur="orange" Icone={FolderOpen} titre={<>Mon dossier<br />administratif</>} sous="Fiches de paie · Prochaine montée sur site" grand onClick={() => setVue("dossier")} />
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            {SERVICES.filter((x) => ["panne", "epi", "transport", "avance"].includes(x.k)).map(({ k, titre, sous, Icone, teinte }) => (
+              <PetitBouton key={k} Icone={Icone} titre={titre} sous={sous} teinte={teinte} onClick={() => ouvrir(k)} />
+            ))}
+          </div>
+          {onCourses && (
+            <button onClick={onCourses} className="w-full text-center text-sm font-bold text-ls-blue-700 underline underline-offset-4 flex items-center justify-center gap-1.5 pt-1"><Bike className="w-4 h-4" /> Demander une course</button>
+          )}
+        </main>
+        {panne && <FenetrePanne vehicule={vehicule} site={site} chauffeurDefaut={session.nom || ""} onToast={onToast} onClose={() => setPanne(false)} />}
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen bg-slate-50 pb-28">
-      <EnTeteModule module="MON ESPACE" session={session} onMenu={onMenu} />
+      <EnTeteAccueil session={session} onMenu={onMenu} onCloche={onCloche} />
       <main className="max-w-3xl mx-auto px-4 py-4 space-y-4">
-        {vue === "accueil" && (
-          <>
-            <EnTetePage titre={`Bonjour ${String(session.nom || "").split(/\s+/).slice(1).join(" ") || session.nom}`} sousTitre="Vos services : touchez ce dont vous avez besoin." decor={<IllustrationOperations />} />
-            {finAPointer && (
-              <button onClick={() => setVue("pointage")} className="w-full rounded-2xl border-2 border-ls-orange-300 bg-ls-orange-50 p-3 text-left flex items-center gap-3">
-                <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-ls-orange-500 to-ls-orange-600 text-white flex items-center justify-center shrink-0"><CalendarCheck className="w-5 h-5" /></span>
-                <span className="flex-1 text-sm text-ls-orange-900"><b>Ce soir, pointez votre fin de journée</b> avec le kilométrage du camion ou de l’engin. Sans elle, pas de ration.</span>
-              </button>
-            )}
-            <div className="grid grid-cols-2 auto-rows-fr gap-3">
-              {SERVICES.map(({ k, titre, sous, Icone, teinte }) => (
-                <button key={k} onClick={() => ouvrir(k)}
-                  className="rounded-3xl bg-white border border-slate-200 shadow-sm hover:shadow-md p-3 flex flex-col items-center justify-center text-center gap-2 min-h-[132px]">
-                  <span className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${teinte} text-white flex items-center justify-center shadow-md`}><Icone className="w-6 h-6" /></span>
-                  <span className="font-black text-[#0B1E45] text-sm leading-tight">{titre}</span>
-                  <span className="text-[11px] text-slate-500 leading-tight">{sous}</span>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
         {vue === "pointage" && (
           <>
             {retour}
             {!config ? <ChargementZone /> : <MaJournee session={session} config={config} sites={sites} onToast={onToast} />}
           </>
         )}
+        {vue === "dossier" && <>{retour}<DossierAdministratif session={session} onToast={onToast} onJours={() => setVue("jours")} /></>}
         {vue === "epi" && <><>{retour}</><FormEpi sites={sites} site={site} onToast={onToast} onFini={() => setVue("accueil")} /></>}
         {vue === "transport" && <><>{retour}</><FormTransport session={session} sites={sites} site={site} onToast={onToast} onFini={() => setVue("jours")} /></>}
         {vue === "avance" && <><>{retour}</><FormAvance session={session} site={site} onToast={onToast} onFini={() => setVue("jours")} /></>}
@@ -95,10 +108,10 @@ export default function EspaceTerrain({ session, onMenu, onToast, onCourses }) {
       </main>
       {panne && <FenetrePanne vehicule={vehicule} site={site} chauffeurDefaut={session.nom || ""} onToast={onToast} onClose={() => setPanne(false)} />}
       <BarreBas items={[
-        { id: "accueil", Icone: Home, libelle: "Mon espace", actif: vue === "accueil", onClick: () => setVue("accueil") },
+        { id: "accueil", Icone: Home, libelle: "Mon espace", actif: false, onClick: () => setVue("accueil") },
         { id: "pointage", Icone: CalendarCheck, libelle: "Pointage", actif: vue === "pointage", onClick: () => setVue("pointage") },
         { id: "panne", Icone: AlertTriangle, libelle: "Panne", central: true, onClick: () => setPanne(true) },
-        { id: "jours", Icone: Wallet, libelle: "Mes jours", actif: vue === "jours", onClick: () => setVue("jours") },
+        { id: "dossier", Icone: FolderOpen, libelle: "Mon dossier", actif: vue === "dossier" || vue === "jours", onClick: () => setVue("dossier") },
       ]} />
     </div>
   );

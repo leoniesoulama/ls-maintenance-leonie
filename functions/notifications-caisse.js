@@ -13,6 +13,16 @@ import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { getFirestore } from "firebase-admin/firestore";
 import { journaliser } from "./journal-notifications.js";
 import { getMessaging } from "firebase-admin/messaging";
+import { cleMotsTries } from "./shared/caisse/personnel.js";
+
+const payee = (d) => !!d?.paiement || (Array.isArray(d?.acomptes) && d.acomptes.length > 0);
+/** Lignes « remontée sur site » d'un transport qui vient d'être payé */
+export function monteesConfirmees(avant, apres) {
+  if (apres?.type !== "transport" || !payee(apres) || payee(avant)) return [];
+  const site = (Array.isArray(apres.sites) && apres.sites[0]) || String(apres.site || "").split(",")[0].trim();
+  return (Array.isArray(apres.groupe) ? apres.groupe : []).filter((g) => g?.sens === "remontee" && g.nom)
+    .map((g) => ({ nom: g.nom, site: (/remont[ée]e sur ([^:—\-,]+)/i.exec(g.lib || "")?.[1] || site || "").trim(), date: String(apres.date || "").slice(0, 10) }));
+}
 import { notificationValidation, notificationRepetition, notificationInfos, notificationRefusPaiement, nomCle, fusionnerConfig } from "./shared/caisse/index.js";
 
 const JETON_INVALIDE = new Set([
@@ -69,6 +79,18 @@ export const onDemandeCaisseEcrite = onDocumentWritten(
     const q = notificationInfos(avant, apres, event.params.id);
     if (q && q.uids.length) await envoyer(db, q.uids, q);
     // Paiement refusé (formation du 19/10/2026, point 19)
+    // Accueils du 16/12/2026 : transport de remontée payé → « Votre prochaine montée sur site est confirmée »
+    const montees = monteesConfirmees(avant, apres);
+    if (montees.length) {
+      const cles = new Set(montees.map((m) => cleMotsTries(m.nom)));
+      const comptes = (await db.collection("utilisateurs").get()).docs.filter((c) => c.data().actif !== false && cles.has(cleMotsTries(c.data().nom)));
+      for (const c of comptes) {
+        const m = montees.find((x) => cleMotsTries(x.nom) === cleMotsTries(c.data().nom));
+        await envoyer(db, [c.id], { titre: "🚚 Votre prochaine montée sur site est confirmée", corps: [m.site && `Site : ${m.site}`, m.date && `Le ${m.date.split("-").reverse().join("/")}`].filter(Boolean).join(" · ") || "Touchez pour voir la date et le site.",
+          tag: `montee-${event.params.id}-${c.id}`, url: "/?espace=dossier" });
+      }
+    }
+
     const rp = notificationRefusPaiement(avant, apres, event.params.id);
     if (rp && rp.uids.length) await envoyer(db, rp.uids, rp);
 

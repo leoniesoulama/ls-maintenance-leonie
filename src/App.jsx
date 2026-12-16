@@ -23,6 +23,10 @@ import { profilDeLaVisite, choisirProfil, dernierProfil, arriveeFaite, marquerAr
 import { doitConfirmerPointage, profilDe } from "../functions/shared/terrain.js";
 import { horloge as horlogePointage } from "../functions/shared/pointage/index.js";
 import Comptes from "./Comptes";
+import { AccueilGeneral, EspaceAtelier } from "./accueils/Accueils";
+import DossierAdministratif from "./accueils/DossierAdministratif";
+import { espaceDe, estEncadrement } from "../functions/shared/espaces.js";
+const MaJourneeAtelier = lazy(() => import("./pointage/PointageApp").then((m) => ({ default: m.MaJournee })));
 const CaisseApp = lazy(() => import("./caisse/CaisseApp"));
 const PointageApp = lazy(() => import("./pointage/PointageApp"));
 import { accesPointage } from "./pointage/acces.js";
@@ -635,6 +639,8 @@ export default function App() {
   const [ficheDiagId, setFicheDiagId] = useState(null);
   // Maintenance V5, lot M2 : demande de pièces ouverte depuis une panne (préremplie)
   const [piecesPreset, setPiecesPreset] = useState(null);
+  // Demande de pièce lancée depuis l'espace atelier : la fermeture ramène à l'espace atelier
+  const [retourAtelier, setRetourAtelier] = useState(false);
   const [piecesOuvrir, setPiecesOuvrir] = useState(null);
   const [piecesReferentiel, setPiecesReferentiel] = useState(false);
   // Stock général (v394) : rayon et magasin choisis, gardés au rafraîchissement
@@ -675,6 +681,8 @@ export default function App() {
     // Lien d'une notification (ex. « /?module=pointage ») : ouvre directement le module
     const demande = LIEN_ENTRANT.get("module");
     if (demande) return demande;
+    // Lien vers son propre accueil (« /?espace=dossier », « /?espace=intervention&id=… ») : l'accueil de la personne
+    if (LIEN_ENTRANT.get("espace")) return null;
     try { return sessionStorage.getItem("ls-module"); } catch { return null; }
   });
   // Pointage : accès selon les équipes des sites en service (lu après connexion)
@@ -1286,7 +1294,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 473 — 16/12/2026`;
+  const VERSION = `VERSION 474 — 16/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1352,16 +1360,14 @@ export default function App() {
     : ["maintenance"];
   // Les coursiers n'ont besoin que de la Caisse et de leur module (Mme SOULAMA, 14/12/2026)
   const modules = modeComptes && session && estCoursier({ ...session, poste: monCompte?.poste }) && !terrainSeul ? modulesDuCoursier(modulesCalcules) : modulesCalcules;
-  // Écran d'arrivée selon le profil choisi à l'accueil (v400) : maintenancier → Maintenance ; agent → services ; une fois par connexion
-  if (modeComptes && session && !arriveeFaite()) {
-    marquerArrivee();
-    const profil = profilVisite || dernierProfil() || profilDe(monCompte || {});
-    if (!module && profil === "maintenancier" && modules.includes("maintenance")) { choisirModule("maintenance"); return chargement; }
-  }
+  // Accueil selon le profil (maquette du 16/12/2026) : terrain, atelier ou accueil général, lu dans le compte
+  const cfgsEspace = { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage };
+  const espace = modeComptes && session ? espaceDe(session, monCompte || {}, cfgsEspace) : null;
+  if (modeComptes && session && !arriveeFaite()) marquerArrivee();
   // Compte terrain : son espace d'abord ; les courses s'ouvrent depuis son espace (14/12/2026)
-  const moduleActif = modules.includes(module) ? module : terrainSeul ? "terrain" : modules.length === 1 ? modules[0] : null;
-  // Formation du 19/10/2026 (point 4) : choix du site en premier, à chaque connexion (vue générale possible)
-  if (modeComptes && session && !siteChoisi && !terrainSeul) {
+  const moduleActif = modules.includes(module) ? module : terrainSeul ? "terrain" : modules.length === 1 && espace !== "atelier" ? modules[0] : null;
+  // Formation du 19/10/2026 (point 4) : choix du site en premier, à chaque connexion (vue générale possible) ; pas pour l'atelier
+  if (modeComptes && session && !siteChoisi && !terrainSeul && espace !== "atelier") {
     return (
       <div className="min-h-screen bg-gradient-to-b from-ls-blue-700 to-[#14294F] flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl w-full max-w-md p-5 space-y-3">
@@ -1378,11 +1384,67 @@ export default function App() {
       </div>
     );
   }
+  /** Ouvre un module (et son écran) depuis l'accueil général : rubrique, résultat de recherche */
+  const ouvrirCible = (c) => {
+    if (!c?.module) return;
+    try {
+      if (c.site) choisirSitePrefere(c.site);
+      if (c.engin) sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(c.engin));
+      if (c.vue && c.module !== "maintenance") sessionStorage.setItem(`ls-vue-${c.module}`, JSON.stringify(c.vue));
+    } catch { /* stockage indisponible */ }
+    if (c.module === "maintenance") setView(c.vue || "home");
+    choisirModule(c.module);
+    window.scrollTo(0, 0);
+  };
+  const ficheSaisie = (e, fermer, pied = null) => (
+    <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={pied}
+      habillage={habillageSaisie({ e, typeObj: EVENT_TYPES.find((t) => t.id === e.type), statut: STATUSES.find((x) => x.id === e.statut), etat: etatTicket(e) })}
+      fiche={ficheEntree(e, { types: EVENT_TYPES, statuts: STATUSES, checklists: { maintenance_journaliere: DAILY_CHECKLIST, vidange: VIDANGE_CHECKLIST } })} />
+  );
+  const fenetresAccueil = (
+    <>
+      <AlerteChargement actif={!!uidSession} />
+      {menuOuvert && (
+        <MenuUtilisateur session={session} poste={monCompte?.poste} motDePassePersonnel={annuaire?.find?.((p) => p.uid === session?.uid)?.motDePasse === "personnel"}
+          onPortail={null}
+          onComptes={(session?.roleCaisse === "DG" || session?.roleCaisse === "RAF" || session?.support) && modules.includes("maintenance")
+            ? () => { setMenuOuvert(false); choisirModule("maintenance"); setView("comptes"); } : null}
+          onDeconnexion={() => { setMenuOuvert(false); choisirModule(null); seDeconnecter(); }}
+          onToast={showToast} onSession={setSession}
+          onNotifications={() => { setMenuOuvert(false); setNotifsOuvert(true); }}
+          onClose={() => setMenuOuvert(false)} />
+      )}
+      {notifsOuvert && <SyntheseNotifications session={session} onToast={showToast} onClose={() => setNotifsOuvert(false)} />}
+      {refus !== null && <AvisRefus message={refus} onClose={() => setRefus(null)} />}
+      <Toast toast={toast} />
+    </>
+  );
+  if (modeComptes && !moduleActif && espace === "atelier") {
+    return (<>
+      <EspaceAtelier session={session} entries={loading ? null : entries} libelleType={(t) => EVENT_TYPES.find((x) => x.id === t)?.label || t}
+        onMenu={() => setMenuOuvert(true)} onCloche={() => setNotifsOuvert(true)} onToast={showToast}
+        rendreFiche={ficheSaisie}
+        onDemanderPiece={modules.includes("maintenance") ? (e) => {
+          setPiecesOuvrir(null); setPiecesReferentiel(false); setRetourAtelier(true);
+          setPiecesPreset(e ? { site: e.site || "", immat: getEngin(e.camion)?.id || e.camion || "", origine: e.type === "accident" ? "accident" : e.type === "incident_pneu" ? "pneus" : "panne",
+            lien: ["panne", "accident", "incident_pneu"].includes(e.type) ? e.id : null, immobilise: e.type === "panne", urgence: e.type === "panne" ? "urgente" : "normale",
+            motif: [e.ticket_numero || e.ot_numero, e.description].filter(Boolean).join(" — ") } : { typeDemande: "pieces" });
+          setView("pieces"); choisirModule("maintenance");
+        } : null}
+        onFicheVehicule={modules.includes("flotte") ? (e) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(getEngin(e.camion)?.id || e.camion)); } catch { /* rien */ } choisirModule("flotte"); } : null}
+        onOuvrirMaintenance={modules.includes("maintenance") ? () => { setView("home"); choisirModule("maintenance"); } : null}
+        Pointage={configPointage ? <Suspense fallback={<Chargement />}><MaJourneeAtelier session={{ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }} config={configPointage} sites={SITES} onToast={showToast} /></Suspense> : <Chargement />}
+        Dossier={<DossierAdministratif session={session} onToast={showToast} />} />
+      {fenetresAccueil}
+    </>);
+  }
   if (modeComptes && !moduleActif) {
     return (<>
-      <Portail session={session} modules={modules} onChoisir={choisirModule} onDeconnexion={seDeconnecter} version={VERSION} onNotifications={() => setNotifsOuvert(true)} />
-      <AlerteChargement actif={!!uidSession} />
-      {notifsOuvert && <SyntheseNotifications session={session} onToast={showToast} onClose={() => setNotifsOuvert(false)} />}
+      <AccueilGeneral session={session} modules={modules} encadrement={estEncadrement(session, cfgsEspace)} version={VERSION}
+        sites={SITES.filter((x) => x !== "Hors site")} engins={ENGINS} personnes={(annuaire || []).filter((p) => p.actif !== false)}
+        onOuvrir={ouvrirCible} onToast={showToast} onMenu={() => setMenuOuvert(true)} onCloche={() => setNotifsOuvert(true)}
+        onDemandePaiement={() => { try { sessionStorage.setItem("ls-caisse-nouvelle", "1"); } catch { /* rien */ } choisirModule("caisse"); }} />
+      {fenetresAccueil}
       {/* Inspection des véhicules (13/12/2026) : le HSE est invité à remplir les fiches du jour */}
       {(session?.roleCaisse === "HSE" || estValideurHse(session)) && modules.includes("hse") && (
         <Suspense fallback={null}>
@@ -1400,7 +1462,8 @@ export default function App() {
         {moduleActif === "coursiers"
           ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} onRetour={terrainSeul ? () => choisirModule("terrain") : null} />
           : moduleActif === "terrain"
-          ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCourses={() => choisirModule("coursiers")} />
+          ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCourses={() => choisirModule("coursiers")}
+              onCloche={() => setNotifsOuvert(true)} />
           : moduleActif === "caisse"
           ? <CaisseApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "rh" ? <RhApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
@@ -1601,7 +1664,7 @@ export default function App() {
         {view === "tickets" && <ListeTickets session={session || {}} entries={entries} sites={SITES} onBack={() => setView("home")} />}
         {view === "sites" && <ControleSites session={session || {}} sites={SITES} entries={entries} onBack={() => setView("home")} onToast={showToast} />}
         {view === "pieces" && <DemandesPieces key={piecesPreset ? JSON.stringify(piecesPreset) : piecesReferentiel ? "referentiel" : "liste"} session={session} cfgOps={configOps} sites={SITES} entries={entries} stock={stock} preset={piecesPreset} ouvrir={piecesOuvrir} referentielDirect={piecesReferentiel}
-          onBack={() => { setPiecesPreset(null); setPiecesOuvrir(null); setPiecesReferentiel(false); setView("home"); }} onToast={showToast} />}
+          onBack={() => { setPiecesPreset(null); setPiecesOuvrir(null); setPiecesReferentiel(false); setView("home"); if (retourAtelier) { setRetourAtelier(false); choisirModule(null); } }} onToast={showToast} />}
         {ficheDiagId && entries.find((e) => e.id === ficheDiagId) && (
           <FicheDiagnostic entree={entries.find((e) => e.id === ficheDiagId)} onClose={() => setFicheDiagId(null)}
             onEnregistrer={async (e) => { const ok = await handleUpdateEntry(e); if (ok) showToast("✅ Fiche panne enregistrée"); return ok; }}
@@ -1748,88 +1811,6 @@ function Onboarding({ onSelect, onActiverComptes }) {
   );
 }
 
-
-// =====================================================================
-// PORTAIL — choix du module selon les rôles
-// =====================================================================
-/** Familles du portail : Terrain, Finances, Personnel (réorganisation du 12/12/2026). Le pointage relève des RH. */
-const FAMILLES_PORTAIL = [
-  { cle: "terrain", titre: "Terrain", modules: ["operations", "maintenance", "flotte", "hse"] },
-  { cle: "finances", titre: "Finances", modules: ["caisse", "financier", "caisseaa"] },
-  { cle: "personnel", titre: "Personnel", modules: ["rh", "planning", "pointage", "dossier"] },
-  { cle: "administration", titre: "Administration", modules: ["coursiers", "parametres"] },
-];
-
-function Portail({ session, modules, onChoisir, onDeconnexion, version, onNotifications }) {
-  const tuiles = {
-    maintenance: { titre: "Maintenance", sous: "Pannes, interventions, parc, pneus, stock", icon: Wrench, couleur: "from-ls-blue-700 to-ls-blue-800" },
-    caisse: { titre: "Caisse", sous: "Demandes de dépenses, validations, paiements", icon: Wallet, couleur: "from-ls-orange-500 to-ls-orange-600" },
-    pointage: { titre: "Pointage", sous: "Situation du jour, équipe, présence sur site", icon: CalendarCheck, couleur: "from-emerald-600 to-emerald-700" },
-    operations: { titre: "Opérations", sous: "Départs, arrivées, affectations par site et Hors site", icon: TruckIcon, couleur: "from-slate-700 to-slate-800" },
-    rh: { titre: "RH", sous: "Dossiers du personnel, absences, congés et alertes", icon: Users, couleur: "from-indigo-600 to-indigo-700" },
-    caisseaa: { titre: "Caisse AA", sous: "Caisse de L'Abidjanaise d'Assurances : demandes et validations", icon: Wallet, couleur: "from-amber-500 to-ls-orange-600" },
-    financier: { titre: "Financier", sous: "Chèques clients et fournisseurs, CNPS, impôts, solde bancaire", icon: Wallet, couleur: "from-emerald-600 to-emerald-700" },
-    flotte: { titre: "Flotte", sous: "Dossier de chaque engin : papiers, conducteurs, pannes, entretien", icon: TruckIcon, couleur: "from-sky-600 to-sky-700" },
-    hse: { titre: "HSE", sous: "Demandes de paiement HSE (EPI, visites médicales, formation…)", icon: ShieldCheck, couleur: "from-amber-500 to-amber-600" },
-    planning: { titre: "Planning", sous: "Tableau de bord, planning par site, Mon planning", icon: CalendarCheck, couleur: "from-teal-600 to-teal-700" },
-    coursiers: { titre: "Coursiers", sous: "Demander une course, courses à faire des coursiers", icon: IconeCoursier, couleur: "from-ls-orange-500 to-ls-orange-600" },
-    parametres: { titre: "Paramètres", sous: "Camions et engins, noms du personnel, sites", icon: IconeRouage, couleur: "from-slate-600 to-slate-700" },
-    dossier: { titre: "Mon dossier RH", sous: "Mes pièces (identité, permis, diplômes…) et leurs échéances", icon: Users, couleur: "from-indigo-500 to-indigo-600" },
-  };
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-ls-blue-700 via-ls-blue-600 to-ls-blue-800 flex items-center justify-center p-4">
-      <div className="max-w-md w-full space-y-4">
-        <div className="bg-white rounded-2xl p-5 shadow-2xl flex items-center gap-3">
-          <Logo size={48} />
-          <div className="flex-1 min-w-0">
-            <div className="text-xs text-slate-400 font-bold ">Bonjour</div>
-            <div className="font-black text-ls-blue-700 mot-entier">{session.nom}</div>
-          </div>
-          <button onClick={onDeconnexion} title="Se déconnecter" className="p-2 rounded-xl hover:bg-slate-100 text-slate-500">
-            <LogOut className="w-5 h-5" />
-          </button>
-        </div>
-        {modules.length === 0 && (
-          <div className="bg-white rounded-2xl p-5 text-sm text-slate-600">
-            Aucun module ne vous est encore attribué. Voyez avec la Direction générale.
-          </div>
-        )}
-        {/* Portail regroupé par famille (réorganisation validée par Mme SOULAMA le 12/12/2026) */}
-        {FAMILLES_PORTAIL.map((f) => {
-          const liste = f.modules.filter((m) => modules.includes(m));
-          if (!liste.length) return null;
-          return (
-            <section key={f.cle} className="bg-white rounded-3xl p-4 shadow-2xl">
-              <h2 className="text-xs font-bold text-slate-500 mb-2">{f.titre}</h2>
-              <div className={`grid ${liste.length === 4 ? "grid-cols-2" : "grid-cols-3"} gap-2 auto-rows-fr`}>
-                {liste.map((m) => {
-                  const t = tuiles[m];
-                  const I = t.icon;
-                  return (
-                    <button key={m} onClick={() => onChoisir(m)} title={t.sous}
-                      className={`rounded-2xl p-3 text-white bg-gradient-to-br ${t.couleur} flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.97] transition-transform min-h-[88px]`}>
-                      <I className="w-7 h-7" />
-                      <span className="font-black text-sm leading-tight mot-entier">{t.titre}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-        {onNotifications && (
-          <button onClick={onNotifications} className="w-full text-left rounded-2xl p-4 shadow-2xl bg-white text-ls-blue-800 flex items-center gap-3">
-            <Bell className="w-7 h-7 text-ls-orange-500" />
-            <div className="flex-1"><div className="font-black">{estDirectionNotif(session) ? "Synthèse des notifications" : "Mes notifications"}</div>
-              <div className="text-xs text-slate-500">Tous les modules · « J'ai pris connaissance »</div></div>
-            <ChevronRight className="w-5 h-5 opacity-60" />
-          </button>
-        )}
-        <p className="text-center text-xs text-ls-blue-200">{version}</p>
-      </div>
-    </div>
-  );
-}
 
 /** Menu du compte : rôles, changement de module, comptes (Direction), code, déconnexion */
 /** Icône d'une ligne du menu du compte (habillage du 09/11/2026) */

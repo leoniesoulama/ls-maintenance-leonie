@@ -75,6 +75,7 @@ import { COMMANDES_BONS } from "./bons.js";
 import { COMMANDES_CLOTURES } from "./clotures.js";
 import { COMMANDES_IMMOBILISATIONS } from "./immobilisations.js";
 import { COMMANDES_REPARATIONS } from "./reparations.js";
+import { COMMANDES_DOSSIER_ADMIN } from "./dossier-administratif.js";
 import { COMMANDES_COURSIERS } from "./coursiers.js";
 import { COMMANDES_ROTATIONS } from "./rotations.js";
 import { COMMANDES_REMPLACEMENTS } from "./remplacements.js";
@@ -514,6 +515,7 @@ const COMMANDES = {
   ...COMMANDES_CLOTURES,
   ...COMMANDES_IMMOBILISATIONS,
   ...COMMANDES_REPARATIONS,
+  ...COMMANDES_DOSSIER_ADMIN,
   ...COMMANDES_COURSIERS,
   ...COMMANDES_ROTATIONS,
   ...COMMANDES_REMPLACEMENTS,

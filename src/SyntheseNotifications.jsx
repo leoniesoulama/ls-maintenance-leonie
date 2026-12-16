@@ -9,7 +9,8 @@ import { collection, onSnapshot, orderBy, query, where, limit } from "firebase/f
 import { X, Loader2, Check, CheckCheck, Bell, Wrench, Wallet, Truck, Users, Landmark, CalendarCheck, Clock, ExternalLink, ChevronDown, ChevronUp, Inbox, SlidersHorizontal } from "lucide-react";
 import { db } from "./firebase";
 import { appeler, messageErreur, suivreUtilisateurs } from "./session";
-import Select from "./Select";
+import Select from "./Select";
+
 import { ChargementZone, EnTetePage, BoutonRetour } from "./habillage";
 
 const MODULES = { maintenance: "Maintenance", caisse: "Caisse", operations: "Opérations", rh: "RH", financier: "Financier", pointage: "Pointage" };
@@ -61,6 +62,11 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
     try { const r = await appeler("prendreConnaissance", { ids: ids.slice(0, 200) }); onToast(`✅ Pris connaissance (${r?.n ?? ids.length})`); }
     catch (e) { onToast("❌ " + messageErreur(e), "err"); }
     setEnvoi(false);
+  };
+  // Accueils du 16/12/2026 : toucher un message le marque comme lu (compteur de la cloche à jour) et ouvre l'élément concerné
+  const ouvrirNotif = async (n) => {
+    if (!lue(n) && (n.uids || []).includes(session.uid)) await appeler("prendreConnaissance", { ids: [n.id] }).catch(() => {});
+    if (n.url && n.url !== "/") window.location.assign(n.url);
   };
   const parModule = Object.fromEntries(Object.keys(MODULES).map((k) => [k, (liste || []).filter((n) => n.at >= depuis && n.module === k && nonVue(n)).length]));
   return createPortal(
@@ -130,10 +136,12 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${COULEURS[n.module] || "bg-slate-100"}`}>{MODULES[n.module] || n.module || "—"}</span>
                           <span className="text-[11px] text-slate-400 flex items-center gap-1"><Clock className="w-3 h-3" />{quand(n.at)}</span>
                         </div>
-                        <div className="font-black text-sm text-slate-900 mt-0.5 mot-entier">{n.titre}</div>
-                        <div className="text-xs text-slate-600 mot-entier">{n.corps}</div>
+                        <button type="button" onClick={() => ouvrirNotif(n)} className="block w-full text-left">
+                          <span className="block font-black text-sm text-slate-900 mt-0.5 mot-entier">{n.titre}</span>
+                          <span className="block text-xs text-slate-600 mot-entier">{n.corps}</span>
+                        </button>
                         <div className="flex items-center gap-2 flex-wrap mt-2">
-                          {n.url && n.url !== "/" && <a href={n.url} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-ls-blue-50 text-ls-blue-700 text-[11px] font-bold"><ExternalLink className="w-3 h-3" /> Ouvrir</a>}
+                          {n.url && n.url !== "/" && <button type="button" onClick={() => ouvrirNotif(n)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-ls-blue-50 text-ls-blue-700 text-[11px] font-bold"><ExternalLink className="w-3 h-3" /> Ouvrir</button>}
                           {lue(n) ? <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold"><Check className="w-3.5 h-3.5" /> Vu le {quand(n.lus[session.uid])}</span>
                             : <button disabled={envoi} onClick={() => prendre([n.id])} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-[11px] font-bold shadow-sm"><Check className="w-3.5 h-3.5" /> J'ai pris connaissance</button>}
                         </div>
