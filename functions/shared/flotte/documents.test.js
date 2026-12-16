@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { nettoyerDocument, controlerDocument, cartesGrisesDrive, dossiersEngin, peutAjouterDocument, peutRetirerDocument } from "./documents.js";
+import { nettoyerDocument, controlerDocument, cartesGrisesDrive, dossiersEngin, peutAjouterDocument, peutRetirerDocument, fichiersFlotte } from "./documents.js";
 
 const cles = (...l) => new Set(l);
 
@@ -44,5 +44,19 @@ describe("documents d'un engin (module Flotte)", () => {
     expect(peutRetirerDocument({ uid: "a" }, { par: { uid: "a" } })).toBe(true);
     expect(peutRetirerDocument({ uid: "b", roleCaisse: "TECH" }, { par: { uid: "a" } })).toBe(false);
     expect(peutRetirerDocument({ uid: "b", roleCaisse: "DG" }, { par: { uid: "a" } })).toBe(true);
+  });
+});
+
+describe("Fichiers de la flotte (16/12/2026)", () => {
+  it("tous les documents de tous les engins, sans les retirés ni les copies d'un dépôt, plus récents d'abord", () => {
+    const l = fichiersFlotte({
+      deposes: [{ id: "a", engin: "AA-1", dossier: "facture_achat", titre: "Facture", at: 20 }, { id: "b", engin: "AA-2", dossier: "vt", at: 30, retire: { motif: "x" } }],
+      saisies: [{ id: "s1", type: "document_admin", doc_type: "assurance", camion: "AA-3", ts: 40, maintenancier: "KONE (Saisie)" },
+        { id: "s2", type: "document_admin", doc_type: "vt", camion: "AA-1", ts: 50, flotte_doc: "a" }],
+      drive: [{ titre: "CARTE GRISE 1746KE01", lien: "https://d/1", sorte: "carte_grise", plaques: ["1746KE01"] }],
+    });
+    expect(l.map((x) => x.id)).toEqual(["s-s1", "f-a", "d-https://d/1"]);
+    expect(l[0]).toMatchObject({ engin: "AA-3", dossierLabel: "Assurance", par: "KONE", source: "saisie" });
+    expect(l[2]).toMatchObject({ engin: "1746KE01", dossier: "carte_grise", source: "drive" });
   });
 });

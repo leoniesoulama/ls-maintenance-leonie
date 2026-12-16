@@ -35,6 +35,7 @@ import { synchroniserPointage } from "./pointage/attente-service";
 import { suivreConfigPointage, suivreEquipes, suivreMonCompte } from "./pointage/pointage-service";
 const RhApp = lazy(() => import("./rh/RhApp"));
 import { accesRH } from "../functions/shared/rh/index.js";
+import { accesRhAujourdhui, ouvreRhAujourdhui } from "../functions/shared/rh/aujourdhui.js";
 const MonDossier = lazy(() => import("./rh/DossiersRH").then((m) => ({ default: m.MonDossier })));
 import { TYPES_INCIDENT_PNEU } from "../functions/shared/rh/tracabilite.js";
 import { suivrePersonnel } from "./caisse/caisse-service";
@@ -730,6 +731,18 @@ export default function App() {
       if (window.location.pathname + window.location.search !== voulu) window.history.replaceState(window.history.state, "", voulu);
     } catch { /* navigateur ancien */ }
   }, [module]);
+  // « RH aujourd'hui » (16/12/2026) : le profil RH (habilités RH, Mme YTE, Mme KOUMA) y arrive à la connexion, une fois ;
+  // la Direction l'ouvre depuis l'accueil. Clé « ls-vue-… » : effacée à la déconnexion (oublierVues).
+  useEffect(() => {
+    if (!session || !configRH || !ouvreRhAujourdhui(session, configRH)) return;
+    try {
+      if (sessionStorage.getItem("ls-vue-rh-auto")) return;
+      sessionStorage.setItem("ls-vue-rh-auto", "1");
+      if (LIEN_ENTRANT.get("module") || LIEN_ENTRANT.get("espace")) return;
+      sessionStorage.setItem("ls-vue-rh", JSON.stringify("aujourdhui"));
+    } catch { return; }
+    choisirModule("rh");
+  }, [session, configRH]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const uidSession = session?.uid;
   useEffect(() => (uidSession ? suivreConfigPointage(setConfigPointage) : undefined), [uidSession]);
@@ -1294,7 +1307,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 477 — 16/12/2026`;
+  const VERSION = `VERSION 478 — 16/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1342,7 +1355,7 @@ export default function App() {
   const modulesCalcules = terrainSeul ? ["terrain", "coursiers"] : modeComptes
     ? [(session.roleMaintenance || ["CAISSE", "RAF"].includes(session.roleCaisse)) && "maintenance", session.roleCaisse && "caisse",
       accesPointage({ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }, configPointage && avecCoordinateurs(configPointage, configOps), equipesPointage,
-        { inscrit: !!monPlanning && !monPlanning.retire, habiliteUids: configRH?.habiliteUids || [] }) && "pointage", configRH && accesRH(session, configRH) && "rh", configOps && accesOps(session, configOps) && "operations", accesFinancier(session) && "financier",
+        { inscrit: !!monPlanning && !monPlanning.retire, habiliteUids: configRH?.habiliteUids || [] }) && "pointage", configRH && (accesRH(session, configRH) || accesRhAujourdhui(session, configRH)) && "rh", configOps && accesOps(session, configOps) && "operations", accesFinancier(session) && "financier",
       // Module HSE (SAF, 04/11/2026) : profil HSE, comptabilité, Direction, support ; service RH (05/11/2026)
       accesHse(session, configRH) && "hse",
       // Flotte : dossier de chaque engin (Direction, finances, Maintenance, Opérations)
@@ -1477,7 +1490,8 @@ export default function App() {
               onCloche={() => setNotifsOuvert(true)} />
           : moduleActif === "caisse"
           ? <CaisseApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
-          : moduleActif === "rh" ? <RhApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "rh" ? <RhApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCloche={() => setNotifsOuvert(true)}
+              onOuvrirDemande={modules.includes("caisse") ? (id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } choisirModule("caisse"); } : null} />
           : moduleActif === "financier" ? <FinancierApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "hse" ? <HseApp session={session} configRH={configRH} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "planning" ? <PlanningApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />

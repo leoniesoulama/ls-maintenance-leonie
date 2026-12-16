@@ -12,7 +12,7 @@ import TableauCommun from "../Tableau";
 import {
   User, Loader2, LayoutDashboard, CalendarX, CalendarDays, Users, Settings, AlertTriangle, Paperclip, Trash2, Check, X, ChevronLeft, FileText, FolderOpen, Flag, Wallet, DoorOpen,
   ChevronRight, Plus, HeartPulse, Stethoscope, ClipboardCheck,
-  Filter, ListChecks, Hourglass, CheckCircle2, BellRing, ShieldCheck, Clock, Tag, Inbox, RefreshCw, CalendarCheck } from "lucide-react";
+  Filter, ListChecks, Hourglass, CheckCircle2, BellRing, ShieldCheck, Clock, Tag, Inbox, RefreshCw, CalendarCheck, Sun, UserPlus } from "lucide-react";
 import { Champ as ChampI, Bloc, ChoixBoutons, Tuile, Recherche } from "../hse/habillageHse";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import Logo from "../Logo";
@@ -35,6 +35,9 @@ import { useDossiers, Dossiers, AlertesEcheances, ReferentielPieces } from "./Do
 import { SignalementsRH } from "./SignalementsRH";
 import PaiementsRH from "./PaiementsRH";
 import SituationJour from "./SituationJour";
+import RhAujourdhui from "./RhAujourdhui";
+import Recrutement from "./Recrutement";
+import { accesRhAujourdhui } from "../../functions/shared/rh/aujourdhui.js";
 import EntreesSite from "../planning/EntreesSite";
 import { sitePrefere } from "../sitePrefere";
 import { personnesOps } from "../../functions/shared/operations/index.js";
@@ -90,7 +93,7 @@ function Chiffre({ valeur, libelle, Icone, ton, onClick }) {
 const dateLongue = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const Etiquette = ({ classe, children }) => <span className={`inline-block shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-bold ${classe}`}>{children}</span>;
 
-export default function RhApp({ session, onMenu, onToast }) {
+export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDemande }) {
   const [config, setConfig] = useState(null);
   const [absences, setAbsences] = useState(null);
   const [conges, setConges] = useState([]);
@@ -99,8 +102,10 @@ export default function RhApp({ session, onMenu, onToast }) {
   // Module protégé : code personnel à chaque ouverture (Direction et support dispensés) ; rien n'est lu avant
   const [ouvert, setOuvert] = useState(!!session.support || session.roleCaisse === "DG");
   useEffect(() => suivreConfigRH(setConfig), []);
-  useEffect(() => (ouvert ? suivreAbsences(setAbsences) : undefined), [ouvert]);
-  useEffect(() => (ouvert ? suivreConges(setConges) : undefined), [ouvert]);
+  const auj = !!config && accesRhAujourdhui(session, config);
+  const complet = !!config && accesRH(session, config);
+  useEffect(() => (ouvert && complet ? suivreAbsences(setAbsences) : undefined), [ouvert, complet]);
+  useEffect(() => (ouvert && complet ? suivreConges(setConges) : undefined), [ouvert, complet]);
   useEffect(() => suivrePersonnel(setPersonnel), []);
   useEffect(() => suivreUtilisateurs(setUtilisateurs), []);
   const u = session;
@@ -113,17 +118,37 @@ export default function RhApp({ session, onMenu, onToast }) {
   // Paramètres depuis le Tableau
   // Demandes de paiement de la RH (04/11/2026) : directement dans la Caisse, pour un compte qui y a un rôle
   // Rôle de la RH (Mme SOULAMA, 13/12/2026) : absences, congés et arrivées sur site ; le reste par les superviseurs et le pointage
-  const vues = ["tableau", "rotation", "jours", "pointage", "conges", "arrivees", "agents", "dossiers", "signalements", ...(session.roleCaisse ? ["paiements"] : [])];
-  const [vue, setVue] = useVuePersistante("rh", "tableau");
+  // « RH aujourd'hui » et recrutement (16/12/2026) ; Mme YTE et Mme KOUMA y ont accès même sans habilitation RH
+  const vues = [...(auj ? ["aujourdhui"] : []),
+    ...(complet ? ["tableau", "rotation", "jours", "pointage", "conges"] : []), "arrivees",
+    ...(auj ? ["recrutement"] : []),
+    ...(complet ? ["agents", "dossiers", "signalements"] : []), ...(session.roleCaisse && complet ? ["paiements"] : [])];
+  const [vue, setVue] = useVuePersistante("rh", "aujourdhui");
+  const [recrut, setRecrut] = useState({});
   const [dossierOuvert, setDossierOuvert] = useState(null);
   const [ficheAgent, setFicheAgent] = useState(null);
   const ouvrirAgent = (cle) => { setFicheAgent(cle); setVue("agents"); };
 
-  if (!config || (ouvert && absences === null)) {
+  if (!config || (ouvert && complet && absences === null)) {
     return <Chargement />;
   }
   const ctx = { u, config, agents, absences, conges, lignes, utilisateurs, onToast, ouvrirAgent, aller: setVue,
     ouvrirDossier: (m) => { setDossierOuvert(m); setVue("dossiers"); }, ouvrirParametres: peutParametrerRH(u) ? () => setVue("param") : null };
+  const vueAffichee = vues.includes(vue) || vue === "param" ? vue : vues[0];
+  const barre = ouvert && <BarreBas items={vues.map((v) => {
+    const [I, l] = { aujourdhui: [Sun, "Aujourd’hui"], recrutement: [UserPlus, "Recrutement"], tableau: [LayoutDashboard, "Tableau"], rotation: [RefreshCw, "Rotation"], jours: [CalendarCheck, "Jours"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] }[v];
+    return { id: v, Icone: I, libelle: l, actif: vueAffichee === v,
+      onClick: () => { setVue(v); if (v === "agents") setFicheAgent(null); if (v === "dossiers") setDossierOuvert(null); if (v === "recrutement") setRecrut({}); } };
+  })} />;
+  // « RH aujourd'hui » : écran plein, avec son propre en-tête (maquette du 16/12/2026)
+  if (ouvert && vueAffichee === "aujourdhui") {
+    return (<>
+      <RhAujourdhui session={session} onMenu={onMenu} onCloche={onCloche} onToast={onToast} onAller={setVue}
+        ouvrirDossier={complet ? ctx.ouvrirDossier : null} onOuvrirDemande={onOuvrirDemande}
+        onRecrutement={(x) => { setRecrut(x || {}); setVue("recrutement"); }} />
+      {barre}
+    </>);
+  }
   return (
     <div className="min-h-screen bg-slate-50 pb-24">
       <EnTeteModule module="RESSOURCES HUMAINES" session={session} onMenu={onMenu} />
@@ -131,12 +156,13 @@ export default function RhApp({ session, onMenu, onToast }) {
       <main className="max-w-3xl mx-auto px-4 py-4 space-y-4">
         {!ouvert && <VerrouModule session={session} module="rh" titre="Ressources humaines" onOuvert={() => setOuvert(true)} onToast={onToast} />}
         {ouvert && (<>
-        {!(vue === "agents" && ficheAgent) && !(vue === "dossiers" && dossierOuvert) && <TitreRH vue={vue} />}
-        {!agents.length && (
+        {!(vue === "agents" && ficheAgent) && !(vue === "dossiers" && dossierOuvert) && vueAffichee !== "recrutement" && <TitreRH vue={vueAffichee} />}
+        {complet && !agents.length && (
           <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             Aucun agent de la catégorie « ADMINISTRATION » trouvé dans la liste du personnel.
           </div>
         )}
+        {vueAffichee === "recrutement" && <Recrutement session={session} onToast={onToast} cible={recrut} />}
         {vue === "tableau" && <TableauDeBord {...ctx} />}
         <EcransDossiers vue={vue} ctx={ctx} ouvert={dossierOuvert} setOuvert={setDossierOuvert} />
         {vue === "rotation" && <RotationRH onToast={onToast} />}
@@ -153,11 +179,7 @@ export default function RhApp({ session, onMenu, onToast }) {
         </>)}
       </main>
 
-      {ouvert && <BarreBas items={vues.map((v) => {
-        const [I, l] = { tableau: [LayoutDashboard, "Tableau"], rotation: [RefreshCw, "Rotation"], jours: [CalendarCheck, "Jours"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] }[v];
-        return { id: v, Icone: I, libelle: l, actif: vue === v,
-          onClick: () => { setVue(v); if (v === "agents") setFicheAgent(null); if (v === "dossiers") setDossierOuvert(null); } };
-      })} />}
+      {barre}
     </div>
   );
 }

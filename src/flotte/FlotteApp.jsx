@@ -21,6 +21,7 @@ import Tableau, { Pastille } from "../Tableau";
 import { Carte, classeChamp } from "../caisse/ui";
 import { GrilleOnglets, Tuile, Recherche, initiales } from "../hse/habillageHse";
 import DocumentsEngin from "./DocumentsEngin";
+import FichiersFlotte from "./FichiersFlotte";
 import { DetailJoursTravailles } from "../JoursTravailles";
 import { useVuePersistante } from "../vuePersistante";
 import { sitePrefere } from "../sitePrefere";
@@ -362,6 +363,8 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
   useEffect(() => suivreParc(setEtats), []);
   const etatDe = useMemo(() => new Map(etats.map((m) => [m.cle, m])), [etats]);
   const [enginId, setEnginId] = useVuePersistante("flotte-engin", null);
+  // « Fichiers de la flotte » (16/12/2026) : tous les documents de tous les engins
+  const [vueFlotte, setVueFlotte] = useVuePersistante("flotte", "liste");
   const [recherche, setRecherche] = useState("");
   const [famille, setFamille] = useState("");
   // Tableau de bord : chiffres du site choisi (site de la connexion par défaut), toute la flotte avec « Tous les sites ».
@@ -409,12 +412,19 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
     <div className="min-h-screen bg-slate-50 pb-10">
       <EnTeteModule module="Flotte" session={session} onMenu={onMenu} largeur="max-w-5xl" />
       <main className="max-w-5xl mx-auto px-4 py-4 space-y-3">
-        {engin ? (
+        {vueFlotte === "fichiers" && !engin ? (
+          <FichiersFlotte onRetour={() => setVueFlotte("liste")} onEngin={(id) => setEnginId(id)} />
+        ) : engin ? (
           <Dossier key={engin.id} engin={engin} etatParc={etatDe.get(cleMateriel(engin.id))} entries={entries} pneus={pneus} journalPneus={journalPneus}
             rendreFiche={rendreFiche} session={session} peutAjouter={peutAjouter} onToast={onToast} onRetour={() => setEnginId(null)} />
         ) : (
           <>
             <EnTetePage Icone={Truck} decor={<IllustrationOperations />} titre="Flotte : le dossier de chaque engin" sousTitre="Papiers, conducteurs, sites, pannes, entretien, pneus et dépenses" />
+            <button onClick={() => setVueFlotte("fichiers")} className="w-full py-3 px-4 rounded-2xl bg-white border-2 border-slate-200 text-[#0B1E45] font-bold text-sm flex items-center gap-3 shadow-sm">
+              <span className="w-9 h-9 rounded-xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center"><FileText className="w-5 h-5" /></span>
+              <span className="flex-1 text-left">Fichiers de la flotte<span className="block text-[11px] font-normal text-slate-500">Tous les documents de tous les engins dans une seule liste</span></span>
+              <ChevronRight className="w-4 h-4 text-slate-400" />
+            </button>
             <p className="flex items-center justify-center gap-1.5 text-xs font-bold text-[#0B1E45] text-center"><MapPin className="w-3.5 h-3.5 text-ls-orange-500 shrink-0" />Chiffres : {libellePerimetre}{famille ? ` · ${familleDe(famille)}` : ""}{modeSite && jourLib ? ` · ${jourLib}` : ""}</p>
             {modeSite ? (
               <div className="grid grid-cols-3 gap-2 auto-rows-fr">

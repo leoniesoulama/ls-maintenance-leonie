@@ -79,6 +79,7 @@ import { COMMANDES_DOSSIER_ADMIN } from "./dossier-administratif.js";
 import { COMMANDES_COURSIERS } from "./coursiers.js";
 import { COMMANDES_ROTATIONS } from "./rotations.js";
 import { COMMANDES_REMPLACEMENTS } from "./remplacements.js";
+import { COMMANDES_RH_AUJOURDHUI } from "./rh-aujourdhui.js";
 import { COMMANDES_SUPERVISEUR } from "./demandes-superviseur.js";
 import { motDePasseAleatoire, sorteMotDePasse, appliquerMotDePasse, exigerMotDePasse } from "./mot-de-passe.js";
 import { droitsDe, appliquerDroits, differences, refusRAF } from "./shared/droits.js";
@@ -519,6 +520,7 @@ const COMMANDES = {
   ...COMMANDES_COURSIERS,
   ...COMMANDES_ROTATIONS,
   ...COMMANDES_REMPLACEMENTS,
+  ...COMMANDES_RH_AUJOURDHUI,
   ...COMMANDES_SUPERVISEUR,
 };
 /** Commandes possibles sans connexion (les règles Firestore appliquent la même liste) */

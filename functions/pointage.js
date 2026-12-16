@@ -182,7 +182,7 @@ const texte = (s, max = 200) => String(s ?? "").replace(/\s+/g, " ").trim().slic
 const cleVehicule = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "") || "X";
 
 /** Personnes attendues au pointage (liste unique, ou anciennes équipes par site) */
-async function lireParticipants() {
+export async function lireParticipants() {
   const snap = await db().collection("pointage_equipes").get();
   const personnel = (await db().doc("caisse_config/personnel").get()).data()?.personnel || [];
   const liste = avecChauffeursDuPersonnel(participantsDe(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), personnel);

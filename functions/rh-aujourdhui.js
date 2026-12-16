@@ -1,0 +1,230 @@
+// =============================================================
+// « RH aujourd'hui » et recrutement (cahier et maquette de Mme SOULAMA du 16/12/2026). Logique : shared/rh/aujourdhui.js,
+// shared/rh/recrutement.js. Tout est lu et écrit par commandes (aucune règle Firestore à publier).
+// Commandes : rhAujourdhui (lecture du tableau), listerRecrutementRH, creerPosteRH, modifierPosteRH, ajouterCandidatureRH,
+// deciderCandidatureRH, planifierEntretienRH, majEntretienRH, ouvrirCvRH.
+// =============================================================
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
+import { fusionnerConfigRH } from "./shared/rh/index.js";
+import { fusionnerReferentiel, completude as completudeDossier } from "./shared/rh/dossiers.js";
+import {
+  presencesRH, mouvementsRH, dossiersRH, reprisesRH, pointagesParSite, actionsDuMatin, accesRhAujourdhui, PRISE_JOUR_DEFAUT,
+} from "./shared/rh/aujourdhui.js";
+import {
+  nettoyerPoste, controlerPoste, nettoyerCandidature, controlerCandidature, deciderCandidature, nettoyerEntretien, controlerEntretien,
+  indicateursRecrutement, ETATS_POSTE, STATUTS_CANDIDATURE, STATUTS_ENTRETIEN,
+} from "./shared/rh/recrutement.js";
+import { indexPlanning } from "./shared/planning/index.js";
+import { validateursDuSite, mobilesDuSite, suppleantsDuSite } from "./shared/pointage/validateurs.js";
+import { siteActuel } from "./shared/sites.js";
+import { lireSitesConfig } from "./parametres.js";
+
+const db = () => getFirestore();
+class ErreurRhJour extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+const refus = (m, code = "failed-precondition") => { throw new ErreurRhJour(code, m); };
+const texte = (s, max = 300) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const signature = (u) => ({ uid: u.uid, nom: u.nom });
+const maintenant = () => new Date(); // Abidjan = UTC
+const jourDe = (t) => new Date(t).toISOString().slice(0, 10);
+const decaler = (j, n) => new Date(Date.parse(`${j}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const DUREE_LIEN_MS = 5 * 60 * 1000;
+
+function utilisateur(request) {
+  if (!request.auth) refus("Connexion requise.", "unauthenticated");
+  const t = request.auth.token || {};
+  if (t.actif !== true) refus("Compte inactif.", "permission-denied");
+  return { uid: request.auth.uid, nom: request.auth.nom || "", roleCaisse: t.c || null, roleMaintenance: t.m || null, support: t.t === true };
+}
+async function autorise(request) {
+  const u = utilisateur(request);
+  const cfg = fusionnerConfigRH((await db().doc("rh_config/config").get()).data());
+  if (!accesRhAujourdhui(u, cfg)) refus("Réservé au service RH et à la Direction.", "permission-denied");
+  return { u, cfg };
+}
+const liste = async (q) => (await q.get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+
+// ---------------------------------------------------------------- Tableau du jour
+async function rhAujourdhui(request) {
+  await autorise(request);
+  await lireSitesConfig();
+  const now = maintenant();
+  const aujourdhui = jourDe(now);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(request.data?.date || "")) && request.data.date <= aujourdhui ? request.data.date : aujourdhui;
+  const heure = date < aujourdhui ? "23:59" : now.toISOString().slice(11, 16);
+  const veille = decaler(date, -1);
+  const mois = [...new Set([decaler(date, -40), veille, date, decaler(date, 10)].map((j) => j.slice(0, 7)))];
+  const { lireParticipants, lireConfigPointage } = await import("./pointage.js");
+  const { casesDesMois } = await import("./planning.js");
+  const [participants, configPointage, jours, conges, planningDocs, cases, affectations, demandes, remplacements, entrees, salaries, pieces, refDoc,
+    postes, candidatures, entretiens] = await Promise.all([
+    lireParticipants(),
+    lireConfigPointage(),
+    liste(db().collection("pointage_jours").where("date", "in", [veille, date])),
+    liste(db().collection("rh_conges").where("fin", ">=", decaler(date, -1))),
+    liste(db().collection("planning")),
+    casesDesMois(mois),
+    liste(db().collection("ops_affectations")),
+    liste(db().collection("demandes").where("type", "in", ["transport", "ration", "repas"]).where("createdAt", ">=", Date.parse(`${decaler(date, -60)}T00:00:00Z`))),
+    liste(db().collection("remplacements").where("dateDebut", ">=", decaler(date, -10))),
+    liste(db().collection("rh_demandes_entree").orderBy("at", "desc").limit(300)),
+    liste(db().collection("rh_salaries")),
+    liste(db().collection("rh_documents")),
+    db().doc("rh_config/referentiel").get(),
+    liste(db().collection("rh_postes")),
+    liste(db().collection("rh_candidatures")),
+    liste(db().collection("rh_entretiens").where("date", ">=", decaler(date, -1))),
+  ]);
+  const index = indexPlanning(planningDocs);
+  const superviseurs = (s) => [...validateursDuSite(configPointage, s), ...mobilesDuSite(configPointage, s), ...suppleantsDuSite(configPointage, s)].map((x) => x.nom);
+  const pres = presencesRH({ date, heure, aujourdhui, participants, jours, conges, index, cases, affectations, superviseurs, heureDefaut: configPointage.heure || PRISE_JOUR_DEFAUT });
+  const mouv = mouvementsRH({ date, demandes: demandes.filter((d) => !d.entrainement), remplacements, entrees, jours, participants, index, cases });
+  const ref = fusionnerReferentiel(refDoc.data());
+  const dossiers = dossiersRH({ aujourdhui: date, salaries, pieces, completude: (s) => completudeDossier(s, pieces, ref, date), demandes });
+  // Feuille de présence des rations à vérifier : lignes et circuit, pour la voir sans quitter l'écran
+  const feuilles = Object.fromEntries(demandes.filter((d) => dossiers.rations.some((r) => r.demande === d.id)).map((d) => [d.id, {
+    num: d.num || "", site: d.site || "", total: d.total || 0, statut: d.statut, etape: d.etape,
+    circuit: (d.circuit || []).map((e) => ({ niveau: e.niveau || e.role || "", nom: e.nom || "", fait: !!e.fait, par: e.fait?.by?.nom || "", at: e.fait?.at || null })),
+    lignes: (d.lignes || []).map((l) => ({ date: l.date || "", nom: l.benef || l.nom || "", poste: l.poste || "", montant: Number(l.mt || l.montant || 0), wave: l.wave ? "oui" : "" })),
+  }]));
+  const recrutement = indicateursRecrutement({ postes, candidatures, entretiens, date });
+  const absents = [...pres.repos, ...pres.conge, ...pres.arret];
+  const reprises = reprisesRH({ date, absents });
+  const actions = date === aujourdhui ? actionsDuMatin({ releves: mouv.releves, rations: dossiers.rations, entretiens: recrutement.entretiens, ...dossiers }) : [];
+  const sites = [...new Set([...pres.attendus, ...pres.plusTard, ...absents].map((l) => l.site))].filter(Boolean)
+    .sort((a, b) => (a === "Site non connu") - (b === "Site non connu") || a.localeCompare(b));
+  return {
+    date, aujourdhui, heure, situation: date < aujourdhui ? "fin" : "heure",
+    presences: { attendus: pres.attendus, plusTard: pres.plusTard },
+    repos: pres.repos, conge: pres.conge, arret: pres.arret.map((l) => ({ ...l, statut: "Arrêt (maladie)" })), reprises,
+    montees: mouv.montees, arrivees: mouv.arrivees, descentes: mouv.descentes, releves: mouv.releves,
+    habilitations: dossiers.habilitations, piecesManquantes: dossiers.piecesManquantes, rations: dossiers.rations, feuilles,
+    recrutement: {
+      postesOuverts: recrutement.postesOuverts.map(({ histo, description, ...p }) => p),
+      candidaturesAExaminer: recrutement.candidaturesAExaminer.map(({ histo, ...c }) => c),
+      entretiens: recrutement.entretiens.map(({ histo, ...e }) => e),
+    },
+    parSite: pointagesParSite(pres.attendus, pres.plusTard, jours.filter((j) => j.date === date)).map((x) => ({ ...x, site: x.site === "Site non connu" ? x.site : siteActuel(x.site) })),
+    actions, sites,
+  };
+}
+
+// ---------------------------------------------------------------- Recrutement
+async function listerRecrutementRH(request) {
+  await autorise(request);
+  const [postes, candidatures, entretiens] = await Promise.all([
+    liste(db().collection("rh_postes")), liste(db().collection("rh_candidatures")), liste(db().collection("rh_entretiens")),
+  ]);
+  return { postes, candidatures, entretiens, etats: ETATS_POSTE, statuts: STATUTS_CANDIDATURE, statutsEntretien: STATUTS_ENTRETIEN };
+}
+
+async function creerPosteRH(request) {
+  const { u } = await autorise(request);
+  const p = nettoyerPoste(request.data);
+  const err = controlerPoste(p);
+  if (err) refus(err, "invalid-argument");
+  const now = Date.now();
+  const ref = db().collection("rh_postes").doc();
+  await ref.set({ ...p, at: now, par: signature(u), histo: [{ at: now, par: signature(u), action: `Poste ouvert : ${p.intitule} (${p.site || p.service})` }] });
+  return { ok: true, id: ref.id };
+}
+
+async function modifierPosteRH(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_postes/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Poste introuvable.", "not-found");
+  const p = nettoyerPoste({ ...s.data(), ...request.data });
+  const err = controlerPoste(p);
+  if (err) refus(err, "invalid-argument");
+  const changes = [];
+  if (p.etat !== s.data().etat) changes.push(`état : ${ETATS_POSTE[p.etat].libelle}`);
+  if (p.intitule !== s.data().intitule) changes.push(`intitulé : ${p.intitule}`);
+  if (p.site !== s.data().site) changes.push(`site : ${p.site}`);
+  if ((p.responsable?.nom || "") !== (s.data().responsable?.nom || "")) changes.push(`responsable : ${p.responsable?.nom || "aucun"}`);
+  await ref.update({ ...p, majLe: Date.now(), histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `Poste modifié${changes.length ? ` (${changes.join(", ")})` : ""}` }) });
+  return { ok: true };
+}
+
+async function ajouterCandidatureRH(request) {
+  const { u } = await autorise(request);
+  const c = nettoyerCandidature(request.data);
+  const err = controlerCandidature(c, { aujourdhui: jourDe(Date.now()) });
+  if (err) refus(err, "invalid-argument");
+  const poste = await db().doc(`rh_postes/${c.posteId}`).get();
+  if (!poste.exists) refus("Poste introuvable.", "not-found");
+  if (c.cv) {
+    const [existe] = await getStorage().bucket().file(c.cv.path).exists().catch(() => [false]);
+    if (!existe) refus("Le CV n'a pas été reçu : renvoyez-le.");
+  }
+  const now = Date.now();
+  const ref = db().collection("rh_candidatures").doc();
+  await ref.set({ ...c, poste: poste.data().intitule, site: poste.data().site || poste.data().service || "", statut: "a_examiner", at: now, par: signature(u),
+    histo: [{ at: now, par: signature(u), action: `Candidature reçue le ${c.recuLe.split("-").reverse().join("/")}` }] });
+  if (poste.data().etat === "ouvert") await poste.ref.update({ etat: "candidatures" });
+  return { ok: true, id: ref.id };
+}
+
+async function deciderCandidatureRH(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_candidatures/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Candidature introuvable.", "not-found");
+  const note = texte(request.data?.note, 500);
+  const r = deciderCandidature(s.data(), texte(request.data?.decision, 20), note);
+  if (r.erreur) refus(r.erreur, "invalid-argument");
+  await ref.update({ statut: r.statut, revue: { at: Date.now(), par: signature(u), note },
+    histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `${STATUTS_CANDIDATURE[r.statut]}${note ? ` : ${note}` : ""}` }) });
+  return { ok: true };
+}
+
+async function planifierEntretienRH(request) {
+  const { u } = await autorise(request);
+  const e = nettoyerEntretien(request.data);
+  const err = controlerEntretien(e);
+  if (err) refus(err, "invalid-argument");
+  const c = await db().doc(`rh_candidatures/${e.candidatureId}`).get();
+  if (!c.exists) refus("Candidature introuvable.", "not-found");
+  if (["refusee", "embauchee"].includes(c.data().statut)) refus("Cette candidature est close.");
+  const now = Date.now();
+  const ref = db().collection("rh_entretiens").doc();
+  await ref.set({ ...e, posteId: c.data().posteId, poste: c.data().poste, site: c.data().site, candidat: c.data().nom, statut: "prevu", at: now, par: signature(u),
+    histo: [{ at: now, par: signature(u), action: `Entretien prévu le ${e.date.split("-").reverse().join("/")} à ${e.heure} avec ${e.interlocuteur}` }] });
+  await c.ref.update({ statut: "entretien", histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Entretien prévu le ${e.date.split("-").reverse().join("/")} à ${e.heure}` }) });
+  const poste = await db().doc(`rh_postes/${c.data().posteId}`).get();
+  if (poste.exists && ["ouvert", "candidatures"].includes(poste.data().etat)) await poste.ref.update({ etat: "entretiens" });
+  return { ok: true, id: ref.id };
+}
+
+async function majEntretienRH(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_entretiens/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Entretien introuvable.", "not-found");
+  const statut = texte(request.data?.statut, 10);
+  if (!["fait", "annule"].includes(statut)) refus("Choix inconnu.", "invalid-argument");
+  const compteRendu = texte(request.data?.compteRendu, 1000);
+  if (statut === "annule" && compteRendu.length < 3) refus("Indiquez le motif de l'annulation.", "invalid-argument");
+  await ref.update({ statut, compteRendu, majLe: Date.now(), histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `Entretien ${STATUTS_ENTRETIEN[statut].toLowerCase()}${compteRendu ? ` : ${compteRendu}` : ""}` }) });
+  return { ok: true };
+}
+
+async function ouvrirCvRH(request) {
+  await autorise(request);
+  const s = await db().doc(`rh_candidatures/${texte(request.data?.id, 80)}`).get();
+  if (!s.exists || !s.data().cv?.path) refus("Pas de CV pour cette candidature.", "not-found");
+  let url;
+  try {
+    [url] = await getStorage().bucket().file(s.data().cv.path).getSignedUrl({ action: "read", expires: Date.now() + DUREE_LIEN_MS, version: "v4" });
+  } catch (e) {
+    console.error("Lien du CV :", e);
+    refus("Le serveur ne peut pas ouvrir le CV pour l'instant. Prévenez le support.", "internal");
+  }
+  return { ok: true, url, pdf: !!s.data().cv.pdf };
+}
+
+export const COMMANDES_RH_AUJOURDHUI = {
+  rhAujourdhui, listerRecrutementRH, creerPosteRH, modifierPosteRH, ajouterCandidatureRH, deciderCandidatureRH, planifierEntretienRH, majEntretienRH, ouvrirCvRH,
+};

@@ -98,3 +98,23 @@ export function dossiersEngin({ deposes = [], saisies = [], drive = [], docsFich
     return { ...def, elements, echeanceActuelle: echeance };
   });
 }
+
+/**
+ * « Fichiers de la flotte » (Mme SOULAMA, 16/12/2026) : tous les documents de tous les engins dans une seule liste —
+ * dépôts de la Flotte (non retirés), saisies « document » de la Maintenance (sauf les copies d'un dépôt), cartes grises
+ * et récépissés du Drive. Plus récents d'abord, puis par engin.
+ */
+export function fichiersFlotte({ deposes = [], saisies = [], drive = driveCartes.documents || [] } = {}) {
+  const lib = (id) => dossierDocument(id)?.label || "Autres documents";
+  const quand = (e) => (typeof e.ts === "number" ? e.ts : e.ts?.seconds ? e.ts.seconds * 1000 : Date.parse(e.ts) || 0);
+  const l = [];
+  deposes.filter((d) => !d.retire).forEach((d) => l.push({ id: `f-${d.id}`, engin: d.engin || d.cle || "", dossier: d.dossier, dossierLabel: lib(d.dossier),
+    titre: d.titre || lib(d.dossier), url: d.url || null, pdf: !!d.pdf, date: d.dateDocument || null, echeance: d.echeance || null,
+    par: d.par?.nom || "", at: d.at || 0, source: "flotte", note: d.note || "" }));
+  saisies.filter((e) => e.type === "document_admin" && !e.flotte_doc && dossierDocument(e.doc_type)).forEach((e) => l.push({ id: `s-${e.id}`,
+    engin: e.camion || "", dossier: e.doc_type, dossierLabel: lib(e.doc_type), titre: lib(e.doc_type), url: e.photoURL || null, pdf: false,
+    date: e.date_effet || null, echeance: e.date_expiration || null, par: String(e.maintenancier || "").split(" (")[0], at: quand(e), source: "saisie", note: e.description || "" }));
+  drive.forEach((d) => l.push({ id: `d-${d.lien}`, engin: (d.plaques || []).join(", "), dossier: "carte_grise", dossierLabel: lib("carte_grise"),
+    titre: d.titre, url: d.lien, pdf: true, date: null, echeance: null, par: "", at: 0, source: "drive", note: d.sorte === "recepisse" ? "Récépissé (en attente de la carte grise)" : "" }));
+  return l.sort((a, b) => (b.at || 0) - (a.at || 0) || a.engin.localeCompare(b.engin, "fr"));
+}

@@ -66,8 +66,12 @@ export default function CaisseApp({ session, onMenu, onToast }) {
   // Accueils du 16/12/2026 : « Demande de paiement » de l'accueil général, et notification qui ouvre la demande
   const [arrivee] = useState(() => {
     let nouvelle = null;
-    try { nouvelle = sessionStorage.getItem("ls-caisse-nouvelle"); sessionStorage.removeItem("ls-caisse-nouvelle"); } catch { /* rien */ }
-    const demande = consommerLien("demande");
+    let ouvrir = null; // « RH aujourd'hui » (16/12/2026) : demande ouverte depuis un autre module
+    try {
+      nouvelle = sessionStorage.getItem("ls-caisse-nouvelle"); sessionStorage.removeItem("ls-caisse-nouvelle");
+      ouvrir = sessionStorage.getItem("ls-caisse-ouvrir"); sessionStorage.removeItem("ls-caisse-ouvrir");
+    } catch { /* rien */ }
+    const demande = consommerLien("demande") || ouvrir;
     return demande ? { vue: "detail", id: demande } : nouvelle ? { vue: "nouvelle", id: null } : { vue: null, id: null };
   });
   const [vue, setVue] = useVuePersistante("caisse", "liste", { exclure: ["detail", "nouvelle"], impose: arrivee.vue });

@@ -1,0 +1,111 @@
+// « RH aujourd'hui » et recrutement (16/12/2026), base Firestore simulée en mémoire (même banc que remplacements.serveur.test.js).
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const base = new Map(); // chemin → données
+const envoyes = [];
+const fusion = (a, b) => {
+  const r = { ...(a || {}) };
+  for (const [k, v] of Object.entries(b || {})) {
+    // Chemin pointé (« soir.compteurFin ») : comme Firestore, met à jour le champ imbriqué
+    if (k.includes(".")) { const [a, c] = k.split("."); r[a] = { ...(r[a] || {}), [c]: v }; continue; }
+    if (v === "__suppr") { delete r[k]; continue; }
+    r[k] = v && typeof v === "object" && v.__union ? [...(r[k] || []), ...v.__union] : v;
+  }
+  return r;
+};
+const docRef = (chemin) => ({
+  path: chemin, id: chemin.split("/").pop(),
+  get: async () => ({ exists: base.has(chemin), data: () => base.get(chemin), id: chemin.split("/").pop(), ref: docRef(chemin) }),
+  set: async (d, o) => { base.set(chemin, o?.merge ? fusion(base.get(chemin), d) : fusion({}, d)); },
+  update: async (d) => { base.set(chemin, fusion(base.get(chemin), d)); },
+  delete: async () => { base.delete(chemin); },
+});
+let auto = 0;
+const passe = (d, [champ, op, v]) => (op === "array-contains" ? (d[champ] || []).includes(v) : op === ">=" ? d[champ] >= v : op === "<=" ? d[champ] <= v : op === "==" ? d[champ] === v : v.includes(d[champ]));
+// Requête simulée, filtres enchaînables (where().where().get())
+const requete = (nom, filtres) => ({
+  where: (champ, op, v) => requete(nom, [...filtres, [champ, op, v]]),
+  orderBy: () => requete(nom, filtres), limit: () => requete(nom, filtres),
+  get: async () => ({ docs: [...base.keys()].filter((k) => k.startsWith(`${nom}/`) && filtres.every((f) => passe(base.get(k), f)))
+    .map((k) => ({ id: k.slice(nom.length + 1), data: () => base.get(k), ref: docRef(k) })) }),
+});
+const collectionRef = (nom) => ({
+  doc: (x) => docRef(`${nom}/${x || `auto${++auto}`}`),
+  get: async () => ({ docs: [...base.keys()].filter((k) => k.startsWith(`${nom}/`)).map((k) => ({ id: k.slice(nom.length + 1), data: () => base.get(k), ref: docRef(k) })) }),
+  where: (champ, op, valeurs) => requete(nom, [[champ, op, valeurs]]),
+  orderBy: () => requete(nom, []),
+});
+const db = { doc: docRef, collection: collectionRef, runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d, o) => r.set(d, o), update: (r, d) => r.update(d) }) };
+vi.mock("firebase-admin/firestore", () => ({
+  getFirestore: () => db,
+  FieldValue: { serverTimestamp: () => "maintenant", arrayUnion: (...x) => ({ __union: x }), delete: () => "__suppr" },
+  Timestamp: { fromMillis: (ms) => ({ ms }) },
+}));
+vi.mock("firebase-admin/messaging", () => ({
+  getMessaging: () => ({ sendEachForMulticast: async (m) => { envoyes.push(m); return { successCount: m.tokens.length, responses: m.tokens.map(() => ({ success: true })) }; } }),
+}));
+vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
+vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({ bucket: () => ({ file: (p) => ({ exists: async () => [p.includes("ok")], getSignedUrl: async () => ["https://lien/cv"] }) }) }) }));
+const { COMMANDES_RH_AUJOURDHUI: C } = await import("./rh-aujourdhui.js");
+const req = (uid, data, c = "SUP", nom = uid.toUpperCase()) => ({ auth: { uid, nom, token: { actif: true, c } }, data });
+const D = "2026-12-16";
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(Date.UTC(2026, 11, 16, 8, 0)));
+  base.clear(); envoyes.length = 0;
+  base.set("rh_config/config", { habiliteUids: ["oumou"] });
+  base.set("pointage_config/config", { actif: true, heure: "08:00", validateursSites: { Tongon: [{ uid: "stone", nom: "STONE" }] } });
+  base.set("caisse_config/personnel", { personnel: [
+    { nom: "KONE ALI", poste: "CHAUFFEUR", categorie: "CONDUITE POIDS LOURDS" }, { nom: "BAMBA MOUSSA", poste: "CHAUFFEUR", categorie: "CONDUITE POIDS LOURDS" },
+    { nom: "DIALLO SEYDOU", poste: "CHAUFFEUR", categorie: "CONDUITE POIDS LOURDS" },
+  ] });
+  base.set(`pointage_jours/${D}_n:KONE ALI`, { date: D, cle: "n:KONE ALI", nom: "KONE ALI", situation: "en_fonction_camion", etat: "declaree", site: "Tongon", declaration: { recuLe: Date.UTC(2026, 11, 16, 7, 30) } });
+  base.set(`planning_lignes/2026-12_BAMBA MOUSSA`, { cle: "BAMBA MOUSSA", nom: "BAMBA MOUSSA", mois: "2026-12", j: { 16: { c: "N", s: "Tongon", src: "drive" } } });
+  base.set(`planning_lignes/2026-12_DIALLO SEYDOU`, { cle: "DIALLO SEYDOU", nom: "DIALLO SEYDOU", mois: "2026-12", j: { 16: { c: "J", s: "Tongon" } } });
+});
+
+describe("RH aujourd'hui (serveur)", () => {
+  it("accès : RH nommée et Direction ; refus pour un autre compte", async () => {
+    await expect(C.rhAujourdhui(req("x", {}, "SUP", "KONE BOB"))).rejects.toMatchObject({ code: "permission-denied" });
+    const r = await C.rhAujourdhui(req("yte", {}, "SUP", "YTE FATIMAH KPILE"));
+    expect(r.date).toBe(D);
+    expect(r.heure).toBe("08:00");
+  });
+  it("à 8 h : chauffeur de jour attendu, poste de nuit pas encore ; « À valider » de Tongon = KONE ALI", async () => {
+    const r = await C.rhAujourdhui(req("oumou", {}, "SUP", "KOUMA OUMOU"));
+    const noms = (l) => l.map((x) => x.nom).sort();
+    expect(noms(r.presences.attendus.filter((x) => x.site === "Tongon"))).toEqual(["DIALLO SEYDOU", "KONE ALI"]);
+    expect(noms(r.presences.plusTard)).toEqual(["BAMBA MOUSSA"]);
+    const tg = r.parSite.find((x) => x.site === "Tongon");
+    expect(tg).toMatchObject({ attendus: 2, a_valider: 1, sans_pointage: 1, confirme: 0, plusTard: 1 });
+    expect(r.presences.attendus.find((x) => x.nom === "KONE ALI").superviseur).toBe("STONE");
+    // Le superviseur confirme : le total suit
+    base.set(`pointage_jours/${D}_n:KONE ALI`, { ...base.get(`pointage_jours/${D}_n:KONE ALI`), etat: "validee" });
+    const r2 = await C.rhAujourdhui(req("oumou", {}, "SUP", "KOUMA OUMOU"));
+    expect(r2.parSite.find((x) => x.site === "Tongon")).toMatchObject({ a_valider: 0, confirme: 1 });
+  });
+});
+
+describe("Recrutement (serveur)", () => {
+  it("poste, candidature avec CV, revue, entretiens rangés par heure", async () => {
+    await expect(C.creerPosteRH(req("x", { intitule: "Chauffeur", site: "Tongon" }, "SUP", "KONE BOB"))).rejects.toMatchObject({ code: "permission-denied" });
+    const p = await C.creerPosteRH(req("yte", { intitule: "Chauffeur poids lourd", site: "Tongon", responsable: { nom: "YTE FATIMAH KPILE" } }, "SUP", "YTE FATIMAH KPILE"));
+    await expect(C.ajouterCandidatureRH(req("yte", { posteId: p.id, nom: "Kone Paul", recuLe: D, cv: { path: "rh/dossiers/RECRUTEMENT/absent.pdf", pdf: true } }, "SUP", "YTE FATIMAH KPILE"))).rejects.toThrow(/CV/);
+    const c1 = await C.ajouterCandidatureRH(req("yte", { posteId: p.id, nom: "Kone Paul", recuLe: D, cv: { path: "rh/dossiers/RECRUTEMENT/ok.pdf", pdf: true } }, "SUP", "YTE FATIMAH KPILE"));
+    const c2 = await C.ajouterCandidatureRH(req("yte", { posteId: p.id, nom: "Yao Marc", recuLe: D }, "SUP", "YTE FATIMAH KPILE"));
+    expect(base.get(`rh_postes/${p.id}`).etat).toBe("candidatures");
+    let r = await C.rhAujourdhui(req("yte", {}, "SUP", "YTE FATIMAH KPILE"));
+    expect(r.recrutement.postesOuverts).toHaveLength(1);
+    expect(r.recrutement.candidaturesAExaminer).toHaveLength(2);
+    await C.planifierEntretienRH(req("yte", { candidatureId: c2.id, date: D, heure: "15:00", interlocuteur: "Mme YTE", lieu: "Siège LS" }, "SUP", "YTE FATIMAH KPILE"));
+    await C.planifierEntretienRH(req("yte", { candidatureId: c1.id, date: D, heure: "09:30", interlocuteur: "Mme YTE", lien: "https://meet.example/abc" }, "SUP", "YTE FATIMAH KPILE"));
+    r = await C.rhAujourdhui(req("yte", {}, "SUP", "YTE FATIMAH KPILE"));
+    expect(r.recrutement.entretiens.map((e) => e.candidat)).toEqual(["KONE PAUL", "YAO MARC"]);
+    expect(r.recrutement.candidaturesAExaminer).toHaveLength(0);
+    expect(r.actions.some((a) => /entretien de 09:30/.test(a.texte))).toBe(true);
+    const cv = await C.ouvrirCvRH(req("yte", { id: c1.id }, "SUP", "YTE FATIMAH KPILE"));
+    expect(cv.url).toBe("https://lien/cv");
+    await expect(C.deciderCandidatureRH(req("yte", { id: c2.id, decision: "refusee" }, "SUP", "YTE FATIMAH KPILE"))).rejects.toThrow(/motif/);
+  });
+});

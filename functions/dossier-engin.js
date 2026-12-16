@@ -15,7 +15,7 @@ import { plateKey } from "./shared/maintenance/parc-base.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { joursEngin, casesDesLignes, casesEngin, totauxJours, debutFenetre, joursDuMois } from "./shared/jours-travailles.js";
 import { accesFlotte, ecrituresEngin, clesEngin, conduiteEngin, sitesEngin, depensesEngin } from "./shared/flotte/dossier.js";
-import { nettoyerDocument, controlerDocument, peutAjouterDocument, peutRetirerDocument, dossierDocument, DOSSIERS_SAISIE } from "./shared/flotte/documents.js";
+import { nettoyerDocument, controlerDocument, peutAjouterDocument, peutRetirerDocument, dossierDocument, DOSSIERS_SAISIE, fichiersFlotte } from "./shared/flotte/documents.js";
 
 const db = () => getFirestore();
 class ErreurFlotte extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -163,4 +163,14 @@ async function retirerDocumentFlotte(request) {
   return { ok: true };
 }
 
-export const COMMANDES_FLOTTE = { dossierEngin, ajouterDocumentFlotte, retirerDocumentFlotte };
+/** « Fichiers de la flotte » (16/12/2026) : tous les documents de tous les engins (dépôts, saisies « document », Drive) */
+async function fichiersDeLaFlotte(request) {
+  await contexte(request);
+  const [deposes, saisies] = await Promise.all([
+    db().collection("flotte_documents").get().then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    db().collection("entries").where("type", "==", "document_admin").get().then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+  ]);
+  return { fichiers: fichiersFlotte({ deposes, saisies }) };
+}
+
+export const COMMANDES_FLOTTE = { dossierEngin, ajouterDocumentFlotte, retirerDocumentFlotte, fichiersDeLaFlotte };

@@ -74,6 +74,7 @@ export const CARTES_GENERAL = [
   ] },
   { k: "flotte", titre: "Flotte et engins", sous: "Dossier de chaque engin", rubriques: [
     { k: "flotte", titre: "Dossier de chaque engin", sous: "Papiers, conducteurs, pannes, entretien", module: "flotte", acces: a("flotte") },
+    { k: "fichiers_flotte", titre: "Fichiers de la flotte", sous: "Tous les documents de tous les engins", module: "flotte", vue: "fichiers", acces: a("flotte") },
     { k: "documents", titre: "Documents des engins", sous: "Visite technique, assurance, carte de transport", module: "maintenance", vue: "administratif", acces: a("maintenance") },
     { k: "parc", titre: "Disponibilité du parc", sous: "Camions sur site, immobilisés", module: "maintenance", vue: "dispo", acces: a("maintenance") },
   ] },
@@ -94,12 +95,15 @@ export const CARTES_GENERAL = [
     { k: "carburant", titre: "Carburant", sous: "Demandes de carburant de la Caisse", module: "caisse", vue: "liste", acces: a("caisse") },
   ] },
   { k: "rh", titre: "Ressources humaines", sous: "Personnel, pointage, planning", rubriques: [
-    { k: "rh", titre: "Module RH", sous: "Dossiers, absences, congés", module: "rh", acces: a("rh") },
+    { k: "aujourdhui", titre: "RH aujourd'hui", sous: "Présences, relèves, dossiers, recrutement", module: "rh", vue: "aujourdhui", acces: a("rh") },
+    { k: "rh", titre: "Module RH", sous: "Dossiers, absences, congés", module: "rh", vue: "tableau", acces: a("rh") },
     { k: "pointage", titre: "Pointage", sous: "Ma journée, équipe du jour", module: "pointage", acces: a("pointage") },
     { k: "planning", titre: "Planning", sous: "Planning par site, Mon planning", module: "planning", acces: a("planning") },
     { k: "dossier", titre: "Mon dossier RH", sous: "Mes pièces et leurs échéances", module: "dossier", acces: a("dossier") },
   ] },
-  { k: "administration", titre: "Administration et documents", sous: "Paramètres, coursiers, comptes", rubriques: [
+  { k: "administration", titre: "Administration et documents", sous: "Fichiers, paramètres, coursiers, comptes", rubriques: [
+    { k: "fichiers_personnel", titre: "Fichiers du personnel", sous: "Dossier et pièces de chaque salarié", module: "rh", vue: "dossiers", acces: a("rh") },
+    { k: "fichiers_flotte", titre: "Fichiers de la flotte", sous: "Tous les documents de tous les engins", module: "flotte", vue: "fichiers", acces: a("flotte") },
     { k: "parametres", titre: "Paramètres", sous: "Engins, personnel, sites, mots de passe", module: "parametres", acces: a("parametres") },
     { k: "coursiers", titre: "Coursiers", sous: "Demander une course, courses en cours", module: "coursiers", acces: a("coursiers") },
     { k: "comptes", titre: "Comptes et droits", sous: "Accès de chaque collaborateur", module: "maintenance", vue: "comptes",
