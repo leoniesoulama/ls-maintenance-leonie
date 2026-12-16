@@ -343,7 +343,7 @@ async function payerApresCode(request, u, { bloc = "" } = {}) {
         `Solde Wave insuffisant (${new Intl.NumberFormat("fr-FR").format(solde.data().montant)} F) : approvisionnez le compte Wave avant de payer.`);
     }
     const d = avecEtat(metier(() => payer(snap.data(), u, config, {
-      now, mode, ref: texte(request.data?.ref, 120), photo: photoPropre(request.data?.photo, now),
+      now, mode, ref: texte(request.data?.ref, 120), photo: photoPropre(request.data?.photo, now), envoye: bloc ? true : request.data?.envoye === true,
     })));
     if (bloc) {
       d.paiement = { ...d.paiement, bloc };

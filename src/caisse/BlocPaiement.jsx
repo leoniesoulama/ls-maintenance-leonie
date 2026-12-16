@@ -247,9 +247,13 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
   const [photo, setPhoto] = useState(null);
   const [code, setCode] = useState("");
   const [enCours, setEnCours] = useState("");
+  // Rations (16/12/2026) : « J'ai envoyé l'argent » suffit, sans justificatif ni reçu
+  const avecRations = demandes.some((d) => d.type === "ration");
+  const [envoye, setEnvoye] = useState(false);
   const total = demandes.reduce((t, d) => t + sortieDemande(d), 0);
   const valider = async () => {
     if (code.length < 4) { onToast?.("Saisissez votre code personnel", "err"); return; }
+    if (avecRations && !envoye) { onToast?.("Cochez « J'ai envoyé l'argent » pour confirmer l'envoi des rations", "err"); return; }
     try {
       let refPhoto = null;
       if (photo) { setEnCours("Envoi du reçu…"); refPhoto = await envoyerPhotoCaisse(await compresserImage(photo), "Reçu du bloc de paiement"); }
@@ -281,12 +285,19 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
         <Champ label="Reçu du paiement (facultatif)" Icone={Camera}>
           <input type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files?.[0] || null)} className="text-sm" />
         </Champ>
+        {avecRations && (
+          <label className={`flex items-start gap-2.5 rounded-xl border-2 p-3 text-sm cursor-pointer ${envoye ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
+            <input type="checkbox" checked={envoye} onChange={(e) => setEnvoye(e.target.checked)} className="mt-0.5 w-5 h-5" />
+            <span><b className="text-[#0B1E45]">J'ai envoyé l'argent</b> des rations sur le numéro Wave de chaque personne.
+              <span className="block text-xs text-slate-600 mt-0.5">Rations : aucun justificatif ni reçu n'est demandé.</span></span>
+          </label>
+        )}
         {utilisateur?.codeCaisse === false
           ? <p className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Choisissez d'abord votre code personnel (Caisse &gt; Paramètres &gt; Mon code de caisse).</p>
           : <ChampCode label="Mon code personnel" valeur={code} onChange={setCode} />}
         <div className="grid grid-cols-2 gap-2">
           <button onClick={onClose} disabled={!!enCours} className="px-4 py-3 rounded-2xl border border-slate-300 bg-white font-bold text-slate-700">Annuler</button>
-          <button onClick={valider} disabled={!!enCours || code.length < 4}
+          <button onClick={valider} disabled={!!enCours || code.length < 4 || (avecRations && !envoye)}
             className="px-4 py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
             {enCours || "Payer le bloc"}
           </button>

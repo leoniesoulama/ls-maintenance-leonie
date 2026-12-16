@@ -141,7 +141,7 @@ describe("Permissions", () => {
     expect(peutJoindreRecuPaiement({ ...p, paiement: null }, CAISSE)).toBe(false);
   });
   it("pièce justificative : validée et payée, par le demandeur seulement, une seule fois", () => {
-    const p = { ...d(), statut: "valide", paiement: { at: 1 } };
+    const p = { ...d(), type: "mo", statut: "valide", paiement: { at: 1 } };
     expect(peutJoindreJustificatif(p, SUP)).toBe(true);
     expect(peutJoindreJustificatif(p, DG)).toBe(false);
     expect(peutJoindreJustificatif(p, CAISSE)).toBe(false);
@@ -290,7 +290,7 @@ describe("Transitions", () => {
     expect(r.refus.motif).toBe("Devis manquant");
   });
   it("paiement, puis reçu de paiement (caisse) et pièce justificative (demandeur), photos obligatoires", () => {
-    let d = { ...nouvelle(), statut: "valide" };
+    let d = { ...nouvelle(), type: "mo", statut: "valide" };
     expect(() => joindreRecuPaiement(d, CAISSE, config, { now: NOW, photo: { id: "p" } })).toThrow();
     d = payer(d, CAISSE, config, { now: NOW, mode: "Mobile money (Wave)", ref: "C-12" });
     expect(d.paiement.ref).toBe("C-12");
@@ -524,11 +524,12 @@ describe("chèque, achat pour le stock, sites ajoutés", () => {
 });
 
 describe("photos obligatoires (rations, articles achetés)", () => {
-  it("une ration sans justificatif est bloquée, même si la configuration enregistrée dit le contraire", () => {
-    const cfg = fusionnerConfig({ types: CONFIG_DEFAUT.types.map((t) => ({ ...t, photo: false })) });
+  it("rations (16/12/2026) : aucune photo exigée, même si la configuration enregistrée dit le contraire", () => {
+    const cfg = fusionnerConfig({ types: CONFIG_DEFAUT.types.map((t) => ({ ...t, photo: true })) });
+    expect(cfg.types.find((t) => t.k === "ration").photo).toBe(false);
     const sans = controlerDemande(avecTotaux(form()), { config: cfg, photos: [], aujourdhui: "2026-10-06" });
-    expect(sans.bloquant).toBe(true);
-    expect(validerConfig({ ...CONFIG_DEFAUT, types: cfg.types.map((t) => ({ ...t, photo: false })) }).config.types.find((t) => t.k === "ration").photo).toBe(true);
+    expect(sans.checks.some((c) => /photo|facture|justificatif/i.test(c.m || ""))).toBe(false);
+    expect(validerConfig({ ...CONFIG_DEFAUT, types: cfg.types.map((t) => ({ ...t, photo: true })) }).config.types.find((t) => t.k === "ration").photo).toBe(false);
   });
   it("pièces : la pièce justificative exige aussi la photo des articles achetés", () => {
     let d = { ...nouvelle(), type: "pieces", statut: "valide", paiement: { at: NOW } };
@@ -537,10 +538,16 @@ describe("photos obligatoires (rations, articles achetés)", () => {
     d = joindreJustificatif(d, SUP, config, { now: NOW, nature: "facture", photo: PHOTO, photoArticles: { ...PHOTO, label: "Articles achetés" } });
     expect(d.justificatif.photoArticles.label).toBe("Articles achetés");
   });
-  it("ration : la pièce justificative seule suffit", () => {
-    const d = { ...nouvelle(), statut: "valide", paiement: { at: NOW } };
-    expect(exigePhotoArticles(d)).toBe(false);
-    expect(joindreJustificatif(d, SUP, config, { now: NOW, nature: "facture", photo: PHOTO }).justificatif.photo).toEqual(PHOTO);
+  it("ration (16/12/2026) : « J'ai envoyé l'argent » au paiement, puis justifiée sans reçu ni justificatif", () => {
+    const v = { ...nouvelle(), statut: "valide" };
+    expect(() => payer(v, CAISSE, config, { now: NOW, mode: "Mobile money (Wave)" })).toThrow(/J'ai envoyé/);
+    const p = payer(v, CAISSE, config, { now: NOW, mode: "Mobile money (Wave)", envoye: true });
+    expect(p.paiement.envoye).toBe(true);
+    expect(etatDe(p)).toBe("justifiee");
+    expect(justificatifsManquants(p)).toEqual([]);
+    expect(peutJoindreJustificatif(p, SUP)).toBe(false);
+    // Ancienne ration payée sans « envoyé » : justifiée aussi
+    expect(etatDe({ ...v, paiement: { at: NOW } })).toBe("justifiee");
   });
 });
 
@@ -574,7 +581,7 @@ describe("salaire : circuit RAF → DG (Mme Koné ne valide plus)", () => {
 describe("la RAF habilitée valide et paie (elle supplée la caisse)", () => {
   const AXELLE = { ...RAF, payeur: true };
   it("payer et joindre le reçu de paiement, avec l'habilitation seulement", () => {
-    const v = { ...nouvelle(), statut: "valide" };
+    const v = { ...nouvelle(), type: "mo", statut: "valide" };
     expect(peutPayer(v, AXELLE)).toBe(true);
     expect(peutPayer(v, RAF)).toBe(false);
     const p = payer(v, AXELLE, config, { now: NOW, mode: "Wave" });
@@ -682,7 +689,7 @@ describe("statuts, couleurs et justificatifs (cahier SAF, points 1, 2, 13)", () 
     expect(niveauAttendu(nouvelle())).toBe("RAF");
   });
   it("validée → à payer → payée, justificatif en attente → justifiée", () => {
-    let d = { ...nouvelle(), statut: "valide" };
+    let d = { ...nouvelle(), type: "mo", statut: "valide" };
     expect(etatDe(d)).toBe("a_payer");
     expect(libelleEtat(d)).toBe("Validée – à payer");
     d = payer(d, CAISSE, config, { now: NOW, mode: "Mobile money (Wave)" });
@@ -696,7 +703,7 @@ describe("statuts, couleurs et justificatifs (cahier SAF, points 1, 2, 13)", () 
     expect(avecEtat(d).etat).toBe("justifiee");
   });
   it("la preuve jointe au paiement compte comme reçu ; l'ancien reçu unique compte pour les deux", () => {
-    const p = payer({ ...nouvelle(), statut: "valide" }, CAISSE, config, { now: NOW, mode: "Wave", photo: PHOTO });
+    const p = payer({ ...nouvelle(), type: "mo", statut: "valide" }, CAISSE, config, { now: NOW, mode: "Wave", photo: PHOTO });
     expect(justificatifsManquants(p)).toEqual(["pièce justificative"]);
     expect(etatDe({ ...nouvelle(), statut: "valide", paiement: { at: 1 }, recu: { photo: PHOTO } })).toBe("justifiee");
   });
@@ -733,7 +740,7 @@ describe("classement par priorité de validation (point 15)", () => {
     expect(groupePriorite(s, user("k", ["OPS"]))).toBe(3);
   });
   it("Caisse : à payer, puis payées sans justificatif", () => {
-    const v = { ...nouvelle(), statut: "valide" };
+    const v = { ...nouvelle(), type: "mo", statut: "valide" };
     expect(groupePriorite(v, CAISSE)).toBe(1);
     expect(groupePriorite({ ...v, paiement: { at: 1 } }, CAISSE)).toBe(2);
     expect(groupePriorite({ ...v, paiement: { at: 1 }, recu: { at: 1 } }, CAISSE)).toBe(3);
@@ -986,7 +993,7 @@ describe("trésorerie : comptes, opérations journalières, libellés (points 6,
     expect(filtrerOperations(ops, { site: "TONGON" })).toHaveLength(1);
     expect(filtrerOperations(ops, { compte: "wave" })).toHaveLength(2);
     expect(filtrerOperations(ops, { nature: "appro" })).toHaveLength(1);
-    expect(filtrerOperations(ops, { statut: "justifiee" })).toHaveLength(1);
+    expect(filtrerOperations(ops, { statut: "justifiee" })).toHaveLength(2); // la ration payée est justifiée d'office (16/12/2026)
     expect(filtrerOperations(ops, { service: "Maintenance", compte: "wave" })).toHaveLength(0);
     expect(filtrerOperations(ops, { q: "koffi" })).toHaveLength(1);
     expect(totauxOperations(ops)).toEqual({ entrees: 100000, sorties: 25000, solde: 75000 });

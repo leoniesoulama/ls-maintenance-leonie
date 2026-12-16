@@ -15,7 +15,7 @@ import {
   annulationParDemandeur, codeCaisseValide, texteRepetition, compteDuMode, soldeWaveInsuffisant, enginDeLigne, doublonsRations,
   acomptesDe, montantPaye, resteAPayer, recusDe, montantSaisi, controlerAcompte, chauffeursDemande, libelleConcernes, nomAvecFonction,
   modesPermis, modeImpose,
-  sensDe,
+  sensDe, sansJustificatif,
 } from "../../functions/shared/caisse/index.js";
 import { ChampCode } from "./CodeCaisse";
 import { messageErreur } from "../session";
@@ -92,8 +92,10 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
   const pastillesChauffeurs = chauffeurs.map((n) => pastillePersonne(n, posteDe(n), /^hse\b/i.test(String(d.service || "").trim()) ? User : UserCheck));
   // Habillage de la fiche (v293, demande de David du 10/11/2026) : icône de la nature et avancement (circuit, paiement, reçu, justificatif)
   const IconeNature = iconeNature(t.icon);
-  const etapesTotal = (d.circuit || []).length + 3;
-  const etapesFaites = (d.circuit || []).filter((s) => s.fait).length + (d.paiement ? 1 : 0) + (aRecuPaiement(d) ? 1 : 0) + (aJustificatif(d) ? 1 : 0);
+  // Rations (16/12/2026) : l'envoi de l'argent est la dernière étape (ni reçu ni justificatif)
+  const etapesTotal = (d.circuit || []).length + (sansJustificatif(d) ? 1 : 3);
+  const etapesFaites = (d.circuit || []).filter((s) => s.fait).length + (d.paiement ? 1 : 0)
+    + (sansJustificatif(d) ? 0 : (aRecuPaiement(d) ? 1 : 0) + (aJustificatif(d) ? 1 : 0));
   // Icône de couleur devant chaque information (v284, demande de David du 10/11/2026)
   const I = (Icone, teinte) => ({ Icone, classe: TEINTES_ETAPES[teinte] });
   const info = [
@@ -447,6 +449,9 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
   const [dateAcompte, setDateAcompte] = useState(new Date().toISOString().slice(0, 10));
   const [fichiersRecus, setFichiersRecus] = useState([]);
   const [acompteId, setAcompteId] = useState("");
+  // Rations (16/12/2026) : la caisse coche « J'ai envoyé l'argent », sans justificatif ni reçu
+  const ration = sansJustificatif(d);
+  const [envoye, setEnvoye] = useState(false);
   const articles = action === "justificatif" && exigePhotoArticles(d);
   const estDocument = action === "recuPaiement" || action === "justificatif";
   const [erreurAction, setErreurAction] = useState("");
@@ -466,6 +471,7 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
     if (action === "repondre" && note.trim().length < 2 && !photosInfos.length) { onToast("Indiquez les informations demandées (texte ou photo)", "err"); return; }
     if (motifAnnulation && note.trim().length < 4) { onToast("Indiquez le motif de l’annulation", "err"); return; }
     if ((action === "payer" || action === "acompte") && !codeCaisseValide(code)) { onToast("Saisissez votre code de caisse", "err"); return; }
+    if (action === "payer" && ration && !envoye) { onToast("Cochez « J'ai envoyé l'argent » pour confirmer l'envoi", "err"); return; }
     if (action === "acompte") { const m = controlerAcompte(d, montantSaisi(montantAcompte)); if (m) { onToast(m, "err"); return; } }
     if (action === "recuPaiement" && !fichiersRecus.length) { onToast("Choisissez au moins un reçu (photo ou PDF)", "err"); return; }
     const sansRecuOk = action === "justificatif" && sansRecu;
@@ -496,7 +502,7 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
       if (action === "validerPdr") await commandeCaisse("deciderDemandePieces", { id: d.origine.pdr, decision: "valider", note });
       if (action === "refuser") await commandeCaisse("refuserDemande", { id: d.id, motif: note });
       if (action === "refusPaiement") await commandeCaisse("refuserPaiementDemande", { id: d.id, motif: note });
-      if (action === "payer") await commandeCaisse("payerDemande", { id: d.id, mode, ref, photo: refPhoto, code });
+      if (action === "payer") await commandeCaisse("payerDemande", { id: d.id, mode, ref, photo: refPhoto, code, envoye: ration ? envoye : undefined });
       if (action === "acompte") {
         const recu = fichiersRecus[0] ? await envoyerProforma(fichiersRecus[0]) : null;
         await commandeCaisse("payerAcompteDemande", { id: d.id, montant: montantSaisi(montantAcompte), date: dateAcompte, mode, ref, photo: recu ? { ...recu, label: "Reçu de paiement" } : null, code });
@@ -551,8 +557,16 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
           <Champ label="Mode">
             <Select value={mode} onChange={(ev) => setMode(ev.target.value)} className={classeChamp}>{modesPermis(d.type, config.modes).map((m) => <option key={m}>{m}</option>)}</Select>
           </Champ>
+          {ration ? (
+            <label className={`flex items-start gap-2.5 rounded-xl border-2 p-3 text-sm cursor-pointer ${envoye ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
+              <input type="checkbox" checked={envoye} onChange={(ev) => setEnvoye(ev.target.checked)} className="mt-0.5 w-5 h-5" />
+              <span><b className="text-[#0B1E45]">J'ai envoyé l'argent</b> sur le numéro Wave de chaque personne.
+                <span className="block text-xs text-slate-600 mt-0.5">Rations : aucun justificatif ni reçu n'est demandé. La demande passe « Payée – justifiée ».</span></span>
+            </label>
+          ) : <>
           <Champ label="Référence / n° de transaction"><input value={ref} onChange={(ev) => setRef(ev.target.value)} placeholder="ex. Wave TXN… ou n° chèque" className={classeChamp} /></Champ>
           {fichierPhoto("Reçu de paiement ou preuve de transfert (Wave, banque) — sinon à joindre plus tard", false)}
+          </>}
           {utilisateur?.codeCaisse
             ? <ChampCode label="Mon code de caisse" valeur={code} onChange={setCode} />
             : <p className="text-sm font-bold text-red-700">Choisissez d’abord votre code de caisse : Paramètres → Mon code de caisse.</p>}

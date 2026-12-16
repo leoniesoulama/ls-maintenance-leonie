@@ -221,15 +221,17 @@ export function controlerDemande(v, ctx) {
 
   // Formation du 19/10/2026 (point 15) : on demande les fonds, on paie, puis on joint le reçu. La facture n'est plus
   // exigée à la création d'une demande (ex. carburant) ; seules les rations (liste justifiée) et le palier à devis l'exigent.
-  const photoExigee = circ.palier.photo || (t.photo && t.k === "ration");
-  if (!photoExigee && t.photo && !photos.length) warn("Facture ou reçu à joindre après le paiement (pièce justificative)");
+  // Rations (16/12/2026) : aucun justificatif, ni à la création ni après le paiement
+  const ration = t.k === "ration" || v.type === "ration";
+  const photoExigee = !ration && circ.palier.photo;
+  if (ration) { /* rien à joindre */ } else if (!photoExigee && t.photo && !photos.length) warn("Facture ou reçu à joindre après le paiement (pièce justificative)");
   else if (photoExigee) {
     photos.length > 0
       ? ok(`Justificatif joint (${photos.length})`)
       : ko(`Photo du devis / de la facture obligatoire (${circ.palier.photo
         ? `${circ.palier.nom} : au-delà de ${formatF(plafondPrecedent(circ.palier, config.seuils))}`
         : t.nom})`);
-  } else if (!photos.length) warn("Aucune photo jointe — recommandé pour la caisse");
+  } else if (!photos.length && !ration) warn("Aucune photo jointe — recommandé pour la caisse");
 
   // Rations, pièces et maintenance : immatriculation sur chaque ligne, camions de la demande déduits des lignes
   const camions = enginsParLigne(v) && !groupe ? camionsDesLignes(lignes) : nettoyerCamions(listeCamions(v));

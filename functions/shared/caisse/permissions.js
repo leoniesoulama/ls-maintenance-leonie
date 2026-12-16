@@ -144,12 +144,16 @@ export const paiementRefuse = (d) => d?.statut === "refuse" && d?.refus?.paiemen
 //    (`paiement.photo`) ou après (`recuPaiement`) ;
 //  - la pièce justificative de la dépense (facture, ticket, bon), jointe par le demandeur (`justificatif`).
 // Une demande payée avant ce découpage avec son ancien « reçu » (`recu`) compte comme complète.
-export const aRecuPaiement = (d) => !!(d?.paiement?.photo || d?.recuPaiement || d?.recu || (d?.recusPaiement || []).length);
+// Rations (Mme SOULAMA, 16/12/2026) : ni pièce justificative ni reçu ; la caisse coche « J'ai envoyé » au paiement
+export const TYPES_SANS_JUSTIFICATIF = ["ration"];
+export const sansJustificatif = (d) => TYPES_SANS_JUSTIFICATIF.includes(d?.type);
+export const MESSAGE_ENVOI_RATION = "Rations : cochez « J'ai envoyé l'argent » pour confirmer l'envoi. Aucun justificatif n'est demandé.";
+export const aRecuPaiement = (d) => !!(d?.paiement?.photo || d?.recuPaiement || d?.recu || (d?.recusPaiement || []).length || (sansJustificatif(d) && d?.paiement));
 const avecAcomptes = (d) => Array.isArray(d?.acomptes) && d.acomptes.length > 0;
 /** Justificatif accepté : pièce jointe, ou « sans reçu » validé par la Direction (formation du 19/10/2026, point 15) */
-export const aJustificatif = (d) => !!((d?.justificatif && (!d.justificatif.sansRecu || d.justificatif.validation === "validee")) || d?.recu);
+export const aJustificatif = (d) => sansJustificatif(d) || !!((d?.justificatif && (!d.justificatif.sansRecu || d.justificatif.validation === "validee")) || d?.recu);
 /** Le demandeur a fait sa part : pièce jointe, ou motif d'absence de reçu (même en attente de la Direction) */
-export const justificatifFourni = (d) => !!(d?.justificatif || d?.recu);
+export const justificatifFourni = (d) => sansJustificatif(d) || !!(d?.justificatif || d?.recu);
 export const sansRecuEnAttente = (d) => d?.justificatif?.sansRecu === true && d.justificatif.validation === "attente";
 
 /** Reçu de paiement : la caisse, ou la personne habilitée qui a payé */
@@ -162,7 +166,7 @@ export function peutJoindreRecuPaiement(d, u) {
 
 /** Pièce justificative : le demandeur (ou le coursier) pour ses propres demandes */
 export function peutJoindreJustificatif(d, u) {
-  if (d.statut !== "valide" || !d.paiement || justificatifFourni(d)) return false;
+  if (d.statut !== "valide" || !d.paiement || justificatifFourni(d) || sansJustificatif(d)) return false;
   // Achat repris de la Maintenance : aussi le responsable technique, la RAF ou la Direction (l'auteur n'a pas toujours la Caisse)
   return estDemandeur(d, u) || (estRepriseMaintenance(d) && ["TECH", "RAF", "DG"].some((r) => a(u, r)));
 }

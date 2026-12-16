@@ -48,8 +48,8 @@ export function fusionnerConfig(enregistree) {
   c.types = c.types.map((t) => (circuitImpose(t.k) ? { ...t, circuit: circuitImpose(t.k) } : t));
   // Prêt et avance séparés (propositions du 15/12/2026) : l'ancien type « Prêt / avance sur salaire » devient l'avance
   c.types = c.types.map((t) => (t.k === "avance" && /pr[eê]t/i.test(t.nom || "") ? { ...t, nom: "Avance sur salaire" } : t));
-  // Rations : pièce justificative obligatoire (décision de la Direction, octobre 2026)
-  c.types = c.types.map((t) => (t.k === "ration" ? { ...t, photo: true } : t));
+  // Rations : aucun justificatif (Mme SOULAMA, 16/12/2026 ; remplace la photo imposée d'octobre 2026)
+  c.types = c.types.map((t) => (t.k === "ration" ? { ...t, photo: false } : t));
   // Chèque : mode de paiement demandé par la Direction (octobre 2026), ajouté s'il manque
   if (!c.modes.some((m) => /ch[eè]que/i.test(m))) c.modes = [...c.modes, "Chèque"];
   return c;
@@ -97,7 +97,7 @@ export function validerConfig(saisie) {
     .map((t) => ({
       k: texte(t.k), nom: texte(t.nom), icon: texte(t.icon) || "dots",
       service: services.some((s) => s.nom === t.service) ? t.service : services[0]?.nom || "",
-      poste: texte(t.poste), photo: !!t.photo || texte(t.k) === "ration", camion: !!t.camion,
+      poste: texte(t.poste), photo: !!t.photo && texte(t.k) !== "ration", camion: !!t.camion,
       ...(circuitImpose(texte(t.k)) ? { circuit: circuitImpose(texte(t.k)) } : {}),
     }))
     .filter((t) => t.k && t.nom);

@@ -11,6 +11,7 @@ import { peutEtreGroupe, nettoyerGroupe, lignesDuGroupe, libelleGroupe } from ".
 import {
   peutValider, peutRefuser, peutPayer, peutRefuserPaiement, peutJoindreRecuPaiement, peutJoindreJustificatif, peutModifier, peutAnnuler,
   fournisseurManquant, exigePhotoArticles, annulationParDemandeur, infosEnAttente, peutDemanderInfos, peutRepondreInfos,
+  sansJustificatif, MESSAGE_ENVOI_RATION,
 } from "./permissions.js";
 import { etatDe } from "./etat.js";
 import { estDemandeMaintenance, nettoyerProformas } from "./proformas.js";
@@ -151,10 +152,11 @@ export function refuserPaiement(d, u, config, { now, motif }) {
   return c;
 }
 
-export function payer(d, u, config, { now, mode, ref = "", photo = null }) {
+export function payer(d, u, config, { now, mode, ref = "", photo = null, envoye = false }) {
   if (estDemandeEntrainement(d)) refus(MESSAGE_PAIEMENT_ENTRAINEMENT);
   if (!peutPayer(d, u)) refus("Vous ne pouvez pas enregistrer le paiement de cette demande.");
   if (!modePermis(d.type, mode || d.mode)) refus(MESSAGE_RATION_WAVE);
+  if (sansJustificatif(d) && envoye !== true) refus(MESSAGE_ENVOI_RATION);
   const c = copie(d);
   // Demande déjà payée en partie : le paiement solde le reste, enregistré comme dernier acompte
   if (acomptesDe(d).length) {
@@ -162,9 +164,9 @@ export function payer(d, u, config, { now, mode, ref = "", photo = null }) {
     c.acomptes = [...acomptesDe(d), { id: `a${acomptesDe(d).length + 1}`, at: now, date: new Date(now).toISOString().slice(0, 10), montant: reste, mode: mode || c.mode, ref: String(ref).trim(), by: signature(u), recus: photo ? [photo] : [], solde: true }];
     if (photo) c.recusPaiement = [...(d.recusPaiement || []), { id: `r${(d.recusPaiement || []).length + 1}`, at: now, by: signature(u), photo, note: "Paiement du reste", acompteId: c.acomptes.at(-1).id }];
   }
-  c.paiement = { at: now, by: signature(u), mode: mode || c.mode, ref: String(ref).trim(), photo, ...(acomptesDe(d).length ? { acomptes: true } : {}) };
+  c.paiement = { at: now, by: signature(u), mode: mode || c.mode, ref: String(ref).trim(), photo, ...(acomptesDe(d).length ? { acomptes: true } : {}), ...(sansJustificatif(d) ? { envoye: true } : {}) };
   c.mode = mode || c.mode;
-  c.histo.push(histo(u, now, acomptesDe(d).length ? "Paiement du reste — demande soldée" : "Paiement effectué", c.paiement.ref));
+  c.histo.push(histo(u, now, acomptesDe(d).length ? "Paiement du reste — demande soldée" : sansJustificatif(d) ? "Argent envoyé (rations : sans justificatif)" : "Paiement effectué", c.paiement.ref));
   c.updatedAt = now;
   return c;
 }
