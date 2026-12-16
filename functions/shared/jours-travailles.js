@@ -15,6 +15,8 @@
 // Un même jour n'est jamais compté deux fois. Les jours à venir ne comptent pas.
 // =============================================================
 
+import { cleSansOrdre } from "./planning/index.js";
+
 const SITUATIONS_TRAVAIL = ["en_fonction_camion", "sans_camion", "mission", "mixte", "demi_journee"];
 const LIBELLES_SITUATION = {
   en_fonction_camion: "En fonction avec camion / engin", sans_camion: "Sur site sans camion", mission: "Mission / déplacement",
@@ -74,10 +76,14 @@ export function joursPersonne({ cases = [], pointages = [], depuis = "", aujourd
     const d = p.details || {};
     const prec = jours.get(p.date);
     if (prec && prec.statut === "confirme" && p.etat !== "validee") continue;
+    // Clôture du soir par le superviseur (16/12/2026) : demi-journée si son véhicule est confirmé en demi-journée
+    const cl = p.cloture || null;
+    const demi = p.situation === "demi_journee" || cl?.duree === "demi";
     jours.set(p.date, {
-      date: p.date, valeur: p.situation === "demi_journee" ? 0.5 : 1, site: p.site || d.site || "", engin: d.vehicule || p.vehicule || "",
-      libelle: LIBELLES_SITUATION[p.situation] || p.situation, source: "pointage", statut: p.etat === "validee" ? "confirme" : "a_confirmer",
-      nuit: p.service === "nuit", panne: !!p.soir?.panne,
+      date: p.date, valeur: demi ? 0.5 : 1, site: p.site || d.site || "", engin: d.vehicule || p.vehicule || "",
+      libelle: `${LIBELLES_SITUATION[p.situation] || p.situation}${cl ? (cl.nonTravail ? ` · véhicule arrêté (${cl.nonTravail})` : cl.duree === "demi" ? " · demi-journée (superviseur)" : " · validé le soir par le superviseur") : ""}`,
+      source: "pointage", statut: p.etat === "validee" ? "confirme" : "a_confirmer",
+      nuit: p.service === "nuit", panne: !!p.soir?.panne, ...(cl ? { cloture: { duree: cl.duree, par: cl.par?.nom || "", nonTravail: cl.nonTravail || "" } } : {}),
     });
   }
   const prevus = [];
@@ -150,3 +156,91 @@ export const joursDuMois = (jours = [], mois) => arrondi(jours.filter((j) => j.d
 export const LIBELLES_SOURCE = {
   pointage: "Pointage", drive: "Planning du Drive", planning_pointage: "Planning (pointage confirmé)", convoi: "Convoi", journee: "Journée de production",
 };
+
+// ---------------------------------------------------------------- Jours dus (RH, 16/12/2026)
+// « Possibilité de consulter dans RH le nombre de jours travaillés sur le nombre de jours qu'il aurait dû travailler sur
+//   cette période. Possibilité d'extraire tous les jours travaillés. »
+// Jours dus = jours de la période (depuis son arrivée si elle est plus tardive, jusqu'à aujourd'hui) moins les jours de repos,
+// de congé et de maladie (pointage, planning ou congé accordé par la RH). Un jour sans rien (ni pointage, ni planning)
+// reste dû : « pas de pointage, pas de salaire ».
+const CODES_NON_DUS = { R: "repos", C: "conges", P: "conges", MA: "maladie" };
+const SITUATIONS_NON_DUES = { repos: "repos", conge: "conges", malade: "maladie" };
+export const MAX_JOURS_PERIODE = 62;
+const jourSuivant = (d) => new Date(Date.parse(`${d}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+export function datesEntre(debut, fin) {
+  const out = [];
+  if (!jourValide(debut) || !jourValide(fin) || debut > fin) return out;
+  for (let d = debut; d <= fin && out.length < 400; d = jourSuivant(d)) out.push(d);
+  return out;
+}
+
+/**
+ * @param jours      jours travaillés (joursPersonne(...).jours)
+ * @param conges     dates de congé accordé par la RH (Set ou tableau)
+ * @param entree     premier jour connu de la personne (arrivée) : les jours d'avant ne sont pas dus
+ */
+export function joursDus({ jours = [], cases = [], pointages = [], conges = [], debut, fin, aujourdhui, entree = "" }) {
+  const borneFin = aujourdhui && fin > aujourdhui ? aujourdhui : fin;
+  const depart = entree && entree > debut ? entree : debut;
+  const dates = datesEntre(depart, borneFin);
+  const travail = new Map(jours.map((j) => [j.date, j]));
+  const pointe = new Map();
+  for (const p of pointages) if (p && p.etat !== "retournee" && !pointe.has(p.date)) pointe.set(p.date, p);
+  const caseDu = new Map();
+  for (const x of cases) if (x?.date) caseDu.set(x.date, x);
+  const enConge = conges instanceof Set ? conges : new Set(conges);
+  const r = { periode: dates.length, travailles: 0, nuit: 0, demi: 0, repos: 0, conges: 0, maladie: 0, nonPointes: [], dus: 0, taux: null };
+  for (const d of dates) {
+    const t = travail.get(d);
+    if (t) { r.travailles += t.valeur; if (t.nuit) r.nuit += 1; if (t.valeur < 1) r.demi += 1; continue; }
+    const raison = SITUATIONS_NON_DUES[pointe.get(d)?.situation] || CODES_NON_DUS[caseDu.get(d)?.c] || (enConge.has(d) ? "conges" : "");
+    if (raison) r[raison] += 1; else r.nonPointes.push(d);
+  }
+  r.travailles = arrondi(r.travailles);
+  r.dus = r.periode - r.repos - r.conges - r.maladie;
+  r.taux = r.dus > 0 ? Math.round((r.travailles / r.dus) * 100) : null;
+  return r;
+}
+
+/**
+ * Jours travaillés et jours dus de tout le personnel sur une période (RH).
+ * @param personnel  liste du personnel [{ nom, poste, categorie, site }]
+ * @param pointages  journées pointage_jours de la période
+ * @param cases      cases du planning (casesDesLignes) de la période, avec `nom`
+ * @param fiches     fiches du planning [{ nom, debut, site, retire }]
+ * @param conges     congés RH [{ agent, jours: [...] }] déjà retenus (accordés, maladie non annulée)
+ * @returns { lignes: [{ nom, fonction, categorie, site, ...joursDus, jours: [[date, valeur, "J"|"N", "C"|"A", site, engin, libelle]] }] }
+ */
+export function joursPeriode({ personnel = [], pointages = [], cases = [], fiches = [], conges = [], debut, fin, aujourdhui }) {
+  const gens = new Map();
+  const ajouter = (nom, x = {}) => {
+    const k = cleSansOrdre(nom);
+    if (!k) return null;
+    const g = gens.get(k) || { nom: String(nom).trim(), fonction: "", categorie: "", site: "", pointages: [], cases: [], conges: new Set(), entree: "" };
+    for (const [c, v] of Object.entries(x)) if (v && !g[c]) g[c] = v;
+    gens.set(k, g);
+    return g;
+  };
+  for (const p of personnel) ajouter(p.nom, { fonction: p.poste || p.fonction || "", categorie: p.categorie || "", site: p.site || "" });
+  for (const f of fiches) { if (f?.retire) continue; const g = ajouter(f.nom, { site: f.site || "" }); if (g && jourValide(f.debut) && (!g.entree || f.debut < g.entree)) g.entree = f.debut; }
+  for (const p of pointages) { const g = ajouter(p.nom, { fonction: p.fonction || "" }); if (g) g.pointages.push(p); }
+  for (const x of cases) { const g = ajouter(x.nom); if (g) g.cases.push(x); }
+  for (const c of conges) { const g = gens.get(cleSansOrdre(c.agent)); if (g) for (const d of c.jours || []) g.conges.add(d); }
+  const lignes = [];
+  for (const g of gens.values()) {
+    const { jours } = joursPersonne({ cases: g.cases, pointages: g.pointages, depuis: debut, aujourdhui: fin < aujourdhui ? fin : aujourdhui });
+    const premier = [...g.pointages.map((p) => p.date), ...g.cases.map((x) => x.date)].filter(jourValide).sort()[0] || "";
+    // Arrivée : la fiche du planning, sinon (personne hors liste du personnel) son premier jour connu dans la période
+    const connu = personnel.some((p) => cleSansOrdre(p.nom) === cleSansOrdre(g.nom));
+    const entree = g.entree || (connu ? "" : premier);
+    const d = joursDus({ jours, cases: g.cases, pointages: g.pointages, conges: g.conges, debut, fin, aujourdhui, entree });
+    const sites = new Map();
+    for (const j of jours) if (j.site) sites.set(j.site, (sites.get(j.site) || 0) + j.valeur);
+    const site = [...sites.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || g.site || "";
+    lignes.push({
+      nom: g.nom, fonction: g.fonction, categorie: g.categorie, site, ...d,
+      jours: jours.slice().reverse().map((j) => [j.date, j.valeur, j.nuit ? "N" : "J", j.statut === "confirme" ? "C" : "A", j.site || "", j.engin || "", j.libelle || ""]),
+    });
+  }
+  return { lignes: lignes.sort((a, b) => a.nom.localeCompare(b.nom)) };
+}

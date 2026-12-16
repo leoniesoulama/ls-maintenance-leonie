@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, FileCheck2, FileWarning, Moon, Search, Send, Sun, Truck, User, XCircle, Inbox, Image as ImageIcon, Ban, UserPlus } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, FileCheck2, FileWarning, Moon, Search, Send, Sun, Truck, User, XCircle, Inbox, Image as ImageIcon, Ban, UserPlus, ClipboardCheck } from "lucide-react";
 import { appeler } from "../session";
 import { Fenetre, Champ, TuileEtat, classeChamp, Visionneuse } from "../caisse/ui.jsx";
 import { ChargementZone } from "../habillage";
@@ -56,7 +56,7 @@ export default function BonsTravail({ session, onToast, finance = false, onRempl
     <div className="space-y-3">
       {!finance && (
         <p className="rounded-2xl bg-ls-blue-50 border border-ls-blue-200 px-3 py-2 text-xs text-ls-blue-900">
-          Chaque journée complète confirmée par le chauffeur le soir (sur son camion, sans panne ni arrêt) donne un bon (immatriculation · date · jour ou nuit · site), attendu par le service financier. Une journée non complète apparaît en grisé avec son motif.
+          Chaque journée complète confirmée par le chauffeur le soir (sur son camion, sans panne ni arrêt), ou validée par le superviseur à la clôture du site, donne un bon (immatriculation · date · jour ou nuit · site), attendu par le service financier. Une journée non complète apparaît en grisé avec son motif.
           Après {JOURS_URGENT} jours sans remise : alerte urgente. Après {JOURS_DIRECTION} jours : la Direction générale est prévenue et vous êtes déclaré responsable.
         </p>
       )}
@@ -120,6 +120,7 @@ export default function BonsTravail({ session, onToast, finance = false, onRempl
                     <div className="mt-1 h-1.5 rounded-full bg-white/70 overflow-hidden"><div className="h-full bg-current" style={{ width: `${Math.min(100, (joursAttente(b, now) / JOURS_DIRECTION) * 100)}%` }} /></div>
                   </div>
                 )}
+                {b.cloture?.travaille && <div className="text-[11px] font-bold text-emerald-700 flex items-center gap-1"><ClipboardCheck className="w-3.5 h-3.5" />Validé le soir par le superviseur : {b.cloture.duree === "demi" ? "demi-journée" : "journée complète"}</div>}
                 {b.refus?.length > 0 && b.statut === "attendu" && <div className="text-[11px] text-red-700">Refusé par la finance : {b.refus.at(-1).motif}</div>}
                 {b.remise && (
                   <div className="flex items-center gap-2 text-xs text-slate-700">

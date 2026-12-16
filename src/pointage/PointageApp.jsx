@@ -37,6 +37,7 @@ import { habillagePointage } from "./HabillagePointage";
 import Logo from "../Logo";
 import { BarreBas, EnTeteModule, EnTetePage } from "../habillage";
 import BonsTravail from "../bons/BonsTravail";
+import ClotureSite from "./ClotureSite";
 import Remplacements, { FenetreRemplacer } from "../remplacements/Remplacements";
 import { peutDesigner } from "../../functions/shared/remplacements.js";
 import VerrouModule from "../VerrouModule";
@@ -516,8 +517,17 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
       onFini?.();
     } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnvoi(""); }
   };
+  // Superviseur (Mme SOULAMA, 16/12/2026) : le soir, il confirme d'abord les camions de son site qui ont travaillé
+  const siteSup = !assiste && !donnees?.second && !donnees?.veille && estSuperviseurFonction(jour?.fonction) && jour?.site && jour.site !== "Hors site" && !estSiege(jour.site) ? jour.site : "";
   return (
     <div className="space-y-4">
+      {siteSup && (
+        <div className="rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50/50 p-3 space-y-2">
+          <div className="text-sm font-black text-[#0B1E45] flex items-center gap-1.5"><Truck className="w-5 h-5 text-ls-blue-700" />Avant de valider votre journée : les camions de {siteSup}</div>
+          <p className="text-xs text-slate-600">Confirmez chaque camion et engin qui a travaillé aujourd'hui (journée complète ou demi-journée). Les bons attendus suivent ; la Direction, le service financier et la RH sont prévenus.</p>
+          <ClotureSite site={siteSup} date={jour.date} onToast={onToast} compact />
+        </div>
+      )}
       {s?.vehicule && (
         <Etape n={1} titre="Votre journée" fait={!!journee && (journee.complete || (!!journee.motif && journee.empeche !== null))}>
           <p className="text-sm font-black text-ls-blue-900">{QUESTION_JOURNEE}</p>
@@ -934,6 +944,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
   // Demande de ration proposée à la fin du pointage (13/12/2026)
   const [pointesIci, setPointesIci] = useState(0);
   const [questionRation, setQuestionRation] = useState(null);
+  const [cloture, setCloture] = useState(false);
   const dejaDemande = React.useRef(new Set());
   const decaler = (n) => setDate((d) => { const x = new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10); return x > aujourdhui ? aujourdhui : x; });
   // Planning (SAF, 29/10/2026) : blocage activé → seules les personnes au travail ce jour-là au calendrier sont attendues sur site
@@ -1300,6 +1311,17 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
           title="Filtrer par site" className="shrink-0 flex items-center gap-1.5 px-3.5 py-3 rounded-2xl bg-white border border-slate-200 shadow-sm text-sm font-bold text-[#0B1E45]"><SlidersHorizontal className="w-5 h-5 text-ls-blue-700" /> Filtres</button>}
       </div>
       {!monSite && recherche.trim() && <p className="text-xs text-slate-600">{trouves.length ? `${trouves.length} personne(s) trouvée(s)` : `Aucun nom ne correspond à « ${recherche.trim()} »${filtreSite ? " pour ce filtre de site" : ""}.`}</p>}
+      {monSite && siteMS && !lecture && (
+        <button type="button" onClick={() => setCloture(true)}
+          className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black text-sm shadow-md">
+          <Truck className="w-5 h-5" /> Clôturer la journée de {siteMS} : camions qui ont travaillé
+        </button>
+      )}
+      {cloture && (
+        <Fenetre titre={`Clôture de la journée : ${siteMS}`} Icone={Truck} sous={dateFr(date)} onClose={() => setCloture(false)}>
+          <ClotureSite site={siteMS} date={date} onToast={onToast} />
+        </Fenetre>
+      )}
       {onDemandeRation && (siteRation ? peutValider(siteRation) : !lecture) && (pointesIci > 0 || monSite) && (
         <button type="button" onClick={() => (siteRation ? demanderRation(siteRation) : onToast("Choisissez d'abord le site (filtre « Site ») pour la demande de ration.", "err"))}
           className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black text-sm shadow-md">

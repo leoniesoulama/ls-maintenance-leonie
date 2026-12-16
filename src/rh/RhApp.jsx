@@ -12,11 +12,12 @@ import TableauCommun from "../Tableau";
 import {
   User, Loader2, LayoutDashboard, CalendarX, CalendarDays, Users, Settings, AlertTriangle, Paperclip, Trash2, Check, X, ChevronLeft, FileText, FolderOpen, Flag, Wallet, DoorOpen,
   ChevronRight, Plus, HeartPulse, Stethoscope, ClipboardCheck,
-  Filter, ListChecks, Hourglass, CheckCircle2, BellRing, ShieldCheck, Clock, Tag, Inbox, RefreshCw } from "lucide-react";
+  Filter, ListChecks, Hourglass, CheckCircle2, BellRing, ShieldCheck, Clock, Tag, Inbox, RefreshCw, CalendarCheck } from "lucide-react";
 import { Champ as ChampI, Bloc, ChoixBoutons, Tuile, Recherche } from "../hse/habillageHse";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import Logo from "../Logo";
 import RotationRH from "./RotationRH";
+import JoursPeriodeRH from "./JoursPeriodeRH";
 import { EnTeteModule, BarreBas, EnTetePage, Chargement, BoutonRetour } from "../habillage";
 import { EnTeteFiche } from "../vuesFiche";
 import VerrouModule from "../VerrouModule";
@@ -63,6 +64,7 @@ function Avatar({ nom, grand = false }) {
 const PAGES = {
   tableau: [LayoutDashboard, "Tableau de bord", "Ce qui demande votre attention aujourd’hui"],
   rotation: [RefreshCw, "Rotation", "Personnel de chaque site : au travail, en repos, ceux qui travaillent le plus et le moins"],
+  jours: [CalendarCheck, "Jours travaillés", "Jours travaillés sur jours dus de chaque personne, journées clôturées par les superviseurs, extraction"],
   pointage: [CalendarX, "Absences", "Pointer une absence, retrouver et exporter les absences"],
   conges: [CalendarDays, "Congés", "Congés exceptionnels et congés maladie"],
   agents: [Users, "Agents", "Les absences de chaque personne"],
@@ -111,7 +113,7 @@ export default function RhApp({ session, onMenu, onToast }) {
   // Paramètres depuis le Tableau
   // Demandes de paiement de la RH (04/11/2026) : directement dans la Caisse, pour un compte qui y a un rôle
   // Rôle de la RH (Mme SOULAMA, 13/12/2026) : absences, congés et arrivées sur site ; le reste par les superviseurs et le pointage
-  const vues = ["tableau", "rotation", "pointage", "conges", "arrivees", "agents", "dossiers", "signalements", ...(session.roleCaisse ? ["paiements"] : [])];
+  const vues = ["tableau", "rotation", "jours", "pointage", "conges", "arrivees", "agents", "dossiers", "signalements", ...(session.roleCaisse ? ["paiements"] : [])];
   const [vue, setVue] = useVuePersistante("rh", "tableau");
   const [dossierOuvert, setDossierOuvert] = useState(null);
   const [ficheAgent, setFicheAgent] = useState(null);
@@ -138,6 +140,7 @@ export default function RhApp({ session, onMenu, onToast }) {
         {vue === "tableau" && <TableauDeBord {...ctx} />}
         <EcransDossiers vue={vue} ctx={ctx} ouvert={dossierOuvert} setOuvert={setDossierOuvert} />
         {vue === "rotation" && <RotationRH onToast={onToast} />}
+        {vue === "jours" && <JoursPeriodeRH onToast={onToast} />}
         {vue === "pointage" && <Pointage {...ctx} />}
         {vue === "conges" && <Conges {...ctx} />}
         {vue === "agents" && (ficheAgent
@@ -151,7 +154,7 @@ export default function RhApp({ session, onMenu, onToast }) {
       </main>
 
       {ouvert && <BarreBas items={vues.map((v) => {
-        const [I, l] = { tableau: [LayoutDashboard, "Tableau"], rotation: [RefreshCw, "Rotation"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] }[v];
+        const [I, l] = { tableau: [LayoutDashboard, "Tableau"], rotation: [RefreshCw, "Rotation"], jours: [CalendarCheck, "Jours"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] }[v];
         return { id: v, Icone: I, libelle: l, actif: vue === v,
           onClick: () => { setVue(v); if (v === "agents") setFicheAgent(null); if (v === "dossiers") setDossierOuvert(null); } };
       })} />}

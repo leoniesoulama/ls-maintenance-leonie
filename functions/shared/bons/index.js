@@ -77,6 +77,19 @@ export function syntheseEtats(journees = [], etats = {}) {
   return { produit, motif: produit ? "" : sans?.motif || "", panne: !produit && l.some((e) => e.panne) };
 }
 
+/**
+ * Clôture du soir par le superviseur (Mme SOULAMA, 16/12/2026 : « confirmer les camions qui ont travaillé afin de pouvoir
+ * valider les bons en attente ») : sa décision l'emporte sur la réponse du chauffeur. A travaillé (journée complète ou
+ * demi-journée) → bon attendu ; n'a pas travaillé → pas de bon, avec le motif du superviseur.
+ */
+export function avecCloture(agg, cloture) {
+  if (typeof cloture?.travaille !== "boolean") return agg;
+  return cloture.travaille ? { produit: true, motif: "", panne: false }
+    : { produit: false, motif: `Superviseur : ${cloture.motif || "n'a pas travaillé"}`, panne: /panne/i.test(cloture.motif || "") };
+}
+export const libelleCloture = (c) => (typeof c?.travaille !== "boolean" ? ""
+  : c.travaille ? `Validé par le superviseur : ${c.duree === "demi" ? "demi-journée" : "journée complète"}` : `Superviseur : n'a pas travaillé (${c.motif || "?"})`);
+
 /** Différence des bons d'une journée avant / après une écriture : { ajouter, retirer } (clés) */
 export function diffBons(avant, apres) {
   const a = new Map(bonsDeJournee(avant).map((b) => [b.cle, b]));

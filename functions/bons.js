@@ -16,7 +16,7 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import {
   diffBons, libelleBon, alertesDues, compteBons, controlerRemise, sitesBons, voitBon, peutRemettreBon, peutConfirmerBon,
-  uidsSuperviseursBon, syntheseEtats, regleDuSoir as regleSoir, messageUrgent, messageResponsable, messageDirection, messageResumeFinance, ROLES_FINANCE_BONS,
+  uidsSuperviseursBon, syntheseEtats, avecCloture, libelleCloture, cleBon, regleDuSoir as regleSoir, messageUrgent, messageResponsable, messageDirection, messageResumeFinance, ROLES_FINANCE_BONS,
 } from "./shared/bons/index.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { siteActuel } from "./shared/sites.js";
@@ -83,7 +83,7 @@ export async function appliquerJourneeAuxBons(id, avant, apres) {
       const superviseurs = [...new Set([...(x?.superviseurs || []), confirmation?.par?.nom].filter(Boolean))];
       const etatJ = { produit: b.produit !== false, motif: b.motif || "", panne: !!b.panne };
       const etats = { ...(x?.etats || {}), [id]: etatJ };
-      const agg = syntheseEtats(journees, etats);
+      const agg = avecCloture(syntheseEtats(journees, etats), x?.cloture);
       const avantStatut = x?.statut || null;
       let statut = avantStatut;
       if (!x || avantStatut === "annule") statut = agg.produit ? "attendu" : "non_produit";
@@ -117,7 +117,7 @@ export async function appliquerJourneeAuxBons(id, avant, apres) {
       delete etats[id];
       const ouvert = ["attendu", "non_produit"].includes(x.statut);
       const annule = !journees.length && ouvert;
-      const agg = syntheseEtats(journees, etats);
+      const agg = avecCloture(syntheseEtats(journees, etats), x.cloture);
       const statut = annule ? "annule" : ouvert ? (agg.produit ? "attendu" : "non_produit") : x.statut;
       tx.set(ref, {
         journees, etats, statut, ...(ouvert && !annule ? { motif: agg.motif, panne: agg.panne } : {}),
@@ -128,6 +128,42 @@ export async function appliquerJourneeAuxBons(id, avant, apres) {
     });
   }
   return { ajoutes: ajouter.length, retires: retirer.length };
+}
+
+/**
+ * Clôture du soir (16/12/2026) : la décision du superviseur sur chaque véhicule est posée sur son bon (créé s'il manque,
+ * quand le chauffeur n'a pas encore pointé sa fin de journée). Un bon déjà remis ou reçu garde son état.
+ */
+export async function appliquerClotureAuxBons({ date, site, vehicules = [], par }) {
+  const at = Date.now();
+  let attendus = 0;
+  for (const v of vehicules) {
+    if (!v.decision) continue;
+    const cloture = { ...v.decision, par, at };
+    const ref = db().doc(`bons/${cleBon(v.plaque, date, v.service)}`);
+    await db().runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      const x = s.exists ? s.data() : null;
+      if (x?.cloture && JSON.stringify({ ...x.cloture, par: null, at: null }) === JSON.stringify({ ...cloture, par: null, at: null })) return;
+      const journees = [...new Set([...(x?.journees || []), ...(v.journees || [])])];
+      const chauffeurs = [...new Set([...(x?.chauffeurs || []), ...(v.chauffeurs || []).map((c) => c.nom)].filter(Boolean))];
+      const ouvert = !x || ["attendu", "non_produit", "annule"].includes(x.statut);
+      const agg = avecCloture(syntheseEtats(journees, x?.etats || {}), cloture);
+      const statut = ouvert ? (agg.produit ? "attendu" : "non_produit") : x.statut;
+      const base = { cle: ref.id, plaque: v.plaque, date, service: v.service, site, libelle: libelleBon({ plaque: v.plaque, date, service: v.service }) };
+      tx.set(ref, {
+        ...(x ? {} : { ...base, etats: {}, creeLe: at }), journees, chauffeurs, cloture, duree: v.decision.duree || null,
+        superviseurUids: [...new Set([...(x?.superviseurUids || []), par?.uid].filter(Boolean))],
+        superviseurs: [...new Set([...(x?.superviseurs || []), par?.nom].filter(Boolean))],
+        ...(ouvert ? { statut, motif: agg.motif, panne: agg.panne } : {}),
+        ...(ouvert && statut === "attendu" && x?.statut !== "attendu" ? { confirmeLe: at, alertes: {} } : {}),
+        histo: FieldValue.arrayUnion({ at, action: libelleCloture(cloture), par: par || null }),
+        majLe: FieldValue.serverTimestamp(),
+      }, { merge: true });
+      if (statut === "attendu") attendus += 1;
+    });
+  }
+  return { attendus };
 }
 
 export const onPointageJourBons = onDocumentWritten({ document: "pointage_jours/{id}", region: "europe-west1" }, async (event) => {

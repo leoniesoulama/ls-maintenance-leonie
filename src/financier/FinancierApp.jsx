@@ -13,12 +13,13 @@ import {
   CalendarCheck, CalendarClock, Hash, Building2, FileText, ArrowDownToLine, CheckCircle2, Ban, XCircle, Tag, Layers, Wallet, Pencil, History, Check,
   Banknote, Save, Upload, Bell, X,
 } from "lucide-react";
-import { Filter, CalendarDays, ArrowUpRight, ArrowDownRight, Scale, Hourglass, FileCheck2, ChevronRight } from "lucide-react";
+import { Filter, CalendarDays, ArrowUpRight, ArrowDownRight, Scale, Hourglass, FileCheck2, ChevronRight, ClipboardCheck } from "lucide-react";
 import { Champ as ChampI, Bloc, Recherche } from "../hse/habillageHse";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import Logo from "../Logo";
 import VerrouModule from "../VerrouModule";
 import BonsTravail from "../bons/BonsTravail";
+import JourneesSites from "../clotures/JourneesSites";
 import { messageErreur } from "../session";
 import { Carte, Champ, Fenetre, classeChamp, BoutonPdf, formatDateHeure } from "../caisse/ui";
 import { EnTetePage, EnTeteModule, Bandeau, ChiffreBandeau, BarreBas, ValeurAjustee, Chargement, BoutonRetour } from "../habillage";
@@ -47,7 +48,7 @@ export function Pastille({ op, className = "" }) {
   const s = statutDe(op);
   return <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-bold whitespace-nowrap ${className}`} style={{ background: s.couleur, color: s.texteNoir ? "#3D2E00" : "#fff" }}>{s.nom}</span>;
 }
-const ICONES = { client: Users, fournisseur: Truck, cnps: Landmark, impot: Receipt, tableau: LayoutDashboard, depenses: PieChart, bons: FileCheck2 };
+const ICONES = { client: Users, fournisseur: Truck, cnps: Landmark, impot: Receipt, tableau: LayoutDashboard, depenses: PieChart, bons: FileCheck2, journees: ClipboardCheck };
 // En-tête de chaque page (habillage du 09/11/2026)
 const SOUS_TITRES = {
   client: "Chèques reçus des clients : déposés, encaissés ou rejetés",
@@ -94,7 +95,7 @@ function Repartition({ lignes, total, onChoisir, actif }) {
     </ul>
   );
 }
-const LIBELLES_NAV = { client: "Clients", fournisseur: "Fourniss.", cnps: "CNPS", impot: "Impôts", tableau: "Banque", depenses: "Dépenses", bons: "Bons" };
+const LIBELLES_NAV = { client: "Clients", fournisseur: "Fourniss.", cnps: "CNPS", impot: "Impôts", tableau: "Banque", depenses: "Dépenses", bons: "Bons", journees: "Journées" };
 
 export default function FinancierApp({ session, onMenu, onToast }) {
   const [cfg, setCfg] = useState(null);
@@ -111,7 +112,7 @@ export default function FinancierApp({ session, onMenu, onToast }) {
   const opFiche = fiche && ops?.find((o) => o.id === fiche);
   const ctx = { u, cfg, ops: ops || [], releves, onToast, ouvrirFiche: setFiche };
   const relevesEnRetard = ouvert ? relevesAttendus(cfg, ops || [], releves, aujourdhui(), cfg.delaiReleve).filter((r) => r.enRetard) : [];
-  const vues = ["client", "fournisseur", "cnps", "impot", "tableau", "depenses", "bons"];
+  const vues = ["client", "fournisseur", "cnps", "impot", "tableau", "depenses", "bons", "journees"];
   return (
     <div className="min-h-screen bg-slate-50 pb-24">
       <EnTeteModule module="FINANCIER" session={session} onMenu={onMenu} />
@@ -128,6 +129,10 @@ export default function FinancierApp({ session, onMenu, onToast }) {
           {vue === "bons" && (<>
             <EnTetePage Icone={FileCheck2} decor={<IllustrationFinancier />} titre="Bons de travail" sousTitre="Un bon par journée confirmée au pointage : à recevoir des superviseurs" />
             <BonsTravail session={session} onToast={onToast} finance />
+          </>)}
+          {vue === "journees" && (<>
+            <EnTetePage Icone={ClipboardCheck} decor={<IllustrationFinancier />} titre="Journées des sites" sousTitre="Camions, engins, chauffeurs et opérateurs au travail, confirmés le soir par les superviseurs" />
+            <JourneesSites onToast={onToast} />
           </>)}
           {vue === "tableau" && <TableauBord {...ctx} onParametres={peutGererFin(u) ? () => setVue("param") : null} />}
           {CATEGORIES[vue] && <ListeOperations key={vue} categorie={vue} {...ctx} />}

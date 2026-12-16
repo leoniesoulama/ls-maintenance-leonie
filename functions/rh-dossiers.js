@@ -24,13 +24,15 @@ import {
   cleNom, salariesACreer, controlerSalarie, formatMatricule, numeroMatricule, GROUPES_RH, fusionnerReferentiel, typePiece,
   controlerPiece, masquer, enVigueur, palierAlerte, cleAlerteRH, libellePalier, gereDossiers, accesMonDossier, visibleParSalarie,
 } from "./shared/rh/dossiers.js";
-import { fusionnerConfigRH, peutParametrerRH } from "./shared/rh/index.js";
+import { fusionnerConfigRH, peutParametrerRH, congeDansLePointage } from "./shared/rh/index.js";
 import { nettoyerLigneContrat, controlerContrat, groupeContrat, alerteContratDue, cleAlerteContrat, joursAvantFin, TYPES_CONTRAT } from "./shared/rh/contrats.js";
 import { exigerDeverrouillage } from "./code-personnel.js";
 import { historiqueSalarie } from "./shared/rh/historique.js";
 import { casesParCle, planAlignement, personnelAligne, parcoursSites } from "./shared/rh/alignement.js";
 import { clePlanning, cleSansOrdre, estGestionnairePlanning } from "./shared/planning/index.js";
-import { joursPersonne, casesDesLignes, totauxJours, debutFenetre, joursDuMois } from "./shared/jours-travailles.js";
+import { joursPersonne, casesDesLignes, totauxJours, debutFenetre, joursDuMois, joursPeriode, MAX_JOURS_PERIODE } from "./shared/jours-travailles.js";
+import { siteActuel } from "./shared/sites.js";
+import { lireSitesConfig } from "./parametres.js";
 import { clePersonneOps } from "./shared/operations/index.js";
 import { validerPersonnel } from "./shared/caisse/personnel.js";
 import { telephonesConnus, telValide } from "./shared/rh/telephones.js";
@@ -715,8 +717,45 @@ async function joursTravaillesPersonne(request) {
     ceMois: joursDuMois(r.jours, jour.slice(0, 7)) };
 }
 
+/**
+ * Jours travaillés sur jours dus de tout le personnel, sur une période (Mme SOULAMA, 16/12/2026 : « consulter dans RH le
+ * nombre de jours travaillés sur le nombre de jours qu'il aurait dû travailler sur cette période ; extraire tous les jours
+ * travaillés »). 62 jours au plus. Lecture : RH, Direction, RAF, support, gestionnaires du planning.
+ */
+async function joursTravaillesPeriodeRH(request) {
+  const u = utilisateur(request);
+  const [cfgRh, cfgPlanning] = await Promise.all([lireConfig(), db().doc("planning_config/config").get().then((d) => d.data())]);
+  if (!(u.support || ["DG", "RAF"].includes(u.roleCaisse) || gereDossiers(u, cfgRh) || estGestionnairePlanning(u, cfgPlanning))) {
+    refus("Réservé à la RH, au planning et à la Direction.", "permission-denied");
+  }
+  const jour = aujourdhui();
+  const dateOk = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ""));
+  let fin = dateOk(request.data?.fin) ? request.data.fin : jour;
+  if (fin > jour) fin = jour;
+  const debut = dateOk(request.data?.debut) ? request.data.debut : `${fin.slice(0, 7)}-01`;
+  if (debut > fin) refus("Période inversée.", "invalid-argument");
+  const nb = Math.round((Date.parse(`${fin}T12:00:00Z`) - Date.parse(`${debut}T12:00:00Z`)) / 86400000) + 1;
+  if (nb > MAX_JOURS_PERIODE) refus(`Choisissez une période de ${MAX_JOURS_PERIODE} jours au plus.`, "invalid-argument");
+  await lireSitesConfig();
+  const mois = [];
+  for (let m = debut.slice(0, 7); m <= fin.slice(0, 7);) { mois.push(m); const [a, b] = m.split("-").map(Number); m = b === 12 ? `${a + 1}-01` : `${a}-${String(b + 1).padStart(2, "0")}`; }
+  const [personnel, pointages, lignes, fiches, conges] = await Promise.all([
+    db().doc("caisse_config/personnel").get().then((d) => d.data()?.personnel || []),
+    db().collection("pointage_jours").where("date", ">=", debut).where("date", "<=", fin).get().then((q) => q.docs.map((d) => d.data())),
+    db().collection("planning_lignes").where("mois", "in", mois.slice(0, 10)).get().then((q) => q.docs.map((d) => d.data())),
+    db().collection("planning").get().then((q) => q.docs.map((d) => d.data())),
+    db().collection("rh_conges").get().then((q) => q.docs.map((d) => d.data())),
+  ]);
+  const retenus = conges.filter(congeDansLePointage);
+  const cases = casesDesLignes(lignes).filter((x) => x.date >= debut && x.date <= fin).map((x) => ({ ...x, s: x.s ? siteActuel(x.s) : "" }));
+  const r = joursPeriode({
+    personnel, pointages: pointages.map((p) => ({ ...p, site: siteActuel(p.site) })), cases, fiches, conges: retenus, debut, fin, aujourdhui: jour,
+  });
+  return { ok: true, debut, fin, aujourdhui: jour, lignes: r.lignes };
+}
+
 export const COMMANDES_RH_DOSSIERS = {
-  historiqueSalarieRH, joursTravaillesPersonne, alignerRhSurPlanning, completerTelephonesRH,
+  historiqueSalarieRH, joursTravaillesPersonne, joursTravaillesPeriodeRH, alignerRhSurPlanning, completerTelephonesRH,
   initialiserSalariesRH, creerSalarieRH, modifierSalarieRH, deposerPieceRH, verifierPieceRH, archiverPieceRH, ouvrirPieceRH, voirNumeroRH,
   enregistrerReferentielRH, tracerExportRH, acquitterAlerteRH, importerContratsRH, enregistrerContratRH, marquerCommunautairesRH,
 };

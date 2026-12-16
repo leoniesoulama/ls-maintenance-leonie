@@ -63,6 +63,8 @@ import { syntheseJourRH as syntheseJourRH_, comptesJour, joursTravaillesRH, avec
 import { indexPlanning } from "./shared/planning/index.js";
 import { accesRH } from "./shared/rh/index.js";
 import { lireCoursiers } from "./coursiers.js";
+import { etatClotureSite } from "./clotures.js";
+import { messageNonDecides } from "./shared/pointage/cloture.js";
 import { estJourneeCoursier, memeNomCoursier, MESSAGE_COURSIER_SIEGE, MESSAGE_CONFIRMATION_COURSIER } from "./shared/coursiers/index.js";
 
 const db = () => getFirestore();
@@ -90,6 +92,8 @@ const lireConfig = async () => {
   const c = avecCoordinateurs(fusionnerConfigPointage(brut), o.data());
   return avecSitesMobiles(c);
 };
+
+export const lireConfigPointage = () => lireConfig();
 
 /** Valideur « là où il se trouve » (15/12/2026) : posé une fois, réglable ensuite dans Pointage > Réglages */
 const MOBILES_INITIAUX = ["N'DRI KONAN ERIC-LANDRY"];
@@ -407,6 +411,16 @@ async function declarerFinDeJournee(request) {
   if (assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const photo = photoPropre(v.photo, v.photoGalerie === true);
   const ref = db().doc(`pointage_jours/${idJour(date, cle)}`);
+  // Superviseur (Mme SOULAMA, 16/12/2026) : « le soir, pour valider sa journée, il devra confirmer les camions qui ont
+  // travaillé » — sa fin de journée attend la clôture des véhicules de jour de son site
+  if (!assiste && v.second !== true && !veille) {
+    const mien = (await ref.get()).data();
+    const siteSup = mien && estSuperviseurFonction(mien.fonction) ? siteControle(mien.site) : "";
+    if (siteSup && !estSiege(siteSup)) {
+      const { nonDecides } = await etatClotureSite(siteSup, date);
+      if (nonDecides.length) refus(messageNonDecides(siteSup, nonDecides));
+    }
+  }
   const now = Date.now();
   let aPrevenir = null;
   await db().runTransaction(async (tx) => {
