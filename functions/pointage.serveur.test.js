@@ -25,6 +25,7 @@ const passe = (d, [champ, op, v]) => (op === "array-contains" ? (d[champ] || [])
 // Requête simulée, filtres enchaînables (where().where().get())
 const requete = (nom, filtres) => ({
   where: (champ, op, v) => requete(nom, [...filtres, [champ, op, v]]),
+  limit: () => requete(nom, filtres),
   get: async () => ({ docs: [...base.keys()].filter((k) => k.startsWith(`${nom}/`) && filtres.every((f) => passe(base.get(k), f)))
     .map((k) => ({ id: k.slice(nom.length + 1), data: () => base.get(k), ref: docRef(k) })) }),
 });
@@ -36,6 +37,7 @@ const collectionRef = (nom) => ({
 const db = {
   doc: docRef,
   collection: collectionRef,
+  batch: () => { const ops = []; return { set: (r, d, o) => ops.push(() => r.set(d, o)), update: (r, d) => ops.push(() => r.update(d)), commit: async () => { for (const f of ops) await f(); } }; },
   runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d, o) => r.set(d, o), update: (r, d) => r.update(d), delete: (r) => r.delete() }),
 };
 vi.mock("firebase-admin/firestore", () => ({
@@ -46,6 +48,7 @@ vi.mock("firebase-admin/firestore", () => ({
 vi.mock("firebase-admin/messaging", () => ({
   getMessaging: () => ({ sendEachForMulticast: async (m) => { envoyes.push(m); return { successCount: m.tokens.length, responses: m.tokens.map(() => ({ success: true })) }; } }),
 }));
+vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({ bucket: () => ({ file: (p) => ({ exists: async () => [!p.includes("absent")] }) }) }) }));
 vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 
 const { tournerRappels, tournerAlertesJours, tournerListeNonPointes, tournerAlertesRotation, COMMANDES_POINTAGE } = await import("./pointage.js");
@@ -614,5 +617,43 @@ describe("superviseurs : sans camion, confirmés d'office par la localisation (1
     await expect(COMMANDES_POINTAGE.declarerSituation(req("sup1", decl({ situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 10 })))).rejects.toThrow(/sans camion/);
     await COMMANDES_POINTAGE.declarerSituation(req("ch1", decl({ motif: "Attente", photo: PHOTO })));
     expect(base.get("pointage_jours/2026-10-14_u:ch1").etat).toBe("declaree");
+  });
+});
+
+describe("pièces d'identité réclamées au pointage (16/12/2026)", () => {
+  const fiche = () => base.set("rh_salaries/LS-0001", { matricule: "LS-0001", nom: "KOUASSI JEAN", cleNom: "KOUASSI JEAN", uid: "ch1", groupe: "chauffeurs" });
+  const photo = (n) => ({ path: `rh/dossiers/LS-0001/${n}.jpg`, nom: `${n}.jpg` });
+  it("rappel du 17 au 21/12, blocage le 22/12, déblocage dès le dépôt du recto et du verso", async () => {
+    fiche();
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 17, 7, 0)));
+    const r = await COMMANDES_POINTAGE.piecesPointage(req("ch1", {}));
+    expect(r.etat.manquantes.map((m) => m.type)).toEqual(["identite", "permis"]);
+    expect(r.etat.rappel).toMatch(/Il reste 5 jours/);
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 22, 7, 0)));
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }))).rejects.toThrow(/Vous ne pouvez pas pointer : il manque/);
+    await expect(COMMANDES_POINTAGE.deposerPiecePointage(req("ch1", { type: "identite", recto: photo("r") }))).rejects.toThrow(/verso/);
+    await expect(COMMANDES_POINTAGE.deposerPiecePointage(req("ch1", { type: "permis", sansPermis: true }))).rejects.toThrow(/chauffeur/);
+    await COMMANDES_POINTAGE.deposerPiecePointage(req("ch1", { type: "identite", recto: photo("r1"), verso: photo("v1") }));
+    await COMMANDES_POINTAGE.deposerPiecePointage(req("ch1", { type: "permis", recto: photo("r2"), verso: photo("v2") }));
+    await expect(COMMANDES_POINTAGE.deposerPiecePointage(req("ch1", { type: "permis", recto: photo("r3"), verso: photo("v3") }))).rejects.toThrow(/déjà déposée/);
+    const docs = [...base.entries()].filter(([k]) => k.startsWith("rh_documents/")).map(([, d]) => d);
+    expect(docs.map((d) => d.statut)).toEqual(["a_verifier", "a_verifier"]);
+    expect(docs[0].verso.path).toBe("rh/dossiers/LS-0001/v1.jpg");
+    expect((await COMMANDES_POINTAGE.piecesPointage(req("ch1", {}))).etat).toBeNull();
+    // Pièce rejetée par la RH : de nouveau réclamée, pointage de nouveau bloqué
+    const [cle] = [...base.keys()].filter((k) => k.startsWith("rh_documents/"));
+    base.set(cle, { ...base.get(cle), statut: "rejete" });
+    expect((await COMMANDES_POINTAGE.piecesPointage(req("ch1", {}))).etat.manquantes.map((m) => m.type)).toEqual(["identite"]);
+  });
+  it("pointage assisté : seul un responsable dépose pour une autre personne", async () => {
+    fiche();
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 22, 7, 0)));
+    await expect(COMMANDES_POINTAGE.piecesPointage(req("ch2", { cle: "u:ch1" }))).rejects.toThrow(/responsable/);
+    const r = await COMMANDES_POINTAGE.piecesPointage(req("sup1", { cle: "u:ch1" }));
+    expect(r.etat.blocage).toMatch(/KOUASSI JEAN ne peut pas être pointé/);
+    await COMMANDES_POINTAGE.deposerPiecePointage(req("sup1", { cle: "u:ch1", type: "identite", recto: photo("a"), verso: photo("b") }));
+    const d = [...base.entries()].find(([k]) => k.startsWith("rh_documents/"))[1];
+    expect(d.depot.parLeSalarie).toBe(false);
+    expect(d.histo[0].action).toMatch(/responsable/);
   });
 });

@@ -39,6 +39,7 @@ import { BarreBas, EnTeteModule, EnTetePage } from "../habillage";
 import BonsTravail from "../bons/BonsTravail";
 import ClotureSite from "./ClotureSite";
 import ConfirmationReparation from "./ConfirmationReparation";
+import PiecesIdentite from "./PiecesIdentite";
 import AnnonceCamions from "./AnnonceCamions";
 import { SITUATIONS_SUR_SITE } from "../../functions/shared/pointage/cloture.js";
 import Remplacements, { FenetreRemplacer } from "../remplacements/Remplacements";
@@ -756,6 +757,9 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   const [repReponses, setRepReponses] = useState({});
   const [repOk, setRepOk] = useState(true);
   const avecReparation = !second && !datePassee;
+  // Pièces d'identité (16/12/2026) : CNI et permis réclamés au pointage ; bloquant à partir du 22/12/2026
+  const [piecesOk, setPiecesOk] = useState(true);
+  const avecPieces = !second && !datePassee;
   const avecAnnonce = !assiste && !second && !datePassee && !!v.site && v.site !== "Hors site" && SITUATIONS_SUR_SITE.includes(v.situation);
   useEffect(() => { if (!avecAnnonce) setAnnonceOk(true); }, [avecAnnonce]);
 
@@ -795,6 +799,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   return (
     <Carte titre={second ? `${assiste ? `${nomPersonne} : second` : "Mon second"} service (${serviceImpose === "nuit" ? "nuit" : "jour"})` : assiste ? `Pointer pour ${nomPersonne}` : "Déclarer ma situation"}>
       {second && <p className="rounded-2xl border-2 border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">Porte-char : service de jour et service de nuit le même jour. Ce second service est enregistré à part, avec sa propre fin de service et sa propre confirmation.</p>}
+      {avecPieces && <PiecesIdentite cle={assiste ? donnees?.cle || "" : ""} onEtat={setPiecesOk} onToast={onToast} />}
       {datePassee && (
         <p className="rounded-2xl border-2 border-violet-300 bg-violet-50 px-3 py-2 text-sm font-bold text-violet-900 flex items-start gap-2">
           <CalendarDays className="w-5 h-5 shrink-0 text-violet-600" />Jour passé : pointage du {dateFr(datePassee)}, enregistré comme fait après coup par vous.
@@ -970,8 +975,9 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
         valeur={repReponses} onChange={setRepReponses} onEtat={setRepOk} />}
       {avecAnnonce && !siege && <AnnonceCamions key={v.site} site={v.site} onEtat={setAnnonceOk} onToast={onToast} />}
       {s && erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
+      {avecPieces && !piecesOk && <p className="text-xs font-bold text-red-700">Déposez d'abord la photo du recto et du verso des pièces demandées (en haut) : le pointage sera ensuite possible.</p>}
       {s && !annonceOk && <p className="text-xs font-bold text-ls-orange-700">Enregistrez d'abord les camions du site (ci-dessus) : votre pointage sera ensuite validé.</p>}
-      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && photo)) || !!sansEntree || !annonceOk || (avecReparation && !repOk)}
+      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && photo)) || !!sansEntree || !annonceOk || (avecReparation && !repOk) || (avecPieces && !piecesOk)}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
         {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />} {envoi || "Enregistrer"}
       </button>

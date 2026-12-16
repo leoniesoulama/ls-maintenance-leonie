@@ -65,6 +65,8 @@ import { accesRH } from "./shared/rh/index.js";
 import { lireCoursiers } from "./coursiers.js";
 import { etatClotureSite, annonceManquante, roleCamionsDe } from "./clotures.js";
 import { messageNonDecides, roleCamions, messageRoleCamions } from "./shared/pointage/cloture.js";
+import { reclamationDe, deposerAuPointage } from "./pieces-pointage.js";
+import { messageRappelPieces, messageBlocagePieces } from "./shared/rh/pieces-pointage.js";
 import { estJourneeCoursier, memeNomCoursier, MESSAGE_COURSIER_SIEGE, MESSAGE_CONFIRMATION_COURSIER, peutConfirmerPresenceCoursier } from "./shared/coursiers/index.js";
 
 const db = () => getFirestore();
@@ -262,6 +264,13 @@ async function declarerSituation(request) {
   await bloquerSiSanction([{ nom: membre.nom, date }]);
   // Repos (15/12/2026) : transport de départ en repos payé → plus de pointage sur site jusqu'au paiement de la remontée
   await bloquerSiEnRepos({ nom: membre.nom, situation: texte(v.situation, 40), u });
+  // Pièces d'identité (Mme SOULAMA, 16/12/2026) : à partir du 22/12/2026, pas de pointage sans CNI ni permis déposés dans
+  // le dossier RH (dépôt possible au pointage, déblocage dès le dépôt). Pas pour un jour passé, un second service ni la file
+  // hors connexion.
+  if (!second && !passe && !v.depuisFile) {
+    const pieces = await reclamationDe({ uid: membre.uid, nom: membre.nom, date }).catch(() => null);
+    if (pieces?.bloque) refus(messageBlocagePieces(pieces, { assiste }));
+  }
   // Véhicule bloqué par le HSE (refus validé par la Direction, 13/12/2026) : pas de pointage sur ce véhicule
   if (situationDe(v.situation)?.vehicule) await bloquerSiVehiculeHse([texte(v.vehicule, 40)]);
   // Décision de David du 08/11/2026 : le planning ne bloque plus le pointage (personne non planifiée ou en repos : pointable) ;
@@ -843,7 +852,41 @@ async function supprimerPointage(request) {
   return { ok: true, trace: trace.id };
 }
 
-export const COMMANDES_POINTAGE = { corrigerPointage, supprimerPointage, declarerSituation: avecTentative(declarerSituation), declarerFinDeJournee: avecTentative(declarerFinDeJournee), decisionPointage, enregistrerEquipePointage, enregistrerConfigPointage, congesDuJourPointage, syntheseJourRH, dernierCompteurPointage, corrigerDernierCompteur };
+/** Personne visée par une commande du pointage : soi, ou (pointage assisté) une personne de la liste, pour un responsable */
+function personneVisee(u, config, participants, cle) {
+  const soi = !cle || cle === `u:${u.uid}` || participants.some((m) => m.cle === cle && m.uid === u.uid);
+  if (soi) return { membre: membreConnecte(participants, u, config) || { cle: `u:${u.uid}`, uid: u.uid, nom: u.nom }, assiste: false };
+  if (!estResponsable(u, config)) refus("Seul un responsable peut agir pour une autre personne.", "permission-denied");
+  const membre = participants.find((m) => m.cle === String(cle));
+  if (!membre) refus("Cette personne n'est pas dans la liste des personnes attendues au pointage.");
+  return { membre, assiste: true };
+}
+
+/** Pièces réclamées au pointage (CNI, permis) pour soi ou pour la personne pointée par un responsable */
+async function piecesPointage(request) {
+  const u = utilisateur(request);
+  const config = await lireConfig();
+  const { membre, assiste } = personneVisee(u, config, await lireParticipants(), request.data?.cle);
+  const etat = await reclamationDe({ uid: membre.uid, nom: membre.nom, date: horloge().date });
+  return { ok: true, etat: etat ? { ...etat, rappel: messageRappelPieces(etat, { assiste }), blocage: messageBlocagePieces(etat, { assiste }) } : null };
+}
+
+/** Dépôt au pointage : photo du recto et du verso (ou « je n'ai pas de permis »), pièce « à vérifier » par la RH */
+async function deposerPiecePointage(request) {
+  const u = utilisateur(request);
+  const config = await lireConfig();
+  const v = request.data || {};
+  const { membre, assiste } = personneVisee(u, config, await lireParticipants(), v.cle);
+  if (assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
+  try {
+    return await deposerAuPointage({ membre, v: { type: texte(v.type, 20), recto: v.recto, verso: v.verso, sansPermis: v.sansPermis === true, numero: v.numero }, par: { uid: u.uid, nom: u.nom }, assiste });
+  } catch (e) {
+    if (e instanceof ErreurPointage) throw e;
+    return refus(e.message, e.code || "failed-precondition");
+  }
+}
+
+export const COMMANDES_POINTAGE = { piecesPointage, deposerPiecePointage, corrigerPointage, supprimerPointage, declarerSituation: avecTentative(declarerSituation), declarerFinDeJournee: avecTentative(declarerFinDeJournee), decisionPointage, enregistrerEquipePointage, enregistrerConfigPointage, congesDuJourPointage, syntheseJourRH, dernierCompteurPointage, corrigerDernierCompteur };
 
 // ---------------------------------------------------------------
 // Rappels (sections 21 à 23) : une sollicitation par personne attendue et par jour ; rappels selon la

@@ -89,10 +89,10 @@ export async function envoyerFichierDossier(file, matricule) {
   return { path, nom: file.name || "Document", pdf };
 }
 /** Ouvre une pièce : lien valable 5 minutes, ouverture tracée dans le journal */
-export async function ouvrirPieceDossier(id) {
+export async function ouvrirPieceDossier(id, face) {
   const fenetre = window.open("", "_blank");
   try {
-    const r = await appeler("ouvrirPieceRH", { id });
+    const r = await appeler("ouvrirPieceRH", { id, ...(face ? { face } : {}) });
     if (fenetre) fenetre.location.href = r.url; else window.location.href = r.url;
   } catch (e) { fenetre?.close(); throw e; }
 }

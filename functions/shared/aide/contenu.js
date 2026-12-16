@@ -297,6 +297,15 @@ export const QUESTIONS = [
       { t: "Si le camion ne peut plus travailler, déclarez de nouveau la panne avec « Non, il est immobilisé ».",
         img: { e: "PANNE", t: "Déclarer une panne", b: [["choix", ["Oui, il peut encore travailler", "Non, il est immobilisé"], 1], ["bouton", "Déclarer", "orange"]], f: 0 } },
     ] },
+  { id: "pieces-identite-pointage", module: "pointage", q: "Le pointage me demande ma CNI et mon permis : que faire ?", mots: ["cni", "carte", "identite", "permis", "conduire", "recto", "verso", "photo", "bloque", "dossier", "rh"],
+    etapes: [
+      { t: "Si votre dossier RH n'a pas votre CNI ou votre permis, un encadré orange s'affiche en haut du pointage. Touchez « Recto » et prenez la photo de la face avant, lisible.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["alerte", "Pièces à déposer : encore 5 jours"], ["choix", ["Recto", "Verso"], 0]], f: 1 } },
+      { t: "Touchez « Verso » et prenez la face arrière, puis « Envoyer à la RH ». Faites de même pour le permis. Sans permis (hors chauffeurs et opérateurs), touchez « Je n'ai pas de permis de conduire ».",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["choix", ["Recto", "Verso"], 1], ["bouton", "Envoyer à la RH", "bleu"]], f: 1 } },
+      { t: "À partir du 22/12/2026, le pointage est bloqué tant que la pièce manque. Il est débloqué dès l'envoi des photos. Si la RH les trouve illisibles, elles vous seront redemandées.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["alerte", "Pointage bloqué : pièces manquantes"], ["bouton", "Envoyer à la RH", "bleu"]], f: 1 } },
+    ] },
   { id: "chauffeur-sans-camion", module: "pointage", q: "Je suis chauffeur sur le site mais sans mon camion : que choisir au pointage ?", mots: ["sans", "camion", "bennage", "commissionne", "superviseur", "course", "villa", "repos", "ration"],
     etapes: [
       { t: "Choisissez « Sur site sans camion », puis dites ce que vous faites : agent de bennage, commissionné par un superviseur, repos à la villa, ou camion en panne.",
@@ -725,6 +734,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-17", version: 488, titre: "CNI et permis demandés au pointage", texte: "À partir du 17/12/2026, le pointage demande la photo du recto et du verso de la CNI et du permis de conduire qui manquent dans le dossier RH. À partir du 22/12/2026, plus de pointage sans ces pièces ; le pointage est débloqué dès l'envoi.", question: "pieces-identite-pointage" },
   { date: "2026-12-16", version: 487, titre: "Carburant : motos au compteur hors service", texte: "Pour les motos dont le compteur ne fonctionne pas, la case « Le compteur ne fonctionne pas » est cochée d'office dans la demande de carburant : pas de kilométrage, seulement la photo de la moto prise dans l'application." },
   { date: "2026-12-16", version: 486, titre: "Rapports d'activité : jour, semaine, mois", texte: "Nombre de camions et engins qui ont travaillé par rapport à la flotte intégrale, pour toute l'entreprise et par site ; pareil pour les salariés présents sur site. Détail de chaque site et export Excel.", question: "rapports-activite" },
   { date: "2026-12-16", version: 485, titre: "Répertoire des fournisseurs et clients", texte: "Tous les fournisseurs et clients au même endroit : téléphone, localisation, ce qui a été acheté chez chacun, à quel prix et pour quel engin ; la recherche retrouve une pièce chez un fournisseur. Démarches commerciales notées dans le Répertoire.", question: "repertoire-fournisseur" },

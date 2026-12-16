@@ -49,7 +49,7 @@ async function lancer(onToast, type, data, message) {
   try { const r = await commandeRH(type, data); if (message) onToast("✅ " + message); return r || true; }
   catch (e) { onToast("❌ " + messageErreur(e), "err"); return false; }
 }
-const ouvrir = (onToast, id) => ouvrirPieceDossier(id).catch((e) => onToast("❌ " + messageErreur(e), "err"));
+const ouvrir = (onToast, id, face) => ouvrirPieceDossier(id, face).catch((e) => onToast("❌ " + messageErreur(e), "err"));
 
 /** Abonnements communs des écrans de gestion (montés seulement une fois le module déverrouillé) */
 export function useDossiers() {
@@ -425,13 +425,14 @@ function LignePiece({ p, referentiel, gestion, onToast, onNouvelleVersion, versi
             {p.fin ? <>fin {formatJour(p.fin)}{j != null && enVigueur(p) && palier != null ? <b className={palier != null ? (palier === 0 ? " text-red-700" : " text-amber-700") : ""}>{j < 0 ? ` (expirée depuis ${-j} j)` : ` (J-${j})`}</b> : null}</> : "sans échéance"}
             {p.numeroMasque ? <> · n° {numero || p.numeroMasque} {!numero && <button onClick={async () => { const r = await lancer(onToast, "voirNumeroRH", { id: p.id }); if (r) setNumero(r.numero || "—"); }} className="text-ls-blue-700 font-bold">voir</button>}</> : null}
           </div>
-          <div className="text-[11px] text-slate-500">Déposée {formatDateHeure(p.depot?.at)} par {p.depot?.par?.nom}{p.depot?.parLeSalarie ? " (le salarié)" : ""}
+          <div className="text-[11px] text-slate-500">Déposée {formatDateHeure(p.depot?.at)} par {p.depot?.par?.nom}{p.depot?.parLeSalarie ? " (le salarié)" : ""}{p.depot?.auPointage ? " au pointage" : ""}{p.aCompleter && p.statut === "a_verifier" ? " · date de fin et numéro à compléter (nouvelle version)" : ""}
             {p.verification ? ` · ${p.verification.decision === "valide" ? "validée" : "rejetée"} par ${p.verification.par?.nom}${p.verification.motif ? ` : ${p.verification.motif}` : ""}` : ""}</div>
         </div>
         <Etiquette classe={COULEUR_ETAT[etat] || "bg-slate-100"}>{STATUTS_PIECE[etat] || etat}</Etiquette>
       </div>
       <div className="flex flex-wrap gap-1.5 pl-10">
-        <button onClick={() => ouvrir(onToast, p.id)} className="px-2.5 py-1 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow-sm text-xs font-bold flex items-center gap-1"><Eye className="w-3.5 h-3.5" /> Ouvrir</button>
+        <button onClick={() => ouvrir(onToast, p.id)} className="px-2.5 py-1 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow-sm text-xs font-bold flex items-center gap-1"><Eye className="w-3.5 h-3.5" /> {p.verso ? "Recto" : "Ouvrir"}</button>
+        {p.verso && <button onClick={() => ouvrir(onToast, p.id, "verso")} className="px-2.5 py-1 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow-sm text-xs font-bold flex items-center gap-1"><Eye className="w-3.5 h-3.5" /> Verso</button>}
         {gestion && p.statut === "a_verifier" && <>
           <button onClick={() => lancer(onToast, "verifierPieceRH", { id: p.id, decision: "valide" }, "Pièce validée")} className="px-2.5 py-1 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-sm text-xs font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Valider</button>
           <button onClick={() => setDecision("rejete")} className="px-2.5 py-1 rounded-full bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1"><X className="w-3.5 h-3.5" /> Rejeter</button>

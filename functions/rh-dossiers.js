@@ -346,15 +346,17 @@ async function pieceLisible(u, id) {
 async function ouvrirPieceRH(request) {
   const u = utilisateur(request);
   const p = await pieceLisible(u, request.data?.id);
+  // Pièce déposée au pointage (16/12/2026) : recto (`fichier`) et verso (`verso`)
+  const f = request.data?.face === "verso" && p.verso?.path ? p.verso : p.fichier;
   let url;
   try {
-    [url] = await getStorage().bucket().file(p.fichier.path).getSignedUrl({ action: "read", expires: Date.now() + DUREE_LIEN_MS, version: "v4" });
+    [url] = await getStorage().bucket().file(f.path).getSignedUrl({ action: "read", expires: Date.now() + DUREE_LIEN_MS, version: "v4" });
   } catch (e) {
     console.error("Lien signé RH :", e);
     refus("Le serveur ne peut pas encore ouvrir les pièces (droit de signature manquant). Prévenez le support.", "internal");
   }
-  await auditer(u, "ouverture", `rh_documents/${p.id}`, { matricule: p.matricule, type: p.type, version: p.version });
-  return { ok: true, url, pdf: !!p.fichier.pdf, expire: Date.now() + DUREE_LIEN_MS };
+  await auditer(u, "ouverture", `rh_documents/${p.id}`, { matricule: p.matricule, type: p.type, version: p.version, face: f === p.verso ? "verso" : "recto" });
+  return { ok: true, url, pdf: !!f.pdf, expire: Date.now() + DUREE_LIEN_MS };
 }
 
 /** Numéro complet d'une pièce (affiché masqué partout ailleurs) : consultation tracée */
