@@ -147,3 +147,16 @@ export function messageHorsZone(site, liste, definitif) {
     corps: `${n} pointage${n > 1 ? "s" : ""} loin des points de pointage ${definitif ? "définitifs" : "habituels"} du site : ${lignes.join(" ; ")}. À vérifier avant de confirmer.`,
   };
 }
+
+/**
+ * Superviseur qui se pointe lui-même (Mme SOULAMA, 16/12/2026) : sa journée est confirmée d'office, la localisation
+ * confirmant la zone du site. Position hors de la zone du site → la journée reste à confirmer par le valideur du site.
+ * → { auto, raison, controle }
+ */
+export function confirmationSuperviseur({ site, situation, gps, zones }) {
+  const s = siteControle(site);
+  if (!s || !SITUATIONS_CONTROLEES.includes(situation) || !gpsValide(gps)) return { auto: true, raison: "superviseur" };
+  const c = controlerPosition(zones, { lat: Number(gps.lat), lng: Number(gps.lng), precision: Number.isFinite(Number(gps.precision)) ? Number(gps.precision) : null });
+  if (c.statut === "hors_zone") return { auto: false, raison: `localisation hors de la zone de ${s} (${c.audela} km au-delà)`, controle: c };
+  return { auto: true, raison: c.statut === "dans_zone" ? `localisation dans la zone de ${s}` : `zone de ${s} pas encore établie`, controle: c };
+}

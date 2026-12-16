@@ -31,8 +31,9 @@ import { synthesePointageJour } from "./shared/operations/accueil.js";
 import {
   situationDe, controlerDeclaration, fusionnerConfigPointage, avecCoordinateurs, nettoyerEquipe, cleSite, idJour, horloge, participantsDe, ID_PARTICIPANTS, avecSuperviseurs,
   attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif, estSiege, MOTIF_SIEGE,
-  nettoyerJourneeSoir, libelleJourneeSoir,
+  nettoyerJourneeSoir, libelleJourneeSoir, estSuperviseurFonction, MOTIF_SUPERVISEUR,
 } from "./shared/pointage/index.js";
+import { confirmationSuperviseur, siteControle } from "./shared/pointage/zones.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule, dateDuService, controlerSecondService } from "./shared/pointage/jour-nuit.js";
@@ -255,10 +256,15 @@ async function declarerSituation(request) {
   }
   if (assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const s = situationDe(v.situation);
+  // Superviseurs (Mme SOULAMA, 16/12/2026) : sans camion ; ils se confirment eux-mêmes, la localisation confirmant la zone
+  const superviseur = !second && estSuperviseurFonction(membre.fonction);
+  const siteZone = superviseur && !assiste ? siteControle(site) : "";
+  const zonesSite = siteZone ? (await db().doc(`pointage_zones/${cleSite(siteZone)}`).get()).data()?.zones || [] : [];
+  const confirmation = superviseur && !assiste && s ? confirmationSuperviseur({ site, situation: s.k, gps: gpsPropre(v.gps), zones: zonesSite }) : null;
   const details = {
     ...(s?.vehicule ? { vehicule: texte(v.vehicule, 40).toUpperCase(), compteur: v.compteur === "" || v.compteur == null ? "" : Number(v.compteur), unite: v.unite === "h" ? "h" : "km" } : {}),
     // Siège = administratif (14/12/2026) : « Au bureau », motif posé d'office
-    ...(s?.motif ? { motif: estSiege(site) ? MOTIF_SIEGE : MOTIFS_SANS_CAMION.includes(v.motif) ? v.motif : "" } : {}),
+    ...(s?.motif ? { motif: estSiege(site) ? MOTIF_SIEGE : superviseur ? MOTIF_SUPERVISEUR : MOTIFS_SANS_CAMION.includes(v.motif) ? v.motif : "" } : {}),
     ...(s?.lieu ? { lieu: texte(v.lieu, 120) } : {}),
     ...(s?.commentaire || v.commentaire ? { commentaire: texte(v.commentaire, 300) } : {}),
   };
@@ -302,25 +308,30 @@ async function declarerSituation(request) {
     // Date du dernier relevé : sert au contrôle du saut de compteur (au plus 1 200 km / 24 h par jour écoulé)
     const dateDernier = plusRecent || !compteur?.exists ? "" : compteur.data().date !== date ? compteur.data().date : compteur.data().dateAvant || "";
     const erreurs = controlerDeclaration({ ...v, ...details, site, photo, gps: gpsPropre(v.gps) }, {
-      dernierCompteur: Number.isFinite(dernier) ? dernier : null, dateDernier, date, assiste, administratif: estAdministratif(membre),
+      dernierCompteur: Number.isFinite(dernier) ? dernier : null, dateDernier, date, assiste, administratif: estAdministratif(membre), superviseur,
     });
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
     const auteur = { uid: u.uid, nom: u.nom };
+    const auto = !!confirmation?.auto;
     const histo = (jour.exists ? jour.data().histo || [] : []).concat([{
       at: now, par: auteur, action: `${etat === "retournee" ? "Situation refaite après retour" : "Situation déclarée"}${nuit ? " (service de nuit)" : ""}${passe ? " (jour passé, pointé après coup)" : ""}${horsLigne ? " (hors connexion)" : ""}`,
       situation: s.k, ...(assiste ? { assiste: true, motif: texte(v.motifAssistance, 200) } : {}),
-    }]);
+    }], confirmation ? [{
+      at: now, par: auteur, action: auto ? "Confirmée d'office (superviseur)" : "À confirmer par le valideur du site (superviseur)", motif: confirmation.raison,
+    }] : []);
     tx.set(refJour, {
       date, cle, nom: membre.nom, uid: membre.uid || null, fonction: membre.fonction || "",
       site, siteKey: cleSite(site), superviseurUids: config.superviseurUids,
       affectationOps: rappro ? { site: rappro.siteAffecte, transit: rappro.transit } : null, ecartSite: !!rappro?.ecart, ecartPlanning: ecart,
-      etat: "declaree", situation: s.k, service: nuit ? "nuit" : "jour", details, photo: photo || null, gps: gpsPropre(v.gps),
+      etat: auto ? "validee" : "declaree", situation: s.k, service: nuit ? "nuit" : "jour", details, photo: photo || null, gps: gpsPropre(v.gps),
       precisionSite: site === "Hors site" ? texte(v.precisionSite, 120) : "",
       declaration: {
         par: auteur, assiste, motifAssistance: assiste ? texte(v.motifAssistance, 200) : "",
         heureAppareil: Number(v.heureAppareil) || null, recuLe: now, horsLigne, horlogeSuspecte, ...(passe ? { apresCoup: true } : {}),
       },
-      decision: null, histo, majLe: FieldValue.serverTimestamp(),
+      decision: auto ? { par: auteur, at: now, valide: true, auto: true, motif: `Superviseur : ${confirmation.raison}` } : null,
+      ...(superviseur ? { superviseur: true, confirmationAuto: confirmation ? { auto, raison: confirmation.raison, statut: confirmation.controle?.statut || null } : null } : {}),
+      histo, majLe: FieldValue.serverTimestamp(),
       ...(idHorsLigne ? { horsLigneIds: FieldValue.arrayUnion(idHorsLigne) } : {}),
       ...(jour.exists ? {} : { rappels: [], escalade: null }),
     }, { merge: true });
@@ -330,7 +341,9 @@ async function declarerSituation(request) {
       tx.set(refCompteur, { vehicule: details.vehicule, valeur: details.compteur, unite: details.unite, date, cle, avant, dateAvant, majLe: FieldValue.serverTimestamp() });
     }
   });
-  return { ok: true, date };
+  // Superviseur confirmé d'office : sa ration rejoint la demande du site déjà envoyée ce jour-là, comme une confirmation
+  const ration = confirmation?.auto ? await ajouterRationApresConfirmation(u, idJour(date, cle)).catch(() => null) : null;
+  return { ok: true, date, ...(confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}) };
 }
 
 /** Second service d'un porte-char : contrôles, compteur, écriture dans `second` (transaction en cours) */
@@ -416,7 +429,7 @@ async function declarerFinDeJournee(request) {
     const nPlusRecent = !!(nouveau?.exists && nouveau.data().date > date);
     const nDernier = !nouveau?.exists || nPlusRecent ? null : nouveau.data().date !== date ? Number(nouveau.data().valeur)
       : nouveau.data().cle === cle ? Number(nouveau.data().avant ?? NaN) : Number(nouveau.data().valeur);
-    const erreurs = controlerFinDeJournee({ ...v, photo }, j, { assiste, dernierNouveau: Number.isFinite(nDernier) ? nDernier : null });
+    const erreurs = controlerFinDeJournee({ ...v, photo }, j, { assiste, dernierNouveau: Number.isFinite(nDernier) ? nDernier : null, administratif: estSuperviseurFonction(j.fonction) });
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
     const auteur = { uid: u.uid, nom: u.nom };
     // Journée complète confirmée le soir (15/12/2026) : kilométrage facultatif ; une panne qui a empêché la journée

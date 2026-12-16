@@ -1,19 +1,26 @@
 import { describe, it, expect } from "vitest";
-import { avecSuperviseurs, membreConnecte } from "./index.js";
+import { estSuperviseurFonction, situationsPour, controlerDeclaration, MESSAGE_SUPERVISEUR_CAMION } from "./index.js";
+import { confirmationSuperviseur } from "./zones.js";
 
-describe("superviseurs dans la liste du pointage (09/11/2026)", () => {
-  const config = { superviseurs: [{ uid: "u1", nom: "OUATTARA IBRAHIMA" }, { uid: "u2", nom: "YTE FATIMAH KPILE" }, { uid: "u3", nom: "KONE ALI" }, { uid: "u4", nom: "SEKA MAX", coordinateur: true }], superviseurUids: ["u1", "u2", "u3", "u4"] };
-  const liste = [{ cle: "n:kone-ali", nom: "KONE ALI", uid: null, fonction: "CHAUFFEUR" }];
-  const l = avecSuperviseurs(liste, config);
-  it("un superviseur absent est ajouté sous la clé de son compte, celle de Ma journée", () => {
-    const m = l.find((x) => x.nom === "OUATTARA IBRAHIMA");
-    expect(m).toEqual({ cle: "u:u1", nom: "OUATTARA IBRAHIMA", uid: "u1", fonction: "Superviseur" });
-    expect(membreConnecte(l, { uid: "u1", nom: "OUATTARA IBRAHIMA" }, config).cle).toBe("u:u1");
-    expect(l.find((x) => x.uid === "u4").fonction).toBe("Coordinateur");
+const GPS = { lat: 9.53, lng: -5.63, precision: 20 };
+describe("superviseurs (16/12/2026)", () => {
+  it("reconnaît les fonctions de superviseur", () => {
+    for (const f of ["SUPERVISEUR SITE", "Assistant superviseur", "SUPERVISEUR HSE", "superviseur"]) expect(estSuperviseurFonction(f)).toBe(true);
+    for (const f of ["CHAUFFEUR", "RESPONSABLE HSE", "", null]) expect(estSuperviseurFonction(f)).toBe(false);
   });
-  it("pas de doublon ni de responsable du siège", () => {
-    expect(l.filter((x) => x.nom === "KONE ALI")).toHaveLength(1);
-    expect(l.some((x) => x.nom === "YTE FATIMAH KPILE")).toBe(false);
-    expect(avecSuperviseurs(l, config)).toHaveLength(l.length);
+  it("pas de camion proposé, ni motif ni photo exigés", () => {
+    expect(situationsPour("Tongon", true).some((x) => x.k === "en_fonction_camion")).toBe(false);
+    expect(situationsPour("Tongon", false).some((x) => x.k === "en_fonction_camion")).toBe(true);
+    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", gps: GPS }, { superviseur: true })).toEqual([]);
+    expect(controlerDeclaration({ site: "Tongon", situation: "en_fonction_camion", gps: GPS }, { superviseur: true })).toContain(MESSAGE_SUPERVISEUR_CAMION);
+    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", gps: GPS })).not.toEqual([]);
+  });
+  it("confirmée d'office dans la zone ou sans zone, pas hors zone", () => {
+    const zones = [{ lat: 9.53, lng: -5.63, rayonKm: 2 }];
+    expect(confirmationSuperviseur({ site: "Tongon", situation: "sans_camion", gps: GPS, zones }).auto).toBe(true);
+    expect(confirmationSuperviseur({ site: "Tongon", situation: "sans_camion", gps: GPS, zones: [] }).auto).toBe(true);
+    const hors = confirmationSuperviseur({ site: "Tongon", situation: "sans_camion", gps: { lat: 6.3, lng: -4, precision: 20 }, zones });
+    expect(hors.auto).toBe(false);
+    expect(confirmationSuperviseur({ site: "Hors site", situation: "mission", gps: GPS, zones }).auto).toBe(true);
   });
 });

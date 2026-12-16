@@ -569,3 +569,27 @@ describe("double pointage des porte-chars (15/12/2026)", () => {
     await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", matin({ second: true, service: "nuit", compteur: 1100 })))).rejects.toThrow(/CHAUFFEUR PORTE-CHAR/);
   });
 });
+
+describe("superviseurs : sans camion, confirmés d'office par la localisation (16/12/2026)", () => {
+  const decl = (o = {}) => ({ site: "Tongon", situation: "sans_camion", service: "jour", ...o });
+  it("sans zone connue : journée confirmée d'office, motif posé, sans photo", async () => {
+    await COMMANDES_POINTAGE.declarerSituation(req("sup1", decl()));
+    const j = base.get("pointage_jours/2026-10-14_u:sup1");
+    expect(j).toMatchObject({ etat: "validee", superviseur: true, details: { motif: "Supervision du site" } });
+    expect(j.decision).toMatchObject({ auto: true, valide: true });
+  });
+  it("dans la zone du site : confirmée ; hors zone : reste à confirmer", async () => {
+    base.set("pointage_zones/tongon", { site: "Tongon", zones: [{ lat: 9.53, lng: -5.63, rayonKm: 2 }] });
+    await COMMANDES_POINTAGE.declarerSituation(req("sup1", decl()));
+    expect(base.get("pointage_jours/2026-10-14_u:sup1").etat).toBe("validee");
+    await COMMANDES_POINTAGE.declarerSituation(req("sup2", decl({ gps: { lat: 6.3, lng: -4.0, precision: 20 } })));
+    const j = base.get("pointage_jours/2026-10-14_u:sup2");
+    expect(j.etat).toBe("declaree");
+    expect(j.confirmationAuto.raison).toMatch(/hors de la zone/);
+  });
+  it("pas de camion pour un superviseur ; un chauffeur n'est pas confirmé d'office", async () => {
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("sup1", decl({ situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 10 })))).rejects.toThrow(/sans camion/);
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", decl({ motif: "Attente", photo: PHOTO })));
+    expect(base.get("pointage_jours/2026-10-14_u:ch1").etat).toBe("declaree");
+  });
+});

@@ -50,6 +50,17 @@ export const MESSAGE_SIEGE_CAMION = "Au siège, pas de camion à déclarer : cho
 /** Situations proposées selon le site choisi */
 export const situationsDuSite = (site) => (estSiege(site) ? SITUATIONS.filter((x) => SITUATIONS_SIEGE.includes(x.k)) : SITUATIONS);
 
+/**
+ * Superviseurs (Mme SOULAMA, 16/12/2026) : « les superviseurs travaillent sans camion, pas la peine de leur demander s'ils
+ * sont sans camion ; ils n'ont pas besoin d'être confirmés, ils se confirment eux-mêmes, et la localisation confirmera la
+ * zone du site qu'ils gèrent ». Superviseur = fonction contenant « superviseur » (superviseur de site, assistant, HSE).
+ */
+export const estSuperviseurFonction = (f) => /SUPERVIS/i.test(String(f || "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+export const MOTIF_SUPERVISEUR = "Supervision du site";
+export const MESSAGE_SUPERVISEUR_CAMION = "Les superviseurs travaillent sans camion : choisissez « Supervision ».";
+/** Situations proposées selon le site et la personne (pas de camion pour un superviseur) */
+export const situationsPour = (site, superviseur = false) => situationsDuSite(site).filter((x) => !superviseur || x.k !== "en_fonction_camion");
+
 /** Motifs « sur site sans camion » (VEH-03) */
 export const MOTIFS_SANS_CAMION = ["Travail sans camion", "Attente", "Aide", "Formation", "Entretien", "Camion en panne"];
 /** Camion en panne (Mme SOULAMA, 12/12/2026) : la ration du chauffeur est réduite (2 500 F au barème) */
@@ -469,7 +480,7 @@ export const MESSAGE_PRECISION_HORS_SITE = "Hors site : précisez où vous êtes
 export const gpsValide = (g) => g != null && g.lat != null && g.lng != null && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng))
   && Math.abs(Number(g.lat)) <= 90 && Math.abs(Number(g.lng)) <= 180;
 
-export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = "", date = "", assiste = false, administratif = false } = {}) {
+export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = "", date = "", assiste = false, administratif = false, superviseur = false } = {}) {
   const e = [];
   const s = situationDe(v?.situation);
   if (!s) return ["Choisir la situation du jour."];
@@ -480,6 +491,9 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
   else if (!gpsValide(v.gps)) e.push(MESSAGE_GPS_OBLIGATOIRE);
   if (siege && !SITUATIONS_SIEGE.includes(s.k)) return [...e, MESSAGE_SIEGE_CAMION];
   if (siege) administratif = true;
+  // Superviseur (16/12/2026) : sans camion, sans motif à choisir ni photo obligatoire ; la localisation fait foi
+  if (superviseur && s.vehicule) return [...e, MESSAGE_SUPERVISEUR_CAMION];
+  if (superviseur) administratif = true;
   if (s.vehicule) {
     if (!String(v.vehicule || "").trim()) e.push("Choisir le camion ou l'engin.");
     const n = Number(v.compteur);
@@ -492,7 +506,7 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
       if (saut) e.push(saut);
     }
   }
-  if (s.motif && !siege && !MOTIFS_SANS_CAMION.includes(v.motif)) e.push("Indiquer ce que vous faites sans camion (travail, attente, aide…).");
+  if (s.motif && !siege && !superviseur && !MOTIFS_SANS_CAMION.includes(v.motif)) e.push("Indiquer ce que vous faites sans camion (travail, attente, aide…).");
   if (s.lieu && String(v.lieu || "").trim().length < 3) e.push("Indiquer le lieu ou le trajet.");
   if (s.commentaire && String(v.commentaire || "").trim().length < 4) e.push("Préciser la situation (commentaire obligatoire).");
   if (s.photo && !v.photo && !(administratif && !s.vehicule)) e.push(s.vehicule ? "Photo du compteur obligatoire." : "Photo obligatoire.");
