@@ -19,7 +19,7 @@ export const INDICATEURS_OPS = {
   surplace: { carte: "personnel", libelle: "Sur le site", titre: "Personnes sur le site", vide: "Personne n'a pointé sur ce site à cette date." },
   autravail: { carte: "personnel", libelle: "Au travail", titre: "Personnes au travail sur le site", vide: "Personne au travail sur ce site à cette date." },
   pasautravail: { carte: "personnel", libelle: "Pas au travail", titre: "Sur le site, pas au travail (repos, malade, autre)", vide: "Personne sur ce site sans travailler à cette date." },
-  vehicules: { carte: "camions", libelle: "Affectés", titre: "Camions et engins affectés", vide: "Aucun camion ni engin affecté à ce site." },
+  vehicules: { carte: "camions", libelle: "Sur le site", titre: "Camions et engins sur le site", vide: "Aucun camion ni engin pointé, annoncé, parti en convoi ou immobilisé sur ce site à cette date." },
   immobilises: { carte: "camions", libelle: "Immobilisés", titre: "Camions immobilisés", vide: "Aucun camion immobilisé sur ce site." },
   disponibles: { carte: "camions", libelle: "Disponibles", titre: "Camions et engins disponibles", vide: "Aucun camion ni engin disponible sur ce site." },
   convois: { carte: "convois", libelle: "Convois réalisés", titre: "Convois réalisés", vide: "Aucun convoi réalisé pour ce site à cette date." },
@@ -87,24 +87,49 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
   }
   // Ce que le superviseur a dit (Mme SOULAMA, 16/12/2026) : la clôture du soir, sinon l'annonce du matin
   const dits = superviseurDit(camionsJour);
-  const vusV = new Set();
+  // Sur le site (Mme SOULAMA, 16/12/2026 : même logique que les personnes) : un camion n'est compté sur un site que s'il y a
+  // une preuve ce jour-là : pointé par un chauffeur, annoncé le matin ou confirmé le soir par le superviseur, parti en convoi
+  // de ce site, ou immobilisé sur ce site (liste du serveur). Une affectation seule ne compte pas.
+  const presences = new Map(); // plaque normalisée → { site, force, preuves: [] }
+  const FORCE = { cloture: 5, annonce: 4, pointage: 3, convoi: 2, immobilisation: 1 };
+  const noter = (plaque, siteP, sorte, texte, extra = {}) => {
+    const k = cleMateriel(plaque);
+    const sp = siteActuel(siteP || "") || siteP || "";
+    if (!k || !sp) return;
+    const p = presences.get(k) || { nom: String(plaque).trim().toUpperCase(), site: sp, force: 0, preuves: [], type: "" };
+    if (FORCE[sorte] > p.force) { p.site = sp; p.force = FORCE[sorte]; }
+    if (!p.preuves.includes(texte)) p.preuves.push(texte);
+    if (extra.type && !p.type) p.type = extra.type;
+    presences.set(k, p);
+  };
+  for (const j of pointageLisible ? jours : []) {
+    if (etatPointe(j) === "retourne" || !estSurPlace({ ...j, site: siteJournee(j), etat: j.etat === "validee" ? "validee" : "declaree" })) continue;
+    if (j.details?.vehicule) noter(j.details.vehicule, siteJournee(j), "pointage", `Pointé par ${j.nom}`);
+    if (j.soir?.changement?.vehicule) noter(j.soir.changement.vehicule, siteJournee(j), "pointage", `Pointé par ${j.nom} (changement de camion)`);
+  }
+  for (const c of partis) for (const l of c.vehicules || []) if (l.immat) noter(l.immat, c.contexte, "convoi", c.mode === "journee" ? "Camion journalier" : `Convoi ${c.id}`);
+  for (const an of camionsJour?.annonces || []) for (const v of an.vehicules || []) noter(v.plaque, an.site, "annonce", `Annoncé ce matin${an.par ? ` par ${an.par}` : ""}`, { type: v.type });
+  for (const cl of camionsJour?.clotures || []) for (const v of cl.vehicules || []) noter(v.plaque, cl.site, "cloture", `Confirmé le soir${cl.par ? ` par ${cl.par}` : ""}`, { type: v.type });
+  for (const x of Array.isArray(immobilisations) ? immobilisations : []) noter(x.immat, x.site, "immobilisation", "Immobilisé sur le site");
+  // Liste du serveur indisponible : état de la Maintenance avec son site
+  if (!Array.isArray(immobilisations)) for (const m of parc) if (estIndisponible(m.etat) && m.site) noter(m.immat || m.cle, m.site, "immobilisation", "Immobilisé (Maintenance)");
+  const affParPlaque = new Map();
+  for (const a of actives) if (a.statut !== "clos" && a.type === "vehicule") affParPlaque.set(cleMateriel(a.nom), a);
   const vehicules = [];
-  for (const a of actives) {
-    if (a.statut === "clos" || a.type !== "vehicule" || !surSite(a.contexte)) continue;
-    if (passe && msDe(a.depuis) > fin) continue;
-    const k = cleMateriel(a.nom);
-    if (!k || vusV.has(k)) continue;
-    vusV.add(k);
+  for (const [k, p] of presences) {
+    if (!surSite(p.site)) continue;
+    const a = affParPlaque.get(k);
     const m = etatParc.get(k);
     const x = immo ? immo.get(k) : null;
     const immobilise = immo ? !!x : !!(m && estIndisponible(m.etat));
-    const cle = a.cle || cleVehiculeOps(a.nom);
+    const cle = a?.cle || cleVehiculeOps(p.nom);
     const dit = dits.get(k) || null;
     // Le superviseur l'emporte : « au travail » ou « n'a pas travaillé » ; sans lui, convois et pointage des chauffeurs
     const travail = dit ? dit.travail : enConvoi.has(cle) || auPointage.has(cle);
-    vehicules.push({ cle: k, nom: a.nom, type: a.nature === "engin" ? "Engin" : "Camion", sousTraitant: a.sousTraitant || "", site: a.contexte,
+    vehicules.push({ cle: k, nom: a?.nom || p.nom, type: (a?.nature || p.type) === "engin" ? "Engin" : "Camion", sousTraitant: a?.sousTraitant || "", site: p.site,
       etat: dit?.travail ? "travail" : immobilise ? "immobilise" : travail ? "travail" : "disponible",
-      source: dit ? "superviseur" : travail ? (enConvoi.has(cle) ? "convoi" : "pointage") : "", superviseur: dit,
+      source: dit ? "superviseur" : travail ? (enConvoi.has(cle) ? "convoi" : "pointage") : "", superviseur: dit, preuves: p.preuves,
+      affecteAilleurs: a && a.contexte && siteActuel(a.contexte) !== p.site ? a.contexte : "",
       ecartMaintenance: !!(dit?.travail && immobilise),
       etatMaintenance: m?.etat || "", jours: x?.jours ?? null, depuis: x?.depuis || "", cause: x?.cause || m?.motif || "", chauffeur: x?.chauffeur || "", sources: x?.sources || (immobilise ? ["maintenance"] : []) });
   }
@@ -147,10 +172,11 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
     surplace: lot(surplace, { indisponible: !pointageLisible && !enCours, chargement: enCours, note: notePointage || "D'après le pointage du jour : présent sur le site, au travail ou non (ni congé, ni mission). Une affectation seule ne compte pas." }),
     autravail: lot(autravail, { indisponible: !pointageLisible && !enCours, chargement: enCours, note: notePointage }),
     pasautravail: lot(pasautravail, { indisponible: !pointageLisible && !enCours, chargement: enCours, note: notePointage }),
-    vehicules: lot(vehicules, { note: passe ? "Affectations et immobilisations : état actuel. Pour un jour passé, seuls les convois et le pointage sont historiques." : "" }),
+    vehicules: lot(vehicules, { note: ["Sur le site = pointé par un chauffeur, annoncé ou confirmé par le superviseur, parti en convoi ou immobilisé sur ce site ce jour-là. Une affectation seule ne compte pas.",
+      passe ? "Immobilisations : état actuel." : ""].filter(Boolean).join(" ") }),
     immobilises: lot(immobilises, { note: [passe ? "Immobilisations : état actuel (la Maintenance ne garde pas l'état d'un jour passé)." : "",
       !immo ? "Liste du serveur indisponible : état de la Maintenance seul." : ""].filter(Boolean).join(" ") }),
-    disponibles: lot(disponibles, { note: passe ? "État actuel des camions ; « au travail » d'après les convois et le pointage de ce jour." : "" }),
+    disponibles: lot(disponibles, { note: "Sur le site et non immobilisés ; « au travail » d'après le superviseur, sinon les convois et le pointage de ce jour." }),
     convois: lot(realises),
     bons: lot(bons),
     alertes: lot(uniques, { note: passe ? "Alertes ouvertes à la fin de ce jour." : "" }),

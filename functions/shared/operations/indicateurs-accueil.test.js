@@ -43,16 +43,18 @@ describe("Accueil des Opérations : 10 indicateurs (16/12/2026)", () => {
     expect(r.surplace.lignes.map((l) => l.nom)).toEqual(["HORS LISTE PERSONNE", "KONE ALI"]); // le retourné n'est pas sur le site
     expect(r.autravail.nombre + r.pasautravail.nombre).toBe(r.surplace.nombre);
   });
-  it("camions : affectés = immobilisés + disponibles ; au travail d'après les convois et le pointage", () => {
+  it("camions sur le site = preuve du jour (pointage, convoi, superviseur, immobilisation) ; une affectation seule ne compte pas", () => {
     const r = indicateursAccueilOps(base);
-    expect(r.vehicules.nombre).toBe(3);
-    expect(r.immobilises.lignes.map((v) => v.nom)).toEqual(["AA-001-AA01", "AA-003-AA01"]);
-    expect(r.disponibles.lignes.map((v) => [v.nom, v.etat])).toEqual([["AA-002-AA01", "travail"]]);
+    // AA-001 et AA-003 sont affectés mais rien ne prouve leur présence ; AA-009 est parti en convoi sans affectation
+    expect(r.vehicules.lignes.map((v) => v.nom).sort()).toEqual(["AA-002-AA01", "AA-009-AA01"]);
+    expect(r.vehicules.lignes.find((v) => v.nom === "AA-002-AA01").preuves).toEqual(["Pointé par KONE ALI", "Convoi CV-1"]);
+    expect(r.immobilises.nombre).toBe(0);
     expect(r.immobilises.nombre + r.disponibles.nombre).toBe(r.vehicules.nombre);
     // Liste du serveur : un camion pointé au travail n'est plus immobilisé (v463), même si la Maintenance le dit en panne
     const s = indicateursAccueilOps({ ...base, immobilisations: [{ immat: "AA-003-AA01", jours: 4, cause: "Pneu", site: "Tongon" }] });
     expect(s.immobilises.lignes.map((v) => [v.nom, v.jours])).toEqual([["AA-003-AA01", 4]]);
     expect(s.disponibles.nombre).toBe(2);
+    expect(s.vehicules.nombre).toBe(3);
   });
   it("convois réalisés du jour et leurs bons, avec la quantité et son unité", () => {
     const r = indicateursAccueilOps(base);
@@ -94,7 +96,7 @@ describe("Accueil des Opérations : 10 indicateurs (16/12/2026)", () => {
   it("tous les sites : chacun compté une fois", () => {
     const r = indicateursAccueilOps({ ...base, site: "" });
     expect(r.surplace.nombre).toBe(2);
-    expect(r.vehicules.nombre).toBe(4);
+    expect(r.vehicules.nombre).toBe(3);
     expect(r.alertes.nombre).toBe(3);
   });
 });

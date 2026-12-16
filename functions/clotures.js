@@ -313,9 +313,9 @@ async function etatCamionsJour(request) {
   return {
     date,
     annonces: an.docs.map((d) => d.data()).map((a) => ({ site: siteActuel(a.site), par: a.par?.nom || "", at: a.at || null,
-      vehicules: (a.vehicules || []).map((v) => ({ plaque: v.plaque, travail: !!v.travail, motif: v.motif || "" })) })),
+      vehicules: (a.vehicules || []).map((v) => ({ plaque: v.plaque, type: v.type || "", travail: !!v.travail, motif: v.motif || "" })) })),
     clotures: cl.docs.map((d) => d.data()).map((c) => ({ site: siteActuel(c.site), par: c.par?.nom || "", at: c.at || null,
-      vehicules: (c.vehicules || []).map((v) => ({ plaque: v.plaque, service: v.service, decision: v.decision || null })) })),
+      vehicules: (c.vehicules || []).map((v) => ({ plaque: v.plaque, type: v.type || "", service: v.service, decision: v.decision || null })) })),
   };
 }
 

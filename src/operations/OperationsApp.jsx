@@ -513,6 +513,8 @@ function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast
   // une affectation seule ne prouve pas la présence (la personne peut être au siège, chez elle ou ailleurs)
   const surPlace = [...pointes.values()].filter((j) => siteJour(j) === contexte && estSurPlace({ ...j, site: siteJour(j) }));
   const auTravail = surPlace.filter((j) => auTravailSurPlace({ ...j, site: siteJour(j) })).length;
+  // Camions (16/12/2026) : même logique, présents = pointés par un chauffeur sur ce site aujourd'hui
+  const camionsPointes = new Set(surPlace.flatMap((j) => [j.details?.vehicule, j.soir?.changement?.vehicule]).filter(Boolean).map((v) => String(v).toUpperCase().replace(/[^A-Z0-9]/g, ""))).size;
   return (
     <div className="space-y-4">
       <Bloc Icone={MapPin} titre="Site de la rotation" teinte="bleu">
@@ -522,7 +524,7 @@ function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast
         <div className="grid grid-cols-3 gap-2 auto-rows-fr">
           <div className="rounded-xl bg-emerald-50 border border-emerald-100 px-2.5 py-2 text-center"><div className="text-[10.5px] font-bold text-emerald-700">Sur le site (pointés)</div><div className="text-xl font-black text-emerald-800 font-chiffres tabular-nums">{Array.isArray(joursPointage) ? surPlace.length : "…"}</div><div className="text-[10px] text-emerald-700">{Array.isArray(joursPointage) ? `dont ${auTravail} au travail` : ""}</div></div>
           <div className="rounded-xl bg-rose-50 border border-rose-100 px-2.5 py-2 text-center"><div className="text-[10.5px] font-bold text-rose-700">Affectés au site</div><div className="text-xl font-black text-rose-800 font-chiffres tabular-nums">{personnelVu.length}</div><div className="text-[10px] text-rose-700">présents ou non</div></div>
-          <div className="rounded-xl bg-ls-blue-50 border border-ls-blue-100 px-2.5 py-2 text-center"><div className="text-[10.5px] font-bold text-ls-blue-700">Camions et engins</div><div className="text-xl font-black text-ls-blue-800 font-chiffres tabular-nums">{ici.filter((a) => a.type === "vehicule").length}</div></div>
+          <div className="rounded-xl bg-ls-blue-50 border border-ls-blue-100 px-2.5 py-2 text-center"><div className="text-[10.5px] font-bold text-ls-blue-700">Camions affectés</div><div className="text-xl font-black text-ls-blue-800 font-chiffres tabular-nums">{ici.filter((a) => a.type === "vehicule").length}</div><div className="text-[10px] text-ls-blue-700">{Array.isArray(joursPointage) ? `${camionsPointes} pointé(s) sur le site aujourd’hui` : ""}</div></div>
         </div>
       </Bloc>
       {peut && (
