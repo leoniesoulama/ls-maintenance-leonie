@@ -47,7 +47,10 @@ export function casesDesLignes(lignes = []) {
       if (!x || typeof x !== "object") continue;
       out.push({ date: `${l.mois}-${String(jj).padStart(2, "0")}`, c: x.c || "", s: x.s || "", e: x.e || "", src: x.src || "rh", nom: l.nom || "", cle: l.cle || "",
         // Ration notée par le superviseur dans le planning du Drive (gardée sous `drive` quand le pointage confirmé l'emporte)
-        r: Number(x.r || x.drive?.r) || 0 });
+        r: Number(x.r || x.drive?.r) || 0,
+        // Observation du superviseur (fichier du Drive) et relevé du Drive gardé à côté d'un pointage confirmé (16/12/2026)
+        ...(x.n ? { n: String(x.n) } : {}), ...(x.drive && typeof x.drive === "object" ? { drive: { c: x.drive.c || "", s: x.drive.s || "", e: x.drive.e || "" } } : {}),
+        ...(x.prevu && typeof x.prevu === "object" && x.prevu.c ? { prevu: { c: x.prevu.c, s: x.prevu.s || "" } } : {}) });
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
@@ -243,4 +246,92 @@ export function joursPeriode({ personnel = [], pointages = [], cases = [], fiche
     });
   }
   return { lignes: lignes.sort((a, b) => a.nom.localeCompare(b.nom)) };
+}
+
+// ---------------------------------------------------------------- Journal du mois (16/12/2026)
+// Mme SOULAMA : « le fichier RH n'a pas pris en compte les jours travaillés du mois de décembre, ni même les informations
+// importantes du mois ; qu'ils soient visibles dans leur dossier administratif ainsi que dans leur dossier ». Un jour par
+// ligne, du 1er du mois à aujourd'hui : ce qui s'est passé (pointage d'abord, sinon planning du Drive ou de la RH, sinon
+// congé accordé par la RH), le site, le camion, l'observation du superviseur et la ration notée.
+const LIBELLES_CODE = {
+  ...CODES_TRAVAIL, R: "Repos / récupération", C: "Congé", P: "Permission", MA: "Maladie", AB: "Absent non justifié",
+};
+const TYPE_CODE = { R: "repos", C: "conge", P: "conge", MA: "maladie", AB: "absence" };
+const TYPE_SITUATION = { repos: "repos", conge: "conge", malade: "maladie", autre: "autre" };
+const LIBELLES_SITUATION_TOUTES = { ...LIBELLES_SITUATION, repos: "Repos sur site", conge: "Congé / permission", malade: "Malade", autre: "Autre" };
+export const TYPES_JOURNAL = {
+  travail: "Travail", repos: "Repos", conge: "Congé", maladie: "Maladie", absence: "Absence", autre: "Autre", prevu: "Prévu (RH)", vide: "Rien d'enregistré",
+};
+const dernierJourDuMois = (mois) => {
+  const [a, m] = mois.split("-").map(Number);
+  return `${mois}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
+};
+const propre = (t, max = 220) => String(t || "").replace(/\s+/g, " ").trim().slice(0, max);
+
+/**
+ * @param cases     cases du planning de la personne (casesDesLignes)
+ * @param pointages journées pointage_jours de la personne
+ * @param conges    congés RH retenus [{ nature, motif, motifAutre, jours: [...] }]
+ * @returns { mois, jours: [{ date, type, libelle, valeur, site, engin, statut, source, note, ration, nuit, prevu }], compteurs }
+ */
+export function journalDuMois({ cases = [], pointages = [], conges = [], mois, aujourdhui }) {
+  if (!/^\d{4}-\d{2}$/.test(String(mois || ""))) return { mois: "", jours: [], compteurs: {} };
+  const fin = aujourdhui && dernierJourDuMois(mois) > aujourdhui ? aujourdhui : dernierJourDuMois(mois);
+  const dates = datesEntre(`${mois}-01`, fin);
+  const caseDu = new Map();
+  for (const x of cases) if (x?.date?.startsWith(mois)) {
+    const y = caseDu.get(x.date);
+    // Deux cases le même jour (deux fiches) : la case constatée l'emporte sur une simple prévision
+    if (!y || (caseConstatee(x) && !caseConstatee(y))) caseDu.set(x.date, x);
+  }
+  const pointeDu = new Map();
+  for (const p of pointages) {
+    if (!p?.date?.startsWith(mois)) continue;
+    const y = pointeDu.get(p.date);
+    if (!y || (y.etat === "retournee" && p.etat !== "retournee") || (p.etat === "validee" && y.etat !== "validee")) pointeDu.set(p.date, p);
+  }
+  const congeDu = new Map();
+  for (const c of conges) for (const d of c.jours || []) if (String(d).startsWith(mois)) congeDu.set(d, c);
+  const travail = new Map(joursPersonne({ cases, pointages, depuis: `${mois}-01`, aujourdhui: fin }).jours.map((j) => [j.date, j]));
+  const jours = [];
+  for (const d of dates) {
+    const x = caseDu.get(d); const p = pointeDu.get(d); const t = travail.get(d);
+    const note = propre(x?.n && x.src === "drive" ? x.n : x?.n && caseConstatee(x) ? x.n : "");
+    const ration = x?.r > 0 ? x.r : 0;
+    const prevu = x && !caseConstatee(x) && x.c ? LIBELLES_CODE[x.c] || x.c : x?.prevu?.c ? LIBELLES_CODE[x.prevu.c] || x.prevu.c : "";
+    if (t) {
+      jours.push({ date: d, type: "travail", libelle: t.libelle, valeur: t.valeur, site: t.site || x?.s || "", engin: t.engin || x?.e || x?.drive?.e || "",
+        statut: t.statut, source: t.source, note, ration, nuit: !!t.nuit, panne: !!t.panne, ...(prevu && t.source === "pointage" && x?.prevu ? { prevu } : {}) });
+      continue;
+    }
+    if (p && p.etat !== "retournee") {
+      const type = TYPE_SITUATION[p.situation] || "autre";
+      jours.push({ date: d, type, libelle: LIBELLES_SITUATION_TOUTES[p.situation] || p.situation || "Pointé", valeur: 0, site: p.site || "", engin: "",
+        statut: p.etat === "validee" ? "confirme" : "a_confirmer", source: "pointage", note: note || propre(p.details?.commentaire || p.details?.motif || ""), ration, nuit: p.service === "nuit" });
+      continue;
+    }
+    if (x && x.c && !CODES_TRAVAIL[x.c] && caseConstatee(x)) {
+      jours.push({ date: d, type: TYPE_CODE[x.c] || "autre", libelle: LIBELLES_CODE[x.c] || x.c, valeur: 0, site: x.s || "", engin: "", statut: "confirme", source: sourceCase(x), note, ration });
+      continue;
+    }
+    const c = congeDu.get(d);
+    if (c) {
+      const maladie = c.nature !== "exceptionnel";
+      jours.push({ date: d, type: maladie ? "maladie" : "conge", libelle: maladie ? "Congé maladie (RH)" : `Congé exceptionnel (RH)${c.motif ? ` : ${c.motif === "Autre" ? c.motifAutre || "autre" : c.motif}` : ""}`,
+        valeur: 0, site: "", engin: "", statut: "confirme", source: "rh", note: "", ration: 0 });
+      continue;
+    }
+    if (x && x.c) {
+      jours.push({ date: d, type: "prevu", libelle: `Prévu par la RH : ${LIBELLES_CODE[x.c] || x.c}`, valeur: 0, site: x.s || "", engin: "", statut: "prevu", source: "rh", note: "", ration });
+      continue;
+    }
+    jours.push({ date: d, type: "vide", libelle: p ? "Pointage retourné par le superviseur (à refaire)" : "Aucun pointage ni relevé ce jour-là", valeur: 0, site: p?.site || "", engin: "", statut: "", source: p ? "pointage" : "", note: "", ration: 0 });
+  }
+  const compteurs = { travail: 0, nuit: 0, repos: 0, conge: 0, maladie: 0, absence: 0, autre: 0, prevu: 0, vide: 0, rations: 0, jours: dates.length };
+  for (const j of jours) {
+    if (j.type === "travail") { compteurs.travail += j.valeur; if (j.nuit) compteurs.nuit += 1; } else compteurs[j.type] += 1;
+    compteurs.rations += j.ration || 0;
+  }
+  compteurs.travail = arrondi(compteurs.travail);
+  return { mois, jours: jours.reverse(), compteurs };
 }

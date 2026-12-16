@@ -30,7 +30,7 @@ import { exigerDeverrouillage } from "./code-personnel.js";
 import { historiqueSalarie } from "./shared/rh/historique.js";
 import { casesParCle, planAlignement, personnelAligne, parcoursSites } from "./shared/rh/alignement.js";
 import { clePlanning, cleSansOrdre, estGestionnairePlanning } from "./shared/planning/index.js";
-import { joursPersonne, casesDesLignes, totauxJours, debutFenetre, joursDuMois, joursPeriode, MAX_JOURS_PERIODE } from "./shared/jours-travailles.js";
+import { joursPersonne, casesDesLignes, totauxJours, debutFenetre, joursDuMois, joursPeriode, journalDuMois, MAX_JOURS_PERIODE } from "./shared/jours-travailles.js";
 import { siteActuel } from "./shared/sites.js";
 import { lireSitesConfig } from "./parametres.js";
 import { clePersonneOps } from "./shared/operations/index.js";
@@ -738,9 +738,15 @@ async function joursTravaillesPersonne(request) {
     db().collection("pointage_jours").where("nom", "in", nomsPointage).get().then((q) => q.docs.map((d) => d.data())),
   ]);
   const pointages = [...new Map([...parUid, ...parNom].map((p) => [`${p.date}_${p.cle}`, p])).values()];
-  const r = joursPersonne({ cases: casesDesLignes(lignes), pointages, depuis, aujourdhui: jour });
+  const cases = casesDesLignes(lignes);
+  const r = joursPersonne({ cases, pointages, depuis, aujourdhui: jour });
+  // Journal jour par jour d'un mois (16/12/2026) : mois demandé dans la fenêtre des 12 mois, sinon le mois en cours
+  const moisDemande = /^\d{4}-\d{2}$/.test(String(request.data?.mois || "")) ? request.data.mois : jour.slice(0, 7);
+  const mois = moisDemande > jour.slice(0, 7) || moisDemande < depuis.slice(0, 7) ? jour.slice(0, 7) : moisDemande;
+  const conges = (await db().collection("rh_conges").where("agent", "in", noms.slice(0, 30)).get()).docs.map((d) => d.data()).filter(congeDansLePointage);
+  const journal = journalDuMois({ cases, pointages, conges, mois, aujourdhui: jour });
   return { ok: true, nom, depuis, aujourdhui: jour, jours: r.jours.slice(0, 400), prevus: r.prevus.length, total: totauxJours(r.jours).total,
-    ceMois: joursDuMois(r.jours, jour.slice(0, 7)) };
+    ceMois: joursDuMois(r.jours, jour.slice(0, 7)), journal };
 }
 
 /**

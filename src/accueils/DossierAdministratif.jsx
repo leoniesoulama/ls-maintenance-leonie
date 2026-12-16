@@ -10,6 +10,7 @@ import {
 import { ChargementZone } from "../habillage";
 import VerrouModule from "../VerrouModule";
 import { appeler, messageErreur } from "../session";
+import { JoursTravaillesPersonne } from "../JoursTravailles";
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const libelleMois = (m) => { const [a, n] = String(m || "").split("-"); return MOIS[Number(n) - 1] ? `${MOIS[Number(n) - 1][0].toUpperCase()}${MOIS[Number(n) - 1].slice(1)} ${a}` : m || "Fiche de paie"; };
@@ -89,6 +90,9 @@ export default function DossierAdministratif({ session, onToast, onJours = null 
   return (
     <div className="space-y-4">
       <CarteMontee m={d.montee} />
+
+      {/* Jours du mois, jour par jour (pointage, fichier superviseur du Drive, RH) : 16/12/2026 */}
+      <JoursTravaillesPersonne titre="Mes jours de travail" />
 
       <Section Icone={Wallet} teinte="from-ls-orange-500 to-ls-orange-600" titre="Mes fiches de paie"
         droite={d.fichesPaie.length ? <span className="px-2.5 py-1 rounded-full bg-ls-orange-50 text-ls-orange-700 text-xs font-black font-chiffres">{d.fichesPaie.length}</span> : null}>
