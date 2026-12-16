@@ -118,14 +118,17 @@ async function relevesConnusServeur(v, autres = null, saufId = "") {
 }
 
 /**
- * « Le compteur ne fonctionne pas » (carburant) : réservé aux personnes nommées ici, jamais aux chauffeurs
+ * « Le compteur ne fonctionne pas » (carburant) : jamais au choix des chauffeurs
  * (Mme SOULAMA, 16/12/2026 : « ne faire cette option que pour Namory, sinon les chauffeurs vont être malhonnêtes »).
- * Noms gardés côté serveur seulement.
+ * Permis : pour tout véhicule, aux personnes nommées ici ; pour tous, sur les véhicules dont la Direction a signalé
+ * le compteur hors service (16/12/2026 : motos G01AB202601131 et G01AB202601130). Gardé côté serveur seulement.
  */
 const COMPTEUR_HS_PERMIS = ["TRAORE NAMORY"].map(cleMotsTries);
+export const VEHICULES_COMPTEUR_HS = ["AB-402-AS-01", "G01AB202601131", "G01AB202601130"].map(cleVehicule);
 const peutCompteurHs = (u) => !!u?.nom && COMPTEUR_HS_PERMIS.includes(cleMotsTries(u.nom));
+export const compteurHsPermis = (u, engin) => peutCompteurHs(u) || VEHICULES_COMPTEUR_HS.includes(cleVehicule(engin));
 function controlerCompteurHs(u, v) {
-  if (estCarburant(v) && (v.releves || []).some((r) => r?.horsService) && !peutCompteurHs(u)) {
+  if (estCarburant(v) && (v.releves || []).some((r) => r?.horsService && !compteurHsPermis(u, r.engin))) {
     throw new ErreurCaisse("failed-precondition", MESSAGE_COMPTEUR_HS_RESERVE);
   }
 }
@@ -134,7 +137,12 @@ function controlerCompteurHs(u, v) {
 async function relevesCarburant(request) {
   const u = utilisateurCaisse(request);
   const camions = (Array.isArray(request.data?.camions) ? request.data.camions : []).map((c) => String(c || "").slice(0, 40)).slice(0, 30);
-  return { connus: await relevesConnusServeur({ type: "carburant", camions }, null, String(request.data?.sauf || "")), horsServicePermis: peutCompteurHs(u) };
+  return {
+    connus: await relevesConnusServeur({ type: "carburant", camions }, null, String(request.data?.sauf || "")),
+    horsServicePermis: peutCompteurHs(u),
+    // Véhicules de la demande dont le compteur est signalé hors service (case cochée d'office)
+    vehiculesHs: camions.filter((c) => VEHICULES_COMPTEUR_HS.includes(cleVehicule(c))).map(cleVehicule),
+  };
 }
 
 /** Demandes datées des 90 jours qui précèdent `date` (contrôle des achats répétés) */

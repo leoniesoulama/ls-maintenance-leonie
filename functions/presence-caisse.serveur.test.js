@@ -8,7 +8,10 @@ const collectionRef = (nom) => ({
   where: (champ, op, v) => ({ get: async () => ({ docs: [...base.keys()].filter((k) => k.startsWith(`${nom}/`) && (op === "in" ? v.includes(base.get(k)[champ]) : base.get(k)[champ] === v))
     .map((k) => ({ id: k.slice(nom.length + 1), data: () => base.get(k) })) }) }),
 });
-vi.mock("firebase-admin/firestore", () => ({ getFirestore: () => ({ doc: docRef, collection: collectionRef }), FieldValue: {} }));
+const requeteVide = { get: async () => ({ docs: [] }) };
+requeteVide.where = () => requeteVide;
+vi.mock("firebase-admin/firestore", () => ({ getFirestore: () => ({ doc: docRef, collection: (nom) => ({ ...collectionRef(nom), where: (c, o, v) => (o === "==" || o === "in" ? { ...collectionRef(nom).where(c, o, v), where: () => requeteVide } : requeteVide) }),
+  getAll: async (...refs) => Promise.all(refs.map((r) => r.get())) }), FieldValue: {} }));
 vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({}) }));
 vi.mock("firebase-admin/auth", () => ({ getAuth: () => ({}) }));
 
@@ -49,5 +52,16 @@ describe("Carburant : « Le compteur ne fonctionne pas » réservé (16/12/2026)
   it("une demande d'un chauffeur avec le compteur hors service est refusée", async () => {
     const v = { type: "carburant", camions: ["H42179"], releves: [{ engin: "H42179", horsService: true }] };
     await expect(COMMANDES_CAISSE.creerDemande(reqNom("KONE IBRAHIMA", { v }))).rejects.toThrow(/réservé/);
+  });
+  it("motos dont le compteur est signalé hors service : permis à tous, case cochée d'office", async () => {
+    const { compteurHsPermis } = await import("./caisse.js");
+    expect(compteurHsPermis({ nom: "KONE IBRAHIMA" }, "G01AB202601131")).toBe(true);
+    expect(compteurHsPermis({ nom: "KONE IBRAHIMA" }, "g01ab 202601130")).toBe(true);
+    expect(compteurHsPermis({ nom: "KONE IBRAHIMA" }, "H42179")).toBe(false);
+    const r = await COMMANDES_CAISSE.relevesCarburant(reqNom("KONE IBRAHIMA", { camions: ["G01AB202601131", "H42179"] }));
+    expect(r.vehiculesHs).toEqual(["G01AB202601131"]);
+    const v = { type: "carburant", camions: ["G01AB202601130"], releves: [{ engin: "G01AB202601130", horsService: true }] };
+    const err = await COMMANDES_CAISSE.creerDemande(reqNom("KONE IBRAHIMA", { v })).then(() => null, (e) => e);
+    expect(String(err?.message || "")).not.toMatch(/réservé/);
   });
 });

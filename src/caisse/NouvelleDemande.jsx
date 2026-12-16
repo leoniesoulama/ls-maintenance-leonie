@@ -355,6 +355,8 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
   const [connusCompteur, setConnusCompteur] = useState({});
   // « Le compteur ne fonctionne pas » : seulement pour les personnes autorisées par la Direction (réponse du serveur)
   const [hsPermis, setHsPermis] = useState(false);
+  // Véhicules dont la Direction a signalé le compteur hors service (case cochée d'office, pour tout demandeur)
+  const [vehiculesHs, setVehiculesHs] = useState([]);
   const [envoi, setEnvoi] = useState("");
   const [zoom, setZoom] = useState(null);
   const fichier = useRef(null);
@@ -403,7 +405,8 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     const k = cleVehicule(engin);
     const p = photosCompteur[k];
     const ancien = (modif?.releves || []).find((r) => cleVehicule(r.engin) === k);
-    const hs = hsPermis && ((f.compteursHs || {})[k] ?? !!ancien?.horsService);
+    const signale = vehiculesHs.includes(k);
+    const hs = (hsPermis || signale) && ((f.compteursHs || {})[k] ?? (ancien ? !!ancien.horsService : signale));
     return { engin, valeur: hs ? "" : ((f.compteurs || {})[k] ?? ""), unite: getEngin(engin)?.compteur === "h" ? "h" : "km",
       photo: p ? { url: p.url } : ancien?.photo || null, enDirect: p ? true : !!ancien?.enDirect, ...(hs ? { horsService: true } : {}) };
   });
@@ -453,7 +456,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     if (!clesCarbu) { setConnusCompteur({}); return undefined; }
     let fini = false;
     commandeCaisse("relevesCarburant", { camions: clesCarbu.split("|"), sauf: modif?.id || "" })
-      .then((r) => { if (!fini) { setConnusCompteur(r?.connus || {}); setHsPermis(r?.horsServicePermis === true); } })
+      .then((r) => { if (!fini) { setConnusCompteur(r?.connus || {}); setHsPermis(r?.horsServicePermis === true); setVehiculesHs(Array.isArray(r?.vehiculesHs) ? r.vehiculesHs : []); } })
       .catch(() => { if (!fini) setConnusCompteur({}); });
     return () => { fini = true; };
   }, [clesCarbu, modif?.id]);
@@ -641,7 +644,8 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
           {f.type === "carburant" && (
             <CompteursCarburant releves={relevesForm} connus={connusCompteur} photos={photosCompteur} certifie={!!f.certifieCompteur}
               onValeur={(engin, x) => setF((y) => ({ ...y, compteurs: { ...(y.compteurs || {}), [cleVehicule(engin)]: x } }))}
-              onHorsService={hsPermis ? (engin, x) => setF((y) => ({ ...y, compteursHs: { ...(y.compteursHs || {}), [cleVehicule(engin)]: x } })) : null}
+              permisHs={(engin) => hsPermis || vehiculesHs.includes(cleVehicule(engin))}
+              onHorsService={hsPermis || vehiculesHs.length ? (engin, x) => setF((y) => ({ ...y, compteursHs: { ...(y.compteursHs || {}), [cleVehicule(engin)]: x } })) : null}
               onPhoto={(engin, p) => setPhotosCompteur((y) => ({ ...y, [cleVehicule(engin)]: p }))}
               onCertifie={(x) => set("certifieCompteur", x)} onToast={onToast} vus={vus.has(1)} />
           )}
@@ -1400,7 +1404,7 @@ export function ChoixSites({ valeurs, sites, onChange }) {
  * Carburant (Mme SOULAMA, 15/12/2026) : pour chaque camion ou engin, compteur saisi à la main et photo du compteur prise
  * avec l'appareil photo de l'application (jamais la galerie) ; cohérence vérifiée avec le dernier relevé connu.
  */
-export function CompteursCarburant({ releves, connus, photos, certifie, onValeur, onHorsService, onPhoto, onCertifie, onToast, vus }) {
+export function CompteursCarburant({ releves, connus, photos, certifie, onValeur, onHorsService, permisHs, onPhoto, onCertifie, onToast, vus }) {
   const entrees = useRef({});
   const choisir = async (engin, file) => {
     if (!file) return;
@@ -1435,7 +1439,7 @@ export function CompteursCarburant({ releves, connus, photos, certifie, onValeur
               <Truck className="w-4 h-4 text-ls-blue-700" /><span className="font-mono font-black text-[#0B1E45]">{r.engin}</span>
               {getEngin(r.engin)?.marque && <span className="text-xs text-slate-500">{getEngin(r.engin).marque}</span>}
             </div>
-            {onHorsService && (
+            {onHorsService && (!permisHs || permisHs(r.engin)) && (
               <label className={`flex items-start gap-2 rounded-xl border p-2 text-xs font-bold ${hs ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 text-slate-700"}`}>
                 <input type="checkbox" checked={hs} onChange={(x) => onHorsService(r.engin, x.target.checked)} className="mt-0.5 w-5 h-5 accent-amber-500" />
                 <span>Le compteur ne fonctionne pas{hs ? " : pas de kilométrage à saisir. Prenez quand même la photo du véhicule (ou du compteur en panne) maintenant. Pensez à le faire réparer." : ""}</span>

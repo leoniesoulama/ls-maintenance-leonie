@@ -725,6 +725,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-16", version: 487, titre: "Carburant : motos au compteur hors service", texte: "Pour les motos dont le compteur ne fonctionne pas, la case « Le compteur ne fonctionne pas » est cochée d'office dans la demande de carburant : pas de kilométrage, seulement la photo de la moto prise dans l'application." },
   { date: "2026-12-16", version: 486, titre: "Rapports d'activité : jour, semaine, mois", texte: "Nombre de camions et engins qui ont travaillé par rapport à la flotte intégrale, pour toute l'entreprise et par site ; pareil pour les salariés présents sur site. Détail de chaque site et export Excel.", question: "rapports-activite" },
   { date: "2026-12-16", version: 485, titre: "Répertoire des fournisseurs et clients", texte: "Tous les fournisseurs et clients au même endroit : téléphone, localisation, ce qui a été acheté chez chacun, à quel prix et pour quel engin ; la recherche retrouve une pièce chez un fournisseur. Démarches commerciales notées dans le Répertoire.", question: "repertoire-fournisseur" },
   { date: "2026-12-16", version: 485, titre: "Classement du soir des coursiers et des chauffeurs", texte: "Chaque soir, le premier des coursiers et le premier chauffeur de chaque site sont félicités (prime en fin de mois) ; les autres sont prévenus.", question: "classement-soir" },
