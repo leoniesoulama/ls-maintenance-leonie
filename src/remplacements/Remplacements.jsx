@@ -5,7 +5,7 @@
 // bloqué la journée), liste des remplacements. Logique : functions/shared/remplacements.js ; serveur : remplacements.js.
 // =============================================================
 import React, { useEffect, useMemo, useState } from "react";
-import { UserPlus, Users, CalendarDays, Truck, AlertTriangle, Wallet, X, Inbox, RefreshCw, Star, Clock, Coffee, MapPin, CheckCircle2 } from "lucide-react";
+import { UserPlus, UserMinus, Users, CalendarDays, Truck, AlertTriangle, Wallet, X, Inbox, RefreshCw, Star, Clock, Coffee, MapPin, CheckCircle2 } from "lucide-react";
 import { appeler, suivreUtilisateurs, suivreSitesAjoutes, messageErreur } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import { MOTIFS_REMPLACEMENT, AUTRE_MOTIF_R, STATUTS_REMPLACEMENT, libelleMotifR, ligneTransport } from "../../functions/shared/remplacements.js";
@@ -19,6 +19,9 @@ import NouvelleDemande from "../caisse/NouvelleDemande";
 const jourFr = (d) => String(d || "").split("-").reverse().join("/");
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const nb = (n) => String(n).replace(".", ",");
+const SANS = "__sans_remplacant__";
+/** Libellé d'un remplaçant dans la liste : nom, puis rang, jours travaillés, repos, poste */
+const libelleCandidat = (c) => `${c.nom} — n°${c.rang} · ${nb(c.joursTravailles)} j travaillés${c.enRepos ? ` · ${c.joursRepos} j de repos` : ""}${c.auTravailAujourdhui ? ` · au travail${c.siteAujourdhui ? ` à ${c.siteAujourdhui}` : ""}` : ""}${c.poste ? ` · ${c.poste}` : ""}`;
 
 /** Fenêtre « Remplacer » : candidats de la même famille, date de début, motif ; puis transport à compléter */
 export function FenetreRemplacer({ personne, motif: motifDefaut = "", origine = "bouton", origineRef = "", onClose, onToast, onFait }) {
@@ -36,13 +39,18 @@ export function FenetreRemplacer({ personne, motif: motifDefaut = "", origine = 
     }).catch((e) => setErreur(messageErreur(e)));
   }, [personne?.nom]); // eslint-disable-line react-hooks/exhaustive-deps
   const sites = tousLesSites(sitesAjoutes);
+  const sans = v.remplacant === SANS;
+  const dispos = (donnees?.candidats || []).filter((c) => c.disponible !== false);
+  const occupes = (donnees?.candidats || []).filter((c) => c.disponible === false);
+  const choisi = !sans && (donnees?.candidats || []).find((c) => c.nom === v.remplacant);
   const pret = v.remplacant && v.site && v.dateDebut && v.motif && (v.motif !== AUTRE_MOTIF_R || v.precision.trim().length >= 4);
   const envoyer = async () => {
     setEnvoi(true);
     try {
-      const r = await appeler("designerRemplacant", { remplace: personne.nom, ...v, origine, origineRef });
-      onToast?.(`${v.remplacant} désigné(e) : demande de transport à compléter`);
-      onFait?.({ id: r.id, remplace: personne.nom, ...v, ligne: r.ligne });
+      const donneesEnvoi = sans ? { ...v, remplacant: "", sansRemplacant: true } : v;
+      const r = await appeler("designerRemplacant", { remplace: personne.nom, ...donneesEnvoi, origine, origineRef });
+      onToast?.(sans ? `${personne.nom} : pas de remplaçant (enregistré)` : `${v.remplacant} désigné(e) : demande de transport à compléter`);
+      onFait?.({ id: r.id, remplace: personne.nom, ...donneesEnvoi, ligne: r.ligne });
     } catch (e) { onToast?.(messageErreur(e), "err"); } finally { setEnvoi(false); }
   };
   return (
@@ -51,38 +59,37 @@ export function FenetreRemplacer({ personne, motif: motifDefaut = "", origine = 
         : !donnees ? <ChargementZone texte="Recherche des remplaçants…" /> : (
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <span className="block text-xs font-bold text-[#0B1E45]">Remplaçant <span className="text-red-600">*</span> <span className="font-normal text-slate-500">· les moins sollicités d'abord (30 derniers jours)</span></span>
-            {!donnees.candidats.length ? (
-              <div className="rounded-2xl border-2 border-dashed border-slate-200 p-3 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox className="w-4 h-4" />Personne d'autre dans ce métier.</div>
-            ) : (
-              <ul className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
-                {donnees.candidats.map((c, i) => (
-                  <li key={c.nom}>
-                    <button type="button" onClick={() => set("remplacant", c.nom)}
-                      className={`w-full text-left rounded-2xl border-2 px-3 py-2 flex items-center gap-2.5 ${v.remplacant === c.nom ? "border-ls-orange-500 bg-ls-orange-50" : "border-slate-200 bg-white hover:border-ls-blue-200"}`}>
-                      <span className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-black text-white shrink-0 ${i === 0 ? "bg-emerald-600" : "bg-ls-blue-600"}`}>{i === 0 ? <Star className="w-4 h-4" /> : i + 1}</span>
-                      <span className="flex-1 min-w-0">
-                        <span className="block text-sm font-black text-[#0B1E45] mot-entier">{c.nom}</span>
-                        <span className="block text-[11px] text-slate-600 mot-entier">{[c.poste, c.site].filter(Boolean).join(" · ")}</span>
-                      </span>
-                      <span className="flex flex-col items-end gap-0.5 shrink-0">
-                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10.5px] font-bold text-slate-700 inline-flex items-center gap-1"><Clock className="w-3 h-3" />{nb(c.joursTravailles)} j travaillés</span>
-                        {c.enRepos && <span className="px-2 py-0.5 rounded-full bg-teal-50 text-[10.5px] font-bold text-teal-800 inline-flex items-center gap-1"><Coffee className="w-3 h-3" />{c.joursRepos} j de repos</span>}
-                        {c.auTravailAujourdhui && <span className="px-2 py-0.5 rounded-full bg-amber-50 text-[10.5px] font-bold text-amber-800 inline-flex items-center gap-1"><MapPin className="w-3 h-3" />au travail{c.siteAujourdhui ? ` à ${c.siteAujourdhui}` : ""}</span>}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+            <span className="block text-xs font-bold text-[#0B1E45]">Remplaçant <span className="text-red-600">*</span> <span className="font-normal text-slate-500">· disponibles d'abord, les moins sollicités en tête (30 derniers jours)</span></span>
+            <Select value={v.remplacant} onChange={(e) => set("remplacant", e.target.value)} recherche titre="Remplaçant" aria-label="Remplaçant" className={classeChamp}>
+              <option value="">Choisir le remplaçant…</option>
+              <optgroup label="Aucun remplacement"><option value={SANS}>Pas de remplaçant — la personne part sans être remplacée</option></optgroup>
+              {dispos.length > 0 && <optgroup label={`Disponibles (${dispos.length}) · les moins sollicités d'abord`}>{dispos.map((c) => <option key={c.nom} value={c.nom}>{libelleCandidat(c)}</option>)}</optgroup>}
+              {occupes.length > 0 && <optgroup label={`Déjà au travail aujourd'hui (${occupes.length})`}>{occupes.map((c) => <option key={c.nom} value={c.nom}>{libelleCandidat(c)}</option>)}</optgroup>}
+            </Select>
+            {!donnees.candidats.length && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Inbox className="w-3.5 h-3.5" />Personne d'autre dans ce métier : choisissez « Pas de remplaçant » si besoin.</p>}
+            {choisi && (
+              <div className="rounded-2xl border-2 border-ls-orange-300 bg-ls-orange-50 px-3 py-2 flex items-center gap-2.5">
+                <span className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-black text-white shrink-0 ${choisi.rang === 1 ? "bg-emerald-600" : "bg-ls-blue-600"}`}>{choisi.rang === 1 ? <Star className="w-4 h-4" /> : choisi.rang}</span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm font-black text-[#0B1E45] mot-entier">{choisi.nom}</span>
+                  <span className="block text-[11px] text-slate-600 mot-entier">{[choisi.poste, choisi.site].filter(Boolean).join(" · ")}</span>
+                </span>
+                <span className="flex flex-col items-end gap-0.5 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-white text-[10.5px] font-bold text-slate-700 inline-flex items-center gap-1"><Clock className="w-3 h-3" />{nb(choisi.joursTravailles)} j travaillés</span>
+                  {choisi.enRepos && <span className="px-2 py-0.5 rounded-full bg-teal-50 text-[10.5px] font-bold text-teal-800 inline-flex items-center gap-1"><Coffee className="w-3 h-3" />{choisi.joursRepos} j de repos</span>}
+                  {choisi.auTravailAujourdhui && <span className="px-2 py-0.5 rounded-full bg-amber-50 text-[10.5px] font-bold text-amber-800 inline-flex items-center gap-1"><MapPin className="w-3 h-3" />au travail{choisi.siteAujourdhui ? ` à ${choisi.siteAujourdhui}` : ""}</span>}
+                </span>
+              </div>
             )}
+            {sans && <p className="rounded-xl bg-slate-50 border-2 border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-700 flex gap-1.5"><UserMinus className="w-3.5 h-3.5 shrink-0 mt-px" />{personne?.nom} part sans être remplacé(e) : aucune demande de transport ; le site, la RH et le coordinateur sont prévenus.</p>}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <Champ label="Site où il / elle travaillera" requis>
+            <Champ label={sans ? "Site concerné" : "Site où il / elle travaillera"} requis>
               <Select value={v.site} onChange={(e) => set("site", e.target.value)} className={classeChamp}>
                 <option value="">Choisir…</option>{sites.map((s) => <option key={s} value={s}>{s}</option>)}
               </Select>
             </Champ>
-            <Champ label="Commence le" requis>
+            <Champ label={sans ? "Part le" : "Commence le"} requis>
               <input type="date" min={aujourdhui()} value={v.dateDebut} onChange={(e) => set("dateDebut", e.target.value)} className={classeChamp} />
             </Champ>
           </div>
@@ -92,10 +99,10 @@ export function FenetreRemplacer({ personne, motif: motifDefaut = "", origine = 
             </Select>
           </Champ>
           {v.motif === AUTRE_MOTIF_R && <Champ label="Précisez" requis><input value={v.precision} onChange={(e) => set("precision", e.target.value)} className={classeChamp} /></Champ>}
-          <p className="rounded-xl bg-ls-blue-50 border border-ls-blue-200 px-3 py-2 text-[11px] text-ls-blue-900 flex gap-1.5"><Wallet className="w-3.5 h-3.5 shrink-0 mt-px" />La demande de paiement du transport du remplaçant sera créée à compléter (montant et n° Wave), puis envoyée à la Caisse.</p>
+          {!sans && <p className="rounded-xl bg-ls-blue-50 border border-ls-blue-200 px-3 py-2 text-[11px] text-ls-blue-900 flex gap-1.5"><Wallet className="w-3.5 h-3.5 shrink-0 mt-px" />La demande de paiement du transport du remplaçant sera créée à compléter (montant et n° Wave), puis envoyée à la Caisse.</p>}
           <button type="button" disabled={!pret || envoi} onClick={envoyer}
             className="w-full py-3 rounded-2xl text-sm font-black text-white bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 disabled:from-slate-300 disabled:to-slate-300 inline-flex items-center justify-center gap-2">
-            <UserPlus className="w-4 h-4" />{envoi ? "Enregistrement…" : "Désigner le remplaçant"}
+            {sans ? <UserMinus className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}{envoi ? "Enregistrement…" : sans ? "Enregistrer : pas de remplaçant" : "Désigner le remplaçant"}
           </button>
         </div>
       )}
@@ -149,14 +156,14 @@ export default function Remplacements({ session, onToast }) {
   if (!donnees) return <ChargementZone texte="Chargement des remplacements…" />;
   if (donnees.peut === false) return <Carte titre="Remplacements"><p className="text-sm text-slate-700">Réservé aux superviseurs, au coordinateur, à la RH et à la Direction.</p></Carte>;
   const annuler = async (r) => {
-    const motif = await demanderTexte(`Pourquoi annuler le remplacement de ${r.remplace} par ${r.remplacant} ?`, { titre: "Annuler le remplacement", ok: "Annuler le remplacement", min: 4 });
+    const motif = await demanderTexte(r.sansRemplacant ? `Pourquoi annuler « pas de remplaçant » pour ${r.remplace} ?` : `Pourquoi annuler le remplacement de ${r.remplace} par ${r.remplacant} ?`, { titre: "Annuler le remplacement", ok: "Annuler le remplacement", min: 4 });
     if (!motif) return;
     try { await appeler("annulerRemplacement", { id: r.id, motif }); onToast?.("Remplacement annulé"); charger(); } catch (e) { onToast?.(messageErreur(e), "err"); }
   };
   return (
     <div className="space-y-3">
       <Carte titre="Nouveau remplacement" Icone={UserPlus}>
-        <p className="text-xs text-slate-600 mb-2">Un superviseur ne remplace qu'un superviseur, un chauffeur qu'un chauffeur, un opérateur qu'un opérateur, un mécanicien qu'un mécanicien… Les moins sollicités sont proposés en premier.</p>
+        <p className="text-xs text-slate-600 mb-2">Un superviseur ne remplace qu'un superviseur, un chauffeur qu'un chauffeur, un opérateur qu'un opérateur, un mécanicien qu'un mécanicien… Les disponibles qui ont le moins travaillé sont proposés en premier ; « Pas de remplaçant » est possible.</p>
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="flex-1"><Select value={choix} onChange={(e) => setChoix(e.target.value)} recherche aria-label="Personne à remplacer" className={classeChamp}>
             <option value="">Personne à remplacer…</option>{noms.map((n) => <option key={n} value={n}>{n}</option>)}
@@ -188,12 +195,12 @@ export default function Remplacements({ session, onToast }) {
               return (
                 <li key={r.id} className={`rounded-2xl border border-slate-200 bg-white p-2.5 space-y-1.5 ${r.statut === "annule" ? "opacity-60" : ""}`}>
                   <div className="flex items-start gap-2">
-                    <span className="flex-1 min-w-0 text-sm text-[#0B1E45] mot-entier"><b>{r.remplacant}</b> remplace <b>{r.remplace}</b></span>
+                    <span className="flex-1 min-w-0 text-sm text-[#0B1E45] mot-entier">{r.sansRemplacant ? <><b>{r.remplace}</b> : pas de remplaçant</> : <><b>{r.remplacant}</b> remplace <b>{r.remplace}</b></>}</span>
                     <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold text-white shrink-0" style={{ backgroundColor: st.couleur }}>{st.libelle}</span>
                   </div>
                   <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
                     <span className="inline-flex items-center gap-1"><MapPin className="w-3 h-3" />{r.site}</span>
-                    <span className="inline-flex items-center gap-1"><CalendarDays className="w-3 h-3" />à partir du {jourFr(r.dateDebut)}</span>
+                    <span className="inline-flex items-center gap-1"><CalendarDays className="w-3 h-3" />{r.sansRemplacant ? "part le" : "à partir du"} {jourFr(r.dateDebut)}</span>
                     <span>{libelleMotifR(r)}</span>
                     <span>par {r.par?.nom}</span>
                   </div>
@@ -211,7 +218,7 @@ export default function Remplacements({ session, onToast }) {
         )}
       </Carte>
       {fenetre && <FenetreRemplacer {...fenetre} onClose={() => setFenetre(null)} onToast={onToast}
-        onFait={(r) => { setFenetre(null); setTransport(r); }} />}
+        onFait={(r) => { setFenetre(null); if (r.sansRemplacant) charger(); else setTransport(r); }} />}
     </div>
   );
 }

@@ -10,7 +10,7 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import {
-  candidatsRemplacement, controlerRemplacement, peutDesigner, familleMetier, libelleFamille, messageRemplacement, messageRemplacant,
+  candidatsRemplacement, controlerRemplacement, peutDesigner, familleMetier, libelleFamille, messageRemplacement, messageRemplacant, messageSansRemplacant,
   clePersonneR, ligneTransport, libelleMotifR,
 } from "./shared/remplacements.js";
 import { joursDeRepos } from "./shared/pointage/rotation.js";
@@ -81,14 +81,16 @@ async function designerRemplacant(request) {
   const aujourdhui = jourIso(Date.now());
   const [personnel, index, sanctions] = await Promise.all([lirePersonnel(), lireIndexRotations({ au: aujourdhui, joursAvant: 10 }), lireSanctions()]);
   const remplace = trouver(personnel, texte(v.remplace, 100), index);
-  const remplacant = trouver(personnel, texte(v.remplacant, 100), index);
+  const sansRemplacant = v.sansRemplacant === true;
+  const remplacant = sansRemplacant ? null : trouver(personnel, texte(v.remplacant, 100), index);
   const r = {
-    remplace: remplace?.nom || texte(v.remplace, 100), remplacant: remplacant?.nom || texte(v.remplacant, 100),
+    remplace: remplace?.nom || texte(v.remplace, 100), remplacant: sansRemplacant ? "" : remplacant?.nom || texte(v.remplacant, 100), sansRemplacant,
     site: siteActuel(texte(v.site, 60)), dateDebut: texte(v.dateDebut, 10), motif: texte(v.motif, 60), precision: texte(v.precision, 200),
   };
   const erreurs = controlerRemplacement(r, { aujourdhui, familleRemplace: familleMetier(remplace), familleRemplacant: familleMetier(remplacant) });
   if (!remplacant && r.remplacant) erreurs.unshift(`${r.remplacant} n'est pas dans la liste du personnel.`);
   if (erreurs.length) refus(erreurs[0], "invalid-argument");
+  if (sansRemplacant) return enregistrerSansRemplacant(u, cfgOps, r, v, remplace);
   const bloque = bloquesParSanction(sanctions, [{ nom: r.remplacant, date: r.dateDebut }]);
   if (bloque.length) refus(`${r.remplacant} est sous sanction à cette date (${bloque[0].libelle}) : choisissez une autre personne.`);
   const ouverts = await db().collection("remplacements").where("remplacantCle", "==", clePersonneR(r.remplacant)).get();
@@ -115,6 +117,26 @@ async function designerRemplacant(request) {
   await envoyer(equipe, { ...messageRemplacement(doc), tag: `remplacement-${ref.id}` }).catch((e) => console.error("Remplacement :", e.message));
   if (uidRemplacant) await envoyer([uidRemplacant], { ...messageRemplacant(doc), tag: `remplacement-${ref.id}` }).catch(() => {});
   return { ok: true, id: ref.id, ligne: ligneTransport(doc) };
+}
+
+/** « Pas de remplaçant » : la personne part sans être remplacée ; aucune demande de transport ; l'équipe est prévenue */
+async function enregistrerSansRemplacant(u, cfgOps, r, v, remplace) {
+  const now = Date.now();
+  const ref = db().collection("remplacements").doc();
+  const doc = {
+    ...r, remplacant: "", sansRemplacant: true, telephone: "", famille: familleMetier(remplace), remplaceCle: clePersonneR(r.remplace), remplacantCle: "",
+    origine: ["rotation", "panne", "bouton"].includes(v.origine) ? v.origine : "bouton", origineRef: texte(v.origineRef, 120),
+    statut: "sans_remplacant", transport: null, par: { uid: u.uid, nom: u.nom }, at: now,
+    histo: [{ at: now, par: { uid: u.uid, nom: u.nom }, action: `Pas de remplaçant pour ${r.remplace} à ${r.site} à partir du ${r.dateDebut.split("-").reverse().join("/")} (${libelleMotifR(r)})` }],
+  };
+  await ref.set(doc);
+  const ctx = await contexte();
+  const equipe = [
+    ...(cfgOps.superviseurs || []).filter((x) => (x.sites || []).some((y) => siteActuel(y) === r.site)).map((x) => x.uid),
+    ...(cfgOps.coordinateurs || []).map((x) => x.uid), ...ctx.rhUids,
+  ].filter((x) => x && x !== u.uid);
+  await envoyer([...new Set(equipe)], { ...messageSansRemplacant(doc), tag: `remplacement-${ref.id}` }).catch((e) => console.error("Remplacement :", e.message));
+  return { ok: true, id: ref.id, sansRemplacant: true, ligne: null };
 }
 
 async function listerRemplacements(request) {
@@ -148,6 +170,7 @@ async function lierTransportRemplacement(request) {
   const ref = db().doc(`remplacements/${id}`);
   const [s, d] = await Promise.all([ref.get(), db().doc(`demandes/${demandeId}`).get()]);
   if (!s.exists) refus("Remplacement introuvable.", "not-found");
+  if (s.data().sansRemplacant) refus("Pas de remplaçant : aucune demande de transport à rattacher.");
   if (!d.exists || d.data().type !== "transport") refus("Demande de transport introuvable.", "not-found");
   await ref.update({ statut: "transport_demande", transport: { id: demandeId, num: d.data().num || "" },
     histo: FieldValue.arrayUnion({ at: Date.now(), par: { uid: u.uid, nom: u.nom }, action: `Demande de transport ${d.data().num || ""} envoyée à la Caisse` }) });

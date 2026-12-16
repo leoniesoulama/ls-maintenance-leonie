@@ -86,7 +86,11 @@ export function candidatsRemplacement(cible, personnel = [], index = new Map(), 
       joursTravailles: joursTravailles30(x, aujourdhui), enRepos: !!repos.enRepos, joursRepos: repos.jours || 0,
       auTravailAujourdhui: !!x?.travail?.has?.(aujourdhui), siteAujourdhui: siteJour });
   }
-  r.sort((a, b) => a.joursTravailles - b.joursTravailles || b.joursRepos - a.joursRepos || String(a.nom).localeCompare(String(b.nom)));
+  // Ordre de préférence (Mme SOULAMA, 16/12/2026) : les disponibles (pas au travail aujourd'hui) d'abord, et parmi eux
+  // ceux qui ont le moins travaillé ; puis les personnes déjà au travail aujourd'hui, dans le même ordre.
+  for (const c of r) c.disponible = !c.auTravailAujourdhui;
+  r.sort((a, b) => Number(b.disponible) - Number(a.disponible) || a.joursTravailles - b.joursTravailles || b.joursRepos - a.joursRepos || String(a.nom).localeCompare(String(b.nom)));
+  r.forEach((c, i) => { c.rang = i + 1; });
   return { famille, candidats: r };
 }
 
@@ -94,11 +98,12 @@ export function candidatsRemplacement(cible, personnel = [], index = new Map(), 
 export function controlerRemplacement(v, { aujourdhui, familleRemplace, familleRemplacant } = {}) {
   const e = [];
   if (!String(v?.remplace || "").trim()) e.push("Choisir la personne à remplacer.");
-  if (!String(v?.remplacant || "").trim()) e.push("Choisir le remplaçant.");
+  if (v?.sansRemplacant) { /* « Pas de remplaçant » : la personne part sans être remplacée */ }
+  else if (!String(v?.remplacant || "").trim()) e.push("Choisir le remplaçant, ou « Pas de remplaçant ».");
   else if (clePersonneR(v.remplace) === clePersonneR(v.remplacant)) e.push("Le remplaçant doit être une autre personne.");
-  if (familleRemplace && familleRemplacant && familleRemplace !== familleRemplacant) e.push(messageFamille(familleRemplace));
-  if (!String(v?.site || "").trim()) e.push("Choisir le site où le remplaçant doit travailler.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v?.dateDebut || ""))) e.push("Indiquer la date à laquelle le remplaçant commence.");
+  if (!v?.sansRemplacant && familleRemplace && familleRemplacant && familleRemplace !== familleRemplacant) e.push(messageFamille(familleRemplace));
+  if (!String(v?.site || "").trim()) e.push(v?.sansRemplacant ? "Choisir le site concerné." : "Choisir le site où le remplaçant doit travailler.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v?.dateDebut || ""))) e.push(v?.sansRemplacant ? "Indiquer la date de départ." : "Indiquer la date à laquelle le remplaçant commence.");
   else if (aujourdhui && v.dateDebut < aujourdhui) e.push("La date de début ne peut pas être dans le passé.");
   else if (aujourdhui && v.dateDebut > plus(aujourdhui, JOURS_MAX_AVANCE)) e.push(`La date de début ne peut pas dépasser ${JOURS_MAX_AVANCE} jours.`);
   if (!MOTIFS_REMPLACEMENT.includes(v?.motif)) e.push("Choisir le motif du remplacement.");
@@ -119,6 +124,7 @@ export function peutDesigner(u, { cfgOps = {}, rhUids = [] } = {}) {
 export const STATUTS_REMPLACEMENT = {
   transport_a_completer: { libelle: "Demande de transport à compléter", couleur: "#ED7D31" },
   transport_demande: { libelle: "Transport demandé", couleur: "#2F75B5" },
+  sans_remplacant: { libelle: "Pas de remplaçant", couleur: "#64748B" },
   annule: { libelle: "Annulé", couleur: "#808080" },
 };
 const fr = (d) => String(d || "").split("-").reverse().join("/");
@@ -126,6 +132,11 @@ export const libelleMotifR = (r) => (r?.motif === AUTRE_MOTIF_R ? r.precision ||
 export const messageRemplacement = (r) => ({
   titre: `Remplacement : ${r.remplacant} remplace ${r.remplace}`,
   corps: `${r.remplacant} commence à ${r.site} le ${fr(r.dateDebut)} (${libelleMotifR(r)}). Demande de transport à compléter dans l'application (montant et n° Wave).`,
+});
+/** « Pas de remplaçant » (Mme SOULAMA, 16/12/2026) : la personne part, personne n'est désigné, pas de transport */
+export const messageSansRemplacant = (r) => ({
+  titre: `${r.remplace} : pas de remplaçant`,
+  corps: `${r.remplace} quitte ${r.site} le ${fr(r.dateDebut)} (${libelleMotifR(r)}) sans être remplacé(e).`,
 });
 export const messageRemplacant = (r) => ({
   titre: "Vous êtes désigné(e) pour un remplacement",

@@ -80,4 +80,11 @@ describe("Remplacements (serveur)", () => {
     await C.annulerRemplacement(req("sup", { id: d.id, motif: "Il est revenu" }));
     expect(base.get(`remplacements/${d.id}`).statut).toBe("annule");
   });
+  it("« Pas de remplaçant » : enregistré sans transport, l'équipe prévenue", async () => {
+    const d = await C.designerRemplacant(req("sup", { remplace: "KONE ALI", sansRemplacant: true, site: "Tongon", dateDebut: "2026-12-16", motif: "Fin de rotation (départ en repos)" }));
+    expect(d).toMatchObject({ sansRemplacant: true, ligne: null });
+    expect(base.get(`remplacements/${d.id}`)).toMatchObject({ statut: "sans_remplacant", remplacant: "", remplace: "KONE ALI", transport: null });
+    expect(envoyes.map((e) => e.tokens).flat()).toEqual(expect.arrayContaining(["jeton-coord"]));
+    await expect(C.lierTransportRemplacement(req("sup", { id: d.id, demandeId: "d1" }))).rejects.toThrow(/Pas de remplaçant/);
+  });
 });

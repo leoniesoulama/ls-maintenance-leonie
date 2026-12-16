@@ -36,6 +36,19 @@ describe("Remplacements (15/12/2026)", () => {
     expect(controlerRemplacement({ ...ok, motif: "Autre (à préciser)" }, { aujourdhui: "2026-12-15" })[0]).toMatch(/Préciser/);
     expect(ligneTransport({ ...ok, telephone: "0700000000" })).toMatchObject({ sens: "remontee", nom: "DIALLO SEYDOU", wave: "0700000000", montant: "" });
   });
+  it("disponibles d'abord (pas au travail aujourd'hui), puis les moins sollicités ; « Pas de remplaçant » accepté", () => {
+    const P2 = [{ nom: "A UN", poste: "CHAUFFEUR" }, { nom: "B DEUX", poste: "CHAUFFEUR" }, { nom: "C TROIS", poste: "CHAUFFEUR" }, { nom: "Z CIBLE", poste: "CHAUFFEUR" }];
+    const i2 = new Map([
+      ["A UN", { travail: new Map([["2026-12-15", 1]]) }],
+      ["B DEUX", { travail: new Map([["2026-12-10", 1], ["2026-12-11", 1], ["2026-12-12", 1]]) }],
+      ["C TROIS", { travail: new Map([["2026-12-12", 1]]) }],
+    ]);
+    const r = candidatsRemplacement({ nom: "Z CIBLE", poste: "CHAUFFEUR" }, P2, i2, "2026-12-15");
+    expect(r.candidats.map((c) => [c.nom, c.disponible, c.rang])).toEqual([["C TROIS", true, 1], ["B DEUX", true, 2], ["A UN", false, 3]]);
+    const sans = { remplace: "Z CIBLE", sansRemplacant: true, site: "Tongon", dateDebut: "2026-12-16", motif: "Fin de rotation (départ en repos)" };
+    expect(controlerRemplacement(sans, { aujourdhui: "2026-12-15", familleRemplace: "chauffeur" })).toEqual([]);
+    expect(controlerRemplacement({ ...sans, sansRemplacant: false }, { aujourdhui: "2026-12-15" })[0]).toMatch(/Pas de remplaçant/);
+  });
   it("qui désigne", () => {
     expect(peutDesigner({ uid: "a", roleCaisse: "DG" })).toBe(true);
     expect(peutDesigner({ uid: "s" }, { cfgOps: { superviseurs: [{ uid: "s" }] } })).toBe(true);
