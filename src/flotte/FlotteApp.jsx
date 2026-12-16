@@ -29,6 +29,8 @@ import { appeler, messageErreur } from "../session";
 import { REGISTRE, FAMILLES, surChangementParc } from "../data/parc";
 import fichesInitiales from "../data/fiches-engins-initial.json";
 import { suivreParc } from "../maintenance/maintenance-service";
+import { useVehiculesJour } from "../vehiculesJour";
+import { presencesDe } from "../../functions/shared/maintenance/parc-jour.js";
 import { correspondRecherche } from "../../functions/shared/caisse/index.js";
 import { cleMateriel, ETATS } from "../../functions/shared/maintenance/etats.js";
 import { COMPTEURS } from "../../functions/shared/maintenance/registre.js";
@@ -363,23 +365,45 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
   const [recherche, setRecherche] = useState("");
   const [famille, setFamille] = useState("");
   // Tableau de bord : chiffres du site choisi (site de la connexion par défaut), toute la flotte avec « Tous les sites ».
+  // Camions du jour (Mme SOULAMA, 16/12/2026, comme les personnes) : un engin n'est sur un site que s'il y a une preuve
+  // ce jour-là (pointé par un chauffeur, parti en convoi, annoncé ou confirmé par le superviseur, immobilisé sur le site).
   const [site, setSite] = useState(() => sitePrefere());
   const [voir, setVoir] = useState("service");
+  const [date, setDate] = useState("");
+  const jour = useVehiculesJour(date || undefined);
+  const parJour = !!jour.vehicules;
+  const presences = useMemo(() => (parJour ? presencesDe(jour.vehicules) : null), [parJour, jour.vehicules]);
+  const presenceDe = (e) => (presences ? presences.get(cleMateriel(e.id)) || (e.alias || []).map((a) => presences.get(cleMateriel(a))).find(Boolean) || null : null);
 
   const engin = enginId ? REGISTRE.find((e) => e.id === enginId || (e.alias || []).some((a) => plaque(a) === plaque(enginId))) : null;
   const siteChoisi = site && site !== AUCUN_SITE ? siteActuel(site) : site;
-  const sites = [...new Set([...etats.map((m) => m.site && siteActuel(m.site)), siteChoisi !== AUCUN_SITE ? siteChoisi : ""].filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-  const siteDe = (e) => { const s = etatDe.get(cleMateriel(e.id))?.site; return s ? siteActuel(s) : ""; };
-  const immobilise = (e) => ["panne", "attente_piece", "arret"].includes(etatDe.get(cleMateriel(e.id))?.etat);
+  const sites = [...new Set([...etats.map((m) => m.site && siteActuel(m.site)), ...(jour.vehicules || []).map((v) => v.site), siteChoisi !== AUCUN_SITE ? siteChoisi : ""].filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const siteDe = (e) => {
+    if (parJour) return presenceDe(e)?.site || "";
+    const s = etatDe.get(cleMateriel(e.id))?.site; return s ? siteActuel(s) : "";
+  };
+  const immobilise = (e) => (parJour && presenceDe(e) ? presenceDe(e).etat === "immobilise" : ["panne", "attente_piece", "arret"].includes(etatDe.get(cleMateriel(e.id))?.etat));
+  const auTravail = (e) => presenceDe(e)?.etat === "travail";
+  const modeSite = parJour && !!siteChoisi; // un site, ou « sans preuve ce jour-là »
   const dansPerimetre = (e) => (!famille || e.famille === famille)
-    && (!siteChoisi || (siteChoisi === AUCUN_SITE ? !siteDe(e) : siteDe(e) === siteChoisi));
+    && (!siteChoisi || (siteChoisi === AUCUN_SITE ? !siteDe(e) : siteDe(e) === siteChoisi))
+    && (!modeSite || !e.retire);
   const perimetre = REGISTRE.filter(dansPerimetre);
+  // Véhicules présents sur le site mais absents du registre (sous-traitants, hors registre)
+  const connus = new Set(REGISTRE.flatMap((e) => [cleMateriel(e.id), ...(e.alias || []).map(cleMateriel)]));
+  const horsRegistre = parJour && siteChoisi && siteChoisi !== AUCUN_SITE && !famille ? (jour.vehicules || []).filter((v) => v.site === siteChoisi && !connus.has(v.cle)) : [];
   const nbService = perimetre.filter((e) => !e.retire).length;
-  const enPanne = perimetre.filter((e) => !e.retire && immobilise(e)).length;
+  const enPanne = perimetre.filter((e) => !e.retire && immobilise(e)).length + horsRegistre.filter((v) => v.etat === "immobilise").length;
+  const nbTravail = perimetre.filter((e) => auTravail(e)).length + horsRegistre.filter((v) => v.etat === "travail").length;
   const nbRetires = perimetre.filter((e) => e.retire).length;
-  const lignes = perimetre.filter((e) => (voir === "retires" ? e.retire : !e.retire) && (voir !== "immobilises" || immobilise(e))
+  const voirEff = modeSite && voir === "retires" ? "service" : voir;
+  const garder = (e) => (voirEff === "retires" ? e.retire : !e.retire) && (voirEff !== "immobilises" || immobilise(e)) && (voirEff !== "travail" || auTravail(e));
+  const lignes = perimetre.filter((e) => garder(e)
     && (!recherche.trim() || correspondRecherche([e.id, e.marque, ...(e.alias || []), familleDe(e.famille)].join(" "), recherche)));
-  const libellePerimetre = !siteChoisi ? "Tous les sites" : siteChoisi === AUCUN_SITE ? "Engins non affectés" : siteChoisi;
+  const horsLignes = horsRegistre.filter((v) => (voirEff !== "immobilises" || v.etat === "immobilise") && (voirEff !== "travail" || v.etat === "travail")
+    && (!recherche.trim() || correspondRecherche([v.nom, v.sousTraitant].join(" "), recherche)));
+  const libellePerimetre = !siteChoisi ? "Tous les sites (tout le parc)" : siteChoisi === AUCUN_SITE ? (parJour ? "Sur aucun site ce jour-là" : "Engins non affectés") : siteChoisi;
+  const jourLib = jour.date ? (jour.date === jour.aujourdhui ? "aujourd'hui" : `le ${jour.date.split("-").reverse().join("/")}`) : "";
 
   return (
     <div className="min-h-screen bg-slate-50 pb-10">
@@ -391,42 +415,69 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
         ) : (
           <>
             <EnTetePage Icone={Truck} decor={<IllustrationOperations />} titre="Flotte : le dossier de chaque engin" sousTitre="Papiers, conducteurs, sites, pannes, entretien, pneus et dépenses" />
-            <p className="flex items-center justify-center gap-1.5 text-xs font-bold text-[#0B1E45]"><MapPin className="w-3.5 h-3.5 text-ls-orange-500" />Chiffres : {libellePerimetre}{famille ? ` · ${familleDe(famille)}` : ""}</p>
-            <div className="grid grid-cols-3 gap-2 auto-rows-fr">
-              <Tuile Icone={Truck} teinte="bleu" libelle="En service" valeur={nbService} actif={voir === "service"} onClick={() => setVoir("service")} />
-              <Tuile Icone={AlertTriangle} teinte="rose" libelle="Immobilisés" valeur={enPanne} alerte={enPanne > 0} actif={voir === "immobilises"} onClick={() => setVoir(voir === "immobilises" ? "service" : "immobilises")} />
-              <Tuile Icone={History} teinte="ardoise" libelle="Retirés" valeur={nbRetires} actif={voir === "retires"} onClick={() => setVoir("retires")} />
-            </div>
+            <p className="flex items-center justify-center gap-1.5 text-xs font-bold text-[#0B1E45] text-center"><MapPin className="w-3.5 h-3.5 text-ls-orange-500 shrink-0" />Chiffres : {libellePerimetre}{famille ? ` · ${familleDe(famille)}` : ""}{modeSite && jourLib ? ` · ${jourLib}` : ""}</p>
+            {modeSite ? (
+              <div className="grid grid-cols-3 gap-2 auto-rows-fr">
+                <Tuile Icone={Truck} teinte="bleu" libelle={siteChoisi === AUCUN_SITE ? "Sans preuve" : "Sur le site"} valeur={nbService + horsRegistre.length} actif={voirEff === "service"} onClick={() => setVoir("service")} />
+                <Tuile Icone={CalendarCheck} teinte="vert" libelle="Au travail" valeur={nbTravail} actif={voirEff === "travail"} onClick={() => setVoir(voirEff === "travail" ? "service" : "travail")} />
+                <Tuile Icone={AlertTriangle} teinte="rose" libelle="Immobilisés" valeur={enPanne} alerte={enPanne > 0} actif={voirEff === "immobilises"} onClick={() => setVoir(voirEff === "immobilises" ? "service" : "immobilises")} />
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2 auto-rows-fr">
+                <Tuile Icone={Truck} teinte="bleu" libelle="En service" valeur={nbService} actif={voirEff === "service"} onClick={() => setVoir("service")} />
+                <Tuile Icone={AlertTriangle} teinte="rose" libelle="Immobilisés" valeur={enPanne} alerte={enPanne > 0} actif={voirEff === "immobilises"} onClick={() => setVoir(voirEff === "immobilises" ? "service" : "immobilises")} />
+                <Tuile Icone={History} teinte="ardoise" libelle="Retirés" valeur={nbRetires} actif={voirEff === "retires"} onClick={() => setVoir("retires")} />
+              </div>
+            )}
+            {modeSite && <p className="text-[11px] text-slate-500 text-center leading-snug">Sur le site = pointé par un chauffeur, parti en convoi, annoncé ou confirmé par le superviseur, ou immobilisé sur ce site ce jour-là. Une affectation seule ne compte pas.</p>}
+            {jour.illisible && <p className="text-[11px] text-amber-700 text-center">Camions du jour illisibles : sites d'après la Maintenance.</p>}
             <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-3 space-y-2">
               <Recherche value={recherche} onChange={setRecherche} placeholder="Immatriculation, marque…" />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Select value={famille} onChange={(e) => setFamille(e.target.value)} className={classeChamp} aria-label="Famille">
                   <option value="">Toutes les familles</option>
                   {FAMILLES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                 </Select>
                 <Select value={siteChoisi} onChange={(e) => setSite(e.target.value)} className={classeChamp} aria-label="Site" icone={MapPin}>
-                  <option value="">Tous les sites</option>
+                  <option value="">Tous les sites (tout le parc)</option>
                   {sites.map((s) => <option key={s} value={s}>{s}</option>)}
-                  <option value={AUCUN_SITE}>Non affectés</option>
+                  <option value={AUCUN_SITE}>{parJour ? "Sur aucun site ce jour-là" : "Non affectés"}</option>
                 </Select>
+                <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 shadow-sm">
+                  <CalendarDays className="w-4 h-4 text-ls-blue-600 shrink-0" />
+                  <input type="date" value={date || jour.aujourdhui || ""} max={jour.aujourdhui || undefined} onChange={(e) => setDate(e.target.value)} aria-label="Jour"
+                    className="flex-1 min-w-0 py-2.5 text-sm bg-transparent outline-none" />
+                </label>
               </div>
             </div>
-            {!lignes.length ? <Vide>Aucun engin ne correspond.</Vide> : (
+            {!lignes.length && !horsLignes.length ? <Vide>Aucun engin ne correspond.</Vide> : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {lignes.map((e) => {
                   const m = etatDe.get(cleMateriel(e.id));
+                  const p = presenceDe(e);
                   return (
                     <button key={e.cle} onClick={() => setEnginId(e.id)} className="text-left rounded-2xl bg-white border border-slate-200 shadow-sm p-3 hover:border-ls-blue-200 flex items-center gap-3">
                       <span className="w-11 h-11 rounded-xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center shrink-0"><Truck className="w-5 h-5" /></span>
                       <span className="flex-1 min-w-0">
                         <span className="block font-mono font-black text-[#0B1E45]">{e.id}</span>
                         <span className="block text-xs text-slate-600 mot-entier">{e.marque || "—"} · {familleDe(e.famille)}</span>
-                        <span className="flex flex-wrap items-center gap-1 mt-1 text-[11px] text-slate-500"><MapPin className="w-3 h-3" />{m?.site || "Non affecté"}{m?.etat && <EtatPastille etat={m.etat} />}</span>
+                        <span className="flex flex-wrap items-center gap-1 mt-1 text-[11px] text-slate-500"><MapPin className="w-3 h-3" />{parJour ? (p?.site || "Sur aucun site ce jour-là") : (m?.site || "Non affecté")}{m?.etat && <EtatPastille etat={m.etat} />}</span>
+                        {p?.preuves?.length > 0 && <span className="block text-[11px] text-emerald-700 mot-entier">{p.preuves.slice(0, 2).join(" · ")}</span>}
                       </span>
                       <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
                     </button>
                   );
                 })}
+                {horsLignes.map((v) => (
+                  <div key={v.cle} className="rounded-2xl bg-white border border-dashed border-slate-300 p-3 flex items-center gap-3">
+                    <span className="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center shrink-0"><Truck className="w-5 h-5" /></span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-mono font-black text-[#0B1E45]">{v.nom}</span>
+                      <span className="block text-xs text-slate-600 mot-entier">{v.sousTraitant ? `Sous-traitant ${v.sousTraitant}` : "Hors registre de la flotte"} · {v.type}</span>
+                      {v.preuves?.length > 0 && <span className="block text-[11px] text-emerald-700 mot-entier">{v.preuves.slice(0, 2).join(" · ")}</span>}
+                    </span>
+                  </div>
+                ))}
               </div>
             )}
           </>

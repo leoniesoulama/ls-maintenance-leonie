@@ -42,10 +42,15 @@ export function evenementsPointage(jours = []) {
   return ev;
 }
 
-/** Immobilisations vues au pointage : Map clé → { immat, depuis, cause, site, chauffeur } (la dernière série sans travail) */
-export function immobilisationsPointage(jours = []) {
+/**
+ * Immobilisations vues au pointage : Map clé → { immat, depuis, cause, site, chauffeur } (la dernière série sans travail).
+ * `reparations` : Map clé → jour (AAAA-MM-JJ) où la Maintenance a déclaré le camion « Réparé » (16/12/2026) : les pannes
+ * vues au pointage jusqu'à ce jour-là sont levées.
+ */
+export function immobilisationsPointage(jours = [], reparations = new Map()) {
   const parCamion = new Map();
   for (const e of evenementsPointage(jours)) {
+    if (e.type === "immobilise" && reparations.get(e.cle) && reparations.get(e.cle) >= e.date) continue;
     if (!parCamion.has(e.cle)) parCamion.set(e.cle, []);
     parCamion.get(e.cle).push(e);
   }
@@ -89,7 +94,9 @@ export function analyseImmobilisations({ parc = [], jours = [], aujourdhui, reti
   const res = new Map();
   const aVerifier = [];
   const travaux = derniersTravaux(jours);
-  const pannesPointage = immobilisationsPointage(jours);
+  // « Réparé » déclaré par la Maintenance (16/12/2026) : lève les pannes vues au pointage jusqu'à ce jour
+  const reparations = new Map(parc.filter((m) => m.repareLe).map((m) => [m.cle || cleMateriel(m.immat), jourDe(m.repareLe)]));
+  const pannesPointage = immobilisationsPointage(jours, reparations);
   for (const m of parc) {
     if (m.retire || !estIndisponible(m.etat)) continue;
     const cle = m.cle || cleMateriel(m.immat);

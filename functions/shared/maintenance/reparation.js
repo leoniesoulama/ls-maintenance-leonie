@@ -1,0 +1,121 @@
+// =============================================================
+// Pannes du site et « Réparé » (Mme SOULAMA, 16/12/2026) : « quand on clique dans Maintenance, consulter toutes les
+// pannes du site déclarées par les chauffeurs et autres ; les maintenanciers peuvent cliquer pour dire réparé ; le
+// chauffeur peut maintenant reprendre son travail ».
+// - Pannes du site : tickets ouverts de la Maintenance (déclarés par un chauffeur au Pointage, le journal du jour, les
+//   Opérations ou la Maintenance) + camions immobilisés vus seulement au pointage des chauffeurs (sans ticket).
+// - Réparé : un maintenancier (ou le responsable, la Direction) le déclare avec ce qui a été fait ; la panne est close,
+//   le camion redevient opérationnel tout de suite (sans les deux attestations : décision de Mme SOULAMA) et le chauffeur
+//   est prévenu qu'il peut reprendre le travail.
+// Aucune dépendance Firebase.
+// =============================================================
+import { estIndisponible, cleMateriel } from "./etats.js";
+import { siteActuel } from "../sites.js";
+
+const msDe = (t) => (typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) || 0 : typeof t?.toMillis === "function" ? t.toMillis()
+  : typeof t?.seconds === "number" ? t.seconds * 1000 : typeof t?._seconds === "number" ? t._seconds * 1000 : 0);
+const nomSeul = (s) => String(s || "").split(" (")[0].trim();
+
+/** Types qui immobilisent un camion et se ferment par « Réparé » */
+export const TYPES_REPARABLES = ["panne", "accident"];
+export const estOuverte = (e) => !!e && TYPES_REPARABLES.includes(e.type) && e.statut !== "termine" && !e.closed_at && !e.doublon_de
+  && (e.type !== "accident" || !!e.accident_immobilise);
+
+/** Qui a déclaré la panne, lisible */
+export const ORIGINES_DECLARATION = {
+  pointage: "Déclarée par le chauffeur (Pointage)",
+  journal: "Journal du jour de la Maintenance",
+  operations: "Déclarée par les Opérations",
+  maintenance: "Déclarée par la Maintenance",
+};
+export function declarantDe(e) {
+  if (!e) return { origine: "", nom: "" };
+  if (e.origine === "pointage") return { origine: ORIGINES_DECLARATION.pointage, nom: e.declarant?.nom || e.chauffeur_nom || nomSeul(e.maintenancier) };
+  if (e.origine === "journal") return { origine: ORIGINES_DECLARATION.journal, nom: nomSeul(e.maintenancier) };
+  if (e.origine === "operations") return { origine: ORIGINES_DECLARATION.operations, nom: e.declarant?.nom || nomSeul(e.maintenancier) };
+  return { origine: ORIGINES_DECLARATION.maintenance, nom: nomSeul(e.maintenancier) };
+}
+
+/** Chauffeurs à prévenir quand le camion est réparé : chauffeur présent, déclarant (Pointage), signalements */
+export function chauffeursDeLaPanne(e) {
+  const noms = [e?.chauffeur_nom, ...(Array.isArray(e?.chauffeurs) ? e.chauffeurs : []), e?.origine === "pointage" ? e?.declarant?.nom : null,
+    ...(Array.isArray(e?.signalements) ? e.signalements.flatMap((s) => [s.chauffeur, s.origine === "pointage" ? s.par?.nom : null]) : [])];
+  const uids = [e?.origine === "pointage" ? e?.declarant?.uid : null, ...(Array.isArray(e?.signalements) ? e.signalements.map((s) => (s.origine === "pointage" ? s.par?.uid : null)) : [])];
+  return { noms: [...new Set(noms.map((n) => String(n || "").trim()).filter(Boolean))], uids: [...new Set(uids.filter(Boolean))] };
+}
+
+/** Maintenanciers et responsables qui peuvent dire « Réparé » */
+export function peutDeclarerRepare(u, cfgOps = {}) {
+  if (!u) return false;
+  if (u.support || ["DG", "TECH"].includes(u.roleCaisse)) return true;
+  if (["responsable", "saisie"].includes(u.roleMaintenance)) return true;
+  return (cfgOps.maintenance || []).some((x) => x.uid === u.uid);
+}
+export const MESSAGE_REPARE_RESERVE = "« Réparé » est réservé aux maintenanciers, au responsable de la Maintenance et à la Direction.";
+
+export function controlerRepare({ note } = {}) {
+  const n = String(note || "").replace(/\s+/g, " ").trim();
+  if (n.length < 3) return "Indiquez ce qui a été réparé (au moins quelques mots).";
+  return null;
+}
+
+/**
+ * Remise en service après réparation déclarée par la Maintenance : le matériel indisponible redevient opérationnel,
+ * l'épisode d'immobilisation est clos. Un matériel déjà disponible est seulement confirmé.
+ */
+export function reparerMateriel(m, { par, at, note }) {
+  if (!estIndisponible(m?.etat)) return { materiel: { ...m, confirmeLe: at, confirmePar: par, repareLe: at, reparation: { par, at, note } }, evenement: null, notification: null };
+  const episode = m.episode ? { ...m.episode, fin: at } : null;
+  return {
+    materiel: { ...m, etat: "operationnel", depuis: at, motif: `Réparé : ${note}`, episode: null, dernierEpisode: episode, retour: null, panneActive: null,
+      confirmeLe: at, confirmePar: par, repareLe: at, reparation: { par, at, note } },
+    evenement: { de: m.etat, vers: "operationnel", effectifLe: at, source: "reparation", par, motif: `Réparé : ${note}` },
+    episodeClos: episode,
+    notification: "retour",
+  };
+}
+
+/** Site d'une panne : celui du camion ce jour-là (preuve du jour), sinon celui de la déclaration */
+const siteDe = (e, presences) => {
+  const p = presences?.get?.(cleMateriel(e.camion));
+  return p?.site || siteActuel(e.site || "") || e.site || "";
+};
+
+/**
+ * Pannes à traiter, un camion une fois : tickets ouverts, puis camions immobilisés vus au pointage sans ticket.
+ * @param entries         saisies de la Maintenance (pannes ouvertes au moins)
+ * @param immobilisations liste du serveur (listerImmobilisations) ; ne retient que celles vues au pointage
+ * @param presences       Map clé matériel → { site } (camions sur les sites ce jour-là), facultatif
+ * @param site            "" = tous les sites
+ */
+export function pannesDuSite({ entries = [], immobilisations = [], presences = null, site = "", maintenant = Date.now() }) {
+  const lignes = [];
+  const vus = new Set();
+  for (const e of entries) {
+    if (!estOuverte(e) || !e.camion) continue;
+    const s = siteDe(e, presences);
+    if (site && s !== site) continue;
+    const d = declarantDe(e);
+    const debut = msDe(e.ts);
+    lignes.push({ id: e.id, sorte: "ticket", entree: e, immat: String(e.camion).toUpperCase(), cle: cleMateriel(e.camion), site: s, numero: e.ticket_numero || e.ot_numero || "",
+      type: e.type, description: e.description || "", origine: d.origine, declarant: d.nom, chauffeurs: chauffeursDeLaPanne(e).noms, depuis: debut,
+      jours: debut ? Math.max(1, Math.ceil((maintenant - debut) / 86400000)) : null, signalements: (e.signalements || []).length });
+    vus.add(cleMateriel(e.camion));
+  }
+  for (const x of immobilisations || []) {
+    const cle = cleMateriel(x.immat);
+    if (vus.has(cle) || !(x.sources || []).includes("pointage") || (x.sources || []).includes("maintenance")) continue;
+    const s = siteActuel(x.site || "") || x.site || "";
+    if (site && s !== site) continue;
+    lignes.push({ id: `pointage-${cle}`, sorte: "pointage", immat: x.immat, cle, site: s, numero: "", type: "panne", description: x.cause || "", origine: ORIGINES_DECLARATION.pointage,
+      declarant: x.chauffeur || "", chauffeurs: x.chauffeur ? [x.chauffeur] : [], depuis: Date.parse(`${x.depuis}T08:00:00Z`) || 0, jours: x.jours ?? null, signalements: 0 });
+    vus.add(cle);
+  }
+  return lignes.sort((a, b) => String(a.site).localeCompare(String(b.site), "fr") || (a.depuis || 0) - (b.depuis || 0));
+}
+
+/** Texte de la notification au chauffeur */
+export const messageRepare = (immat, nom, note) => ({
+  titre: `✅ ${immat} réparé : vous pouvez reprendre le travail`,
+  corps: `Réparé par ${nom}${note ? ` : ${note}` : ""}. Vous pouvez de nouveau pointer « En fonction avec camion ».`,
+});

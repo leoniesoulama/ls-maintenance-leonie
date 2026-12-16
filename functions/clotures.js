@@ -309,6 +309,10 @@ async function etatCamionsJour(request) {
   await lireSitesConfig();
   const aujourdhui = horloge().date;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(request.data?.date || "")) && request.data.date <= aujourdhui ? request.data.date : aujourdhui;
+  return lireCamionsJour(date);
+}
+/** Annonces du matin et clôtures du soir d'un jour, tous sites (aussi pour les camions du jour de la Flotte et de la Maintenance) */
+export async function lireCamionsJour(date) {
   const [an, cl] = await Promise.all([db().collection("pointage_annonces").where("date", "==", date).get(), db().collection("pointage_clotures").where("date", "==", date).get()]);
   return {
     date,

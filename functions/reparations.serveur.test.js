@@ -1,0 +1,129 @@
+// « Réparé » et camions du jour (16/12/2026), base simulée (même banc que immobilisations.serveur.test.js).
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const base = new Map(); // chemin → { data, v }
+let compteur = 0;
+const envoyes = [];
+const union = (a, b) => {
+  const r = { ...(a || {}) };
+  for (const [k, v] of Object.entries(b || {})) r[k] = v && typeof v === "object" && v.__union ? [...(r[k] || []), ...v.__union] : v && typeof v === "object" && "__inc" in v ? (Number(r[k]) || 0) + v.__inc : v;
+  return r;
+};
+const ecrire = (chemin, d, fusion) => {
+  const ancien = base.get(chemin);
+  base.set(chemin, { data: fusion ? union(ancien?.data, d) : union({}, d), v: (ancien?.v || 0) + 1 });
+};
+const snap = (chemin) => ({ exists: base.has(chemin), data: () => base.get(chemin)?.data, id: chemin.split("/").pop(), ref: docRef(chemin) });
+const docRef = (chemin) => ({
+  path: chemin, id: chemin.split("/").pop(),
+  get: async () => snap(chemin),
+  set: async (d, o) => ecrire(chemin, d, o?.merge),
+  update: async (d) => { if (!base.has(chemin)) throw new Error("absent"); ecrire(chemin, d, true); },
+  delete: async () => { base.delete(chemin); },
+  create: async (d) => { if (base.has(chemin)) throw Object.assign(new Error("already exists"), { code: 6 }); ecrire(chemin, d); },
+});
+const dansCollection = (nom) => [...base.keys()].filter((k) => k.startsWith(`${nom}/`) && k.split("/").length === 2);
+const collectionRef = (nom) => ({
+  nom,
+  doc: (id) => docRef(`${nom}/${id || `auto${++compteur}`}`),
+  add: async (d) => { const r = docRef(`${nom}/auto${++compteur}`); await r.set(d); return r; },
+  get: async () => ({ docs: dansCollection(nom).map(snap) }),
+  where: (champ, op, val) => requete(nom, [[champ, op, val]]),
+});
+const requete = (nom, filtres) => {
+  const docs = () => dansCollection(nom).filter((k) => filtres.every(([champ, op, val]) => {
+    const x = base.get(k).data[champ];
+    return op === "in" ? val.includes(x) : op === ">=" ? x != null && x >= val : op === ">" ? x != null && x > val : op === "<=" ? x != null && x <= val : x === val;
+  })).map(snap);
+  const q = { estRequete: true, docs, get: async () => { const d = docs(); return { docs: d, empty: !d.length, size: d.length }; },
+    where: (c, o, v) => requete(nom, [...filtres, [c, o, v]]), limit: () => q };
+  return q;
+};
+const db = {
+  doc: docRef,
+  collection: collectionRef,
+  async runTransaction(fn) {
+    for (let essai = 0; essai < 5; essai++) {
+      const lus = new Map(); const ecritures = [];
+      const tx = {
+        get: async (r) => {
+          if (r.estRequete) { const d = r.docs(); return { docs: d, empty: !d.length }; }
+          if (r.nom && !r.path) { const d = dansCollection(r.nom).map(snap); return { docs: d, empty: !d.length }; }
+          lus.set(r.path, base.get(r.path)?.v || 0); return snap(r.path);
+        },
+        create: (r, d) => { if (base.has(r.path)) throw new Error("existe déjà"); ecritures.push(() => ecrire(r.path, d)); },
+        set: (r, d, o) => ecritures.push(() => ecrire(r.path, d, o?.merge)),
+        update: (r, d) => ecritures.push(() => ecrire(r.path, d, true)),
+        delete: (r) => ecritures.push(() => base.delete(r.path)),
+      };
+      const res = await fn(tx);
+      await Promise.resolve();
+      if ([...lus].every(([p, v]) => (base.get(p)?.v || 0) === v)) { ecritures.forEach((w) => w()); return res; }
+    }
+    throw new Error("Transaction abandonnée");
+  },
+};
+vi.mock("firebase-admin/firestore", () => ({
+  getFirestore: () => db,
+  FieldValue: { serverTimestamp: () => "maintenant", arrayUnion: (...x) => ({ __union: x }), increment: (n) => ({ __inc: n }) },
+  Timestamp: { fromMillis: (ms) => ({ ms }) },
+}));
+vi.mock("firebase-admin/messaging", () => ({
+  getMessaging: () => ({ sendEachForMulticast: async (m) => { envoyes.push(m); return { successCount: m.tokens.length, responses: m.tokens.map(() => ({ success: true })) }; } }),
+}));
+vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
+vi.mock("firebase-functions/v2/firestore", () => ({ onDocumentWritten: (o, f) => f }));
+const { COMMANDES_REPARATIONS: C } = await import("./reparations.js");
+const req = (uid, token = {}, data = {}) => ({ auth: { uid, nom: token.nom || uid, token: { actif: true, ...token } }, data });
+const destinataires = () => envoyes.flatMap((m) => m.tokens.map((t) => t.replace("jeton-", "")));
+const aujourd = new Date().toISOString().slice(0, 10);
+
+beforeEach(() => {
+  base.clear(); envoyes.length = 0;
+  ecrire("utilisateurs/dg", { nom: "SOULAMA LEONIE", roleCaisse: "DG" });
+  ecrire("utilisateurs/meca", { nom: "SAMBLE MOHAMED", roleMaintenance: "saisie" });
+  ecrire("utilisateurs/chauffeur", { nom: "KONE ALI" });
+  ecrire("utilisateurs/chauffeur2", { nom: "BAMBA ISSA" });
+  ecrire("utilisateurs/sup", { nom: "OUATTARA IBRAHIMA", roleCaisse: "SUP" });
+  for (const u of ["dg", "meca", "chauffeur", "chauffeur2", "sup"]) ecrire(`push_tokens/j-${u}`, { uid: u, token: `jeton-${u}` });
+  ecrire("ops_config/config", { superviseurs: [{ uid: "sup", nom: "OUATTARA IBRAHIMA", sites: ["Tongon"] }] });
+  ecrire("mnt_parc/AA1", { cle: "AA1", immat: "AA-1", site: "Tongon", etat: "panne", motif: "Moteur", depuis: Date.now() - 86400000, episode: { id: "AA1_x", debut: Date.now() - 86400000, motifs: [] }, panneActive: "p1" });
+  ecrire("entries/p1", { type: "panne", camion: "AA-1", site: "Tongon", statut: "en_cours", ts: new Date(Date.now() - 86400000).toISOString(), origine: "pointage",
+    declarant: { uid: "chauffeur", nom: "KONE ALI" }, chauffeur_nom: "KONE ALI", description: "Moteur" });
+});
+
+describe("« Réparé » (serveur, 16/12/2026)", () => {
+  it("réservé aux maintenanciers ; ce qui a été fait est obligatoire", async () => {
+    await expect(C.declarerRepare(req("sup", { c: "SUP" }, { entreeId: "p1", note: "ok ok" }))).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(C.declarerRepare(req("meca", { m: "saisie" }, { entreeId: "p1", note: "" }))).rejects.toThrow(/Indiquez/);
+  });
+  it("panne close, camion opérationnel, le chauffeur prévenu qu'il peut reprendre", async () => {
+    const r = await C.declarerRepare(req("meca", { m: "saisie", nom: "SAMBLE MOHAMED" }, { entreeId: "p1", note: "Démarreur changé" }));
+    expect(r).toMatchObject({ ok: true, etat: "operationnel", chauffeurs: ["KONE ALI"] });
+    const e = base.get("entries/p1").data;
+    expect(e).toMatchObject({ statut: "termine", closed_by: "SAMBLE MOHAMED", resolution_note: "Démarreur changé" });
+    expect(e.cycle.map((c) => c.etape)).toEqual(["reparation", "cloture"]);
+    const m = base.get("mnt_parc/AA1").data;
+    expect(m).toMatchObject({ etat: "operationnel", panneActive: null });
+    expect(m.repareLe).toBeGreaterThan(0);
+    const auChauffeur = envoyes.find((x) => x.data.titre.includes("reprendre le travail"));
+    expect(auChauffeur.tokens).toEqual(["jeton-chauffeur"]);
+    expect(destinataires()).toContain("sup"); // Opérations du site : de nouveau opérationnel
+    await expect(C.declarerRepare(req("meca", { m: "saisie" }, { entreeId: "p1", note: "encore" }))).rejects.toThrow(/déjà fermée/);
+  });
+  it("camion vu en panne seulement au pointage : levé, chauffeur prévenu", async () => {
+    const r = await C.declarerRepare(req("dg", { c: "DG", nom: "SOULAMA LEONIE" }, { immat: "BB-2", chauffeurs: ["BAMBA ISSA"], note: "Pneu changé" }));
+    expect(r.ok).toBe(true);
+    expect(base.get("mnt_parc/BB2").data.repareLe).toBeGreaterThan(0);
+    expect(envoyes.find((x) => x.data.titre.includes("BB-2")).tokens).toEqual(["jeton-chauffeur2"]);
+  });
+  it("camions du jour : preuve du jour seulement (pointage, immobilisation)", async () => {
+    ecrire(`pointage_jours/${aujourd}_u:b`, { cle: "u:b", nom: "BAMBA ISSA", date: aujourd, etat: "validee", site: "Fonondara/Boundiali", situation: "en_fonction_camion", details: { vehicule: "CC-3" } });
+    ecrire("ops_affectations/V_DD4", { type: "vehicule", nom: "DD-4", contexte: "Tongon", statut: "actif" });
+    const r = await C.vehiculesSurSites(req("chauffeur"));
+    const parPlaque = Object.fromEntries(r.vehicules.map((v) => [v.nom, v]));
+    expect(parPlaque["CC-3"]).toMatchObject({ site: "Fonondara/Boundiali", etat: "travail" });
+    expect(parPlaque["AA-1"]).toMatchObject({ site: "Tongon", etat: "immobilise" });
+    expect(parPlaque["DD-4"]).toBeUndefined(); // affecté, sans preuve ce jour-là
+  });
+});

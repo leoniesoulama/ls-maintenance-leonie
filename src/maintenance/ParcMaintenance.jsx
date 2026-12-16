@@ -30,6 +30,9 @@ import { AnomaliesDG } from "./RapportsMaintenance";
 import { peutDecider } from "../../functions/shared/maintenance/pieces.js";
 import { corrigerTexte } from "../correction.js";
 import { peutSortirDuSite } from "../../functions/shared/maintenance/registre.js";
+import { parcDuJour, presencesDe, PAS_VU } from "../../functions/shared/maintenance/parc-jour.js";
+import { useVehiculesJour } from "../vehiculesJour";
+import PannesSite from "./PannesSite";
 
 const aujourdhui = () => jourDe(Date.now());
 const jourFr = (iso) => (iso ? iso.split("-").reverse().join("/") : "—");
@@ -121,8 +124,11 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   const photos = entries.filter((e) => ["orange", "rouge"].includes(statutPhotos(e))).length;
   const achats = isAdmin ? entries.filter((e) => e.validation_achat === "en_attente" || e.validation === "en_attente").length : 0;
   const mesSites = sites.filter((s) => peutSaisirSite(session, cfgOps, s) && (parc || []).some((m) => m.site === s));
-  // Camions disponibles : même calcul que le tableau de bord (matériels déclarés sur un site)
-  const cartes = parc ? tableauDisponibilite(parc.filter((m) => m.categorie !== "attelage"), { site, categorie: "", maintenant: Date.now() }).filter((c) => c.site !== "Non affecté") : [];
+  // Camions disponibles : même calcul que le tableau de bord (camions du jour : preuve du jour sur le site ; tous les sites = tout le parc)
+  const jour = useVehiculesJour(undefined, demo?.vehicules);
+  const parcJour = parc && jour.vehicules ? parcDuJour({ parc, vehicules: jour.vehicules }) : parc;
+  const cartes = parcJour ? tableauDisponibilite(parcJour.filter((m) => m.categorie !== "attelage"), { site, categorie: "", maintenant: Date.now() })
+    .filter((c) => (jour.vehicules ? !site || c.site !== PAS_VU : c.site !== "Non affecté")) : [];
   const total = cartes.reduce((n, c) => n + c.total, 0);
   const dispo = cartes.reduce((n, c) => n + c.etats.operationnel, 0);
   const pilotage = !!session && (session.support || ["DG", "RAF", "TECH"].includes(session.roleCaisse) || estResponsableMnt(session, cfgOps));
@@ -235,19 +241,28 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
 
 // ---------------------------------------------------------------- Tableau de bord de disponibilité (§17, §18)
 export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast, onOuvrirEntree, demo }) {
-  const { parc, activite } = useParc(demo);
+  const { parc: parcBrut, activite } = useParc(demo);
   const [site, setSite] = useState(() => sitePrefere());
   const [categorie, setCategorie] = useState("");
   const [detail, setDetail] = useState(null);
   const [init, setInit] = useState(false);
-  if (parc === null) return <ChargementZone />;
+  // Camions du jour (Mme SOULAMA, 16/12/2026) : un matériel n'est sur un site que s'il y a une preuve aujourd'hui
+  // (pointage d'un chauffeur, convoi, annonce ou clôture du superviseur, immobilisation) ; « Tous les sites » = tout le parc
+  const jour = useVehiculesJour(undefined, demo?.vehicules);
   const maintenant = Date.now();
-  const cartes = tableauDisponibilite(parc.filter((m) => m.categorie !== "attelage"), { site, categorie, maintenant });
-  // Formation du 19/10/2026 (point 8) : le parc d'un site est celui que les Opérations y déclarent (affectations) ;
-  // les matériels sans affectation ne comptent pas dans le total
-  const declares = cartes.filter((c) => c.site !== "Non affecté");
-  const nonDeclares = cartes.find((c) => c.site === "Non affecté")?.total || 0;
-  const total = declares.reduce((s, c) => s + c.total, 0); const ops = declares.reduce((s, c) => s + c.etats.operationnel, 0);
+  const parJour = !!jour.vehicules;
+  const presences = useMemo(() => (parJour ? presencesDe(jour.vehicules) : null), [parJour, jour.vehicules]);
+  const parc = useMemo(() => (parcBrut && parJour ? parcDuJour({ parc: parcBrut, vehicules: jour.vehicules, maintenant }) : parcBrut), [parcBrut, parJour, jour.vehicules]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (parc === null) return <ChargementZone />;
+  const SANS = parJour ? PAS_VU : "Non affecté";
+  const cartes = tableauDisponibilite(parc.filter((m) => m.categorie !== "attelage"), { site, categorie, maintenant })
+    .sort((a, b) => (a.site === SANS) - (b.site === SANS));
+  // Avec les camions du jour : « Tous les sites » compte tout le parc, un site ce qui y est ce jour-là.
+  // Sans eux (lecture impossible) : ancien calcul, matériels déclarés sur un site par les Opérations.
+  const declares = cartes.filter((c) => c.site !== SANS);
+  const nonDeclares = cartes.find((c) => c.site === SANS)?.total || 0;
+  const comptes = parJour && !site ? cartes : declares;
+  const total = comptes.reduce((s, c) => s + c.total, 0); const ops = comptes.reduce((s, c) => s + c.etats.operationnel, 0);
   const sousTraitants = declares.reduce((s, c) => s + (c.sousTraitants || 0), 0);
   const photosRouges = (s) => entries.filter((e) => (e.site || "") === s && statutPhotos(e, maintenant) === "rouge").length;
   const peutInit = session && (session.support || session.roleCaisse === "DG" || estResponsableMnt(session, cfgOps));
@@ -266,7 +281,8 @@ export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast,
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <ChampI label="Site">
             <Select value={site} onChange={(e) => setSite(e.target.value)} className={classeChamp} aria-label="Site">
-              <option value="">Tous les sites</option>{[...sites, HORS_SITE, "Non affecté"].map((s) => <option key={s} value={s}>{s}</option>)}
+              <option value="">Tous les sites (tout le parc)</option>{[...new Set([...sites, ...cartes.map((c) => c.site).filter((x) => x !== SANS)])].map((s) => <option key={s} value={s}>{s}</option>)}
+              <option value={HORS_SITE}>{HORS_SITE}</option><option value={SANS}>{SANS}</option>
             </Select>
           </ChampI>
           <ChampI label="Catégorie de matériel" Icone={Layers} teinte="orange">
@@ -296,9 +312,12 @@ export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast,
             <ChiffreBandeau libelle="Autres états" valeur={total - ops} alerte={total - ops > 0 && ops / (total || 1) < 0.5} />
             <ChiffreBandeau libelle="Sites" valeur={declares.length} sous={sousTraitants ? `${sousTraitants} sous-traitant(s)` : undefined} />
           </div>
-          {nonDeclares > 0 && !site && <div className="text-[11px] text-white/85 leading-snug">{nonDeclares} matériel(s) non déclaré(s) sur un site par les Opérations (non comptés)</div>}
+          {nonDeclares > 0 && !site && <div className="text-[11px] text-white/85 leading-snug">{parJour ? `Tout le parc. ${nonDeclares} matériel(s) sans preuve aujourd'hui (ni pointé, ni en convoi, ni annoncé par un superviseur, ni immobilisé) : sur aucun site.` : `${nonDeclares} matériel(s) non déclaré(s) sur un site par les Opérations (non comptés)`}</div>}
+          {site && parJour && <div className="text-[11px] text-white/85 leading-snug">Sur le site aujourd'hui = pointé par un chauffeur, parti en convoi, annoncé ou confirmé par le superviseur, ou immobilisé sur ce site. Une affectation seule ne compte pas.</div>}
+          {jour.illisible && <div className="text-[11px] text-white/85 leading-snug">Camions du jour illisibles : sites d'après les affectations des Opérations.</div>}
         </Bandeau>
       )}
+      {parc.length > 0 && <PannesSite site={site === SANS ? "" : site} entries={entries} presences={presences} session={session} cfgOps={cfgOps} onToast={onToast} onOuvrirEntree={onOuvrirEntree} immobilisations={demo?.immobilisations} />}
       {session && (session.roleCaisse === "DG" || session.support || estResponsableMnt(session, cfgOps) || (cfgOps?.superviseurs || []).some((s) => s.uid === session.uid)) && (
         <AnomaliesDG parc={parc} onToast={onToast} dg={session.roleCaisse === "DG" || session.support} peutResoudre={(a) => !!session && (estResponsableMnt(session, cfgOps) || peutSaisirSite(session, cfgOps, a.site))} />
       )}
@@ -314,7 +333,7 @@ export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast,
               </div>
               <div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full rounded-full ${couleurTaux(c.taux)}`} style={{ width: `${Math.min(100, c.taux || 0)}%` }} /></div>
               <div className="text-sm font-black text-slate-800">{c.etats.operationnel} / {c.total} opérationnels{c.sousTraitants ? <span className="text-xs font-bold text-slate-500"> (dont {c.sousTraitants} sous-traitant{c.sousTraitants > 1 ? "s" : ""})</span> : null}</div>
-              {c.site === "Non affecté" && <div className="text-[11px] font-bold text-amber-700">Pas d'affectation dans les Opérations : non comptés dans le total</div>}
+              {c.site === SANS && <div className="text-[11px] font-bold text-amber-700">{parJour ? "Aucune preuve aujourd'hui : sur aucun site" : "Pas d'affectation dans les Opérations : non comptés dans le total"}</div>}
               {ORDRE_ETATS.some((e) => e !== "operationnel" && c.etats[e]) && <div className="flex flex-wrap gap-1.5">{ORDRE_ETATS.filter((e) => e !== "operationnel" && c.etats[e]).map((e) => <span key={e} className="inline-flex items-center gap-1 rounded-full bg-slate-100 pl-1 pr-2 py-0.5 text-[11px] font-bold text-slate-700"><span className="w-2.5 h-2.5 rounded-full" style={{ background: ETATS[e]?.couleur || "#999" }} />{c.etats[e]} {ETATS[e]?.nom || e}</span>)}</div>}
               <div className={`flex items-start gap-1.5 text-[11px] rounded-lg px-2 py-1.5 ${c.pannesActives || c.plus48 ? "bg-red-50 text-red-800" : "bg-slate-50 text-slate-600"}`}>
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
@@ -328,19 +347,19 @@ export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast,
           );
         })}
       </div>
-      {detail && <DetailSite site={detail} parc={parc.filter((m) => (m.site || "Non affecté") === detail && m.categorie !== "attelage" && (!categorie || m.categorie === categorie))}
-        session={session} cfgOps={cfgOps} entries={entries} onToast={onToast} onOuvrirEntree={onOuvrirEntree} onClose={() => setDetail(null)} />}
+      {detail && <DetailSite site={detail} parc={parc.filter((m) => (m.site || "Non affecté") === detail && m.categorie !== "attelage" && (!categorie || m.categorie === categorie))} sans={SANS} presences={presences}
+        session={session} cfgOps={cfgOps} entries={entries} onToast={onToast} onOuvrirEntree={onOuvrirEntree} immobilisations={demo?.immobilisations} onClose={() => setDetail(null)} />}
     </div>
   );
 }
 
-function DetailSite({ site, parc, session, cfgOps, entries, onToast, onOuvrirEntree, onClose }) {
+function DetailSite({ site, parc, sans = "Non affecté", presences, session, cfgOps, entries, onToast, onOuvrirEntree, immobilisations, onClose }) {
   const [changer, setChanger] = useState(null);
   const [attester, setAttester] = useState(null);
   const [sortir, setSortir] = useState(null);
   const maintenant = Date.now();
-  const saisie = peutSaisirSite(session, cfgOps, site);
-  const peutSortir = site !== "Non affecté" && peutSortirDuSite(session, cfgOps);
+  const saisie = peutSaisirSite(session, cfgOps, site === sans ? HORS_SITE : site);
+  const peutSortir = site !== sans && peutSortirDuSite(session, cfgOps);
   // Les matériels à traiter d'abord : indisponibles, puis à confirmer, puis opérationnels
   const ordre = ["panne", "attente_piece", "arret", "entretien", "lavage", "a_confirmer", "repos", "operationnel"];
   const lignes = [...parc].sort((a, b) => ordre.indexOf(etatAffiche(a, maintenant)) - ordre.indexOf(etatAffiche(b, maintenant)) || a.immat.localeCompare(b.immat));
@@ -348,6 +367,7 @@ function DetailSite({ site, parc, session, cfgOps, entries, onToast, onOuvrirEnt
   const resume = ordre.map((e) => [e, lignes.filter((m) => etatAffiche(m, maintenant) === e).length]).filter(([, n]) => n);
   return (
     <Fenetre titre={`${site} — ${parc.length} matériel(s)`} onClose={onClose}>
+      {site !== sans && <div className="mb-3"><PannesSite site={site} entries={entries} presences={presences} session={session} cfgOps={cfgOps} onToast={onToast} onOuvrirEntree={onOuvrirEntree} immobilisations={immobilisations} /></div>}
       {resume.length > 1 && (
         <div className="flex flex-wrap gap-1.5 mb-3">
           {resume.map(([e, n]) => <span key={e} className="inline-flex items-center gap-1 rounded-full bg-slate-100 pl-1 pr-2 py-0.5 text-[11px] font-bold text-slate-700"><span className="w-2.5 h-2.5 rounded-full" style={{ background: ETATS[e]?.couleur || "#999" }} />{n} {ETATS[e]?.nom || e}</span>)}
@@ -373,7 +393,9 @@ function DetailSite({ site, parc, session, cfgOps, entries, onToast, onOuvrirEnt
               <span aria-hidden className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={{ background: `${couleur}1A`, color: couleur }}><Truck className="w-5 h-5" /></span>
               <div className="flex-1 min-w-0">
                 <div className="font-black text-slate-900 leading-tight">{m.immat}</div>
-                {m.marque && <div className="text-[11px] text-slate-500 truncate">{m.marque}</div>}
+                {m.marque && <div className="text-[11px] text-slate-500 mot-entier">{m.marque}</div>}
+                {m.preuves?.length > 0 && <div className="text-[11px] text-emerald-700 mot-entier">{m.preuves.slice(0, 2).join(" · ")}</div>}
+                {m.siteParc !== undefined && m.siteParc && m.siteParc !== m.site && <div className="text-[11px] text-slate-500 mot-entier">Affecté à {m.siteParc}</div>}
               </div>
               <Pastille etat={etat} />
             </div>

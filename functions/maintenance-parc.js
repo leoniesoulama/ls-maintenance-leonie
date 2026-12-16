@@ -28,6 +28,7 @@ import { etapeCycle, intervenantsDe, otSuivant, ORIGINES_PANNE } from "./shared/
 import { TYPES_TICKET, cleCompteurTicket, formatTicket } from "./shared/maintenance/tickets.js";
 import { GRAVITES } from "./shared/maintenance/etats.js";
 import { couperAuMot } from "./shared/texte.js";
+import { reparerMateriel } from "./shared/maintenance/reparation.js";
 
 const db = () => getFirestore();
 class ErreurMnt extends Error {
@@ -95,7 +96,7 @@ export async function changerEtat(immat, demande) {
     const s = await tx.get(ref);
     const m = s.exists ? s.data() : { cle, immat: String(immat).toUpperCase(), site: demande.site || null, etat: "a_confirmer" };
     let r;
-    try { r = demande.retour ? attesterRetour(m, demande.retour) : appliquerEtat(m, demande); } catch (e) { refus(e.message); }
+    try { r = demande.repare ? reparerMateriel(m, demande.repare) : demande.retour ? attesterRetour(m, demande.retour) : appliquerEtat(m, demande); } catch (e) { refus(e.message); }
     const apres = { ...r.materiel, cle, immat: m.immat || String(immat).toUpperCase(), majLe: Date.now(), ...(demande.panneActive !== undefined ? { panneActive: demande.panneActive } : {}) };
     if (r.evenement) {
       // Créneau miroir dans les Opérations : celui de la Maintenance se ferme à chaque changement d'état

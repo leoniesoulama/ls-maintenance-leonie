@@ -29,6 +29,7 @@ import { fmt, lancer, CarteOps as Carte, BoutonValider } from "./ui-ops";
 import Tableau, { Pastille } from "../Tableau";
 import { PhotoBL } from "./ExploitationOps";
 import { libelleFacturation } from "../../functions/shared/operations/index.js";
+import PannesSite from "../maintenance/PannesSite";
 import FicheActivite from "../FicheActivite";
 import { ficheConvoi, ficheEntree, ficheDemandeAchat } from "../fiches";
 import { habillageConvoi } from "./HabillageConvoi";
@@ -367,18 +368,9 @@ export function MaintenanceOps({ ctx, filtre, donnees, onRetour, onPanne, onAnom
             { titre: "Depuis", classe: "text-right", rendu: (m) => (m.episode?.debut ? `J${jours(m.episode.debut) + 1}` : "—") },
           ]} />
       </Carte>
-      <Carte titre={`Pannes ouvertes (${pannes.length})`}>
-        {fiche && <FicheActivite fiche={ficheEntree(fiche)} auteur={ctx.u?.nom} onClose={() => setFiche(null)} />}
-        <Tableau lignes={pannes} cle={(p) => p.id} vide="Aucune panne ouverte." largeurMin={620} onLigne={setFiche}
-          colonnes={[
-            { titre: "Camion", rendu: (p) => <b className="whitespace-nowrap">{p.camion}</b> },
-            { titre: "Ticket / OT", rendu: (p) => <span className="text-xs whitespace-nowrap">{[p.ticket_numero, p.ot_numero].filter(Boolean).join(" · ") || "—"}</span> },
-            { titre: "Site", rendu: (p) => p.site },
-            { titre: "Depuis", rendu: (p) => <span className="whitespace-nowrap text-xs">{fmt(msDe(p.ts))}</span> },
-            { titre: "Constat", rendu: (p) => <span className="text-xs text-slate-600">{String(p.description || "").slice(0, 80)}</span> },
-            { titre: "Ticket", rendu: (p) => { const e = etatTicket(p); return e ? <span className="text-[11px] font-bold px-2 py-0.5 rounded-md text-white whitespace-nowrap" style={{ background: e.couleur }}>{e.nom}</span> : null; } },
-          ]} />
-      </Carte>
+      {fiche && <FicheActivite fiche={ficheEntree(fiche)} auteur={ctx.u?.nom} onClose={() => setFiche(null)} />}
+      {/* Pannes en cours du site et « Réparé » (Mme SOULAMA, 16/12/2026) */}
+      <PannesSite site={site} entries={donnees.pannes || []} session={ctx.u} cfgOps={ctx.cfg} onToast={ctx.onToast || (() => {})} onOuvrirEntree={setFiche} />
       <Carte titre={`Anomalies signalées à la Maintenance (${anomalies.length})`}>
         <div className="space-y-2">{anomalies.map((a) => (
           <div key={a.id} className={`flex items-start gap-2.5 rounded-xl border border-l-4 p-2.5 ${a.comparaison?.niveau === "rouge" ? "border-red-200 border-l-red-600 bg-red-50/40" : "border-slate-200 border-l-amber-400 bg-white"}`}>
