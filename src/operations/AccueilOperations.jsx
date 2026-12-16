@@ -27,7 +27,7 @@ function IconeConvoi({ className = "" }) {
 
 /** Les quatre cartes, dans l'ordre de lecture de la maquette */
 export const CARTES_OPS = [
-  { id: "personnel", titre: "Personnel et pointages", Icone: Users, fond: "linear-gradient(60deg,#0030a3 0%,#0a43c9 45%,#2563e6 100%)", deco: "/ops-deco-personnel.jpg", cles: ["affectes", "pointes", "apointer"] },
+  { id: "personnel", titre: "Personnel et pointages", Icone: Users, fond: "linear-gradient(60deg,#0030a3 0%,#0a43c9 45%,#2563e6 100%)", deco: "/ops-deco-personnel.jpg", cles: ["surplace", "autravail", "pasautravail"] },
   { id: "camions", titre: "Camions et engins", Icone: Truck, fond: "linear-gradient(60deg,#a83a00 0%,#c95112 45%,#e8701f 100%)", deco: "/ops-deco-camions.jpg", cles: ["vehicules", "immobilises", "disponibles"] },
   { id: "convois", titre: "Convois et bons", Icone: IconeConvoi, fond: "linear-gradient(60deg,#015d54 0%,#03776b 50%,#0a9a8b 100%)", deco: "/ops-deco-convois.jpg", cles: ["convois", "bons"] },
   { id: "alertes", titre: "Alertes à traiter", Icone: Bell, fond: "linear-gradient(60deg,#48129a 0%,#6420b8 50%,#7d36d3 100%)", deco: "/ops-deco-alertes.jpg", cles: ["alertes", "prioritaires"] },
@@ -141,13 +141,17 @@ function colonnes(k, tousSites) {
       {l.ecartMaintenance ? <span className="block text-[11px] sm:text-[12px] font-normal text-amber-800 mot-entier">En panne pour la Maintenance : état à mettre à jour</span> : null}
     </span>) };
   const etatVeh = { titre: "État", rendu: (l) => <Pastille c={ETATS_VEH[l.etat][1]}>{ETATS_VEH[l.etat][0]}{l.etat === "immobilise" && l.jours ? ` · ${l.jours} j` : ""}</Pastille> };
+  const situationCol = { titre: "Situation", rendu: (l) => (
+    <span className="block"><b className={`mot-entier ${l.travail ? "text-emerald-700" : "text-slate-700"}`}>{l.libelleSituation || "—"}</b>{l.service === "nuit" ? <span className="text-slate-500"> · nuit</span> : null}
+      {l.vehicule ? <span className="block text-[11.5px] sm:text-[12.5px] font-mono text-slate-500">{l.vehicule}</span> : null}</span>) };
+  const validation = { titre: "Pointage", rendu: (l) => <Pastille c={COUL_POINTAGE[l.etat]}>{STATUTS_POINTAGE_OPS[l.etat]}</Pastille> };
   const objet = { titre: "Objet", rendu: (l) => <span className="mot-entier font-semibold text-[#0B1E45]">{l.titre}</span> };
   const prio = { titre: "Priorité", rendu: (l) => (l.prioritaire ? <Pastille c="bg-red-100 text-red-800">Prioritaire</Pastille> : <Pastille c="bg-amber-100 text-amber-900">À suivre</Pastille>) };
   const statut = { titre: "Statut", rendu: (l) => <Pastille c={l.statut === "En cours" ? "bg-violet-100 text-violet-800" : "bg-slate-100 text-slate-600"}>{l.statut}{l.statut === "En cours" && !l.lue ? " · non lue" : ""}</Pastille> };
   return {
-    affectes: [nom, fonction, ...site, { titre: "Pointage", rendu: (l) => (l.etat ? <Pastille c={COUL_POINTAGE[l.etat]}>{STATUTS_POINTAGE_OPS[l.etat]}{l.autreSite ? ` (${l.autreSite})` : ""}</Pastille> : "—") }],
-    pointes: [nom, ...site, { titre: "Heure", rendu: (l) => <span className="font-chiffres">{heure(l.heure)}</span> }, { titre: "Validation", rendu: (l) => <Pastille c={COUL_POINTAGE[l.etat]}>{STATUTS_POINTAGE_OPS[l.etat]}</Pastille> }],
-    apointer: [nom, fonction, ...site, { titre: "Statut", rendu: (l) => <Pastille c={COUL_POINTAGE[l.etat]}>{STATUTS_POINTAGE_OPS[l.etat]}</Pastille> }],
+    surplace: [nom, fonction, ...site, situationCol, validation],
+    autravail: [nom, fonction, ...site, situationCol, validation],
+    pasautravail: [nom, fonction, ...site, situationCol, validation],
     vehicules: [vehicule, { titre: "Type", rendu: (l) => l.type }, { titre: "Site", rendu: (l) => <span className="mot-entier">{l.site}</span> }, etatVeh],
     immobilises: [vehicule, { titre: "Site", rendu: (l) => <span className="mot-entier">{l.site}</span> }, etatVeh],
     disponibles: [vehicule, { titre: "Type", rendu: (l) => l.type }, ...site, etatVeh],

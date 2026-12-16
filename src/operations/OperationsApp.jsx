@@ -20,7 +20,7 @@ import { Champ, GrilleOnglets, Bloc, initiales } from "../hse/habillageHse";
 import { EnTetePage, EnTeteModule, BarreBas, PASTILLE_CLAIRE, Chargement, BoutonRetour, ChargementZone } from "../habillage";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { suivrePresentsDuJour } from "../pointage/pointage-service";
-import { SITUATIONS, cleMotsPointage } from "../../functions/shared/pointage/index.js";
+import { SITUATIONS, cleMotsPointage, estSurPlace, auTravailSurPlace } from "../../functions/shared/pointage/index.js";
 import { ENGINS } from "../data/parc";
 import { tousLesSites, siteActuel } from "../../functions/shared/sites.js";
 import {
@@ -509,15 +509,20 @@ function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast
   const horsSite = personnelIci.filter(ailleurs);
   const personnelVu = tous ? personnelIci : personnelIci.filter((a) => !ailleurs(a));
   const nbSite = (c) => actives.filter((a) => a.contexte === c && a.type === "personne").length;
+  // Sur le site (Mme SOULAMA, 16/12/2026) : seulement les personnes qui ont pointé sur ce site, au travail ou non ;
+  // une affectation seule ne prouve pas la présence (la personne peut être au siège, chez elle ou ailleurs)
+  const surPlace = [...pointes.values()].filter((j) => siteJour(j) === contexte && estSurPlace({ ...j, site: siteJour(j) }));
+  const auTravail = surPlace.filter((j) => auTravailSurPlace({ ...j, site: siteJour(j) })).length;
   return (
     <div className="space-y-4">
       <Bloc Icone={MapPin} titre="Site de la rotation" teinte="bleu">
         <Select value={contexte} onChange={(e) => setContexte(e.target.value)} className={classeChamp} aria-label="Site" icone={MapPin}>
           {contextes.map((c) => <option key={c} value={c}>{c} · {nbSite(c)} pers.{ecriture.includes(c) ? " ✎" : ""}</option>)}
         </Select>
-        <div className="grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-rose-50 border border-rose-100 px-3 py-2"><div className="text-[10.5px] font-bold text-rose-700">Personnel sur le site</div><div className="text-xl font-black text-rose-800 font-chiffres tabular-nums">{personnelVu.length}</div></div>
-          <div className="rounded-xl bg-ls-blue-50 border border-ls-blue-100 px-3 py-2"><div className="text-[10.5px] font-bold text-ls-blue-700">Camions et engins</div><div className="text-xl font-black text-ls-blue-800 font-chiffres tabular-nums">{ici.filter((a) => a.type === "vehicule").length}</div></div>
+        <div className="grid grid-cols-3 gap-2 auto-rows-fr">
+          <div className="rounded-xl bg-emerald-50 border border-emerald-100 px-2.5 py-2 text-center"><div className="text-[10.5px] font-bold text-emerald-700">Sur le site (pointés)</div><div className="text-xl font-black text-emerald-800 font-chiffres tabular-nums">{Array.isArray(joursPointage) ? surPlace.length : "…"}</div><div className="text-[10px] text-emerald-700">{Array.isArray(joursPointage) ? `dont ${auTravail} au travail` : ""}</div></div>
+          <div className="rounded-xl bg-rose-50 border border-rose-100 px-2.5 py-2 text-center"><div className="text-[10.5px] font-bold text-rose-700">Affectés au site</div><div className="text-xl font-black text-rose-800 font-chiffres tabular-nums">{personnelVu.length}</div><div className="text-[10px] text-rose-700">présents ou non</div></div>
+          <div className="rounded-xl bg-ls-blue-50 border border-ls-blue-100 px-2.5 py-2 text-center"><div className="text-[10.5px] font-bold text-ls-blue-700">Camions et engins</div><div className="text-xl font-black text-ls-blue-800 font-chiffres tabular-nums">{ici.filter((a) => a.type === "vehicule").length}</div></div>
         </div>
       </Bloc>
       {peut && (
@@ -527,7 +532,8 @@ function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast
           <button onClick={() => setAction({ sorte: "affecter", type: "vehicule", st: true })} className="col-span-2 py-3.5 rounded-2xl bg-gradient-to-br from-ls-orange-600 to-ls-orange-400 text-white font-black text-sm flex items-center justify-center gap-1.5 shadow-md"><Plus className="w-4 h-4" /> Ajouter un camion sous-traitant (ST)</button>
         </div>
       )}
-      <Carte titre={`Personnel sur ${contexte} (${personnelVu.length})`} Icone={Users} teinte="rose">
+      <Carte titre={`Personnel affecté à ${contexte} (${personnelVu.length})`} Icone={Users} teinte="rose">
+        <p className="text-[11px] text-slate-500 -mt-1">Affecté ne veut pas dire présent : la pastille de pointage de chacun dit s'il est sur le site aujourd'hui.</p>
         {horsSite.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             <span className="flex-1 min-w-0">{tous ? `${horsSite.length} personne(s) affectée(s) ici ont pointé sur un autre site aujourd'hui (affichées).` : `${horsSite.length} personne(s) affectée(s) ici ont pointé sur un autre site aujourd'hui : masquée(s).`}</span>

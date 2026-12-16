@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Users, Briefcase, BedDouble, TrendingUp, TrendingDown, MapPin, RotateCcw, ChevronLeft, ChevronRight } from "lucide-react";
+import { Users, UserX, Briefcase, BedDouble, TrendingUp, TrendingDown, MapPin, RotateCcw, ChevronLeft, ChevronRight } from "lucide-react";
 import Select from "../Select";
 import Tableau from "../Tableau";
 import { Carte } from "../caisse/ui";
@@ -15,6 +15,7 @@ import { classerParJours, JOURS_ROTATION_RH } from "../../functions/shared/point
 // =============================================================
 const FILTRES = [
   { k: "site", libelle: "Sur le site", Icone: Users, teinte: "bleu" },
+  { k: "nonPointe", libelle: "Pas pointés", Icone: UserX, teinte: "rose" },
   { k: "travail", libelle: "Au travail", Icone: Briefcase, teinte: "vert" },
   { k: "repos", libelle: "En repos", Icone: BedDouble, teinte: "ciel" },
   { k: "plus", libelle: "Travaillent le plus", Icone: TrendingUp, teinte: "orange" },
@@ -42,19 +43,23 @@ export default function RotationRH({ onToast }) {
   // Seulement les personnes du site choisi (site du pointage du jour, sinon site prévu) ; « Site non connu » à part
   const duSite = useMemo(() => (donnees?.lignes || []).filter((l) => !site || l.site === site), [donnees, site]);
   const nb = {
-    site: duSite.filter((l) => l.categorie !== "nonPointe" || site).length,
+    // Sur le site (16/12/2026) : seulement les personnes qui ont pointé sur le site, au travail ou non (ni congé, ni mission)
+    site: duSite.filter((l) => l.surPlace).length,
+    nonPointe: duSite.filter((l) => l.categorie === "nonPointe").length,
     travail: duSite.filter((l) => l.categorie === "travail").length,
     repos: duSite.filter((l) => l.categorie === "repos").length,
     plus: duSite.length, moins: duSite.length,
   };
   const liste = useMemo(() => {
     let l = duSite;
-    if (filtre === "travail") l = l.filter((x) => x.categorie === "travail");
+    if (filtre === "site") l = l.filter((x) => x.surPlace);
+    else if (filtre === "nonPointe") l = l.filter((x) => x.categorie === "nonPointe");
+    else if (filtre === "travail") l = l.filter((x) => x.categorie === "travail");
     else if (filtre === "repos") l = l.filter((x) => x.categorie === "repos");
     if (filtre === "plus" || filtre === "moins") l = classerParJours(l, filtre);
     return l.filter((x) => !q || norm(`${x.nom} ${x.fonction} ${x.vehicule || ""}`).includes(norm(q)));
   }, [duSite, filtre, q]);
-  const nbSite = (s) => (donnees?.parSite?.[s]?.total) || 0;
+  const nbSite = (s) => (donnees?.lignes || []).filter((l) => l.site === s && l.surPlace).length;
   const libelleJour = date && date === aujourdhui ? "aujourd’hui" : `le ${jourFr(date)}`;
   return (
     <Carte titre="Rotation du personnel" Icone={Users} classe="bg-ls-blue-100 text-ls-blue-700">
@@ -70,12 +75,12 @@ export default function RotationRH({ onToast }) {
         <div className="grid grid-cols-[1fr_auto] gap-2 items-center">
           <Select value={site} onChange={(e) => setSite(e.target.value)} icone={MapPin} aria-label="Site de la rotation">
             <option value="">Tous les sites</option>
-            {(donnees?.sites || []).map((s) => <option key={s} value={s}>{s} · {nbSite(s)} pers.</option>)}
+            {(donnees?.sites || []).map((s) => <option key={s} value={s}>{s} · {nbSite(s)} sur place</option>)}
           </Select>
           <button onClick={() => charger(date)} aria-label="Actualiser" className="w-10 h-10 rounded-xl bg-white border-2 border-slate-200 grid place-items-center"><RotateCcw className="w-4 h-4 text-ls-blue-700" /></button>
         </div>
         {!donnees ? <ChargementZone texte="Lecture du pointage…" /> : (<>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 auto-rows-fr">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 auto-rows-fr">
             {FILTRES.map((f) => (
               <Tuile key={f.k} libelle={f.libelle} valeur={f.k === "plus" || f.k === "moins" ? "" : nf(nb[f.k])} Icone={f.Icone} teinte={f.teinte}
                 actif={filtre === f.k} onClick={() => setFiltre(f.k)} />
@@ -83,7 +88,7 @@ export default function RotationRH({ onToast }) {
           </div>
           <p className="text-xs text-slate-600">
             {site ? `${site}` : "Tous les sites"}, {libelleJour}.{" "}
-            {(filtre === "plus" || filtre === "moins") ? `Classement d’après les jours travaillés du ${jourFr(donnees.debut30)} au ${jourFr(date)} (${JOURS_ROTATION_RH} jours, pointage déclaré ou confirmé).` : "Touchez un filtre pour changer la liste."}
+            {(filtre === "plus" || filtre === "moins") ? `Classement d’après les jours travaillés du ${jourFr(donnees.debut30)} au ${jourFr(date)} (${JOURS_ROTATION_RH} jours, pointage déclaré ou confirmé).` : filtre === "site" ? "Sur le site = pointé sur ce site ce jour-là, au travail ou non (repos, malade). Les personnes pas encore pointées sont dans « Pas pointés »." : "Touchez un filtre pour changer la liste."}
           </p>
           <Recherche value={q} onChange={setQ} placeholder="Nom, fonction, camion…" />
           <Tableau largeurMin={420} cle={(l) => l.cle} vide="Personne pour ce filtre."

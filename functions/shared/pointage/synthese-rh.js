@@ -5,7 +5,7 @@
 // Le site est celui du pointage ; pour une personne pas pointée, celui où elle est prévue (planning, entrée RH, Opérations).
 // =============================================================
 import { aPointeLe, sitePrevu } from "./mon-site.js";
-import { situationDe } from "./index.js";
+import { situationDe, estSurPlace } from "./index.js";
 
 export const CATEGORIES_JOUR = [
   { k: "travail", libelle: "Au travail" },
@@ -41,7 +41,7 @@ export function syntheseJourRH({ date, participants = [], jours = [], enConge = 
     const j = parCle.get(m.cle);
     const base = { cle: m.cle, nom: m.nom, fonction: m.fonction || "" };
     if (aPointeLe(j)) {
-      lignes.push({ ...base, categorie: categorieJournee(j), site: j.site || SANS_SITE, situation: situationDe(j.situation)?.court || j.situation, etat: j.etat, nuit: j.service === "nuit", vehicule: j.details?.vehicule || "" });
+      lignes.push({ ...base, categorie: categorieJournee(j), site: j.site || SANS_SITE, situation: situationDe(j.situation)?.court || j.situation, etat: j.etat, nuit: j.service === "nuit", vehicule: j.details?.vehicule || "", surPlace: estSurPlace(j) });
     } else {
       const prevu = sitePrevu({ nom: m.nom, date, index, cases, affectations });
       lignes.push({ ...base, categorie: conge.has(m.cle) ? "conge" : "nonPointe", site: prevu?.site || SANS_SITE, prevu: prevu?.source || "", situation: conge.has(m.cle) ? "Congé accordé par la RH" : "" });
@@ -50,7 +50,7 @@ export function syntheseJourRH({ date, participants = [], jours = [], enConge = 
   // Pointés sans figurer dans la liste attendue
   for (const j of jours) {
     if (vus.has(j.cle) || !aPointeLe(j)) continue;
-    lignes.push({ cle: j.cle, nom: j.nom, fonction: j.fonction || "", categorie: categorieJournee(j), site: j.site || SANS_SITE, situation: situationDe(j.situation)?.court || j.situation, etat: j.etat, nuit: j.service === "nuit", vehicule: j.details?.vehicule || "" });
+    lignes.push({ cle: j.cle, nom: j.nom, fonction: j.fonction || "", categorie: categorieJournee(j), site: j.site || SANS_SITE, situation: situationDe(j.situation)?.court || j.situation, etat: j.etat, nuit: j.service === "nuit", vehicule: j.details?.vehicule || "", surPlace: estSurPlace(j) });
   }
   lignes.sort((a, b) => String(a.nom).localeCompare(String(b.nom)));
   return { lignes, ...comptesJour(lignes) };

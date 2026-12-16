@@ -198,7 +198,12 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
         </div>
       </div>
     );
-    if (k === "apointer" || k === "pointes" || k === "affectes") return <button onClick={() => onVue("sites")} className="mt-3 w-full text-xs font-bold text-ls-blue-700 py-1.5">Ouvrir la rotation du site ›</button>;
+    if (k === "surplace" || k === "autravail" || k === "pasautravail") return (
+      <div className="mt-3 space-y-1.5">
+        <p className="text-[11.5px] text-slate-500">Seules les personnes qui ont pointé sur le site sont comptées. Les personnes affectées au site mais pas encore pointées (au siège, chez elles ou ailleurs) n'y sont pas.</p>
+        <button onClick={() => onVue("sites")} className="w-full text-xs font-bold text-ls-blue-700 py-1.5">Ouvrir la rotation du site ›</button>
+      </div>
+    );
     if (k === "bons") return <button onClick={() => onVue("bl")} className="mt-3 w-full text-xs font-bold text-ls-blue-700 py-1.5">BL et documents : bons manquants, photos ›</button>;
     return null;
   };
@@ -215,7 +220,7 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
     <>
       <AccueilOperations site={filtre.site} sites={ctx.contextes || []} onSite={(s) => onFiltre({ site: s })}
         date={date} aujourdhui={aujourdhui} onDate={(d) => onFiltre(d === aujourdhui ? { periode: "jour", date: "" } : { periode: "date", date: d })}
-        ind={ind} choix={choix} onChoix={setChoix} onLigne={onLigne} cliquable={(k) => !["affectes", "pointes", "apointer"].includes(k)} piedDetail={piedDetail}>
+        ind={ind} choix={choix} onChoix={setChoix} onLigne={onLigne} cliquable={(k) => !["surplace", "autravail", "pasautravail"].includes(k)} piedDetail={piedDetail}>
         {!aFaire.length ? (
           <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
         ) : (

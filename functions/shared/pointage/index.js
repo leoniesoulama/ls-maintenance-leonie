@@ -38,6 +38,23 @@ export const SITUATIONS = [
 export const situationDe = (k) => SITUATIONS.find((s) => s.k === k) || null;
 
 /**
+ * Présent sur le site ce jour-là (Mme SOULAMA, 16/12/2026 : « tant que ces personnes ne sont pas sur le site, tu ne peux
+ * pas dire affectées ; ce que je veux, ce sont les personnes qui sont sur le site, qui travaillent ou pas, mais sur le
+ * site ; pareil pour le siège ») : journée pointée sur un site (ou au siège), ni retournée, ni congé, ni mission.
+ * Au travail, en repos sur site, malade sur site, autre : présent. Une affectation seule ne suffit pas.
+ */
+export const SITUATIONS_ABSENT_DU_SITE = ["conge", "mission"];
+export function estSurPlace(j) {
+  if (!j?.situation || SITUATIONS_ABSENT_DU_SITE.includes(j.situation)) return false;
+  if (j.etat === "retournee" || j.etat === "attendu" || j.etat === "non_renseignee") return false;
+  const site = String(j.site || "").trim();
+  return !!site && site !== "Hors site";
+}
+/** Au travail sur le site (avec ou sans camion, demi-journée, mixte) */
+export const SITUATIONS_TRAVAIL_SITE = ["en_fonction_camion", "sans_camion", "demi_journee", "mixte"];
+export const auTravailSurPlace = (j) => estSurPlace(j) && SITUATIONS_TRAVAIL_SITE.includes(j.situation);
+
+/**
  * Siège = administratif (Mme SOULAMA, 14/12/2026 : « pour toutes les personnes sélectionnant le siège, pas la peine de
  * demander si elle a un camion ; le siège égale administratif ») : au siège, pas de situation avec camion ni de repos sur
  * site ; « Sur site sans camion » devient « Au bureau », sans motif à choisir ni photo (le motif est posé d'office).

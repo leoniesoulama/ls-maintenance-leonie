@@ -39,9 +39,9 @@ describe("Accueil des Opérations : 10 indicateurs (16/12/2026)", () => {
   it("chaque chiffre est le nombre de lignes de sa liste, une personne ou un véhicule une seule fois", () => {
     const r = indicateursAccueilOps(base);
     for (const k of Object.keys(INDICATEURS_OPS)) expect(r[k].nombre).toBe(r[k].lignes.length);
-    expect(r.affectes.nombre).toBe(4); // KONE ALI / ALI KONE comptés une fois
-    expect(r.pointes.lignes.map((l) => l.nom)).toEqual(["KONE ALI", "HORS LISTE PERSONNE"]); // le retourné n'est pas pointé
-    expect(r.apointer.lignes.map((l) => [l.nom, l.etat])).toEqual([["DIALLO SEYDOU", "aucun"], ["TRAORE BAKARY", "retourne"], ["YAO KOFFI", "aucun"]]);
+    // Sur le site = pointés sur le site (au travail ou non) ; une affectation seule ne compte pas (16/12/2026)
+    expect(r.surplace.lignes.map((l) => l.nom)).toEqual(["HORS LISTE PERSONNE", "KONE ALI"]); // le retourné n'est pas sur le site
+    expect(r.autravail.nombre + r.pasautravail.nombre).toBe(r.surplace.nombre);
   });
   it("camions : affectés = immobilisés + disponibles ; au travail d'après les convois et le pointage", () => {
     const r = indicateursAccueilOps(base);
@@ -69,18 +69,31 @@ describe("Accueil des Opérations : 10 indicateurs (16/12/2026)", () => {
     const p = indicateursAccueilOps({ ...base, date: "2026-12-05", aujourdhui: "2026-12-16" });
     expect(p.alertes.lignes.map((a) => a.id).sort()).toEqual(["a1", "a2", "a3"]);
   });
-  it("jour passé : une affectation prise après ce jour ne compte pas ; pointage illisible = donnée indisponible", () => {
-    const r = indicateursAccueilOps({ ...base, date: "2026-12-15" });
-    expect(r.affectes.lignes.map((a) => a.nom)).not.toContain("YAO KOFFI");
-    expect(r.affectes.note).toMatch(/état actuel/);
+  it("pointage illisible = donnée indisponible ; en lecture = chargement", () => {
     const n = indicateursAccueilOps({ ...base, jours: null });
-    expect(n.pointes.indisponible).toBe(true);
-    expect(n.apointer).toMatchObject({ indisponible: true, nombre: 0 });
-    expect(indicateursAccueilOps({ ...base, jours: undefined }).pointes.chargement).toBe(true);
+    expect(n.surplace.indisponible).toBe(true);
+    expect(n.autravail).toMatchObject({ indisponible: true, nombre: 0 });
+    expect(indicateursAccueilOps({ ...base, jours: undefined }).surplace.chargement).toBe(true);
+  });
+  it("sur le site, au travail ou non ; ni congé, ni mission, ni affectation seule ; pareil au siège", () => {
+    const jours = [
+      { nom: "A TRAVAIL", situation: "sans_camion", site: "Tongon", etat: "validee" },
+      { nom: "B REPOS", situation: "repos", site: "Tongon", etat: "declaree" },
+      { nom: "C MALADE", situation: "malade", site: "Tongon", etat: "validee" },
+      { nom: "D CONGE", situation: "conge", site: "Tongon", etat: "validee" },
+      { nom: "E MISSION", situation: "mission", site: "Tongon", etat: "validee" },
+      { nom: "F BUREAU", situation: "sans_camion", site: "Siège LS", etat: "validee" },
+    ];
+    const r = indicateursAccueilOps({ ...base, jours });
+    expect(r.surplace.lignes.map((l) => l.nom)).toEqual(["A TRAVAIL", "B REPOS", "C MALADE"]);
+    expect(r.autravail.lignes.map((l) => l.nom)).toEqual(["A TRAVAIL"]);
+    expect(r.pasautravail.lignes.map((l) => l.nom)).toEqual(["B REPOS", "C MALADE"]);
+    const s = indicateursAccueilOps({ ...base, site: "Siège LS", jours });
+    expect(s.surplace.lignes.map((l) => l.nom)).toEqual(["F BUREAU"]);
   });
   it("tous les sites : chacun compté une fois", () => {
     const r = indicateursAccueilOps({ ...base, site: "" });
-    expect(r.affectes.nombre).toBe(5);
+    expect(r.surplace.nombre).toBe(2);
     expect(r.vehicules.nombre).toBe(4);
     expect(r.alertes.nombre).toBe(3);
   });

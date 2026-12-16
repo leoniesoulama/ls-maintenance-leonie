@@ -10,13 +10,15 @@
 import { HORS_SITE, cleVehiculeOps, voyagesDe, moisDe, heuresLocation, uniteCourte } from "./index.js";
 import { etatPointe } from "./accueil.js";
 import { estIndisponible, cleMateriel } from "../maintenance/etats.js";
-import { cleMotsPointage } from "../pointage/index.js";
+import { cleMotsPointage, estSurPlace, auTravailSurPlace, situationDe } from "../pointage/index.js";
 import { siteActuel } from "../sites.js";
 
 export const INDICATEURS_OPS = {
-  affectes: { carte: "personnel", libelle: "Affectés", titre: "Personnel affecté", vide: "Aucune personne affectée à ce site." },
-  pointes: { carte: "personnel", libelle: "Pointés", titre: "Personnes pointées", vide: "Personne n'a pointé sur ce site à cette date." },
-  apointer: { carte: "personnel", libelle: "À pointer", titre: "Personnes à pointer", vide: "Toutes les personnes affectées ont pointé à cette date." },
+  // Personnes présentes sur le site (Mme SOULAMA, 16/12/2026) : pointées sur le site, au travail ou non ; une affectation
+  // seule ne suffit pas (la personne peut être au siège, chez elle ou ailleurs)
+  surplace: { carte: "personnel", libelle: "Sur le site", titre: "Personnes sur le site", vide: "Personne n'a pointé sur ce site à cette date." },
+  autravail: { carte: "personnel", libelle: "Au travail", titre: "Personnes au travail sur le site", vide: "Personne au travail sur ce site à cette date." },
+  pasautravail: { carte: "personnel", libelle: "Pas au travail", titre: "Sur le site, pas au travail (repos, malade, autre)", vide: "Personne sur ce site sans travailler à cette date." },
   vehicules: { carte: "camions", libelle: "Affectés", titre: "Camions et engins affectés", vide: "Aucun camion ni engin affecté à ce site." },
   immobilises: { carte: "camions", libelle: "Immobilisés", titre: "Camions immobilisés", vide: "Aucun camion immobilisé sur ce site." },
   disponibles: { carte: "camions", libelle: "Disponibles", titre: "Camions et engins disponibles", vide: "Aucun camion ni engin disponible sur ce site." },
@@ -56,28 +58,21 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
     if (!avant || (etatPointe(avant) === "retourne" && etatPointe(j) !== "retourne")) journees.set(k, j);
   }
   const siteJournee = (j) => siteActuel(j.site || j.affectationOps?.siteAffecte || "") || j.site || "";
-  const vusP = new Set();
-  const affectes = [];
-  for (const a of actives) {
-    if (a.statut === "clos" || a.type !== "personne" || a.transit || !surSite(a.contexte)) continue;
-    if (passe && msDe(a.depuis) > fin) continue;
-    const k = cleMotsPointage(a.nom);
-    if (!k || vusP.has(k)) continue;
-    vusP.add(k);
-    const j = journees.get(k);
-    const etat = !pointageLisible ? "" : j ? etatPointe(j) : "aucun";
-    affectes.push({ cle: k, nom: a.nom, fonction: posteDe.get(a.cle)?.poste || a.poste || j?.fonction || "", site: a.contexte, etat,
-      autreSite: j && etat !== "retourne" && site && siteJournee(j) !== site ? siteJournee(j) : "" });
-  }
-  affectes.sort((x, y) => String(x.nom).localeCompare(String(y.nom)));
-  const pointes = [];
+  // Sur le site = journée pointée sur ce site ce jour-là, au travail ou non (repos, malade, autre), ni congé ni mission ;
+  // ni retournée. Les affectations des Opérations ne servent plus à compter les présents.
+  const etatJournee = (j) => (j.etat === "validee" ? "validee" : j.etat === "retournee" ? "retournee" : "declaree");
+  const surplace = [];
   for (const [k, j] of journees) {
-    if (etatPointe(j) === "retourne" || !surSite(siteJournee(j))) continue;
-    pointes.push({ cle: k, nom: j.nom, fonction: j.fonction || posteDe.get(j.cle)?.poste || "", site: siteJournee(j), etat: etatPointe(j),
-      heure: j.declaration?.recuLe || j.declaration?.heureAppareil || 0, situation: j.situation, service: j.service || "" });
+    const sj = siteJournee(j);
+    if (!surSite(sj) || !estSurPlace({ ...j, site: sj, etat: etatJournee(j) })) continue;
+    surplace.push({ cle: k, nom: j.nom, fonction: j.fonction || posteDe.get(j.cle)?.poste || "", site: sj, etat: etatPointe(j),
+      heure: j.declaration?.recuLe || j.declaration?.heureAppareil || 0, situation: j.situation,
+      libelleSituation: situationDe(j.situation)?.court || j.situation, service: j.service || "",
+      travail: auTravailSurPlace({ ...j, site: sj, etat: etatJournee(j) }), vehicule: j.details?.vehicule || "" });
   }
-  pointes.sort((x, y) => (x.heure || 0) - (y.heure || 0) || String(x.nom).localeCompare(String(y.nom)));
-  const apointer = affectes.filter((a) => a.etat === "aucun" || a.etat === "retourne");
+  surplace.sort((x, y) => Number(y.travail) - Number(x.travail) || String(x.nom).localeCompare(String(y.nom)));
+  const autravail = surplace.filter((x) => x.travail);
+  const pasautravail = surplace.filter((x) => !x.travail);
 
   // ---- Camions et engins : affectés = immobilisés + disponibles
   const etatParc = new Map(parc.map((m) => [m.cle || cleMateriel(m.immat), m]));
@@ -148,11 +143,10 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
 
   const lot = (lignes, extra = {}) => ({ lignes, nombre: lignes.length, ...extra });
   const notePointage = !pointageLisible ? (enCours ? "Lecture du pointage…" : "") : "";
-  const noteAffect = passe ? "Affectations : état actuel (sans celles prises après ce jour). L'historique des affectations terminées n'est pas chargé ici." : "";
   return {
-    affectes: lot(affectes, { note: noteAffect }),
-    pointes: lot(pointes, { indisponible: !pointageLisible && !enCours, chargement: enCours, note: notePointage }),
-    apointer: lot(pointageLisible ? apointer : [], { indisponible: !pointageLisible && !enCours, chargement: enCours, note: notePointage || noteAffect }),
+    surplace: lot(surplace, { indisponible: !pointageLisible && !enCours, chargement: enCours, note: notePointage || "D'après le pointage du jour : présent sur le site, au travail ou non (ni congé, ni mission). Une affectation seule ne compte pas." }),
+    autravail: lot(autravail, { indisponible: !pointageLisible && !enCours, chargement: enCours, note: notePointage }),
+    pasautravail: lot(pasautravail, { indisponible: !pointageLisible && !enCours, chargement: enCours, note: notePointage }),
     vehicules: lot(vehicules, { note: passe ? "Affectations et immobilisations : état actuel. Pour un jour passé, seuls les convois et le pointage sont historiques." : "" }),
     immobilises: lot(immobilises, { note: [passe ? "Immobilisations : état actuel (la Maintenance ne garde pas l'état d'un jour passé)." : "",
       !immo ? "Liste du serveur indisponible : état de la Maintenance seul." : ""].filter(Boolean).join(" ") }),

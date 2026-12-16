@@ -53,3 +53,20 @@ describe("Rotation de la RH (15/12/2026)", async () => {
     expect(classerParJours(l, "moins")[0].nom).toBe("SANS");
   });
 });
+
+describe("sur le site = pointé sur le site (16/12/2026)", async () => {
+  const { syntheseJourRH } = await import("./synthese-rh.js");
+  it("au travail, en repos, malade : sur le site ; congé, mission, pas pointé : non", () => {
+    const participants = ["A", "B", "C", "D", "E", "F"].map((n) => ({ cle: `n:${n}`, nom: n }));
+    const jours = [
+      { cle: "n:A", nom: "A", date: "2026-12-16", etat: "validee", site: "Tongon", situation: "sans_camion" },
+      { cle: "n:B", nom: "B", date: "2026-12-16", etat: "declaree", site: "Tongon", situation: "repos" },
+      { cle: "n:C", nom: "C", date: "2026-12-16", etat: "validee", site: "Tongon", situation: "malade" },
+      { cle: "n:D", nom: "D", date: "2026-12-16", etat: "validee", site: "Tongon", situation: "conge" },
+      { cle: "n:E", nom: "E", date: "2026-12-16", etat: "validee", site: "Tongon", situation: "mission" },
+    ];
+    const r = syntheseJourRH({ participants, jours, date: "2026-12-16" });
+    expect(r.lignes.filter((l) => l.surPlace).map((l) => l.nom)).toEqual(["A", "B", "C"]);
+    expect(r.lignes.find((l) => l.nom === "F").surPlace).toBeFalsy();
+  });
+});
