@@ -1294,7 +1294,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 474 — 16/12/2026`;
+  const VERSION = `VERSION 475 — 16/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1434,7 +1434,9 @@ export default function App() {
         onFicheVehicule={modules.includes("flotte") ? (e) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(getEngin(e.camion)?.id || e.camion)); } catch { /* rien */ } choisirModule("flotte"); } : null}
         onOuvrirMaintenance={modules.includes("maintenance") ? () => { setView("home"); choisirModule("maintenance"); } : null}
         Pointage={configPointage ? <Suspense fallback={<Chargement />}><MaJourneeAtelier session={{ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }} config={configPointage} sites={SITES} onToast={showToast} /></Suspense> : <Chargement />}
-        Dossier={<DossierAdministratif session={session} onToast={showToast} />} />
+        Dossier={<DossierAdministratif session={session} onToast={showToast} />}
+        autres={modules.filter((m) => !["maintenance", "pointage", "dossier"].includes(m)).map((k) => ({ k, titre: TITRES_MODULES[k] || k }))}
+        onModule={(k) => choisirModule(k)} />
       {fenetresAccueil}
     </>);
   }
@@ -1811,6 +1813,10 @@ function Onboarding({ onSelect, onActiverComptes }) {
   );
 }
 
+
+/** Nom court de chaque module (liens « Mes autres services » de l'espace atelier) */
+const TITRES_MODULES = { caisse: "Caisse", coursiers: "Courses", planning: "Planning", flotte: "Flotte", operations: "Opérations", rh: "RH",
+  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace" };
 
 /** Menu du compte : rôles, changement de module, comptes (Direction), code, déconnexion */
 /** Icône d'une ligne du menu du compte (habillage du 09/11/2026) */

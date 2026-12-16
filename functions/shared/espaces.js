@@ -9,6 +9,7 @@
 // =============================================================
 import { cleMotsTries } from "./caisse/personnel.js";
 import { estCategorieTerrain } from "./terrain.js";
+import { estCoursier } from "./coursiers/index.js";
 
 const majuscules = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
 
@@ -45,6 +46,11 @@ export function espaceDe(u, compte = {}, cfgs = {}) {
   if (!u?.uid) return null;
   if (u.terrain === true && !u.roleMaintenance && !u.roleCaisse) return "terrain";
   if (estEncadrement(u, cfgs)) return "general";
+  // Coursier (rôle COURSIER ou poste « Coursier », même classé en Maintenance) : la Caisse et ses courses, accueil général
+  if (estCoursier({ ...u, poste: compte?.poste })) return "general";
+  // Encadrement de site par sa fonction (superviseur, assistant superviseur, coordinateur, responsable, assistant logistique) :
+  // l'accueil général ne donne aucun droit en plus, ses cartes restent celles des modules du compte
+  if (/SUPERVISEUR|COORDINAT|RESPONSABLE|ASSISTANT LOGISTIQUE|DISPATCH/.test(majuscules(compte?.poste))) return "general";
   const cat = majuscules(compte?.categorie);
   if (u.roleMaintenance === "saisie" || cat === "MAINTENANCE") return "atelier";
   if (estCategorieTerrain(cat) || u.terrain === true) return "terrain";

@@ -30,6 +30,15 @@ describe("espaceDe", () => {
     expect(espaceDe({ uid: "c2", roleCaisse: "SUP" }, { categorie: "CONDUITE D'ENGINS" }, cfgs)).toBe("terrain");
   });
   it("sans session → null", () => { expect(espaceDe(null)).toBe(null); });
+  it("superviseurs et assistants classés en Maintenance → accueil général", () => {
+    expect(espaceDe({ uid: "s", roleCaisse: "SUP", roleMaintenance: "saisie" }, { categorie: "MAINTENANCE", poste: "ASSISTANT SUPERVISEUR" }, cfgs)).toBe("general");
+    expect(espaceDe({ uid: "s2", roleCaisse: "SUP", roleMaintenance: "saisie" }, { categorie: "MAINTENANCE", poste: "Superviseur site " }, cfgs)).toBe("general");
+    expect(espaceDe({ uid: "m", roleMaintenance: "saisie" }, { categorie: "MAINTENANCE", poste: "AIDE MAINTENANCIER" }, cfgs)).toBe("atelier");
+  });
+  it("coursier classé en Maintenance (cas de M. Namory) → accueil général, jamais l'atelier", () => {
+    expect(espaceDe({ uid: "n", roleCaisse: "COURSIER", roleMaintenance: "saisie" }, { categorie: "MAINTENANCE", poste: "COURSIER MAINTENANCIER" }, cfgs)).toBe("general");
+    expect(espaceDe({ uid: "d", roleCaisse: "SUP" }, { categorie: "ADMINISTRATION", poste: "Coursier" }, cfgs)).toBe("general");
+  });
 });
 
 describe("cartes de l'accueil général", () => {

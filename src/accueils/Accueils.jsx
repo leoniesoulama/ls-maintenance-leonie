@@ -274,7 +274,7 @@ function LigneIntervention({ e, libelleType, onClick }) {
 }
 
 export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu, onCloche, onToast,
-  rendreFiche, onDemanderPiece, onFicheVehicule, onOuvrirMaintenance, Pointage, Dossier }) {
+  rendreFiche, onDemanderPiece, onFicheVehicule, onOuvrirMaintenance, Pointage, Dossier, autres = [], onModule }) {
   // Lien d'une notification : « /?espace=dossier » (dossier), « /?espace=intervention&id=… » (l'intervention attribuée)
   const [depart] = useState(() => { const l = consommerLien("espace"); return { l, id: l === "intervention" ? consommerLien("id") : null }; });
   const [vue, setVue] = useState(depart.l === "dossier" ? "dossier" : depart.l === "intervention" ? "interventions" : "accueil");
@@ -329,6 +329,19 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
           <button onClick={onOuvrirMaintenance} className="w-full pt-2 text-center text-sm font-bold text-ls-blue-700 underline underline-offset-4 flex items-center justify-center gap-1.5">
             <Wrench className="w-4 h-4" /> Ouvrir la Maintenance (saisies, tâches, stock)
           </button>
+        )}
+        {/* Aucun accès perdu (16/12/2026) : les autres modules du compte restent ouvrables d'ici */}
+        {autres.length > 0 && onModule && (
+          <div className="pt-1">
+            <p className="text-xs font-bold text-slate-500 text-center mb-2">Mes autres services</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {autres.map((m) => (
+                <button key={m.k} onClick={() => onModule(m.k)} className="px-3.5 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-sm font-bold text-[#0B1E45] flex items-center gap-1.5">
+                  {m.titre} <ChevronRight className="w-4 h-4 text-slate-400" />
+                </button>
+              ))}
+            </div>
+          </div>
         )}
       </main>
     </div>
