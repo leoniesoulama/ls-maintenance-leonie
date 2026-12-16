@@ -157,4 +157,32 @@ describe("« Réparé » (serveur, 16/12/2026)", () => {
     expect(base.get("entries/p1").data.statut).toBe("en_cours");
     expect(new Set(destinataires())).toEqual(new Set(["dg", "boris", "sup", "meca"]));
   });
+  it("régularisation : en panne à la Maintenance mais pointé au travail depuis → remis en service, panne fermée", async () => {
+    const hier = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    ecrire("mnt_parc/AA1", { cle: "AA1", immat: "AA-1", site: "Tongon", etat: "panne", motif: "Moteur", depuis: Date.now() - 5 * 86400000, episode: { id: "e", debut: Date.now() - 5 * 86400000, motifs: [] }, panneActive: "p1" });
+    ecrire(`pointage_jours/${hier}_u:b`, { cle: "u:b", nom: "BAMBA ISSA", date: hier, etat: "validee", site: "Tongon", situation: "en_fonction_camion", details: { vehicule: "AA-1" } });
+    await expect(C.regulariserCamionsTravail(req("meca", { m: "saisie" }, {}))).rejects.toMatchObject({ code: "permission-denied" });
+    const a = await C.regulariserCamionsTravail(req("dg", { c: "DG", nom: "SOULAMA LEONIE" }, {}));
+    expect(a.camions.map((x) => x.immat)).toEqual(["AA-1"]);
+    expect(base.get("mnt_parc/AA1").data.etat).toBe("panne"); // aperçu : rien n'est changé
+    const r = await C.regulariserCamionsTravail(req("dg", { c: "DG", nom: "SOULAMA LEONIE" }, { mode: "appliquer" }));
+    expect(r.faits[0]).toMatchObject({ immat: "AA-1", fait: true, pannes: 1 });
+    expect(base.get("mnt_parc/AA1").data.etat).toBe("operationnel");
+    expect(base.get("entries/p1").data).toMatchObject({ statut: "termine" });
+    expect(base.get("entries/p1").data.regularisation.note).toContain("BAMBA ISSA");
+  });
+  it("pointage : un camion en panne (Maintenance ou annonce du superviseur) ne se pointe pas « avec camion »", async () => {
+    const { camionEnPanne, suitesAnnonce } = await import("./reparations.js");
+    expect(await camionEnPanne("AA-1")).toMatch(/AA-1 est déclaré en panne/);
+    expect(await camionEnPanne("ZZ-9")).toBeNull();
+    ecrire(`pointage_annonces/${aujourd}_tongon`, { date: aujourd, site: "Tongon", par: { nom: "OUATTARA IBRAHIMA" }, vehicules: [{ plaque: "ZZ-9", travail: false, motif: "Panne" }] });
+    expect(await camionEnPanne("ZZ-9", aujourd)).toMatch(/superviseur OUATTARA IBRAHIMA/);
+    // Annonce : panne annoncée → ticket ; camion en panne annoncé au travail → remis en service
+    const r = await suitesAnnonce({ site: "Tongon", par: { uid: "sup", nom: "OUATTARA IBRAHIMA" }, lignes: [
+      { plaque: "ZZ-9", travail: false, motif: "Panne", chauffeurs: ["KONE ALI"] }, { plaque: "AA-1", travail: true }] });
+    expect(r).toEqual({ pannes: ["ZZ-9"], regularises: ["AA-1"] });
+    const ticket = [...base.entries()].find(([k, x]) => k.startsWith("entries/") && x.data.camion === "ZZ-9")[1].data;
+    expect(ticket).toMatchObject({ type: "panne", statut: "en_cours", chauffeur_nom: "KONE ALI", annonce: true });
+    expect(base.get("mnt_parc/AA1").data.etat).toBe("operationnel");
+  });
 });

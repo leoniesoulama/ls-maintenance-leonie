@@ -264,6 +264,12 @@ async function declarerSituation(request) {
   // réparé (obligatoire) ; le dernier chauffeur du camion peut aussi répondre. Pas pour un jour passé ni la file hors connexion.
   const repar = !second && !passe && !v.depuisFile && s ? await import("./reparations.js") : null;
   const reparationsRepondues = repar ? await repar.controlerReparationsPointage({ vehicule: s.vehicule ? texte(v.vehicule, 40) : "", nom: membre.nom, situation: s.k, reponses: v.reparations }) : [];
+  // Camion déclaré en panne (Maintenance, ou annoncé en panne ce matin par le superviseur) : pas de pointage « avec camion »
+  // dessus (16/12/2026) ; un camion dont la réparation est confirmée oui au même pointage n'est plus en panne
+  if (repar && s.vehicule) {
+    const enPanne = await repar.camionEnPanne(texte(v.vehicule, 40), date);
+    if (enPanne) refus(enPanne);
+  }
   // Annonce du matin (Mme SOULAMA, 16/12/2026) : le superviseur (ou le responsable des opérations) dit d'abord, pour chaque
   // camion de son site, s'il travaille aujourd'hui. Pas pour une déclaration gardée hors connexion (réseau absent).
   if (!assiste && !second && !passe && !v.depuisFile && s) {

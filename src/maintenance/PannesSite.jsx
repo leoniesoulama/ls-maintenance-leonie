@@ -16,14 +16,46 @@ const jjh = (ms) => { if (!ms) return "—"; const d = new Date(ms); return `${d
 
 export function useImmobilisationsPointage(demo) {
   const [liste, setListe] = useState(demo !== undefined ? demo : null);
+  const [aVerifier, setAVerifier] = useState([]);
   const [n, setN] = useState(0);
   useEffect(() => {
     if (demo !== undefined) return undefined;
     let vivant = true;
-    appeler("listerImmobilisations", {}).then((r) => vivant && setListe(r.liste || [])).catch(() => vivant && setListe([]));
+    appeler("listerImmobilisations", {}).then((r) => { if (vivant) { setListe(r.liste || []); setAVerifier(r.aVerifier || []); } }).catch(() => vivant && setListe([]));
     return () => { vivant = false; };
   }, [n]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { liste: liste || [], relire: () => setN((x) => x + 1) };
+  return { liste: liste || [], aVerifier, relire: () => setN((x) => x + 1) };
+}
+
+/** Camions en panne à la Maintenance mais pointés au travail par un chauffeur (16/12/2026) : remise en service */
+function EnPanneAuTravail({ liste, site, peut, onToast, onFait }) {
+  const [envoi, setEnvoi] = useState(false);
+  const ici = liste.filter((x) => ["panne", "attente_piece", "arret"].includes(x.etat) && (!site || x.site === site));
+  if (!ici.length) return null;
+  const regulariser = async () => {
+    setEnvoi(true);
+    try {
+      const r = await appeler("regulariserCamionsTravail", { mode: "appliquer" });
+      const n = (r.faits || []).filter((x) => x.fait).length;
+      onToast(`✅ ${n} camion${n > 1 ? "s" : ""} remis en service : pointé${n > 1 ? "s" : ""} au travail par un chauffeur.`);
+      onFait?.();
+    } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnvoi(false); }
+  };
+  const jj = (d) => String(d || "").split("-").reverse().join("/");
+  return (
+    <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2">
+      <div className="flex items-start gap-2 text-[13px] font-black text-amber-950"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
+        {ici.length} camion{ici.length > 1 ? "s" : ""} en panne à la Maintenance mais pointé{ici.length > 1 ? "s" : ""} au travail par un chauffeur depuis</div>
+      <ul className="space-y-1 text-[12px] text-amber-950">
+        {ici.map((x) => <li key={x.immat} className="mot-entier"><b className="font-mono">{x.immat}</b>{!site && x.site ? ` (${x.site})` : ""} : en panne depuis le {jj(x.depuis)}, pointé au travail le {jj(x.dernierTravail)}{x.chauffeur ? ` par ${x.chauffeur}` : ""}</li>)}
+      </ul>
+      {peut ? (
+        <button onClick={regulariser} disabled={envoi} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 disabled:from-slate-300 disabled:to-slate-300 text-white text-sm font-black inline-flex items-center justify-center gap-1.5">
+          {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}Les remettre en service (tous les sites)
+        </button>
+      ) : <p className="text-[11px] text-amber-900">La Direction, M. Boris ou le responsable de la Maintenance peuvent les remettre en service.</p>}
+    </div>
+  );
 }
 
 function FenetreRepare({ ligne, onToast, onClose, onFait }) {
@@ -154,7 +186,8 @@ function ReparationsAConfirmer({ site, onToast, demo, cle }) {
  * @param presences Map clé matériel → { site } (camions du jour), facultatif
  */
 export default function PannesSite({ site = "", entries = [], presences = null, session, cfgOps, onToast, onOuvrirEntree, immobilisations: immoDemo, reparations: repDemo }) {
-  const { liste: immobilisations, relire: relireImmo } = useImmobilisationsPointage(immoDemo);
+  const { liste: immobilisations, aVerifier, relire: relireImmo } = useImmobilisationsPointage(immoDemo);
+  const peutRegul = !!session && (session.support || ["DG", "TECH"].includes(session.roleCaisse) || session.roleMaintenance === "responsable" || (cfgOps?.maintenance || []).some((x) => x.uid === session.uid));
   const [repare, setRepare] = useState(null);
   const [tour, setTour] = useState(0);
   const relire = () => { relireImmo(); setTour((x) => x + 1); };
@@ -163,6 +196,7 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
   return (
     <Carte titre={`Pannes en cours${site ? ` à ${site}` : ""} (${lignes.length})`} Icone={Siren} classe="bg-red-100 text-red-700">
       <p className="text-[11.5px] text-slate-500 -mt-1">Déclarées par les chauffeurs au pointage, le journal du jour, les Opérations ou la Maintenance.{peut ? " Touchez « Réparé » quand le camion peut repartir : le superviseur et le chauffeur confirment ensuite." : ""}</p>
+      <EnPanneAuTravail liste={aVerifier} site={site} peut={peutRegul} onToast={onToast} onFait={relire} />
       <ReparationsAConfirmer site={site} onToast={onToast} demo={repDemo} cle={tour} />
       {!lignes.length ? (
         <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox className="w-4 h-4 text-slate-400" />Aucune panne en cours{site ? " sur ce site" : ""}.</div>

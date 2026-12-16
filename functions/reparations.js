@@ -7,7 +7,7 @@
 //   redevient opérationnel, les Opérations du site et la Direction sont prévenues, et le chauffeur aussi : il peut
 //   reprendre le travail. Logique : shared/maintenance/reparation.js.
 // =============================================================
-import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { indicateursAccueilOps } from "./shared/operations/indicateurs-accueil.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { cleMateriel, jourDe } from "./shared/maintenance/etats.js";
@@ -15,6 +15,7 @@ import { etapeCycle } from "./shared/maintenance/cycle.js";
 import {
   peutDeclarerRepare, MESSAGE_REPARE_RESERVE, controlerRepare, chauffeursDeLaPanne, estOuverte, messageRepare,
   reparationsPourPointage, controlerReponsesChauffeur, appliquerReponseReparation,
+  ETATS_BLOQUANTS, messageCamionEnPanne, panneAnnoncee, MOTIF_PANNE_ANNONCE,
 } from "./shared/maintenance/reparation.js";
 import { peutEcrireSur, HORS_SITE } from "./shared/operations/index.js";
 import { siteActuel } from "./shared/sites.js";
@@ -23,7 +24,7 @@ import { horloge } from "./shared/pointage/index.js";
 import { couperAuMot } from "./shared/texte.js";
 import { lireSitesConfig } from "./parametres.js";
 import { lireCamionsJour } from "./clotures.js";
-import { lireImmobilisations } from "./immobilisations.js";
+import { lireImmobilisations, lireAnalyseImmobilisations } from "./immobilisations.js";
 import { changerEtat } from "./maintenance-parc.js";
 import { journaliser } from "./journal-notifications.js";
 import { getMessaging } from "firebase-admin/messaging";
@@ -235,9 +236,113 @@ export async function reparationsAConfirmer({ vehicule = "", nom = "" }) {
 }
 async function reparationsPourPointageCmd(request) {
   utilisateur(request);
-  const { obligatoires, facultatives } = await reparationsAConfirmer({ vehicule: texte(request.data?.vehicule, 40), nom: texte(request.data?.nom, 120) });
+  const vehicule = texte(request.data?.vehicule, 40);
+  const { obligatoires, facultatives } = await reparationsAConfirmer({ vehicule, nom: texte(request.data?.nom, 120) });
   const slim = (r) => ({ id: r.id, immat: r.immat, site: r.site, numero: r.numero, panne: r.panne, note: r.note, par: r.par?.nom || "", at: r.at });
-  return { obligatoires: obligatoires.map(slim), facultatives: facultatives.map(slim) };
+  return { obligatoires: obligatoires.map(slim), facultatives: facultatives.map(slim), enPanne: vehicule ? await camionEnPanne(vehicule) : null };
+}
+
+// ---------------------------------------------------------------- Camions en panne au pointage (16/12/2026)
+/** Le camion est-il déclaré en panne (Maintenance, ou annoncé en panne ce matin par le superviseur) ? → message, sinon null */
+export async function camionEnPanne(vehicule, date = horloge().date) {
+  const cle = cleMateriel(vehicule);
+  if (!cle) return null;
+  const m = (await db().doc(`mnt_parc/${cle}`).get()).data();
+  if (m && ETATS_BLOQUANTS.includes(m.etat)) {
+    const debut = m.episode?.debut || m.depuis;
+    return messageCamionEnPanne(m.immat || vehicule.toUpperCase(), { motif: m.motif || "", depuis: debut ? jourDe(debut).split("-").reverse().join("/") : "" });
+  }
+  const annonces = (await db().collection("pointage_annonces").where("date", "==", date).get()).docs.map((d) => d.data());
+  const a = panneAnnoncee(annonces, vehicule);
+  return a ? messageCamionEnPanne(vehicule.toUpperCase(), { par: a.par ? `le superviseur ${a.par}` : "le superviseur", motif: "annoncé ce matin" }) : null;
+}
+
+/** Pannes ouvertes d'un camion (ticket actif, et saisies « panne » ouvertes de la même immatriculation) */
+async function pannesOuvertesDe(immat, m) {
+  const ids = new Set([m?.panneActive].filter(Boolean));
+  const s = await db().collection("entries").where("camion", "==", immat).get().catch(() => ({ docs: [] }));
+  for (const d of s.docs) if (estOuverte({ id: d.id, ...d.data() })) ids.add(d.id);
+  return [...ids];
+}
+
+/** Remet en service un camion pointé au travail (ou annoncé au travail) alors qu'il était déclaré en panne */
+export async function regulariserCamion({ immat, par, note, source = "regularisation" }) {
+  const cle = cleMateriel(immat);
+  const m = (await db().doc(`mnt_parc/${cle}`).get()).data();
+  if (!m || !ETATS_BLOQUANTS.includes(m.etat)) return { immat, fait: false };
+  const at = Date.now();
+  const pannes = await pannesOuvertesDe(m.immat || immat, m);
+  await changerEtat(m.immat || immat, { repare: { par, at, note, motif: `Régularisé : ${note}`, source }, site: m.site || null, panneActive: null, silencieux: true });
+  for (const id of pannes) {
+    const ref = db().doc(`entries/${id}`);
+    const e = (await ref.get()).data();
+    if (!estOuverte(e)) continue;
+    const t = e.ts;
+    const debut = (typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : typeof t?.toMillis === "function" ? t.toMillis() : t?.seconds ? t.seconds * 1000 : 0) || at;
+    await ref.update({ statut: "termine", closed_at: new Date(at).toISOString(), closed_by: par.nom, resolution_note: `Régularisé : ${note}`, duration_ms: Math.max(0, at - debut),
+      regularisation: { par, at, note, source },
+      cycle: FieldValue.arrayUnion(etapeCycle("cloture", { at, par, note: `Régularisé : ${note}` })) });
+  }
+  return { immat: m.immat || immat, site: m.site || "", fait: true, pannes: pannes.length };
+}
+
+const peutRegulariser = (u, cfg) => u.support || ["DG", "TECH"].includes(u.roleCaisse) || u.roleMaintenance === "responsable" || (cfg.maintenance || []).some((x) => x.uid === u.uid);
+const jj = (d) => String(d || "").split("-").reverse().join("/");
+
+/** Camions en panne à la Maintenance mais pointés au travail par un chauffeur depuis : aperçu, puis remise en service */
+async function regulariserCamionsTravail(request) {
+  const u = utilisateur(request);
+  const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  if (!peutRegulariser(u, cfg)) refus("Réservé à la Direction, à M. Boris et au responsable de la Maintenance.", "permission-denied");
+  const { aVerifier } = await lireAnalyseImmobilisations();
+  const liste = aVerifier.filter((x) => ETATS_BLOQUANTS.includes(x.etat));
+  if (request.data?.mode !== "appliquer") return { mode: "apercu", camions: liste };
+  const par = { uid: u.uid, nom: u.nom };
+  const faits = [];
+  for (const x of liste) {
+    const r = await regulariserCamion({ immat: x.immat, par, note: `pointé au travail par ${x.chauffeur || "un chauffeur"} le ${jj(x.dernierTravail)}` }).catch((e) => ({ immat: x.immat, erreur: e.message }));
+    faits.push({ ...x, ...r });
+  }
+  const ok = faits.filter((x) => x.fait);
+  if (ok.length) {
+    const s = await db().collection("utilisateurs").get();
+    const uids = [...s.docs.filter((d) => d.data().actif !== false && (d.data().roleCaisse === "DG" || d.data().roleCaisse === "TECH" || d.data().roleMaintenance === "responsable")).map((d) => d.id), ...(cfg.maintenance || []).map((x) => x.uid)];
+    await prevenir(uids.filter((x) => x !== u.uid), { titre: `🔧 ${ok.length} camion${ok.length > 1 ? "s" : ""} remis en service (régularisation)`,
+      corps: couperAuMot(`En panne à la Maintenance mais pointés au travail : ${ok.map((x) => `${x.immat}${x.site ? ` (${x.site})` : ""}`).join(", ")}. Par ${u.nom}.`, 600), tag: `regul-${Date.now()}` }, "/?vue=dispo").catch(() => 0);
+  }
+  return { mode: "appliquer", faits };
+}
+
+/**
+ * Annonce du matin (clotures.js) : un camion annoncé « en panne » par le superviseur devient une panne de la Maintenance
+ * (ticket, camion indisponible) ; un camion que la Maintenance a en panne mais que le superviseur annonce au travail est
+ * remis en service (régularisation, la Maintenance est prévenue).
+ */
+export async function suitesAnnonce({ lignes, site, par }) {
+  const res = { pannes: [], regularises: [] };
+  for (const v of lignes) {
+    const cle = cleMateriel(v.plaque);
+    const m = (await db().doc(`mnt_parc/${cle}`).get()).data();
+    if (v.travail && m && ETATS_BLOQUANTS.includes(m.etat)) {
+      const r = await regulariserCamion({ immat: v.plaque, par, note: `annoncé au travail ce matin par le superviseur ${par.nom}`, source: "annonce" }).catch(() => null);
+      if (r?.fait) res.regularises.push(v.plaque);
+    } else if (!v.travail && v.motif === MOTIF_PANNE_ANNONCE && !(m && ETATS_BLOQUANTS.includes(m.etat)) && !m?.panneActive) {
+      const now = Date.now();
+      await db().collection("entries").doc().set({ ts: Timestamp.fromMillis(now), type: "panne", maintenancier: par.nom, camion: v.plaque, site,
+        description: `Panne annoncée au pointage du matin par le superviseur ${par.nom}`, statut: "en_cours", gravite: "moyenne",
+        closed_at: null, closed_by: null, resolution_note: null, duration_ms: null, origine: "pointage", declarant: par, chauffeur_nom: (v.chauffeurs || [])[0] || "",
+        photoURL: null, t0: now, diagnostic_a_completer: true, annonce: true });
+      res.pannes.push(v.plaque);
+    }
+  }
+  if (res.regularises.length) {
+    const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+    const s = await db().collection("utilisateurs").get();
+    const uids = [...s.docs.filter((d) => d.data().actif !== false && (d.data().roleCaisse === "TECH" || d.data().roleMaintenance === "responsable")).map((d) => d.id), ...(cfg.maintenance || []).map((x) => x.uid)];
+    await prevenir(uids, { titre: `🔧 ${site} : ${res.regularises.length} camion(s) en panne annoncé(s) au travail`,
+      corps: couperAuMot(`${res.regularises.join(", ")} : annoncés au travail ce matin par ${par.nom}. Remis en service ; vérifiez si besoin.`, 300), tag: `annonce-regul-${site}-${Date.now()}` }, "/?vue=dispo").catch(() => 0);
+  }
+  return res;
 }
 
 /** Pointage : contrôle avant l'enregistrement (refus si la réponse manque), puis enregistrement des réponses */
@@ -261,4 +366,4 @@ export async function enregistrerReparationsPointage(liste, reponses, par) {
   return res;
 }
 
-export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd };
+export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };

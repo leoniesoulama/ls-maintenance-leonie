@@ -268,6 +268,10 @@ export function vehiculesDuMatin({ affectations = [], journees = [], parc = [], 
   for (const a of affectations) {
     if (a?.type === "vehicule" && a.statut !== "clos" && (siteActuel(a.contexte || "") || a.contexte) === site) ajouter(a.nom);
   }
+  // Camions en panne du site (16/12/2026) : le superviseur confirme chaque matin s'ils sont toujours en panne
+  for (const m of parc) {
+    if (m?.site && !m.retire && estIndisponible(m.etat) && (siteActuel(m.site) || m.site) === site) ajouter(m.immat || m.cle);
+  }
   for (const j of journees) {
     if (!j || j.date !== date || !ETATS_RETENUS.includes(j.etat)) continue;
     for (const s of servicesDeJournee(j)) {

@@ -300,7 +300,10 @@ async function annoncerCamionsSite(request) {
     date, site, vehicules: lignes, resume, par, at, version,
     histo: FieldValue.arrayUnion({ at, par, action: annonce ? `Annonce corrigée (version ${version})` : "Camions annoncés", resume }),
   }, { merge: true });
-  return { ok: true, site, date, resume, version };
+  // Camions en panne (16/12/2026) : panne annoncée → panne de la Maintenance ; panne de la Maintenance annoncée au travail →
+  // remise en service (le superviseur confirme les camions en panne)
+  const suites = await (await import("./reparations.js")).suitesAnnonce({ lignes, site, par }).catch((e) => { console.error("Suites de l'annonce :", e.message); return null; });
+  return { ok: true, site, date, resume, version, ...(suites ? { pannes: suites.pannes, regularises: suites.regularises } : {}) };
 }
 
 /** Pour l'accueil des Opérations : annonces du matin et clôtures du soir d'un jour, tous sites (sans donnée sensible) */

@@ -114,7 +114,7 @@ export async function changerEtat(immat, demande) {
     tx.set(ref, apres);
     return { avant: m, apres, notification: r.notification || (r.termine ? "retour" : null), termine: r.termine };
   });
-  if (res.notification) await notifierEtat(res).catch((e) => console.error("Notification état :", e));
+  if (res.notification && !demande.silencieux) await notifierEtat(res).catch((e) => console.error("Notification état :", e));
   await cycleApresEtat(res, demande).catch((e) => console.error("Cycle du ticket :", e.message));
   return res;
 }

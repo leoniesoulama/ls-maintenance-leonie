@@ -10,7 +10,8 @@ import { classeChamp } from "../caisse/ui";
 import { MOTIFS_NON_TRAVAIL, AUTRE_MOTIF_CLOTURE } from "../../functions/shared/pointage/cloture.js";
 
 const heure = (ms) => (ms ? new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "");
-const reponseDepart = (v) => v.reponse || (v.immobilise ? { travail: false, motif: "Panne" } : null);
+// Camions en panne (16/12/2026) : le superviseur confirme lui-même chaque camion en panne (rien n'est coché d'avance)
+const reponseDepart = (v) => v.reponse || null;
 
 /**
  * @param site     site choisi au pointage
@@ -44,7 +45,7 @@ export default function AnnonceCamions({ site, onEtat, onToast, toujours = false
     setEnvoi(true);
     try {
       const r = await appeler("annoncerCamionsSite", { site, reponses: rep });
-      onToast?.(`✅ Camions de ${site} annoncés : ${r.resume.travail} au travail, ${r.resume.arret} à l'arrêt`);
+      onToast?.(`✅ Camions de ${site} annoncés : ${r.resume.travail} au travail, ${r.resume.arret} à l'arrêt${r.pannes?.length ? ` · panne ouverte : ${r.pannes.join(", ")}` : ""}${r.regularises?.length ? ` · remis en service : ${r.regularises.join(", ")}` : ""}`);
       charger();
     } catch (e) { onToast?.(e.message || "Annonce impossible", "err"); } finally { setEnvoi(false); }
   };
@@ -61,7 +62,7 @@ export default function AnnonceCamions({ site, onEtat, onToast, toujours = false
             <p className="text-xs text-emerald-900">Annoncés par <b>{a.annonce.par?.nom || "?"}</b> à {heure(a.annonce.at)} : {a.annonce.resume?.travail ?? 0} au travail, {a.annonce.resume?.arret ?? 0} à l'arrêt.
               {!ouvert && <> <button type="button" onClick={() => setOuvert(true)} className="underline font-bold">Voir ou corriger</button></>}</p>
           ) : (
-            <p className="text-xs text-slate-700">{a.role?.role === "responsable" ? "Responsable des opérations" : "Superviseur"} : avant de valider votre pointage, dites pour chaque camion et engin s'il travaille aujourd'hui. Ce soir, vous confirmerez ce que vous avez annoncé.</p>
+            <p className="text-xs text-slate-700">{a.role?.role === "responsable" ? "Responsable des opérations" : "Superviseur"} : avant de valider votre pointage, dites pour chaque camion et engin s'il travaille aujourd'hui, et confirmez les camions en panne. Un camion annoncé en panne ne peut pas être pointé « avec camion » par un chauffeur. Ce soir, vous confirmerez ce que vous avez annoncé.</p>
           )}
         </div>
       </div>
@@ -83,9 +84,11 @@ export default function AnnonceCamions({ site, onEtat, onToast, toujours = false
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    <button type="button" onClick={() => choisir(v, true)} className={`min-h-[40px] rounded-xl border-2 text-[12px] font-bold flex items-center justify-center gap-1 ${r?.travail === true ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-slate-200 text-slate-700"}`}><Check className="w-4 h-4" />Au travail</button>
-                    <button type="button" onClick={() => choisir(v, false)} className={`min-h-[40px] rounded-xl border-2 text-[12px] font-bold flex items-center justify-center gap-1 ${r?.travail === false ? "bg-red-600 border-red-600 text-white" : "bg-white border-slate-200 text-slate-700"}`}><X className="w-4 h-4" />Ne travaille pas</button>
+                    <button type="button" onClick={() => choisir(v, true)} className={`min-h-[40px] rounded-xl border-2 text-[12px] font-bold flex items-center justify-center gap-1 ${r?.travail === true ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-slate-200 text-slate-700"}`}><Check className="w-4 h-4" />{v.immobilise ? "Réparé, au travail" : "Au travail"}</button>
+                    <button type="button" onClick={() => choisir(v, false)} className={`min-h-[40px] rounded-xl border-2 text-[12px] font-bold flex items-center justify-center gap-1 ${r?.travail === false ? "bg-red-600 border-red-600 text-white" : "bg-white border-slate-200 text-slate-700"}`}><X className="w-4 h-4" />{v.immobilise ? "Toujours en panne" : "Ne travaille pas"}</button>
                   </div>
+                  {r?.travail === true && v.immobilise && <p className="text-[11px] font-bold text-emerald-800">Le camion sera remis en service et la Maintenance prévenue.</p>}
+                  {r?.travail === false && r.motif === "Panne" && !v.immobilise && <p className="text-[11px] font-bold text-red-700">Une panne sera ouverte dans la Maintenance : le chauffeur ne pourra pas pointer « avec camion » dessus.</p>}
                   {r?.travail === false && (
                     <div className="space-y-1.5">
                       <Select value={MOTIFS_NON_TRAVAIL.includes(r.motif) ? r.motif : r.motif ? AUTRE_MOTIF_CLOTURE : ""} onChange={(e) => setRep((y) => ({ ...y, [v.cle]: { travail: false, motif: e.target.value } }))} aria-label="Pourquoi il ne travaille pas" className={classeChamp}>

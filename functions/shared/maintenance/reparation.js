@@ -63,13 +63,13 @@ export function controlerRepare({ note } = {}) {
  * Remise en service après réparation déclarée par la Maintenance : le matériel indisponible redevient opérationnel,
  * l'épisode d'immobilisation est clos. Un matériel déjà disponible est seulement confirmé.
  */
-export function reparerMateriel(m, { par, at, note }) {
+export function reparerMateriel(m, { par, at, note, motif = "", source = "" }) {
   if (!estIndisponible(m?.etat)) return { materiel: { ...m, confirmeLe: at, confirmePar: par, repareLe: at, reparation: { par, at, note } }, evenement: null, notification: null };
   const episode = m.episode ? { ...m.episode, fin: at } : null;
   return {
-    materiel: { ...m, etat: "operationnel", depuis: at, motif: `Réparé : ${note}`, episode: null, dernierEpisode: episode, retour: null, panneActive: null,
-      confirmeLe: at, confirmePar: par, repareLe: at, reparation: { par, at, note } },
-    evenement: { de: m.etat, vers: "operationnel", effectifLe: at, source: "reparation", par, motif: `Réparé : ${note}` },
+    materiel: { ...m, etat: "operationnel", depuis: at, motif: motif || `Réparé : ${note}`, episode: null, dernierEpisode: episode, retour: null, panneActive: null,
+      confirmeLe: at, confirmePar: par, repareLe: at, reparation: { par, at, note, ...(source ? { source } : {}) } },
+    evenement: { de: m.etat, vers: "operationnel", effectifLe: at, source: source || "reparation", par, motif: motif || `Réparé : ${note}` },
     episodeClos: episode,
     notification: "retour",
   };
@@ -172,3 +172,21 @@ export function appliquerReponseReparation(r, { role, reponse, motif = "", par, 
 }
 
 export const etatReponse = (x) => (!x ? "En attente" : x.reponse === "oui" ? `Oui · ${x.par?.nom || ""}` : `Non · ${x.par?.nom || ""}${x.motif ? ` : ${x.motif}` : ""}`);
+
+// ---------------------------------------------------------------- Camions en panne qui travaillent (16/12/2026)
+// Mme SOULAMA : « beaucoup de camions sont en panne alors que les chauffeurs sont en train de travailler : si le chauffeur
+// a travaillé dessus, le camion n'est pas en panne ». Et : « le superviseur, en se pointant, doit confirmer les camions en
+// panne ou annoncer les camions en panne, de telle sorte que le chauffeur ne puisse pas se pointer comme s'il travaillait ».
+/** États qui interdisent de pointer « avec camion » (panne, attente de pièce, arrêt complet) */
+export const ETATS_BLOQUANTS = ["panne", "attente_piece", "arret"];
+export const MOTIF_PANNE_ANNONCE = "Panne";
+export const messageCamionEnPanne = (immat, { motif = "", depuis = "", par = "" } = {}) =>
+  `Le camion ${immat} est déclaré en panne${par ? ` par ${par}` : ""}${depuis ? ` depuis le ${depuis}` : ""}${motif ? ` (${motif})` : ""}. Vous ne pouvez pas pointer « En fonction avec camion » dessus : pointez « Sur site sans camion », motif « Camion en panne ». S'il est réparé, la Maintenance doit d'abord toucher « Réparé ».`;
+/** Panne annoncée le matin par le superviseur pour ce camion ce jour-là (annonces du jour, tous sites) */
+export function panneAnnoncee(annonces = [], immat) {
+  const k = cleMateriel(immat);
+  for (const a of annonces) for (const v of a.vehicules || []) {
+    if (cleMateriel(v.plaque) === k && v.travail === false && v.motif === MOTIF_PANNE_ANNONCE) return { site: a.site, par: a.par?.nom || a.par || "" };
+  }
+  return null;
+}
