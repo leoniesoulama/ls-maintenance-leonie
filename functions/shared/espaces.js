@@ -16,6 +16,7 @@ const majuscules = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "
 export const ESPACES = {
   terrain: { titre: "Mon espace terrain" },
   atelier: { titre: "Mon espace atelier" },
+  coursier: { titre: "Mon espace coursier" },
   general: { titre: "Accueil général" },
 };
 
@@ -39,15 +40,16 @@ export function estEncadrement(u, { cfgOps, cfgRH, cfgParametres, cfgPointage } 
 }
 
 /**
- * Accueil d'une personne connectée : « terrain », « atelier » ou « general » ; null sans session.
+ * Accueil d'une personne connectée : « terrain », « coursier », « atelier » ou « general » ; null sans session.
  * `compte` = profil `utilisateurs/{uid}` (catégorie, poste).
  */
 export function espaceDe(u, compte = {}, cfgs = {}) {
   if (!u?.uid) return null;
   if (u.terrain === true && !u.roleMaintenance && !u.roleCaisse) return "terrain";
+  // Coursier (rôle COURSIER ou poste « Coursier », même classé en Maintenance) : comme les chauffeurs, son menu seulement :
+  // ses courses, la Caisse, son dossier administratif (Mme SOULAMA, 16/12/2026)
+  if (!u.support && estCoursier({ ...u, poste: compte?.poste })) return "coursier";
   if (estEncadrement(u, cfgs)) return "general";
-  // Coursier (rôle COURSIER ou poste « Coursier », même classé en Maintenance) : la Caisse et ses courses, accueil général
-  if (estCoursier({ ...u, poste: compte?.poste })) return "general";
   // Encadrement de site par sa fonction (superviseur, assistant superviseur, coordinateur, responsable, assistant logistique) :
   // l'accueil général ne donne aucun droit en plus, ses cartes restent celles des modules du compte
   if (/SUPERVISEUR|COORDINAT|RESPONSABLE|ASSISTANT LOGISTIQUE|DISPATCH/.test(majuscules(compte?.poste))) return "general";

@@ -10,7 +10,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot, query, where, orderBy, limit } from "firebase/firestore";
 import {
   Bell, Search, CreditCard, ChevronRight, HardHat, Truck, Wrench, ShieldCheck, Boxes, Users, Files, Coins, Handshake, ReceiptText,
-  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2,
+  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet,
 } from "lucide-react";
 import { db } from "../firebase";
 import Logo from "../Logo";
@@ -348,3 +348,34 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
   );
 }
 
+
+/**
+ * Espace coursier (Mme SOULAMA, 16/12/2026) : comme les chauffeurs, son menu seulement : ses courses (et son pointage,
+ * dans le module Coursiers), la Caisse, son dossier administratif. Le profil s'ouvre par ses initiales en haut.
+ */
+export function EspaceCoursier({ session, onMenu, onCloche, onCourses, onCaisse, Dossier }) {
+  const [depart] = useState(() => consommerLien("espace"));
+  const [vue, setVue] = useState(depart === "dossier" ? "dossier" : "accueil");
+  if (vue === "dossier") {
+    return (
+      <div className="min-h-screen bg-slate-50 pb-10">
+        <EnTeteAccueil session={session} onMenu={onMenu} onCloche={onCloche} />
+        <main className="max-w-3xl mx-auto p-4 space-y-4">
+          <BoutonRetour onClick={() => setVue("accueil")}>Mon espace coursier</BoutonRetour>
+          {Dossier}
+        </main>
+      </div>
+    );
+  }
+  return (
+    <div className="min-h-screen bg-slate-50 pb-10">
+      <EnTeteAccueil session={session} onMenu={onMenu} onCloche={onCloche} />
+      <div className="max-w-3xl mx-auto"><Banniere titre={<>Mon espace<br />coursier</>} photo="/banniere-general.jpg" coupe={36} haut="h-[170px] sm:h-[190px]" /></div>
+      <main className="max-w-3xl mx-auto px-3 sm:px-4 py-5 space-y-3.5">
+        <GrandBouton couleur="vert" Icone={Bike} titre="Mes courses" sous="Courses à faire · Mon pointage" grand onClick={onCourses} />
+        {onCaisse && <GrandBouton couleur="orange" Icone={Wallet} titre="Caisse" sous="Mes demandes de paiement" onClick={onCaisse} />}
+        <GrandBouton couleur="violet" Icone={FolderOpen} titre={<>Mon dossier<br />administratif</>} onClick={() => setVue("dossier")} />
+      </main>
+    </div>
+  );
+}

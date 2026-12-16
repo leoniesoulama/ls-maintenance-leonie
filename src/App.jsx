@@ -23,7 +23,7 @@ import { profilDeLaVisite, choisirProfil, dernierProfil, arriveeFaite, marquerAr
 import { doitConfirmerPointage, profilDe } from "../functions/shared/terrain.js";
 import { horloge as horlogePointage } from "../functions/shared/pointage/index.js";
 import Comptes from "./Comptes";
-import { AccueilGeneral, EspaceAtelier } from "./accueils/Accueils";
+import { AccueilGeneral, EspaceAtelier, EspaceCoursier } from "./accueils/Accueils";
 import DossierAdministratif from "./accueils/DossierAdministratif";
 import { espaceDe, estEncadrement } from "../functions/shared/espaces.js";
 const MaJourneeAtelier = lazy(() => import("./pointage/PointageApp").then((m) => ({ default: m.MaJournee })));
@@ -1365,9 +1365,9 @@ export default function App() {
   const espace = modeComptes && session ? espaceDe(session, monCompte || {}, cfgsEspace) : null;
   if (modeComptes && session && !arriveeFaite()) marquerArrivee();
   // Compte terrain : son espace d'abord ; les courses s'ouvrent depuis son espace (14/12/2026)
-  const moduleActif = modules.includes(module) ? module : terrainSeul ? "terrain" : modules.length === 1 && espace !== "atelier" ? modules[0] : null;
+  const moduleActif = modules.includes(module) ? module : terrainSeul ? "terrain" : modules.length === 1 && espace !== "atelier" && espace !== "coursier" ? modules[0] : null;
   // Formation du 19/10/2026 (point 4) : choix du site en premier, à chaque connexion (vue générale possible) ; pas pour l'atelier
-  if (modeComptes && session && !siteChoisi && !terrainSeul && espace !== "atelier") {
+  if (modeComptes && session && !siteChoisi && !terrainSeul && espace !== "atelier" && espace !== "coursier") {
     return (
       <div className="min-h-screen bg-gradient-to-b from-ls-blue-700 to-[#14294F] flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl w-full max-w-md p-5 space-y-3">
@@ -1419,6 +1419,15 @@ export default function App() {
       <Toast toast={toast} />
     </>
   );
+  // Espace coursier (16/12/2026) : ses courses, la Caisse, son dossier administratif, rien d'autre
+  if (modeComptes && !moduleActif && espace === "coursier") {
+    return (<>
+      <EspaceCoursier session={session} onMenu={() => setMenuOuvert(true)} onCloche={() => setNotifsOuvert(true)}
+        onCourses={() => choisirModule("coursiers")} onCaisse={modules.includes("caisse") ? () => choisirModule("caisse") : null}
+        Dossier={<DossierAdministratif session={session} onToast={showToast} />} />
+      {fenetresAccueil}
+    </>);
+  }
   if (modeComptes && !moduleActif && espace === "atelier") {
     return (<>
       <EspaceAtelier session={session} entries={loading ? null : entries} libelleType={(t) => EVENT_TYPES.find((x) => x.id === t)?.label || t}
@@ -1462,7 +1471,7 @@ export default function App() {
         <GardeErreur key={moduleActif} onRetour={() => choisirModule(null)} libelleRetour="Retour à l'accueil">
         <Suspense fallback={<Chargement />}>
         {moduleActif === "coursiers"
-          ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} onRetour={terrainSeul ? () => choisirModule("terrain") : null} />
+          ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} onRetour={terrainSeul ? () => choisirModule("terrain") : espace === "coursier" ? () => choisirModule(null) : null} />
           : moduleActif === "terrain"
           ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCourses={() => choisirModule("coursiers")}
               onCloche={() => setNotifsOuvert(true)} />
