@@ -37,7 +37,7 @@ import { confirmationSuperviseur, siteControle } from "./shared/pointage/zones.j
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule, dateDuService, controlerSecondService } from "./shared/pointage/jour-nuit.js";
-import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur, SITE_MOBILE, mobilesDuSite, suppleantsDuSite } from "./shared/pointage/validateurs.js";
+import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur, SITE_MOBILE, mobilesDuSite, suppleantsDuSite, estValideurTitulaire } from "./shared/pointage/validateurs.js";
 import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -65,7 +65,7 @@ import { accesRH } from "./shared/rh/index.js";
 import { lireCoursiers } from "./coursiers.js";
 import { etatClotureSite, annonceManquante, roleCamionsDe } from "./clotures.js";
 import { messageNonDecides, roleCamions, messageRoleCamions } from "./shared/pointage/cloture.js";
-import { estJourneeCoursier, memeNomCoursier, MESSAGE_COURSIER_SIEGE, MESSAGE_CONFIRMATION_COURSIER } from "./shared/coursiers/index.js";
+import { estJourneeCoursier, memeNomCoursier, MESSAGE_COURSIER_SIEGE, MESSAGE_CONFIRMATION_COURSIER, peutConfirmerPresenceCoursier } from "./shared/coursiers/index.js";
 
 const db = () => getFirestore();
 const SITUATIONS_AU_TRAVAIL = ["en_fonction_camion", "sans_camion", "mission", "mixte", "demi_journee"];
@@ -570,14 +570,18 @@ async function decisionPointage(request) {
     if (!s.exists) refus("Journée introuvable.", "not-found");
     const j = s.data();
     // Présence des coursiers au siège : confirmée seulement par Mme YTE (RH), depuis le module Coursiers (14/12/2026)
-    if (estJourneeCoursier(j, coursiers) && !u.support) refus(MESSAGE_CONFIRMATION_COURSIER, "permission-denied");
+    // v481 (Mme SOULAMA, 16/12/2026) : Mme YTE confirme aussi les coursiers depuis le Pointage (plus seulement dans le module Coursiers)
+    const coursier = estJourneeCoursier(j, coursiers);
+    if (coursier && !peutConfirmerPresenceCoursier(u)) refus(MESSAGE_CONFIRMATION_COURSIER, "permission-denied");
     // Valideur du site (Mme SOULAMA, 14/12/2026) ; la Direction le supplée ; ailleurs, tout responsable du Pointage
-    if (!peutValiderSite({ uid: u.uid, direction: u.admin, general: estResponsable(u, config) }, config, j.site)) {
+    if (!coursier && !peutValiderSite({ uid: u.uid, direction: u.admin, general: estResponsable(u, config) }, config, j.site)) {
       refus(validateursDuSite(config, j.site).length ? messageValidateur(config, j.site) : "Réservé aux responsables.", "permission-denied");
     }
-    if (j.uid && j.uid === u.uid) refus("Vous ne pouvez pas confirmer votre propre journée.", "permission-denied");
+    // v481 : le valideur titulaire d'un site confirme sa propre journée sur ce site (Mme YTE au siège) ; tracé « par elle-même »
+    const soiMeme = !!(j.uid && j.uid === u.uid);
+    if (soiMeme && !estValideurTitulaire(config, j.site, u.uid)) refus("Vous ne pouvez pas confirmer votre propre journée.", "permission-denied");
     if (!["declaree", "retournee", "validee"].includes(j.etat)) refus("Aucune situation déclarée à confirmer.");
-    const decision = { par: { uid: u.uid, nom: u.nom }, at: Date.now(), valide: valider, motif };
+    const decision = { par: { uid: u.uid, nom: u.nom }, at: Date.now(), valide: valider, motif, ...(soiMeme ? { soiMeme: true } : {}) };
     // Second service d'un porte-char (15/12/2026) : confirmé ou retourné à part
     if (request.data?.second === true) {
       if (!j.second?.situation) refus("Aucun second service à confirmer.");
@@ -590,7 +594,7 @@ async function decisionPointage(request) {
     }
     tx.update(ref, {
       etat: valider ? "validee" : "retournee", decision,
-      histo: FieldValue.arrayUnion({ at: decision.at, par: decision.par, action: valider ? "Confirmée" : "Retournée", motif }),
+      histo: FieldValue.arrayUnion({ at: decision.at, par: decision.par, action: valider ? (soiMeme ? "Confirmée par elle-même / lui-même (valideur du site)" : "Confirmée") : "Retournée", motif }),
       majLe: FieldValue.serverTimestamp(),
     });
   });

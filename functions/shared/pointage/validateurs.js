@@ -51,6 +51,12 @@ export function validateursDuSite(config, site) {
   return [];
 }
 
+/**
+ * v481 (Mme SOULAMA, 16/12/2026) : valideur titulaire du site (pas le suppléant ni « là où il se trouve ») ;
+ * il confirme aussi sa propre journée sur ce site (Mme YTE au siège)
+ */
+export const estValideurTitulaire = (config, site, uid) => !!uid && validateursDuSite(config, site).some((x) => x.uid === uid);
+
 /** Valideurs « là où il se trouve » dont le site du jour est ce site */
 export function mobilesDuSite(config, site) {
   const c = cleS(site);

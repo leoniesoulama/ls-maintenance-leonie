@@ -325,6 +325,20 @@ describe("valideur des pointages par site (Mme SOULAMA, 14/12/2026)", () => {
     await COMMANDES_POINTAGE.decisionPointage(req("dg1", { id, decision: "valider" }, "DG"));
     expect(base.get(`pointage_jours/${id}`).etat).toBe("validee");
   });
+  it("v481 : Mme YTE confirme sa propre journée au siège et les coursiers ; personne d'autre (sauf support) pour les coursiers", async () => {
+    base.set(`pointage_jours/2026-10-14_u:yte fatimah kpile`, { ...jour("Siège LS"), cle: "u:yte fatimah kpile", nom: "YTE FATIMAH KPILE", uid: "yte fatimah kpile" });
+    await COMMANDES_POINTAGE.decisionPointage(req("yte fatimah kpile", { id: "2026-10-14_u:yte fatimah kpile", decision: "valider" }));
+    expect(base.get("pointage_jours/2026-10-14_u:yte fatimah kpile")).toMatchObject({ etat: "validee", decision: { soiMeme: true } });
+    // Un valideur ne confirme jamais sa propre journée sur un autre site, ni un simple superviseur
+    base.set("pointage_jours/2026-10-14_u:sup1", { ...jour("Nassian"), cle: "u:sup1", nom: "SUP1", uid: "sup1" });
+    await expect(COMMANDES_POINTAGE.decisionPointage(req("sup1", { id: "2026-10-14_u:sup1", decision: "valider" }))).rejects.toThrow(/propre journée/);
+    // Coursier : Mme YTE oui, la Direction non
+    base.set("utilisateurs/cour1", { nom: "DJAKI KOFFI", poste: "COURSIER", actif: true });
+    base.set("pointage_jours/2026-10-14_u:cour1", { ...jour("Siège LS"), cle: "u:cour1", nom: "DJAKI KOFFI", uid: "cour1" });
+    await expect(COMMANDES_POINTAGE.decisionPointage(req("dg1", { id: "2026-10-14_u:cour1", decision: "valider" }, "DG"))).rejects.toThrow(/YTE FATIMAH KPILE/);
+    await COMMANDES_POINTAGE.decisionPointage(req("yte fatimah kpile", { id: "2026-10-14_u:cour1", decision: "valider" }));
+    expect(base.get("pointage_jours/2026-10-14_u:cour1").etat).toBe("validee");
+  });
   it("une ancienne version de l'écran des Réglages ne retire pas les valideurs", async () => {
     await COMMANDES_POINTAGE.enregistrerConfigPointage(req("dg1", { actif: true, superviseurs: [{ uid: "sup1", nom: "ASSEKE" }] }, "DG"));
     const c = base.get("pointage_config/config");

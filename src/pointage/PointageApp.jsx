@@ -21,7 +21,7 @@ import {
   Truck, HardHat, Clock, Shuffle, Gauge, MessageSquare, ArrowRightLeft, CalendarDays, ChevronLeft, ChevronRight, ChevronDown,
   Pencil, Trash2, CheckCircle2, AlertCircle, SlidersHorizontal, Headphones, ClipboardCheck, Coffee, Thermometer, Palmtree, Plane, HelpCircle, Sun, Moon, Power, ShieldCheck, UserPlus, Save, Inbox } from "lucide-react";
 import { Plus } from "lucide-react";
-import { peutValiderSite, sitesValidesPar, SITE_MOBILE, LIBELLE_SITE_MOBILE, suppleancesActives } from "../../functions/shared/pointage/validateurs.js";
+import { peutValiderSite, sitesValidesPar, SITE_MOBILE, LIBELLE_SITE_MOBILE, suppleancesActives, estValideurTitulaire } from "../../functions/shared/pointage/validateurs.js";
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
 import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
@@ -52,7 +52,7 @@ import {
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
   QUESTION_JOURNEE, QUESTION_EMPECHE, REPONSES_JOURNEE, MOTIFS_PANNE_SOIR, MOTIFS_ARRET_SOIR, AUTRE_MOTIF_SOIR, nettoyerJourneeSoir,
 } from "../../functions/shared/pointage/index.js";
-import { estCoursier } from "../../functions/shared/coursiers/index.js";
+import { estCoursier, posteCoursier, peutConfirmerPresenceCoursier } from "../../functions/shared/coursiers/index.js";
 import { suivreConfigOps, suivreAffectations } from "../operations/operations-service";
 import { sitePrefere } from "../sitePrefere";
 import { vueMonSite } from "../../functions/shared/pointage/mon-site.js";
@@ -969,6 +969,12 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
   // Calendrier (proposition d'un superviseur du 08/11/2026) : voir un autre jour, fermer le service de nuit de la veille
   const aujourdhui = horloge().date;
   const [date, setDate] = useState(aujourdhui);
+  // v481 (16/12/2026) : coursiers confirmés par Mme YTE (et le support) ; le valideur titulaire d'un site confirme sa propre journée
+  const peutDeciderJour = (j, m, site) => {
+    if (posteCoursier(m?.fonction || j?.fonction)) return peutConfirmerPresenceCoursier({ nom: session.nom, support: !!session.support });
+    if (j?.uid && j.uid === session.uid && !estValideurTitulaire(config || {}, site, session.uid)) return false;
+    return peutValider(site);
+  };
   const passe = date < aujourdhui;
   const fermerVeille = date === veilleDe(aujourdhui) && finDeVeillePossible();
   // Jours passés (Mme SOULAMA, 13/12/2026) : un responsable pointe encore jusqu'à JOURS_MAX_PASSE jours en arrière
@@ -1072,7 +1078,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
             const j = parCle.get(m.cle);
             const etat = j?.etat || "attendu";
             // Valideur du site (14/12/2026) : seul lui confirme sur son site ; la Direction le supplée
-            const peutDecider = j && ["declaree", "retournee"].includes(etat) && !(j.uid && j.uid === session.uid) && peutValider(j.site);
+            const peutDecider = j && ["declaree", "retournee"].includes(etat) && peutDeciderJour(j, m, j.site);
             const teinte = { validee: ["border-l-emerald-500", "bg-emerald-500"], declaree: ["border-l-amber-400", "bg-amber-400"], retournee: ["border-l-red-500", "bg-red-500"], non_renseignee: ["border-l-red-500", "bg-red-500"] }[etat] || ["border-l-slate-300", "bg-slate-400"];
             const [IconeSit, fondSit] = LOOK_SITUATION[j?.situation] || [];
             const alertesCarte = [
@@ -1144,7 +1150,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                   </div>
                 )}
                 {/* Porte-char (15/12/2026) : second service du même jour, confirmé à part */}
-                {j?.second?.situation && (() => { const j2 = { ...j.second, date: j.date }; const peut2 = ["declaree", "retournee"].includes(j2.etat) && !(j.uid && j.uid === session.uid) && peutValider(j2.site || j.site); return (
+                {j?.second?.situation && (() => { const j2 = { ...j.second, date: j.date }; const peut2 = ["declaree", "retournee"].includes(j2.etat) && peutDeciderJour(j, m, j2.site || j.site); return (
                   <div className="rounded-xl border-2 border-indigo-200 bg-indigo-50/60 p-2 space-y-1.5">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs font-bold text-indigo-900 flex items-center gap-1">{j2.service === "nuit" ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}Second service ({j2.service === "nuit" ? "nuit" : "jour"}) : {situationDe(j2.situation)?.court} {j2.details?.vehicule ? `· ${j2.details.vehicule}` : ""}</span>
