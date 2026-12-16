@@ -353,6 +353,8 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
   // Photos du compteur (carburant) : jamais dans le brouillon, à reprendre à chaque demande
   const [photosCompteur, setPhotosCompteur] = useState({});
   const [connusCompteur, setConnusCompteur] = useState({});
+  // « Le compteur ne fonctionne pas » : seulement pour les personnes autorisées par la Direction (réponse du serveur)
+  const [hsPermis, setHsPermis] = useState(false);
   const [envoi, setEnvoi] = useState("");
   const [zoom, setZoom] = useState(null);
   const fichier = useRef(null);
@@ -401,7 +403,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     const k = cleVehicule(engin);
     const p = photosCompteur[k];
     const ancien = (modif?.releves || []).find((r) => cleVehicule(r.engin) === k);
-    const hs = (f.compteursHs || {})[k] ?? !!ancien?.horsService;
+    const hs = hsPermis && ((f.compteursHs || {})[k] ?? !!ancien?.horsService);
     return { engin, valeur: hs ? "" : ((f.compteurs || {})[k] ?? ""), unite: getEngin(engin)?.compteur === "h" ? "h" : "km",
       photo: p ? { url: p.url } : ancien?.photo || null, enDirect: p ? true : !!ancien?.enDirect, ...(hs ? { horsService: true } : {}) };
   });
@@ -451,7 +453,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     if (!clesCarbu) { setConnusCompteur({}); return undefined; }
     let fini = false;
     commandeCaisse("relevesCarburant", { camions: clesCarbu.split("|"), sauf: modif?.id || "" })
-      .then((r) => { if (!fini) setConnusCompteur(r?.connus || {}); })
+      .then((r) => { if (!fini) { setConnusCompteur(r?.connus || {}); setHsPermis(r?.horsServicePermis === true); } })
       .catch(() => { if (!fini) setConnusCompteur({}); });
     return () => { fini = true; };
   }, [clesCarbu, modif?.id]);
@@ -639,7 +641,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
           {f.type === "carburant" && (
             <CompteursCarburant releves={relevesForm} connus={connusCompteur} photos={photosCompteur} certifie={!!f.certifieCompteur}
               onValeur={(engin, x) => setF((y) => ({ ...y, compteurs: { ...(y.compteurs || {}), [cleVehicule(engin)]: x } }))}
-              onHorsService={(engin, x) => setF((y) => ({ ...y, compteursHs: { ...(y.compteursHs || {}), [cleVehicule(engin)]: x } }))}
+              onHorsService={hsPermis ? (engin, x) => setF((y) => ({ ...y, compteursHs: { ...(y.compteursHs || {}), [cleVehicule(engin)]: x } })) : null}
               onPhoto={(engin, p) => setPhotosCompteur((y) => ({ ...y, [cleVehicule(engin)]: p }))}
               onCertifie={(x) => set("certifieCompteur", x)} onToast={onToast} vus={vus.has(1)} />
           )}

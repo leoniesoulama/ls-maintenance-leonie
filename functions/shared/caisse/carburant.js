@@ -23,6 +23,7 @@ export const MESSAGE_PHOTO_NON_CONFORME = "La photo du compteur doit être prise
 export const MOTIF_COMPTEUR_HS = "Compteur du véhicule hors service";
 /** Mention pour les valideurs quand le compteur ne fonctionne pas (Mme SOULAMA, 16/12/2026) */
 export const MESSAGE_COMPTEUR_HS = "Compteur hors service : pas de kilométrage ; la photo du véhicule reste obligatoire. À faire réparer.";
+export const MESSAGE_COMPTEUR_HS_RESERVE = "« Le compteur ne fonctionne pas » est réservé à une autorisation de la Direction. Saisissez le kilométrage du compteur.";
 export const MESSAGE_CERTIFIER = "Cocher « Je certifie que la photo montre le compteur du véhicule, prise maintenant »";
 
 /** Clé d'un véhicule : lettres et chiffres seulement (même clé que pointage_compteurs) */

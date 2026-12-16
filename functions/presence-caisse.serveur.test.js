@@ -38,3 +38,16 @@ describe("Caisse : pointages pour les rations et plats", () => {
     await expect(COMMANDES_CAISSE.presencesNourriture(req({ dates: ["2026-11-07"] }, "INCONNU"))).rejects.toMatchObject({ code: "permission-denied" });
   });
 });
+
+describe("Carburant : « Le compteur ne fonctionne pas » réservé (16/12/2026)", () => {
+  const reqNom = (nom, data) => ({ auth: { uid: "x", nom, token: { actif: true, c: "SUP" } }, data });
+  it("le formulaire sait si la personne y a droit", async () => {
+    expect((await COMMANDES_CAISSE.relevesCarburant(reqNom("TRAORE NAMORY", { camions: [] }))).horsServicePermis).toBe(true);
+    expect((await COMMANDES_CAISSE.relevesCarburant(reqNom("NAMORY TRAORE", { camions: [] }))).horsServicePermis).toBe(true);
+    expect((await COMMANDES_CAISSE.relevesCarburant(reqNom("KONE IBRAHIMA", { camions: [] }))).horsServicePermis).toBe(false);
+  });
+  it("une demande d'un chauffeur avec le compteur hors service est refusée", async () => {
+    const v = { type: "carburant", camions: ["H42179"], releves: [{ engin: "H42179", horsService: true }] };
+    await expect(COMMANDES_CAISSE.creerDemande(reqNom("KONE IBRAHIMA", { v }))).rejects.toThrow(/réservé/);
+  });
+});

@@ -24,7 +24,8 @@ import { auDelaDeLaRotation, clePersonne as clePersonneRotation } from "./shared
 import { estChauffeur } from "./shared/rations/index.js";
 import { plafondAvance, textePlafondAvance, ancienneteInsuffisante, texteAnciennete } from "./shared/caisse/avances.js";
 import { MAX_BLOC, typePaiement, libelleType, refusDansBloc, sortieDemande, numeroBloc } from "./shared/caisse/bloc-paiement.js";
-import { estCarburant, vehiculesCarburant, relevesConnus, cleVehicule } from "./shared/caisse/carburant.js";
+import { estCarburant, vehiculesCarburant, relevesConnus, cleVehicule, MESSAGE_COMPTEUR_HS_RESERVE } from "./shared/caisse/carburant.js";
+import { cleMotsTries } from "./shared/caisse/personnel.js";
 import {
   ROLES, fusionnerConfig, validerConfig, cleCompteur, formaterNumero, moisDe, ErreurMetier,
   creerDemande as transitionCreer, valider, refuser, refuserPaiement, payerAcompte, resteAPayer, acomptesDe, montantSaisi, demanderInfos, repondreInfos, deciderSansRecu, justificatifsEnRetard, texteRetardJustificatif, payer, joindreRecuPaiement, joindreJustificatif, modifier, annuler,
@@ -116,11 +117,24 @@ async function relevesConnusServeur(v, autres = null, saufId = "") {
   return relevesConnus({ compteurs, demandes, saufId });
 }
 
+/**
+ * « Le compteur ne fonctionne pas » (carburant) : réservé aux personnes nommées ici, jamais aux chauffeurs
+ * (Mme SOULAMA, 16/12/2026 : « ne faire cette option que pour Namory, sinon les chauffeurs vont être malhonnêtes »).
+ * Noms gardés côté serveur seulement.
+ */
+const COMPTEUR_HS_PERMIS = ["TRAORE NAMORY"].map(cleMotsTries);
+const peutCompteurHs = (u) => !!u?.nom && COMPTEUR_HS_PERMIS.includes(cleMotsTries(u.nom));
+function controlerCompteurHs(u, v) {
+  if (estCarburant(v) && (v.releves || []).some((r) => r?.horsService) && !peutCompteurHs(u)) {
+    throw new ErreurCaisse("failed-precondition", MESSAGE_COMPTEUR_HS_RESERVE);
+  }
+}
+
 /** Derniers relevés connus pour le formulaire de carburant (tout membre de la Caisse) */
 async function relevesCarburant(request) {
-  utilisateurCaisse(request);
+  const u = utilisateurCaisse(request);
   const camions = (Array.isArray(request.data?.camions) ? request.data.camions : []).map((c) => String(c || "").slice(0, 40)).slice(0, 30);
-  return { connus: await relevesConnusServeur({ type: "carburant", camions }, null, String(request.data?.sauf || "")) };
+  return { connus: await relevesConnusServeur({ type: "carburant", camions }, null, String(request.data?.sauf || "")), horsServicePermis: peutCompteurHs(u) };
 }
 
 /** Demandes datées des 90 jours qui précèdent `date` (contrôle des achats répétés) */
@@ -145,6 +159,7 @@ export async function creerDemandeAvec(u, data) {
   const config = await lireConfig();
   const photos = photosPropres(data?.photos, now);
   if (achatMaintenanceHorsCouloir(v)) throw new ErreurCaisse("failed-precondition", MESSAGE_ACHAT_PAR_LA_MAINTENANCE);
+  controlerCompteurHs(u, v);
   // Module HSE (SAF, 04/11/2026) : le profil HSE ne crée que des demandes du service HSE
   if (demandeHorsModuleHse(u.roles, v)) throw new ErreurCaisse("failed-precondition", MESSAGE_HSE_PAR_LE_MODULE);
   await controlerPlanningNourriture(v);
@@ -715,6 +730,7 @@ const modifierDemande = async (request) => {
   const relevesConnus = await relevesConnusServeur(request.data?.v || {}, null, String(request.data?.id || ""));
   return agir(request, (d, u, config, now) => {
     if (demandeHorsModuleHse(u.roles, request.data?.v)) throw new ErreurCaisse("failed-precondition", MESSAGE_HSE_PAR_LE_MODULE);
+    controlerCompteurHs(u, valeursPropres(request.data?.v, now));
     return modifier(d, valeursPropres(request.data?.v, now), u, config, { now, nouvellesPhotos: photosPropres(request.data?.photos, now), autres, relevesConnus });
   });
 };
