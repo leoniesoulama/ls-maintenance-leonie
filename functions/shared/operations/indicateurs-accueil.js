@@ -38,7 +38,7 @@ export const STATUTS_POINTAGE_OPS = { confirme: "Confirmé", attente: "En attent
  * @param jours       journées du Pointage de ce jour (null = illisible, undefined = en cours de lecture)
  * @param immobilisations liste du serveur (listerImmobilisations) ; null = indisponible (repli sur l'état de la Maintenance)
  */
-export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [], personnes = [], jours, parc = [], convois = [], alertes = [], immobilisations = null }) {
+export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [], personnes = [], jours, parc = [], convois = [], alertes = [], immobilisations = null, camionsJour = null }) {
   const surSite = memeSite(site);
   const passe = date < aujourdhui;
   const fin = finDuJour(date);
@@ -90,6 +90,8 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
     if (j.details?.vehicule) auPointage.add(cleVehiculeOps(j.details.vehicule));
     if (j.soir?.changement?.vehicule) auPointage.add(cleVehiculeOps(j.soir.changement.vehicule));
   }
+  // Ce que le superviseur a dit (Mme SOULAMA, 16/12/2026) : la clôture du soir, sinon l'annonce du matin
+  const dits = superviseurDit(camionsJour);
   const vusV = new Set();
   const vehicules = [];
   for (const a of actives) {
@@ -102,9 +104,13 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
     const x = immo ? immo.get(k) : null;
     const immobilise = immo ? !!x : !!(m && estIndisponible(m.etat));
     const cle = a.cle || cleVehiculeOps(a.nom);
-    const travail = enConvoi.has(cle) || auPointage.has(cle);
+    const dit = dits.get(k) || null;
+    // Le superviseur l'emporte : « au travail » ou « n'a pas travaillé » ; sans lui, convois et pointage des chauffeurs
+    const travail = dit ? dit.travail : enConvoi.has(cle) || auPointage.has(cle);
     vehicules.push({ cle: k, nom: a.nom, type: a.nature === "engin" ? "Engin" : "Camion", sousTraitant: a.sousTraitant || "", site: a.contexte,
-      etat: immobilise ? "immobilise" : travail ? "travail" : "disponible", source: travail ? (enConvoi.has(cle) ? "convoi" : "pointage") : "",
+      etat: dit?.travail ? "travail" : immobilise ? "immobilise" : travail ? "travail" : "disponible",
+      source: dit ? "superviseur" : travail ? (enConvoi.has(cle) ? "convoi" : "pointage") : "", superviseur: dit,
+      ecartMaintenance: !!(dit?.travail && immobilise),
       etatMaintenance: m?.etat || "", jours: x?.jours ?? null, depuis: x?.depuis || "", cause: x?.cause || m?.motif || "", chauffeur: x?.chauffeur || "", sources: x?.sources || (immobilise ? ["maintenance"] : []) });
   }
   const ordre = { immobilise: 0, travail: 1, disponible: 2 };
@@ -164,4 +170,26 @@ export function quantiteBon(l) {
   const f = l?.facturation || "tonnage";
   const q = f === "tonnage" ? Number(l.tonnage) || 0 : f === "voyage" ? voyagesDe(l) : f === "mois" ? moisDe(l) : f === "heure" ? heuresLocation(l) : Number(l.duree) || 0;
   return q ? `${String(q).replace(".", ",")} ${uniteCourte(f)}` : "";
+}
+
+/**
+ * Ce que les superviseurs ont dit des camions un jour donné (commande etatCamionsJour) : par plaque, la clôture du soir
+ * (service de jour, sinon de nuit), sinon l'annonce du matin. → Map(plaque normalisée → { moment, travail, motif, duree, par })
+ */
+export function superviseurDit(camionsJour) {
+  const out = new Map();
+  for (const a of camionsJour?.annonces || []) for (const v of a.vehicules || []) {
+    out.set(cleMateriel(v.plaque), { moment: "matin", travail: !!v.travail, motif: v.motif || "", duree: "", par: a.par || "" });
+  }
+  for (const c of camionsJour?.clotures || []) for (const v of [...(c.vehicules || [])].sort((x) => (x.service === "jour" ? 1 : -1))) {
+    if (!v.decision) continue;
+    out.set(cleMateriel(v.plaque), { moment: "soir", travail: !!v.decision.travaille, motif: v.decision.motif || "", duree: v.decision.duree || "", par: c.par || "" });
+  }
+  return out;
+}
+/** Phrase courte : « Annoncé au travail ce matin (SUP) », « Confirmé le soir : n'a pas travaillé, Panne (SUP) » */
+export function texteSuperviseur(d) {
+  if (!d) return "";
+  const quoi = d.travail ? (d.duree === "demi" ? "demi-journée" : "au travail") : `pas de travail${d.motif ? `, ${d.motif}` : ""}`;
+  return `${d.moment === "soir" ? "Confirmé le soir" : "Annoncé ce matin"} : ${quoi}${d.par ? ` (${d.par})` : ""}`;
 }

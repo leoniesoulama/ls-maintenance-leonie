@@ -145,9 +145,18 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
   useEffect(() => {
     commandeOps("listerImmobilisations", {}).then((r) => { setImmo(r.liste || []); setAVerifier(r.aVerifier || []); }).catch(() => setImmo(null));
   }, []);
+  // Ce que les superviseurs ont dit des camions (16/12/2026) : annonce du matin, confirmation du soir
+  const [camionsJour, setCamionsJour] = useState(null);
+  useEffect(() => {
+    let vivant = true;
+    const lire = () => commandeOps("etatCamionsJour", { date }).then((r) => vivant && setCamionsJour(r)).catch(() => vivant && setCamionsJour(null));
+    lire();
+    const t = setInterval(lire, 5 * 60 * 1000);
+    return () => { vivant = false; clearInterval(t); };
+  }, [date]);
   const ind = useMemo(() => indicateursAccueilOps({ site: filtre.site, date, aujourdhui, actives: ctx.actives, personnes: ctx.personnes, jours: ctx.joursPointage,
-    parc: donnees.parc || [], convois: ctx.convois, alertes: ctx.alertes, immobilisations: immo === undefined ? null : immo }),
-  [filtre.site, date, aujourdhui, ctx.actives, ctx.personnes, ctx.joursPointage, donnees.parc, ctx.convois, ctx.alertes, immo]);
+    parc: donnees.parc || [], convois: ctx.convois, alertes: ctx.alertes, immobilisations: immo === undefined ? null : immo, camionsJour }),
+  [filtre.site, date, aujourdhui, ctx.actives, ctx.personnes, ctx.joursPointage, donnees.parc, ctx.convois, ctx.alertes, immo, camionsJour]);
   const [fiche, setFiche] = useState(null);
   const [envoi, setEnvoi] = useState(false);
   const ouvrirVehicule = (l) => {

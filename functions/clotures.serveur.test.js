@@ -131,3 +131,41 @@ describe("Clôture de la journée d'un site (serveur)", () => {
     expect(base.get("bons/1792LR01_2026-12-16_jour").data).toMatchObject({ statut: "non_produit", motif: "Superviseur : Panne" });
   });
 });
+
+describe("annonce du matin des camions (Mme SOULAMA, 16/12/2026)", () => {
+  beforeEach(() => {
+    base.delete("pointage_jours/2026-12-16_u:sup");
+    ecrire("ops_config/config", { responsables: [{ uid: "kam", nom: "KAMARA JAMES IBRAHIM" }], superviseurs: [{ uid: "sup", nom: "SUP", sites: ["Tongon"] }] });
+    ecrire("utilisateurs/kam", { nom: "KAMARA JAMES IBRAHIM", roleCaisse: "OPS", poste: "RESPONSABLE DES OPERATIONS" });
+    ecrire("ops_affectations/V_AA111BB01", { type: "vehicule", nom: "AA-111-BB01", contexte: "Tongon", statut: "actif" });
+    ecrire("mnt_parc/AA111BB01", { etat: "panne", motif: "Boîte de vitesses" });
+  });
+  it("le pointage du superviseur attend l'annonce des camions du site ; ensuite il passe, et le soir part de l'annonce", async () => {
+    const a = await C.apercuAnnonce(req("sup", { site: "Tongon" }, "SUP"));
+    expect(a.exige).toBe(true);
+    expect(a.vehicules.map((v) => v.plaque).sort()).toEqual(["1792LR01", "AA-111-BB01"]);
+    expect(a.vehicules.find((v) => v.plaque === "AA-111-BB01")).toMatchObject({ immobilise: true, motifMaintenance: "Boîte de vitesses" });
+    await expect(C.annoncerCamionsSite(req("sup", { site: "Tongon", reponses: { "1792LR01": { travail: true } } }, "SUP"))).rejects.toThrow(/AA-111-BB01/);
+    const r = await C.annoncerCamionsSite(req("sup", { site: "Tongon", reponses: { "1792LR01": { travail: true }, AA111BB01: { travail: false, motif: "Panne" } } }, "SUP"));
+    expect(r.resume).toEqual({ travail: 1, arret: 1 });
+    // Le soir : le camion à l'arrêt annoncé ce matin est à confirmer, avec l'annonce
+    const c = await C.apercuCloture(req("sup", { site: "Tongon", date: "2026-12-16" }, "SUP"));
+    const arret = c.vehicules.find((v) => v.plaque === "AA-111-BB01");
+    expect(arret.annonce).toEqual({ travail: false, motif: "Panne" });
+    expect(c.annonce.par.nom).toBe("SUP");
+    const e = await C.etatCamionsJour(req("dg", { date: "2026-12-16" }, "DG"));
+    expect(e.annonces[0].vehicules).toHaveLength(2);
+  });
+  it("pointage du matin refusé sans l'annonce, accepté après", async () => {
+    ecrire("pointage_config/config", { actif: true, validateursSites: {}, suppresseurs: [], mobilesInitiaux: true, superviseurs: [{ uid: "sup", nom: "SUP" }] });
+    const decl = { site: "Tongon", situation: "sans_camion", service: "jour", gps: { lat: 9.5, lng: -5.6, precision: 10 } };
+    await expect(P.declarerSituation(req("sup", decl, "SUP"))).rejects.toThrow(/Avant de valider votre pointage/);
+    await C.annoncerCamionsSite(req("sup", { site: "Tongon", reponses: { "1792LR01": { travail: true }, AA111BB01: { travail: false, motif: "Panne" } } }, "SUP"));
+    expect((await P.declarerSituation(req("sup", decl, "SUP"))).ok).toBe(true);
+  });
+  it("le responsable des opérations (M. KAMARA) annonce aussi, sur n'importe quel site", async () => {
+    const a = await C.apercuAnnonce(req("kam", { site: "Tongon" }, "OPS"));
+    expect(a.role.role).toBe("responsable");
+    await expect(C.annoncerCamionsSite(req("x", { site: "Tongon", reponses: {} }, null))).rejects.toMatchObject({ code: "permission-denied" });
+  });
+});

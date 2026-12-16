@@ -13,9 +13,9 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import {
   journeeDuSite, appliquerDecisions, nonDecides, personnesApresCloture, resumeCloture, messageDirectionCloture,
-  messageFinanceCloture, messageRhCloture,
+  messageFinanceCloture, messageRhCloture, roleCamions, vehiculesDuMatin, appliquerAnnonce, messageAnnonceManquante, SITUATIONS_SUR_SITE,
 } from "./shared/pointage/cloture.js";
-import { cleSite, estSuperviseurFonction, estResponsableNomme, horloge } from "./shared/pointage/index.js";
+import { cleSite, estSuperviseurFonction, estResponsableNomme, horloge, estSiege } from "./shared/pointage/index.js";
 import { peutValiderSite } from "./shared/pointage/validateurs.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -75,12 +75,13 @@ export function peutCloturer(u, { config, cfgOps, journees = [], site }) {
   return journees.some((j) => j.uid === u.uid && j.site === site && estSuperviseurFonction(j.fonction));
 }
 
-/** Véhicules, décisions déjà prises, personnes et résumé d'un site à une date */
+/** Véhicules, décisions déjà prises, personnes et résumé d'un site à une date (annonce du matin comprise) */
 async function etatJournee(site, date) {
-  const [journees, registre, s] = await Promise.all([journeesDu(date), lireRegistre(), db().doc(`pointage_clotures/${idCloture(date, site)}`).get()]);
+  const [journees, registre, s, an] = await Promise.all([journeesDu(date), lireRegistre(), db().doc(`pointage_clotures/${idCloture(date, site)}`).get(),
+    db().doc(`pointage_annonces/${idCloture(date, site)}`).get()]);
   const ancienne = s.exists ? s.data() : null;
   const anciennes = Object.fromEntries((ancienne?.vehicules || []).filter((v) => v.decision).map((v) => [v.cle, v.decision]));
-  const base = journeeDuSite({ journees, site, date, registre });
+  const base = journeeDuSite({ journees, site, date, registre, annonce: an.exists ? an.data() : null });
   return { journees, base, ancienne, anciennes };
 }
 
@@ -109,9 +110,11 @@ async function apercuCloture(request) {
   const [{ base, ancienne, anciennes, journees }, { config, cfgOps }] = await Promise.all([etatJournee(site, date), lireConfigs()]);
   const { vehicules } = appliquerDecisions(base.vehicules, {}, anciennes);
   const personnes = personnesApresCloture(base.personnes, vehicules);
+  const an = (await db().doc(`pointage_annonces/${idCloture(date, site)}`).get()).data();
   return {
     site, date, vehicules, personnes, resume: resumeCloture(vehicules, personnes),
     cloture: ancienne ? { par: ancienne.par || null, at: ancienne.at || null, version: ancienne.version || 1 } : null,
+    annonce: an ? { par: an.par || null, at: an.at || null, resume: an.resume || null } : null,
     peut: peutCloturer(u, { config, cfgOps, journees, site }),
   };
 }
@@ -221,4 +224,99 @@ async function listerClotures(request) {
   return { debut, fin, clotures, finance };
 }
 
-export const COMMANDES_CLOTURES = { apercuCloture, cloturerJourneeSite, listerClotures };
+// ---------------------------------------------------------------- Annonce du matin (Mme SOULAMA, 16/12/2026)
+// Au pointage du matin, le superviseur (ou le responsable des opérations) dit pour chaque camion de son site s'il travaille
+// aujourd'hui ; le soir, la clôture part de cette annonce. pointage_annonces/{date}_{cleSite}, lue par les commandes.
+
+/** Fonction d'une personne : poste du compte, sinon fonction de la liste du personnel */
+async function fonctionDe(uid, nom = "") {
+  const c = (await db().doc(`utilisateurs/${uid}`).get()).data() || {};
+  if (c.poste) return c.poste;
+  const cle = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().split(/\s+/).filter(Boolean).sort().join(" ");
+  const p = ((await db().doc("caisse_config/personnel").get()).data()?.personnel || []).find((x) => cle(x.nom) === cle(nom || c.nom));
+  return p?.poste || "";
+}
+/** Rôle « camions » d'un compte (responsable des opérations ou superviseur), avec la configuration des Opérations */
+export async function roleCamionsDe(uid, fonction) {
+  const cfgOps = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  return roleCamions({ uid, fonction: fonction ?? (await fonctionDe(uid)) }, cfgOps);
+}
+const siteDeTravail = (site) => !!site && site !== "Hors site" && !estSiege(site);
+
+/** Véhicules du matin d'un site (affectations, chauffeurs pointés, état de la Maintenance) et annonce existante */
+async function etatAnnonce(site, date) {
+  const [aff, journees, registre, parc, an] = await Promise.all([
+    db().collection("ops_affectations").where("type", "==", "vehicule").get(), journeesDu(date), lireRegistre(),
+    db().collection("mnt_parc").get(), db().doc(`pointage_annonces/${idCloture(date, site)}`).get(),
+  ]);
+  const vehicules = vehiculesDuMatin({ affectations: aff.docs.map((d) => d.data()), journees, parc: parc.docs.map((d) => ({ cle: d.id, ...d.data() })), site, date, registre });
+  return { vehicules, annonce: an.exists ? an.data() : null };
+}
+
+/**
+ * Pour le pointage du matin (declarerSituation) : message de refus si la personne doit annoncer les camions de son site et
+ * ne l'a pas fait ; "" sinon (déjà annoncé par elle ou un autre superviseur du site, aucun camion, pas concernée).
+ */
+export async function annonceManquante({ uid, fonction, site, date, situation }) {
+  if (!siteDeTravail(site) || !SITUATIONS_SUR_SITE.includes(situation)) return "";
+  if (!(await roleCamionsDe(uid, fonction))) return "";
+  const { vehicules, annonce } = await etatAnnonce(site, date);
+  if (annonce || !vehicules.length) return "";
+  return messageAnnonceManquante(site, vehicules.length);
+}
+
+async function apercuAnnonce(request) {
+  const u = await utilisateur(request);
+  await lireSitesConfig();
+  const site = siteDemande(request.data?.site);
+  const date = horloge().date;
+  const fonction = await fonctionDe(u.uid, u.nom);
+  const [role, { vehicules, annonce }, { config, cfgOps }] = await Promise.all([roleCamionsDe(u.uid, fonction), etatAnnonce(site, date), lireConfigs()]);
+  const deja = Object.fromEntries((annonce?.vehicules || []).map((v) => [v.cle, { travail: !!v.travail, motif: v.motif || "" }]));
+  return {
+    site, date, role, exige: !!role && siteDeTravail(site), peut: !!role || peutCloturer(u, { config, cfgOps, site }),
+    vehicules: vehicules.map((v) => ({ ...v, reponse: deja[v.cle] || null })),
+    annonce: annonce ? { par: annonce.par || null, at: annonce.at || null, resume: annonce.resume || null, version: annonce.version || 1 } : null,
+  };
+}
+
+async function annoncerCamionsSite(request) {
+  const u = await utilisateur(request);
+  await lireSitesConfig();
+  const site = siteDemande(request.data?.site);
+  if (!siteDeTravail(site)) refus("Pas d'annonce des camions au siège ni hors site.", "invalid-argument");
+  const date = horloge().date;
+  const fonction = await fonctionDe(u.uid, u.nom);
+  const [role, { vehicules, annonce }, { config, cfgOps }] = await Promise.all([roleCamionsDe(u.uid, fonction), etatAnnonce(site, date), lireConfigs()]);
+  if (!role && !peutCloturer(u, { config, cfgOps, site })) refus("Réservé aux superviseurs du site, au responsable des opérations et à la Direction.", "permission-denied");
+  const { erreur, vehicules: liste } = appliquerAnnonce(vehicules, request.data?.reponses || {});
+  if (erreur) refus(erreur, "invalid-argument");
+  const par = { uid: u.uid, nom: u.nom };
+  const at = Date.now();
+  const lignes = liste.map((v) => ({ cle: v.cle, plaque: v.plaque, type: v.type, chauffeurs: v.chauffeurs, travail: v.reponse.travail, motif: v.reponse.motif, immobilise: v.immobilise }));
+  const resume = { travail: lignes.filter((v) => v.travail).length, arret: lignes.filter((v) => !v.travail).length };
+  const version = (annonce?.version || 0) + 1;
+  await db().doc(`pointage_annonces/${idCloture(date, site)}`).set({
+    date, site, vehicules: lignes, resume, par, at, version,
+    histo: FieldValue.arrayUnion({ at, par, action: annonce ? `Annonce corrigée (version ${version})` : "Camions annoncés", resume }),
+  }, { merge: true });
+  return { ok: true, site, date, resume, version };
+}
+
+/** Pour l'accueil des Opérations : annonces du matin et clôtures du soir d'un jour, tous sites (sans donnée sensible) */
+async function etatCamionsJour(request) {
+  await utilisateur(request);
+  await lireSitesConfig();
+  const aujourdhui = horloge().date;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(request.data?.date || "")) && request.data.date <= aujourdhui ? request.data.date : aujourdhui;
+  const [an, cl] = await Promise.all([db().collection("pointage_annonces").where("date", "==", date).get(), db().collection("pointage_clotures").where("date", "==", date).get()]);
+  return {
+    date,
+    annonces: an.docs.map((d) => d.data()).map((a) => ({ site: siteActuel(a.site), par: a.par?.nom || "", at: a.at || null,
+      vehicules: (a.vehicules || []).map((v) => ({ plaque: v.plaque, travail: !!v.travail, motif: v.motif || "" })) })),
+    clotures: cl.docs.map((d) => d.data()).map((c) => ({ site: siteActuel(c.site), par: c.par?.nom || "", at: c.at || null,
+      vehicules: (c.vehicules || []).map((v) => ({ plaque: v.plaque, service: v.service, decision: v.decision || null })) })),
+  };
+}
+
+export const COMMANDES_CLOTURES = { apercuCloture, cloturerJourneeSite, listerClotures, apercuAnnonce, annoncerCamionsSite, etatCamionsJour };

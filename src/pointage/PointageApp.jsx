@@ -38,10 +38,12 @@ import Logo from "../Logo";
 import { BarreBas, EnTeteModule, EnTetePage } from "../habillage";
 import BonsTravail from "../bons/BonsTravail";
 import ClotureSite from "./ClotureSite";
+import AnnonceCamions from "./AnnonceCamions";
+import { SITUATIONS_SUR_SITE } from "../../functions/shared/pointage/cloture.js";
 import Remplacements, { FenetreRemplacer } from "../remplacements/Remplacements";
 import { peutDesigner } from "../../functions/shared/remplacements.js";
 import VerrouModule from "../VerrouModule";
-import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur } from "../session";
+import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur, appeler } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   SITUATIONS, MOTIFS_SANS_CAMION, ETATS_JOUR, situationsDuSite, situationsPour, estSuperviseurFonction, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
@@ -518,7 +520,14 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
     } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnvoi(""); }
   };
   // Superviseur (Mme SOULAMA, 16/12/2026) : le soir, il confirme d'abord les camions de son site qui ont travaillé
-  const siteSup = !assiste && !donnees?.second && !donnees?.veille && estSuperviseurFonction(jour?.fonction) && jour?.site && jour.site !== "Hors site" && !estSiege(jour.site) ? jour.site : "";
+  // Responsable des opérations (M. KAMARA, 16/12/2026) : même étape que les superviseurs, d'après son rôle dans les Opérations
+  const siteTravail = !assiste && !donnees?.second && !donnees?.veille && jour?.site && jour.site !== "Hors site" && !estSiege(jour.site) ? jour.site : "";
+  const [roleOps, setRoleOps] = useState(false);
+  useEffect(() => {
+    if (!siteTravail || estSuperviseurFonction(jour?.fonction)) return;
+    appeler("apercuAnnonce", { site: siteTravail }).then((r) => setRoleOps(!!r.role)).catch(() => {});
+  }, [siteTravail]);
+  const siteSup = siteTravail && (estSuperviseurFonction(jour?.fonction) || roleOps) ? siteTravail : "";
   return (
     <div className="space-y-4">
       {siteSup && (
@@ -732,6 +741,10 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   // Réorganisation du 12/12/2026 : localisation obligatoire pour tous, pointage assisté compris
   const sansLocalisation = gps !== undefined && !gps;
   const relocaliser = () => { setGps(undefined); positionPonctuelle(15000).then(setGps); };
+  // Annonce du matin des camions (16/12/2026) : superviseurs et responsable des opérations, sur un site de travail
+  const [annonceOk, setAnnonceOk] = useState(true);
+  const avecAnnonce = !assiste && !second && !datePassee && !!v.site && v.site !== "Hors site" && SITUATIONS_SUR_SITE.includes(v.situation);
+  useEffect(() => { if (!avecAnnonce) setAnnonceOk(true); }, [avecAnnonce]);
 
   const choisirPhoto = async (file, depuisGalerie = false) => {
     if (!file) return;
@@ -919,8 +932,10 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       {sansLocalisation && (!ecart || siege) && (
         <button type="button" onClick={relocaliser} className="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md flex items-center justify-center gap-2"><MapPin className="w-4 h-4" /> Activer / réessayer la localisation</button>
       )}
+      {avecAnnonce && !siege && <AnnonceCamions key={v.site} site={v.site} onEtat={setAnnonceOk} onToast={onToast} />}
       {s && erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
-      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && photo)) || !!sansEntree}
+      {s && !annonceOk && <p className="text-xs font-bold text-ls-orange-700">Enregistrez d'abord les camions du site (ci-dessus) : votre pointage sera ensuite validé.</p>}
+      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && photo)) || !!sansEntree || !annonceOk}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
         {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />} {envoi || "Enregistrer"}
       </button>
@@ -1311,6 +1326,8 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
           title="Filtrer par site" className="shrink-0 flex items-center gap-1.5 px-3.5 py-3 rounded-2xl bg-white border border-slate-200 shadow-sm text-sm font-bold text-[#0B1E45]"><SlidersHorizontal className="w-5 h-5 text-ls-blue-700" /> Filtres</button>}
       </div>
       {!monSite && recherche.trim() && <p className="text-xs text-slate-600">{trouves.length ? `${trouves.length} personne(s) trouvée(s)` : `Aucun nom ne correspond à « ${recherche.trim()} »${filtreSite ? " pour ce filtre de site" : ""}.`}</p>}
+      {/* Annonce du matin des camions (16/12/2026) : visible et corrigeable depuis Mon site, le jour même */}
+      {monSite && siteMS && !lecture && date === horloge().date && siteMS !== "Hors site" && !estSiege(siteMS) && <AnnonceCamions site={siteMS} onToast={onToast} toujours />}
       {monSite && siteMS && !lecture && (
         <button type="button" onClick={() => setCloture(true)}
           className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black text-sm shadow-md">

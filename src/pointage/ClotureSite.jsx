@@ -9,7 +9,8 @@ import Select from "../Select";
 import { classeChamp } from "../caisse/ui";
 import { ChargementZone } from "../habillage";
 import { Tuile } from "../hse/habillageHse";
-import { MOTIFS_NON_TRAVAIL, AUTRE_MOTIF_CLOTURE, resumeCloture, appliquerDecisions, personnesApresCloture, jourFrCloture } from "../../functions/shared/pointage/cloture.js";
+import { MOTIFS_NON_TRAVAIL, AUTRE_MOTIF_CLOTURE, resumeCloture, appliquerDecisions, personnesApresCloture, jourFrCloture, decisionsDepuisAnnonce } from "../../functions/shared/pointage/cloture.js";
+import { Megaphone, ListChecks } from "lucide-react";
 
 const heure = (ms) => (ms ? new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "");
 const decisionDepart = (v) => v.decision ? { ...v.decision } : v.service === "nuit" ? null : { travaille: v.proposition?.travaille !== false, duree: v.proposition?.duree || "journee", motif: "" };
@@ -36,7 +37,12 @@ function CarteVehicule({ v, d, onChange, lecture }) {
             <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-100 text-slate-700">{engin ? "Engin" : "Camion"}</span>
           </div>
           <div className="text-xs text-slate-700 mot-entier">{v.chauffeurs.map((c) => c.nom).join(", ") || "—"}</div>
-          {v.proposition?.note && <div className="text-[11px] text-slate-500 mot-entier">{v.proposition.note}</div>}
+          {v.annonce && (
+            <div className={`mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${v.annonce.travail ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>
+              <Megaphone className="w-3 h-3" />Annoncé ce matin : {v.annonce.travail ? "au travail" : `à l'arrêt${v.annonce.motif ? ` (${v.annonce.motif})` : ""}`}
+            </div>
+          )}
+          {v.proposition?.note && !/ce matin/.test(v.proposition.note) && <div className="text-[11px] text-slate-500 mot-entier">{v.proposition.note}</div>}
         </div>
       </div>
       {!lecture && (
@@ -106,6 +112,14 @@ export default function ClotureSite({ site, date, onToast, onFini, compact = fal
   return (
     <div className="space-y-3">
       {!compact && <p className="text-xs text-slate-600">Confirmez chaque camion et engin de <b>{site}</b> pour le <b>{jourFrCloture(date)}</b>. Les bons attendus suivent votre choix ; la Direction, le service financier et la RH sont prévenus.</p>}
+      {!lecture && a.vehicules.some((v) => v.annonce) && (
+        <div className="rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50/60 p-3 space-y-2">
+          <p className="text-[13px] font-black text-[#0B1E45] flex items-start gap-1.5"><ListChecks className="w-4 h-4 mt-0.5 shrink-0 text-ls-blue-700" />Confirmez-vous ce que {a.annonce?.par?.nom ? <>{a.annonce.par.nom} a</> : "vous avez"} annoncé ce matin, et ces camions ont-ils pu travailler ?</p>
+          <p className="text-[11.5px] text-slate-600">Touchez le bouton si tout s'est passé comme annoncé, ou corrigez camion par camion ci-dessous.</p>
+          <button type="button" onClick={() => setDec((y) => ({ ...y, ...decisionsDepuisAnnonce(a.vehicules) }))}
+            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black text-[13px] flex items-center justify-center gap-1.5 shadow-sm"><Check className="w-4 h-4" />Oui, tout s'est passé comme annoncé ce matin</button>
+        </div>
+      )}
       {a.cloture && <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-900 flex items-center gap-1.5"><Check className="w-4 h-4 shrink-0" />Déjà clôturée par <b>{a.cloture.par?.nom || "?"}</b> à {heure(a.cloture.at)}{a.cloture.version > 1 ? ` (version ${a.cloture.version})` : ""} : vous pouvez corriger.</div>}
       <div className="grid grid-cols-3 gap-2">
         <Tuile libelle="Camions" valeur={r.camions} Icone={Truck} teinte="bleu" sous={r.camionsNuit ? `dont ${r.camionsNuit} de nuit` : ""} />

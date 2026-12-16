@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Users, Truck, Bell, ChevronRight, ChevronLeft, CalendarDays, Bus, Info, Loader2, AlertTriangle } from "lucide-react";
 import Logo from "../Logo";
 import Select from "../Select";
-import { INDICATEURS_OPS, STATUTS_POINTAGE_OPS } from "../../functions/shared/operations/indicateurs-accueil.js";
+import { INDICATEURS_OPS, STATUTS_POINTAGE_OPS, texteSuperviseur } from "../../functions/shared/operations/indicateurs-accueil.js";
 
 const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -137,6 +137,8 @@ function colonnes(k, tousSites) {
     <span className="block">
       <b className="text-[#0B1E45] mot-entier">{l.nom}</b>{l.sousTraitant ? <span className="font-normal text-slate-500"> ({l.sousTraitant})</span> : null}
       {l.etat === "immobilise" && (l.cause || l.depuis) ? <span className="block text-[11.5px] sm:text-[12.5px] font-normal text-slate-500 mot-entier">{l.cause}{l.depuis ? ` · depuis le ${l.depuis.split("-").reverse().join("/")}` : ""}{l.chauffeur ? ` · ${l.chauffeur}` : ""}</span> : null}
+      {l.superviseur ? <span className={`block text-[11.5px] sm:text-[12.5px] font-semibold mot-entier ${l.superviseur.travail ? "text-emerald-700" : "text-amber-800"}`}>{texteSuperviseur(l.superviseur)}</span> : null}
+      {l.ecartMaintenance ? <span className="block text-[11px] sm:text-[12px] font-normal text-amber-800 mot-entier">En panne pour la Maintenance : état à mettre à jour</span> : null}
     </span>) };
   const etatVeh = { titre: "État", rendu: (l) => <Pastille c={ETATS_VEH[l.etat][1]}>{ETATS_VEH[l.etat][0]}{l.etat === "immobilise" && l.jours ? ` · ${l.jours} j` : ""}</Pastille> };
   const objet = { titre: "Objet", rendu: (l) => <span className="mot-entier font-semibold text-[#0B1E45]">{l.titre}</span> };

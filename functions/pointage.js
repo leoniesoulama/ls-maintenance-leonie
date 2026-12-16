@@ -63,8 +63,8 @@ import { syntheseJourRH as syntheseJourRH_, comptesJour, joursTravaillesRH, avec
 import { indexPlanning } from "./shared/planning/index.js";
 import { accesRH } from "./shared/rh/index.js";
 import { lireCoursiers } from "./coursiers.js";
-import { etatClotureSite } from "./clotures.js";
-import { messageNonDecides } from "./shared/pointage/cloture.js";
+import { etatClotureSite, annonceManquante, roleCamionsDe } from "./clotures.js";
+import { messageNonDecides, roleCamions, messageRoleCamions } from "./shared/pointage/cloture.js";
 import { estJourneeCoursier, memeNomCoursier, MESSAGE_COURSIER_SIEGE, MESSAGE_CONFIRMATION_COURSIER } from "./shared/coursiers/index.js";
 
 const db = () => getFirestore();
@@ -260,6 +260,12 @@ async function declarerSituation(request) {
   }
   if (assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const s = situationDe(v.situation);
+  // Annonce du matin (Mme SOULAMA, 16/12/2026) : le superviseur (ou le responsable des opérations) dit d'abord, pour chaque
+  // camion de son site, s'il travaille aujourd'hui. Pas pour une déclaration gardée hors connexion (réseau absent).
+  if (!assiste && !second && !passe && !v.depuisFile && s) {
+    const manque = await annonceManquante({ uid: u.uid, fonction: membre.fonction, site, date, situation: s.k });
+    if (manque) refus(manque);
+  }
   // Superviseurs (Mme SOULAMA, 16/12/2026) : sans camion ; ils se confirment eux-mêmes, la localisation confirmant la zone
   const superviseur = !second && estSuperviseurFonction(membre.fonction);
   const siteZone = superviseur && !assiste ? siteControle(site) : "";
@@ -415,7 +421,8 @@ async function declarerFinDeJournee(request) {
   // travaillé » — sa fin de journée attend la clôture des véhicules de jour de son site
   if (!assiste && v.second !== true && !veille) {
     const mien = (await ref.get()).data();
-    const siteSup = mien && estSuperviseurFonction(mien.fonction) ? siteControle(mien.site) : "";
+    // Superviseur ou responsable des opérations (M. KAMARA, 16/12/2026)
+    const siteSup = mien && (estSuperviseurFonction(mien.fonction) || await roleCamionsDe(u.uid, mien.fonction)) ? siteControle(mien.site) : "";
     if (siteSup && !estSiege(siteSup)) {
       const { nonDecides } = await etatClotureSite(siteSup, date);
       if (nonDecides.length) refus(messageNonDecides(siteSup, nonDecides));
@@ -825,6 +832,8 @@ export async function tournerRappels(maintenant = Date.now()) {
   const planning = await planningSiBlocage();
   const cases = planning ? await casesDesMois([date.slice(0, 7)]) : null;
   const sanctions = await lireSanctions();
+  // Superviseurs et responsable des opérations (16/12/2026) : le rappel leur dit leur rôle (camions du site matin et soir)
+  const cfgOpsRoles = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
   const dispense = (m) => enConge.has(m.cle) || !!sanctionLe(sanctions, m.nom, date) || (planning && !droitDuJour(planning.index, cases, m.nom, date, { situation: true }).ok);
   let envois = 0;
   for (const moment of moments) {
@@ -854,7 +863,8 @@ export async function tournerRappels(maintenant = Date.now()) {
         const titre = soirMoment
           ? (rang === 0 ? "🌙 Pointage du soir : fin de journée" : `⏰ Rappel ${rang} : fin de journée non pointée`)
           : (rang === 0 ? "🕗 Pointage : déclarez votre situation du jour" : `⏰ Rappel ${rang} : situation du jour non déclarée`);
-        const n = m.uid ? await envoyer([m.uid], { titre, corps: "Touchez pour pointer", tag: `pointage-${moment}-${date}` }) : 0;
+        const role = m.uid ? roleCamions({ uid: m.uid, fonction: m.fonction }, cfgOpsRoles) : null;
+        const n = m.uid ? await envoyer([m.uid], { titre, corps: role ? `${messageRoleCamions(role, moment)} Touchez pour pointer.` : "Touchez pour pointer", tag: `pointage-${moment}-${date}` }) : 0;
         envois += n;
         const rappels = [...(suivi.rappels || []), { rang, at: maintenant, remis: n > 0 }];
         // Après le 2e rappel (ou tout de suite pour une personne sans compte) : alerte aux responsables

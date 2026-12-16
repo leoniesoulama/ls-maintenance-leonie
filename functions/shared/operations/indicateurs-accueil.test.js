@@ -85,3 +85,27 @@ describe("Accueil des Opérations : 10 indicateurs (16/12/2026)", () => {
     expect(r.alertes.nombre).toBe(3);
   });
 });
+
+describe("ce que le superviseur a dit des camions (16/12/2026)", () => {
+  it("la clôture du soir l'emporte sur l'annonce du matin, et sur le pointage", async () => {
+    const { superviseurDit, texteSuperviseur } = await import("./indicateurs-accueil.js");
+    const d = superviseurDit({
+      annonces: [{ site: "Tongon", par: "SUP", vehicules: [{ plaque: "AA-1", travail: true }, { plaque: "AA-2", travail: false, motif: "Panne" }] }],
+      clotures: [{ site: "Tongon", par: "SUP", vehicules: [{ plaque: "AA-1", service: "jour", decision: { travaille: false, motif: "Pas de chauffeur" } }] }],
+    });
+    expect(d.get("AA1")).toMatchObject({ moment: "soir", travail: false, motif: "Pas de chauffeur" });
+    expect(d.get("AA2")).toMatchObject({ moment: "matin", travail: false });
+    expect(texteSuperviseur(d.get("AA2"))).toBe("Annoncé ce matin : pas de travail, Panne (SUP)");
+  });
+});
+
+describe("l'accueil montre ce que le superviseur a dit", () => {
+  it("camion annoncé au travail : au travail (source superviseur), même en panne pour la Maintenance ; arrêt annoncé : sans travail", () => {
+    const r = indicateursAccueilOps({ ...base, camionsJour: { annonces: [{ site: "Tongon", par: "SUP", vehicules: [
+      { plaque: "AA-001-AA01", travail: true }, { plaque: "AA-002-AA01", travail: false, motif: "Pas de chauffeur" }] }], clotures: [] } });
+    const v = Object.fromEntries(r.vehicules.lignes.map((x) => [x.nom, x]));
+    expect(v["AA-001-AA01"]).toMatchObject({ etat: "travail", source: "superviseur", ecartMaintenance: true });
+    expect(v["AA-002-AA01"]).toMatchObject({ etat: "disponible", source: "superviseur" });
+    expect(r.immobilises.nombre + r.disponibles.nombre).toBe(r.vehicules.nombre);
+  });
+});

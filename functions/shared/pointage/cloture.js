@@ -11,9 +11,11 @@
 // changement de camion : les deux). Le superviseur dit pour chacun : journée complète, demi-journée, ou n'a pas travaillé
 // (motif). Les véhicules du service de jour doivent tous être confirmés ; ceux de la nuit peuvent l'être le lendemain.
 // =============================================================
-import { situationDe, libelleJourneeSoir } from "./index.js";
+import { situationDe, libelleJourneeSoir, estSuperviseurFonction } from "./index.js";
 import { familleVehicule } from "./jour-nuit.js";
 import { categorieParc } from "../maintenance/registre.js";
+import { estIndisponible, cleMateriel } from "../maintenance/etats.js";
+import { siteActuel } from "../sites.js";
 
 export const DUREES_CLOTURE = { journee: "Journée complète", demi: "Demi-journée" };
 export const AUTRE_MOTIF_CLOTURE = "Autre (à préciser)";
@@ -46,8 +48,13 @@ export function typeVehicule(plaque, registre = []) {
 }
 
 /** Ce que le pointage laisse prévoir pour un véhicule (proposition affichée au superviseur, qu'il peut changer) */
-function propositionDe(services) {
+function propositionDe(services, annonce = null) {
   const soirs = services.map((s) => s.soir?.journee).filter(Boolean);
+  // Annonce du matin (16/12/2026) : sans réponse du chauffeur le soir, ce que le superviseur a annoncé
+  if (annonce && !soirs.length && !services.some((s) => s.situation === "demi_journee")) {
+    return annonce.travail ? { travaille: true, duree: "journee", note: "Annoncé au travail ce matin" }
+      : { travaille: false, duree: null, motif: annonce.motif || "", note: `Annoncé à l'arrêt ce matin : ${annonce.motif || "?"}` };
+  }
   if (soirs.some((x) => x.complete)) return { travaille: true, duree: "journee", note: "Journée complète confirmée par le chauffeur" };
   if (services.some((s) => s.situation === "demi_journee")) return { travaille: true, duree: "demi", note: "Demi-journée pointée" };
   if (soirs.length) {
@@ -62,7 +69,7 @@ function propositionDe(services) {
  * @param journees [{ id, date, site, nom, fonction, situation, details, soir, service, etat, second }]
  * @returns { vehicules: [{ cle, plaque, service, type, journees, chauffeurs:[{nom,fonction}], proposition }], personnes }
  */
-export function journeeDuSite({ journees = [], site, date, registre = [] }) {
+export function journeeDuSite({ journees = [], site, date, registre = [], annonce = null }) {
   const vehicules = new Map();
   const personnes = [];
   for (const j of journees) {
@@ -88,7 +95,16 @@ export function journeeDuSite({ journees = [], site, date, registre = [] }) {
       }
     }
   }
-  const liste = [...vehicules.values()].map(({ services, ...v }) => ({ ...v, proposition: propositionDe(services) }))
+  // Annonce du matin : les véhicules annoncés (au travail ou à l'arrêt) sans chauffeur pointé sont aussi à confirmer le soir
+  const parPlaque = new Map((annonce?.vehicules || []).map((a) => [plaqueCle(a.plaque), a]));
+  for (const a of parPlaque.values()) {
+    const cle = cleVehiculeCloture(a.plaque, "jour");
+    if (!vehicules.has(cle)) vehicules.set(cle, { cle, plaque: a.plaque, service: "jour", type: a.type || typeVehicule(a.plaque, registre), journees: [], chauffeurs: [], services: [] });
+  }
+  const liste = [...vehicules.values()].map(({ services, ...v }) => {
+    const a = v.service === "jour" ? parPlaque.get(plaqueCle(v.plaque)) : null;
+    return { ...v, ...(a ? { annonce: { travail: !!a.travail, motif: a.motif || "" } } : {}), proposition: propositionDe(services, a) };
+  })
     .sort((a, b) => (a.service === b.service ? a.plaque.localeCompare(b.plaque) : a.service === "jour" ? -1 : 1));
   return { site, date, vehicules: liste, personnes: personnes.sort((a, b) => a.nom.localeCompare(b.nom)) };
 }
@@ -203,4 +219,85 @@ export function lignesExportCloture(c) {
     immatriculation: v.plaque, chauffeurs: v.chauffeurs.map((x) => x.nom).join(", "),
     travail: !v.decision ? "À confirmer" : v.decision.travaille ? DUREES_CLOTURE[v.decision.duree] : "N'a pas travaillé", motif: v.decision?.motif || "",
   }));
+}
+
+// ---------------------------------------------------------------- Annonce du matin (Mme SOULAMA, 16/12/2026)
+// « Au moment du pointage, il doit confirmer les camions qui sont en travail ou pas. Et le soir, lui demander s'il confirme
+//   ce qu'il a dit le matin et si ces camions-là ont pu travailler. C'est ça qui sera visible sur l'application. »
+// Réponses du 16/12/2026 : tous les superviseurs de site (et le responsable des opérations, M. KAMARA), chacun pour son
+// site ; le matin, son pointage n'est pas validé tant qu'il n'a pas dit, pour chaque camion du site, s'il travaille.
+// Une annonce = un site + une date : pointage_annonces/{date}_{cleSite}.
+
+/**
+ * Rôle « camions » d'une personne : responsable des opérations, superviseur (fonction ou liste des Opérations), ou rien.
+ * → { role: "responsable" | "superviseur", libelle, sites } | null
+ */
+export function roleCamions({ uid, fonction = "" } = {}, cfgOps = {}) {
+  const dans = (l) => (Array.isArray(l) ? l : []).find((x) => x?.uid && x.uid === uid);
+  if (uid && dans(cfgOps.responsables)) return { role: "responsable", libelle: "responsable des opérations", sites: [] };
+  const sup = uid ? dans(cfgOps.superviseurs) : null;
+  if (sup || estSuperviseurFonction(fonction)) return { role: "superviseur", libelle: "superviseur", sites: (sup?.sites || []).map((x) => siteActuel(x) || x) };
+  return null;
+}
+/** Message de rôle envoyé avec les rappels du pointage */
+export function messageRoleCamions(r, moment = "matin") {
+  if (!r) return "";
+  const qui = r.role === "responsable" ? "Vous êtes responsable des opérations" : `Vous êtes superviseur${r.sites.length ? ` de ${r.sites.slice(0, 4).join(", ")}${r.sites.length > 4 ? "…" : ""}` : ""}`;
+  return moment === "soir"
+    ? `${qui} : avant votre fin de journée, confirmez ce que vous avez annoncé ce matin et si les camions de votre site ont pu travailler.`
+    : `${qui} : pointez-vous et dites, pour chaque camion de votre site, s'il travaille aujourd'hui ou non. Le soir, vous confirmerez ce que vous avez annoncé et si ces camions ont pu travailler. C'est ce que l'application montre à la Direction, aux Opérations et au service financier.`;
+}
+
+/**
+ * Véhicules du site le matin : affectés au site (Opérations) et pointés sur le site ce jour-là par un chauffeur.
+ * Un véhicule immobilisé par la Maintenance est signalé (proposé « à l'arrêt : panne »).
+ */
+export function vehiculesDuMatin({ affectations = [], journees = [], parc = [], site, date, registre = [] }) {
+  const out = new Map();
+  const etat = new Map(parc.map((m) => [m.cle || cleMateriel(m.immat), m]));
+  const ajouter = (plaque, chauffeur = "") => {
+    const p = String(plaque || "").trim().toUpperCase();
+    const k = plaqueCle(p);
+    if (!k) return;
+    const v = out.get(k) || { cle: k, plaque: p, type: typeVehicule(p, registre), chauffeurs: [], immobilise: false, motifMaintenance: "" };
+    if (chauffeur && !v.chauffeurs.includes(chauffeur)) v.chauffeurs.push(chauffeur);
+    const m = etat.get(cleMateriel(p));
+    if (m && estIndisponible(m.etat)) { v.immobilise = true; v.motifMaintenance = m.motif || "Panne (Maintenance)"; }
+    out.set(k, v);
+  };
+  for (const a of affectations) {
+    if (a?.type === "vehicule" && a.statut !== "clos" && (siteActuel(a.contexte || "") || a.contexte) === site) ajouter(a.nom);
+  }
+  for (const j of journees) {
+    if (!j || j.date !== date || !ETATS_RETENUS.includes(j.etat)) continue;
+    for (const s of servicesDeJournee(j)) {
+      if (s.site !== site || s.service !== "jour" || !situationDe(s.situation)?.vehicule) continue;
+      ajouter(s.details?.vehicule, nomCourt(j.nom));
+      if (s.soir?.changement?.vehicule) ajouter(s.soir.changement.vehicule, nomCourt(j.nom));
+    }
+  }
+  return [...out.values()].sort((a, b) => Number(a.immobilise) - Number(b.immobilise) || a.plaque.localeCompare(b.plaque));
+}
+
+/** Réponse du matin nettoyée : { travail, motif } ou null */
+export function nettoyerAnnonce(a) {
+  if (!a || typeof a !== "object" || typeof a.travail !== "boolean") return null;
+  if (a.travail) return { travail: true, motif: "" };
+  const d = nettoyerDecision({ travaille: false, motif: a.motif, precision: a.precision });
+  return { travail: false, motif: d.motif };
+}
+/** Applique les réponses du matin ; erreur si un véhicule n'a pas de réponse ou si un motif manque */
+export function appliquerAnnonce(vehicules = [], reponses = {}) {
+  const out = vehicules.map((v) => ({ ...v, reponse: nettoyerAnnonce(reponses?.[v.cle]) }));
+  const manquants = out.filter((v) => !v.reponse);
+  if (manquants.length) return { erreur: `Dites pour chaque camion s'il travaille aujourd'hui : ${manquants.slice(0, 6).map((v) => v.plaque).join(", ")}${manquants.length > 6 ? "…" : ""}.`, vehicules: out };
+  const sansMotif = out.find((v) => !v.reponse.travail && String(v.reponse.motif || "").length < 3);
+  if (sansMotif) return { erreur: `${sansMotif.plaque} : indiquez pourquoi il ne travaille pas.`, vehicules: out };
+  return { erreur: null, vehicules: out };
+}
+export const messageAnnonceManquante = (site, n) =>
+  `Avant de valider votre pointage, dites pour ${n > 1 ? `chacun des ${n} camions et engins` : "le camion"} de ${site} s'il travaille aujourd'hui ou non (étape « Camions du site »).`;
+/** Décisions du soir tirées de l'annonce du matin (« tout s'est passé comme annoncé ») */
+export function decisionsDepuisAnnonce(vehicules = []) {
+  return Object.fromEntries(vehicules.filter((v) => v.annonce).map((v) => [v.cle, v.annonce.travail ? { travaille: true, duree: "journee", motif: "" } : { travaille: false, duree: null, motif: v.annonce.motif }]));
 }
