@@ -89,6 +89,7 @@ const CoursiersApp = lazy(() => import("./coursiers/CoursiersApp"));
 // Répertoire des fournisseurs et clients (16/12/2026) : Caisse, Maintenance, Financier, coursiers, démarches commerciales
 const RepertoireApp = lazy(() => import("./repertoire/RepertoireApp"));
 const RapportsApp = lazy(() => import("./rapports/RapportsApp"));
+const ControlePersonnelFlotte = lazy(() => import("./controles/ControleSites"));
 const ConfirmationPointage = lazy(() => import("./pointage/ConfirmationPointage"));
 const QuestionInspections = lazy(() => import("./hse/QuestionInspections"));
 const MonPointage = lazy(() => import("./pointage/MonPointage"));
@@ -1334,7 +1335,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 489 — 17/12/2026`;
+  const VERSION = `VERSION 490 — 17/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1400,7 +1401,9 @@ export default function App() {
       // Répertoire des fournisseurs et clients (16/12/2026) : tout compte ; montants seulement pour ceux qui voient la Caisse
       "repertoire",
       // Rapports d'activité (16/12/2026) : camions et salariés au travail par rapport à la flotte et à l'effectif ; encadrement
-      estEncadrement(session, { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage }) && "rapports"].filter(Boolean)
+      estEncadrement(session, { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage }) && "rapports",
+      // Contrôle des sites (17/12/2026) : questionnaire urgent personnel et flotte, comparatif ; encadrement
+      estEncadrement(session, { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage }) && "controle"].filter(Boolean)
     : ["maintenance"];
   // Les coursiers n'ont besoin que de la Caisse et de leur module (Mme SOULAMA, 14/12/2026)
   const modules = modeComptes && session && estCoursier({ ...session, poste: monCompte?.poste }) && !terrainSeul ? modulesDuCoursier(modulesCalcules) : modulesCalcules;
@@ -1524,7 +1527,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "controle") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1548,6 +1551,7 @@ export default function App() {
           : moduleActif === "repertoire" ? <RepertoireApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast}
               onOuvrirDemande={modules.includes("caisse") ? (id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } choisirModule("caisse"); } : null} />
           : moduleActif === "rapports" ? <RapportsApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "controle" ? <ControlePersonnelFlotte session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "parametres" ? <ParametresApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "flotte" ? <FlotteApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} entries={entries} pneus={pneus} journalPneus={journalPneus}
               rendreFiche={(e, fermer) => (
@@ -1890,7 +1894,7 @@ function Onboarding({ onSelect, onActiverComptes }) {
 
 /** Nom court de chaque module (liens « Mes autres services » de l'espace atelier) */
 const TITRES_MODULES = { caisse: "Caisse", coursiers: "Courses", planning: "Planning", flotte: "Flotte", operations: "Opérations", rh: "RH",
-  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports" };
+  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", controle: "Contrôle des sites" };
 
 /** Menu du compte : rôles, changement de module, comptes (Direction), code, déconnexion */
 /** Icône d'une ligne du menu du compte (habillage du 09/11/2026) */

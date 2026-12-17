@@ -75,6 +75,7 @@ import { COMMANDES_BONS } from "./bons.js";
 import { COMMANDES_BENNAGES } from "./bennages.js";
 import { COMMANDES_REPERTOIRE } from "./repertoire.js";
 import { COMMANDES_RAPPORTS } from "./rapports.js";
+import { COMMANDES_CONTROLES } from "./controles-sites.js";
 import { estBenneur } from "./shared/bennages/index.js";
 import { COMMANDES_CLOTURES } from "./clotures.js";
 import { COMMANDES_IMMOBILISATIONS } from "./immobilisations.js";
@@ -521,6 +522,7 @@ const COMMANDES = {
   ...COMMANDES_BENNAGES,
   ...COMMANDES_REPERTOIRE,
   ...COMMANDES_RAPPORTS,
+  ...COMMANDES_CONTROLES,
   ...COMMANDES_CLOTURES,
   ...COMMANDES_IMMOBILISATIONS,
   ...COMMANDES_REPARATIONS,

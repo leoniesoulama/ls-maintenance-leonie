@@ -711,6 +711,15 @@ export const QUESTIONS = [
       { t: "Indiquez l'entreprise, ce que vous avez fait et le résultat ; une date de relance si besoin. La fiche du client est créée d'office.",
         img: { e: "RÉPERTOIRE", t: "Démarche commerciale", b: [["champ", "Entreprise", "Mine exemple"], ["choix", ["Intéressé", "À relancer", "Devis"], 1], ["bouton", "Enregistrer la démarche", "orange"]], f: 2 } },
     ] },
+  { id: "controle-sites", module: "rapports", q: "J'ai reçu « URGENT — Contrôle des sites » : que dois-je faire ?", mots: ["controle", "questionnaire", "urgent", "confirmer", "comparatif", "personnel", "flotte", "camion", "site", "superviseur"], cible: { module: "controle", vue: "sites" },
+    etapes: [
+      { t: "Touchez la notification, ou à l'accueil « Direction et indicateurs » puis « Contrôle personnel et flotte ». Vos sites sont en tête, marqués « À faire ».",
+        img: { e: "CONTRÔLE DES SITES", t: "Contrôle des sites", b: [["carte", "Site A", "40 personnes · 25 camions · À faire"], ["carte", "Site B", "12 personnes · 7 camions · Autre site"]], f: 0 } },
+      { t: "Pour chaque personne et chaque camion, l'application dit ce qu'elle sait. Répondez « Présent » (et son état : au travail, repos, malade… ou en panne, à l'arrêt), « Absent » ou « Je ne sais pas ».",
+        img: { e: "CONTRÔLE DES SITES", t: "Personnel", b: [["carte", "Nom fictif", "Application : pointé · au travail"], ["choix", ["Présent", "Absent", "Je ne sais pas"], 0], ["choix", ["Au travail", "En repos", "Malade", "Autre"], 0]], f: 1 } },
+      { t: "Ajoutez en bas ce qui manque dans la liste (personne ou camion présent sur le site), puis « Envoyer mes réponses ». La Direction voit le comparatif site par site avec les écarts.",
+        img: { e: "CONTRÔLE DES SITES", t: "Envoyer", b: [["champ", "Nom et prénoms"], ["bouton", "Ajouter", "orange"], ["bouton", "Envoyer mes réponses", "vert"]], f: 2 } },
+    ] },
   { id: "rapports-activite", module: "rapports", q: "Combien de camions et de salariés ont travaillé aujourd'hui, cette semaine ou ce mois-ci ?", mots: ["rapport", "journalier", "hebdomadaire", "mensuel", "camion", "flotte", "travaille", "salarie", "site", "taux", "utilisation"], cible: { module: "rapports", vue: "jour" },
     etapes: [
       { t: "À l'accueil, ouvrez « Direction et indicateurs » puis « Rapports d'activité » (réservé à l'encadrement).",
@@ -734,6 +743,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-17", version: 490, titre: "Contrôle des sites : personnel et flotte", texte: "Questionnaire urgent envoyé à la RH, au coordinateur, au responsable des opérations et aux superviseurs : chacun confirme le personnel et les camions de son site ; la Direction voit le comparatif avec l'application.", question: "controle-sites" },
   { date: "2026-12-17", version: 489, titre: "Rations de Tongon et Fonondara confirmées par le responsable des opérations", texte: "Une demande de rations de Tongon ou de Fonondara/Boundiali passe d'abord par M. KAMARA JAMES IBRAHIM, qui la confirme avant le circuit de la Caisse (N1, RH, RAF, validation finale)." },
   { date: "2026-12-17", version: 488, titre: "CNI et permis demandés au pointage", texte: "À partir du 17/12/2026, le pointage demande la photo du recto et du verso de la CNI et du permis de conduire qui manquent dans le dossier RH. À partir du 22/12/2026, plus de pointage sans ces pièces ; le pointage est débloqué dès l'envoi.", question: "pieces-identite-pointage" },
   { date: "2026-12-16", version: 487, titre: "Carburant : motos au compteur hors service", texte: "Pour les motos dont le compteur ne fonctionne pas, la case « Le compteur ne fonctionne pas » est cochée d'office dans la demande de carburant : pas de kilométrage, seulement la photo de la moto prise dans l'application." },

@@ -143,6 +143,9 @@ export const ECRANS_MODULES = {
     ["liste", "Liste des engins", "dossier de chaque engin"],
     ["fichiers", "Fichiers de la flotte", "documents de tous les engins"],
   ],
+  controle: [
+    ["sites", "Contrôle des sites", "questionnaire personnel et flotte, comparatif avec l'application"],
+  ],
   rapports: [
     ["jour", "Rapport journalier", "camions et salariés au travail ce jour-là, par site"],
     ["semaine", "Rapport hebdomadaire", "semaine du lundi au dimanche, jour par jour"],

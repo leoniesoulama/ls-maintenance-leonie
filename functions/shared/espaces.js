@@ -133,6 +133,7 @@ export const CARTES_GENERAL = [
     { k: "activites", titre: "Rapports et tâches affectées", sous: "Mes activités du jour", module: "pointage", vue: "activites", acces: a("pointage") },
   ] },
   { k: "direction", titre: "Direction et indicateurs", sous: "Synthèses et tableaux de bord", rubriques: [
+    { k: "controle_sites", titre: "Contrôle personnel et flotte", sous: "Questionnaire urgent par site, comparatif avec l'application", module: "controle", acces: a("controle") },
     { k: "activite", titre: "Rapports d'activité", sous: "Camions vs flotte, salariés sur site : jour, semaine, mois", module: "rapports", acces: a("rapports") },
     { k: "rapports", titre: "Rapports et coûts", sous: "Indicateurs de la Maintenance", module: "maintenance", vue: "rapports", acces: (ctx) => a("maintenance")(ctx) && direction(ctx) },
     { k: "pieces_dir", titre: "Pièces : vue Direction", sous: "3e achat, coûts par matériel", module: "maintenance", vue: "direction_pieces", acces: (ctx) => a("maintenance")(ctx) && direction(ctx) },
