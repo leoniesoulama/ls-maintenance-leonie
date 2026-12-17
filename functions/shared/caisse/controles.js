@@ -176,7 +176,7 @@ export function controlerDemande(v, ctx) {
   const ko = (m) => out.push({ s: "ko", m });
   const warn = (m) => out.push({ s: "warn", m });
   const t = typeDe(v.type, config);
-  const circ = circuitPour(v.service, v.total, config, v.type);
+  const circ = circuitPour(v.service, v.total, config, v.type, listeSites(v));
   const groupe = Array.isArray(v.groupe) && v.groupe.length ? v.groupe : null;
   const pieces = estTypePieces(v.type);
   const lignes = v.lignes || [];

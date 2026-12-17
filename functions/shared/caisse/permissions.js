@@ -99,6 +99,8 @@ export function peutValiderEtape(d, u, config) {
   if (e.nom && (e.roles || []).includes("CAISSE")) return a(u, "RAF");
   // Étape RH des rations : la personne nommée, quel que soit son rôle Caisse (pas le compte support)
   if (e.nom && e.niveau === "RH") return u?.support !== true && nomCle(u?.nom) === nomCle(e.nom);
+  // Confirmation des rations de Tongon et de Fonondara par le responsable des opérations (17/12/2026) : la personne nommée
+  if (e.nom && e.operations) return u?.support !== true && nomCle(u?.nom) === nomCle(e.nom);
   if (e.nom) return parRole && nomCle(u?.nom) === nomCle(e.nom); // étape réservée à une personne
   if (e.strict) return parRole; // ordre hiérarchique strict : pas de validation « partout »
   return parRole || (!!config.dgPartout && a(u, "DG"));

@@ -1,6 +1,7 @@
 // Circuit de validation d'une demande : accord préalable du service, puis palier selon le total.
 import { ROLES } from "./config-defaut.js";
 import { CIRCUIT_TRANSPORT_RATION, TYPES_N1_OPERATION } from "./config.js";
+import { siteActuel } from "../sites.js";
 
 export const ROLE_COURT = {
   DG: "DG", RAF: "RAF", TECH: "Resp. technique", OPS: "Resp. opérations", CAISSE: "Caisse", SUP: "Superviseur", COURSIER: "Coursier", N1: "N1", HSE: "HSE",
@@ -131,10 +132,25 @@ export function ajusterCircuitN1Rh(d, now) {
  * Circuit complet, figé dans la demande à la création (ou à la ré-soumission).
  * @returns {{ palier: object, etapes: Array<{label, roles, fait: null}> }}
  */
-export function circuitPour(service, total, config, typeK = null) {
+export function circuitPour(service, total, config, typeK = null, sites = []) {
   const c = circuitDeBase(service, total, config, typeK);
-  return estHse(service) ? { ...c, etapes: [etapeHse(), ...c.etapes] } : c;
+  if (estHse(service)) return { ...c, etapes: [etapeHse(), ...c.etapes] };
+  if (confirmationOperationsExigee(typeK, sites)) return { ...c, etapes: [etapeOperations(), ...c.etapes] };
+  return c;
 }
+
+// Rations de Tongon et de Fonondara/Boundiali (Mme SOULAMA, 17/12/2026) : « le superviseur de site confirme, mais pour
+// Tongon et Fonondara, James doit confirmer avant que ça parte dans la caisse ». Première étape nominative, avant le N1 :
+// M. KAMARA JAMES IBRAHIM, responsable des opérations, quel que soit son rôle Caisse (pas le compte support).
+export const CONFIRMATEUR_OPERATIONS = "KAMARA JAMES IBRAHIM";
+export const SITES_CONFIRMATION_OPERATIONS = ["Tongon", "Fonondara/Boundiali"];
+export const NIVEAU_OPERATIONS = "Resp. opérations";
+export const etapeOperations = () => ({
+  label: `Confirmation Resp. opérations (${CONFIRMATEUR_OPERATIONS})`, roles: ["OPS", "N1", "SUP", "TECH", "RAF", "HSE", "COURSIER"],
+  nom: CONFIRMATEUR_OPERATIONS, niveau: NIVEAU_OPERATIONS, strict: true, operations: true, fait: null,
+});
+export const confirmationOperationsExigee = (typeK, sites = []) => typeK === "ration"
+  && (Array.isArray(sites) ? sites : [sites]).some((x) => SITES_CONFIRMATION_OPERATIONS.includes(siteActuel(String(x || "").trim())));
 
 function circuitDeBase(service, total, config, typeK) {
   const palier = palierPour(total, config.seuils);

@@ -734,6 +734,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-17", version: 489, titre: "Rations de Tongon et Fonondara confirmées par le responsable des opérations", texte: "Une demande de rations de Tongon ou de Fonondara/Boundiali passe d'abord par M. KAMARA JAMES IBRAHIM, qui la confirme avant le circuit de la Caisse (N1, RH, RAF, validation finale)." },
   { date: "2026-12-17", version: 488, titre: "CNI et permis demandés au pointage", texte: "À partir du 17/12/2026, le pointage demande la photo du recto et du verso de la CNI et du permis de conduire qui manquent dans le dossier RH. À partir du 22/12/2026, plus de pointage sans ces pièces ; le pointage est débloqué dès l'envoi.", question: "pieces-identite-pointage" },
   { date: "2026-12-16", version: 487, titre: "Carburant : motos au compteur hors service", texte: "Pour les motos dont le compteur ne fonctionne pas, la case « Le compteur ne fonctionne pas » est cochée d'office dans la demande de carburant : pas de kilométrage, seulement la photo de la moto prise dans l'application." },
   { date: "2026-12-16", version: 486, titre: "Rapports d'activité : jour, semaine, mois", texte: "Nombre de camions et engins qui ont travaillé par rapport à la flotte intégrale, pour toute l'entreprise et par site ; pareil pour les salariés présents sur site. Détail de chaque site et export Excel.", question: "rapports-activite" },

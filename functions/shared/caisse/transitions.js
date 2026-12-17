@@ -53,7 +53,7 @@ function champsSaisis(v, config, relevesConnus = {}) {
   // Plusieurs sites possibles ; `site` garde le texte « A, B »
   const sites = nettoyerSites(listeSites(v));
   const { montant, frais, total } = calculerTotaux(lignes, v.mode, config.fraisPct);
-  const circ = circuitPour(v.service, total, config, v.type);
+  const circ = circuitPour(v.service, total, config, v.type, sites);
   // Proformas : demandes du service Maintenance seulement, facultatives (v108) : « sans proforma » dès qu'il n'y en a aucune
   const proformas = estDemandeMaintenance(v) ? nettoyerProformas(v.proformas) : [];
   const sansProforma = estDemandeMaintenance(v) && !proformas.length;

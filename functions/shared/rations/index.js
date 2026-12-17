@@ -148,7 +148,7 @@ export function demandeDuLot(lot, { config, now, demandeur, mode, wave = "" }) {
   // Payée sur le numéro Wave de chaque personne quand toutes les lignes en ont un (13/12/2026)
   const parPersonne = lignes.length > 0 && lignes.every((l) => l.wave);
   const { montant, frais, total } = calculerTotaux(lignes, mode, config.fraisPct);
-  const { etapes, palier } = circuitPour("Opération", total, config, "ration");
+  const { etapes, palier } = circuitPour("Opération", total, config, "ration", [lot.site]);
   const camions = [...new Set(lignes.map((l) => l.engin).filter((x) => !/^(PAS DE CAMION|MALADE)$/.test(x)))];
   const type = (config.types || []).find((t) => t.k === "ration");
   const date = new Date(now).toISOString().slice(0, 10);

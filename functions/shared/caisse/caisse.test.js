@@ -32,7 +32,7 @@ const CARBU = { camions: ["1791LR01"], certifieCompteur: true,
   releves: [{ engin: "1791LR01", valeur: 1000, unite: "km", photo: { url: "https://firebasestorage.googleapis.com/c" }, enDirect: true }] };
 /** Formulaire valide minimal (ration payée en espèces) */
 const form = (o = {}) => ({
-  type: "ration", service: "Opération", site: "TONGON", date: "2026-10-05",
+  type: "ration", service: "Opération", site: "PFO SOUBRE", date: "2026-10-05",
   objet: "Ration chauffeurs convoi Tongon", camion: "", lignes: [{ date: "2026-10-05", benef: "Koné Ali", poste: "Chauffeur", engin: "1791LR01", mt: 5000, wave: "0707000000" }],
   // Rations : Wave seulement (10/11/2026) ; les autres natures restent en espèces
   mode: (o.type || "ration") === "ration" ? "Mobile money (Wave)" : "Espèces", benef: "Koné Ali", wave: "", executant: "m1", executantNom: "Caissier",
@@ -509,7 +509,7 @@ describe("chèque, achat pour le stock, sites ajoutés", () => {
     const v = avecTotaux(form({ type: "pieces", service: "Maintenance", camion: POUR_STOCK, modele: "", cause: "Entretien préventif",
       lignes: [{ lib: "x", mt: 10000, piece: { fam: "Lubrifiants et fluides", nom: "Huile moteur", spec: "15W-40 20 L", qte: 1, pu: 10000, engin: POUR_STOCK } }] }));
     const ctl = controlerDemande(v, { config, photos: [{ label: "x" }], aujourdhui: "2026-10-06" });
-    expect(ctl.checks).toContainEqual({ s: "ok", m: "Achat pour le stock du site : TONGON" });
+    expect(ctl.checks).toContainEqual({ s: "ok", m: "Achat pour le stock du site : PFO SOUBRE" });
     expect(ctl.checks.some((c) => c.m.startsWith("Indiquer la marque et le modèle"))).toBe(false);
     expect(ctl.checks.some((c) => c.m.startsWith("Immatriculation"))).toBe(false);
   });
