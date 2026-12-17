@@ -63,7 +63,7 @@ export function presenceNourriture(j, sitesDemande = [], route = false) {
   if (route) return j.situation === "malade" ? { ok: false, libelle: "malade au pointage" } : { ok: true, libelle: "" };
   if (soirManquant(j)) return { ok: false, libelle: "fin de journée pas pointée le soir avec le compteur" };
   // Rotation (15/12/2026) : un chauffeur au-delà de 14 jours de présence dans sa rotation n'a plus de ration
-  if (j.finRotation) return { ok: false, libelle: "au-delà de 14 jours de présence dans la rotation (repos à prendre)" };
+  if (j.finRotation) return { ok: false, libelle: "au-delà des jours de la rotation : 12 jours à Tongon, 14 jours ailleurs (repos à prendre)" };
   if (j.situation === "malade" && (!j.site || j.site === HORS_SITE)) return { ok: false, libelle: "malade hors site au pointage" };
   if (j.site === SITE_SIEGE) return { ok: false, libelle: "pointé(e) au siège" };
   const sites = (sitesDemande || []).filter(Boolean);
@@ -98,6 +98,9 @@ export function refusPresence(d, index = new Map(), engages = new Set()) {
       const plafond = baremeDu(date)?.reduit;
       if (j && enPanne(j) && plafond && Number(l.mt) > plafond) {
         r.push({ nom: String(l.benef).toUpperCase().trim(), date, libelle: `camion en panne ce jour : ration de ${plafond.toLocaleString("fr-FR")} F au plus` });
+      } else if (j?.camionPartage && plafond && Number(l.mt) > plafond) {
+        // Tongon (17/12/2026) : deuxième chauffeur sur un camion : 2 500 F au plus
+        r.push({ nom: String(l.benef).toUpperCase().trim(), date, libelle: `deuxième chauffeur sur le camion ce jour : ration de ${plafond.toLocaleString("fr-FR")} F au plus` });
       }
     }
   }
@@ -163,7 +166,7 @@ export function explicationPresence(j, date, sitesDemande = [], engage = false, 
     return { ok: false, raison: `Malade le ${le} selon le pointage.`, conseil: "Pas de frais de route un jour de maladie." };
   }
   if (!p.ok) {
-    if (j.finRotation) return { ok: false, raison: `Le ${le}, plus de 14 jours de présence sur site dans sa rotation.`, conseil: "Au 15e jour de la rotation, le chauffeur sort de la liste des rations : il doit partir en repos (transport « Départ en repos »)." };
+    if (j.finRotation) return { ok: false, raison: `Le ${le}, au-delà des jours de sa rotation (12 jours à Tongon, 14 jours ailleurs).`, conseil: "Après la fin de la rotation (13e jour à Tongon, 15e ailleurs), le chauffeur sort de la liste des rations : il doit partir en repos (transport « Départ en repos »)." };
     if (soirManquant(j)) return { ok: false, raison: `Fin de journée du ${le} pas pointée le soir.`, conseil: "Le chauffeur (ou son superviseur) pointe la fin de journée avec le kilométrage du camion ou de l'engin. Sans cela, pas de ration." };
     if (j.situation === "conge") return { ok: false, raison: `En congé ou permission le ${le} selon le pointage.`, conseil: "Pas de ration ni de plat un jour de congé." };
     if (j.situation === "malade") return { ok: false, raison: `Malade hors site le ${le} selon le pointage.`, conseil: "Pas de ration ni de plat hors site." };

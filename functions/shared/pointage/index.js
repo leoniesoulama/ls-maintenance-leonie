@@ -87,6 +87,8 @@ export const situationsPour = (site, superviseur = false) => situationsDuSite(si
 export const MOTIF_BENNAGE = "Agent de bennage";
 export const MOTIF_COMMISSION = "Commissionné par un superviseur";
 export const MOTIF_VILLA = "Repos à la villa";
+/** Tongon (17/12/2026) : deuxième chauffeur sur un camion déjà pointé « avec camion » au même service : ration de 2 500 F */
+export const MOTIF_CAMION_PARTAGE = "Deuxième chauffeur sur le camion";
 /** Courses pour un superviseur : 2 jours au plus sur 14 jours glissants */
 export const MAX_JOURS_COMMISSION = 2;
 export const FENETRE_COMMISSION_JOURS = 14;
@@ -98,7 +100,7 @@ export function joursCommission(journees = [], date) {
   return [...new Set(journees.filter((j) => j && j.date >= debut && j.date < date && j.etat !== "retournee" && j.situation === "sans_camion"
     && j.details?.motif === MOTIF_COMMISSION).map((j) => j.date))].sort();
 }
-export const MOTIFS_SANS_CAMION = [MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, "Camion en panne", "Travail sans camion", "Attente", "Aide", "Formation", "Entretien"];
+export const MOTIFS_SANS_CAMION = [MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_CAMION_PARTAGE, "Camion en panne", "Travail sans camion", "Attente", "Aide", "Formation", "Entretien"];
 /** Camion en panne (Mme SOULAMA, 12/12/2026) : la ration du chauffeur est réduite (2 500 F au barème) */
 export const MOTIF_PANNE = "Camion en panne";
 export const MESSAGE_RATION_PANNE = "Camion en panne : votre ration de ce jour sera de 2 500 F.";
@@ -548,6 +550,7 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
   }
   if (s.motif && !siege && !superviseur && !MOTIFS_SANS_CAMION.includes(v.motif)) e.push("Indiquer ce que vous faites sans camion (agent de bennage, commissionné par un superviseur, repos à la villa…).");
   if (s.motif && !siege && !superviseur && v.motif === MOTIF_COMMISSION && String(v.superviseurCommission || "").trim().length < 3) e.push("Indiquer le superviseur qui vous a commissionné.");
+  if (s.motif && !siege && !superviseur && v.motif === MOTIF_CAMION_PARTAGE && !String(v.camionPartage || "").trim()) e.push("Indiquer le camion sur lequel vous êtes deuxième chauffeur.");
   if (s.lieu && String(v.lieu || "").trim().length < 3) e.push("Indiquer le lieu ou le trajet.");
   if (s.commentaire && String(v.commentaire || "").trim().length < 4) e.push("Préciser la situation (commentaire obligatoire).");
   if (s.photo && !v.photo && !(administratif && !s.vehicule)) e.push(s.vehicule ? "Photo du compteur obligatoire." : "Photo obligatoire.");

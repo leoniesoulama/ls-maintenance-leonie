@@ -7,6 +7,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import {
   trajetsPayes, indexRotations, candidatsRemontee, enRepos, clePersonne, messageEnRepos, SITUATIONS_PERMISES_EN_REPOS,
+  reposMinimum, messageReposMinimum, SITES_REPOS_MIN, DEBUT_ROTATIONS,
 } from "./shared/pointage/rotation.js";
 
 const db = () => getFirestore();
@@ -36,12 +37,33 @@ export async function lireIndexRotations({ au = jourIso(Date.now()), joursAvant 
  * jusqu'au paiement d'une remontée. Seuls « Congé / permission » et « Malade » restent possibles. La Direction et le
  * support passent outre (pointage assisté).
  */
-export async function bloquerSiEnRepos({ nom, situation, u }) {
+export async function bloquerSiEnRepos({ nom, situation, u, site = "", date = "" }) {
   if (!nom || SITUATIONS_PERMISES_EN_REPOS.includes(situation) || u?.support || u?.c === "DG") return;
   const cle = clePersonne(nom);
   const trajets = (await lireTrajets()).filter((t) => t.cle === cle);
   const r = enRepos({ trajets });
   if (r) throw new HttpsError("failed-precondition", messageEnRepos(nom, r));
+  // Tongon (17/12/2026) : pas de reprise du travail avant 7 jours de repos, même si la remontée est déjà payée
+  if (SITES_REPOS_MIN.includes(site) && date >= DEBUT_ROTATIONS) {
+    const m = reposMinimum({ trajets }, date);
+    if (m.bloque) throw new HttpsError("failed-precondition", messageReposMinimum(nom, m));
+  }
+}
+
+/**
+ * Rang du jour dans la rotation d'une personne (Tongon : proposition du transport le soir du 12e jour). Lecture limitée à
+ * ses journées. → { rang, max, site } ou null
+ */
+export async function rangDuJour({ cle, nom, date }) {
+  const { joursRotationSite, rangRotation } = await import("./shared/pointage/rotation.js");
+  const [jours, trajets] = await Promise.all([
+    db().collection("pointage_jours").where("cle", "==", cle).get(),
+    lireTrajets(),
+  ]);
+  const x = indexRotations(jours.docs.map((d) => d.data()).filter((j) => j.date >= DEBUT_ROTATIONS && j.date <= date), trajets.filter((t) => t.cle === clePersonne(nom))).get(clePersonne(nom));
+  if (!x?.presences?.has(date)) return null;
+  const site = x.sites.get(date);
+  return { rang: rangRotation(x, date).rang, max: joursRotationSite(site), site };
 }
 
 /** Candidats pour une remontée sur site (points 4 et 5) : `noms` = personnes proposées dans le formulaire */

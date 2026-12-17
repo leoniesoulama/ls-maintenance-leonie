@@ -51,8 +51,9 @@ import { exigerMotDePasse } from "./mot-de-passe.js";
 import { planningSiBlocage, casesDesMois } from "./planning.js";
 import { verifierEntree } from "./planning-entrees.js";
 import { bloquerSiSanction, lireSanctions } from "./sanctions-blocage.js";
-import { bloquerSiEnRepos, lireIndexRotations } from "./rotations.js";
-import { alertesFinRotation, texteAlerteRotation } from "./shared/pointage/rotation.js";
+import { bloquerSiEnRepos, lireIndexRotations, rangDuJour } from "./rotations.js";
+import { alertesFinRotation, texteAlerteRotation, texteAlerteRotationChauffeur, alertesFinRepos, texteAlerteFinRepos } from "./shared/pointage/rotation.js";
+import { estAutonome, controlerAutonome, camionDejaPris, messageCamionPris, MOTIF_CAMION_PARTAGE } from "./shared/pointage/autonome.js";
 import { estChauffeur } from "./shared/rations/index.js";
 import { bloquerSiVehiculeHse } from "./hse-inspections.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
@@ -263,7 +264,7 @@ async function declarerSituation(request) {
   // Sanction validée (mise à pied, licenciement) : aucun pointage ce jour-là (David, 10/11/2026)
   await bloquerSiSanction([{ nom: membre.nom, date }]);
   // Repos (15/12/2026) : transport de départ en repos payé → plus de pointage sur site jusqu'au paiement de la remontée
-  await bloquerSiEnRepos({ nom: membre.nom, situation: texte(v.situation, 40), u });
+  await bloquerSiEnRepos({ nom: membre.nom, situation: texte(v.situation, 40), u, site: siteActuel(texte(v.site, 80)) || texte(v.site, 80), date });
   // Pièces d'identité (Mme SOULAMA, 16/12/2026) : à partir du 22/12/2026, pas de pointage sans CNI ni permis déposés dans
   // le dossier RH (dépôt possible au pointage, déblocage dès le dépôt). Pas pour un jour passé, un second service ni la file
   // hors connexion.
@@ -281,6 +282,18 @@ async function declarerSituation(request) {
   const coursiers = await lireCoursiers();
   if (coursiers.some((c) => (membre.uid && c.uid === membre.uid) || memeNomCoursier(c.nom, membre.nom)) && !estSiege(site)) refus(MESSAGE_COURSIER_SIEGE, "invalid-argument");
   if (site && !tousLesSites(ajouts).includes(site)) refus("Site inconnu.", "invalid-argument");
+  // Pointage autonome à Tongon (Mme SOULAMA, 17/12/2026) : chacun se pointe seul, photo de lui prise en direct (et de
+  // l'immatriculation pour la ration de 5 000 F), position dans la zone du site ; dans la zone, journée confirmée d'office
+  const autonome = estAutonome(siteActuel(site) || site, date) && !!situationDe(v.situation);
+  let controleAuto = null;
+  if (autonome) {
+    const zonesA = (await db().doc(`pointage_zones/${cleSite(siteControle(site) || site)}`).get()).data()?.zones || [];
+    controleAuto = controlerAutonome({
+      site, assiste, photo: photoPropre(v.photo), galerie: v.photoGalerie === true, avecCamion: !!situationDe(v.situation)?.vehicule,
+      immat: photoPropre(v.photoImmat), immatGalerie: v.photoImmatGalerie === true, gps: gpsPropre(v.gps), zones: zonesA,
+    });
+    if (controleAuto.erreur) refus(controleAuto.erreur, "failed-precondition");
+  }
   // Entrées de site par la RH (12/12/2026) : pas de pointage sur un site où la RH ne l'a pas fait entrer ; la demande part
   // à la RH et au coordinateur
   const sansEntree = await verifierEntree({ nom: membre.nom, site, situation: texte(v.situation, 40), u, origine: assiste ? "pointage assisté" : "pointage" });
@@ -316,10 +329,12 @@ async function declarerSituation(request) {
     // Siège = administratif (14/12/2026) : « Au bureau », motif posé d'office
     ...(s?.motif ? { motif: estSiege(site) ? MOTIF_SIEGE : superviseur ? MOTIF_SUPERVISEUR : MOTIFS_SANS_CAMION.includes(v.motif) ? v.motif : "" } : {}),
     ...(s?.motif && !estSiege(site) && !superviseur && v.motif === MOTIF_COMMISSION ? { superviseurCommission: texte(v.superviseurCommission, 80) } : {}),
+    ...(s?.motif && !estSiege(site) && !superviseur && v.motif === MOTIF_CAMION_PARTAGE ? { camionPartage: texte(v.camionPartage, 40).toUpperCase() } : {}),
     ...(s?.lieu ? { lieu: texte(v.lieu, 120) } : {}),
     ...(s?.commentaire || v.commentaire ? { commentaire: texte(v.commentaire, 300) } : {}),
   };
   const photo = photoPropre(v.photo, v.photoGalerie === true);
+  const photoImmat = autonome && s?.vehicule ? photoPropre(v.photoImmat) : null;
   // Lien avec les Opérations : site d'affectation et écart avec le site déclaré (cahier Opérations V5, §5.2 et §7.3)
   const affectation = (await db().doc(`ops_affectations/${clePersonneOps(membre.nom)}`).get()).data();
   const rappro = rapprochementPointage(affectation, site);
@@ -346,8 +361,13 @@ async function declarerSituation(request) {
     const compteur = refCompteur ? await tx.get(refCompteur) : null;
     const memeJour = (await tx.get(db().collection("pointage_jours").where("date", "==", date))).docs.map((d) => ({ id: d.id, ...d.data() }));
     if (idHorsLigne && (jour.data()?.horsLigneIds || []).includes(idHorsLigne)) return;
+    // Tongon (17/12/2026) : un seul chauffeur « avec camion » par camion et par service ; l'autre touche 2 500 F
+    if (autonome && s?.vehicule) {
+      const pris = camionDejaPris(memeJour, { vehicule: details.vehicule, service, cle, nom: membre.nom });
+      if (pris) refus(messageCamionPris(details.vehicule, pris), "failed-precondition");
+    }
     // Second service d'un porte-char (15/12/2026) : enregistré à part dans la même journée
-    if (second) return declarerSecondService(tx, { refJour, refCompteur, jour, compteur, membre: { ...membre, fonction: fonctionSecond }, v, details, s, site, photo, service, date, cle, u, assiste, passe, horsLigne, horlogeSuspecte, idHorsLigne, now });
+    if (second) return declarerSecondService(tx, { refJour, refCompteur, jour, compteur, membre: { ...membre, fonction: fonctionSecond }, v, details, s, site, photo, service, date, cle, u, assiste, passe, horsLigne, horlogeSuspecte, idHorsLigne, now, controleAuto, photoImmat });
     const etat = jour.exists ? jour.data().etat : "attendu";
     if (etat === "validee") refus("Cette journée est déjà confirmée par le responsable : demandez-lui une correction.");
     // Une seule fois par personne et par jour, de jour ou de nuit (13/12/2026) : même clé, ou même nom sous une autre clé.
@@ -370,11 +390,13 @@ async function declarerSituation(request) {
     });
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
     const auteur = { uid: u.uid, nom: u.nom };
-    const auto = !!confirmation?.auto;
+    const auto = !!confirmation?.auto || !!controleAuto?.auto;
     const histo = (jour.exists ? jour.data().histo || [] : []).concat([{
       at: now, par: auteur, action: `${etat === "retournee" ? "Situation refaite après retour" : "Situation déclarée"}${nuit ? " (service de nuit)" : ""}${passe ? " (jour passé, pointé après coup)" : ""}${horsLigne ? " (hors connexion)" : ""}`,
       situation: s.k, ...(assiste ? { assiste: true, motif: texte(v.motifAssistance, 200) } : {}),
-    }], confirmation ? [{
+    }], controleAuto ? [{
+      at: now, par: auteur, action: controleAuto.auto ? "Confirmée d'office (pointage autonome, position vérifiée)" : "À confirmer par le valideur du site", motif: controleAuto.raison,
+    }] : confirmation ? [{
       at: now, par: auteur, action: auto ? "Confirmée d'office (superviseur)" : "À confirmer par le valideur du site (superviseur)", motif: confirmation.raison,
     }] : []);
     tx.set(refJour, {
@@ -387,7 +409,9 @@ async function declarerSituation(request) {
         par: auteur, assiste, motifAssistance: assiste ? texte(v.motifAssistance, 200) : "",
         heureAppareil: Number(v.heureAppareil) || null, recuLe: now, horsLigne, horlogeSuspecte, ...(passe ? { apresCoup: true } : {}),
       },
-      decision: auto ? { par: auteur, at: now, valide: true, auto: true, motif: `Superviseur : ${confirmation.raison}` } : null,
+      decision: auto ? { par: auteur, at: now, valide: true, auto: true, motif: controleAuto ? `Pointage autonome : ${controleAuto.raison}` : `Superviseur : ${confirmation.raison}` } : null,
+      ...(controleAuto ? { autonome: { auto: !!controleAuto.auto, raison: controleAuto.raison, km: controleAuto.controle?.km ?? null } } : {}),
+      ...(photoImmat ? { photoImmat } : {}),
       ...(superviseur ? { superviseur: true, confirmationAuto: confirmation ? { auto, raison: confirmation.raison, statut: confirmation.controle?.statut || null } : null } : {}),
       histo, majLe: FieldValue.serverTimestamp(),
       ...(idHorsLigne ? { horsLigneIds: FieldValue.arrayUnion(idHorsLigne) } : {}),
@@ -400,15 +424,15 @@ async function declarerSituation(request) {
     }
   });
   // Superviseur confirmé d'office : sa ration rejoint la demande du site déjà envoyée ce jour-là, comme une confirmation
-  const ration = confirmation?.auto ? await ajouterRationApresConfirmation(u, idJour(date, cle)).catch(() => null) : null;
+  const ration = confirmation?.auto || controleAuto?.auto ? await ajouterRationApresConfirmation(u, idJour(date, cle)).catch(() => null) : null;
   const reparations = repar && reparationsRepondues.length
     ? await repar.enregistrerReparationsPointage(reparationsRepondues, v.reparations, { uid: assiste ? u.uid : membre.uid || u.uid, nom: assiste ? `${membre.nom} (pointé par ${u.nom})` : membre.nom }).catch(() => [])
     : [];
-  return { ok: true, date, ...(confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}), ...(reparations.length ? { reparations } : {}) };
+  return { ok: true, date, ...(controleAuto ? { confirmee: !!controleAuto.auto, raison: controleAuto.raison } : confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}), ...(reparations.length ? { reparations } : {}) };
 }
 
 /** Second service d'un porte-char : contrôles, compteur, écriture dans `second` (transaction en cours) */
-async function declarerSecondService(tx, { refJour, refCompteur, jour, compteur, membre, v, details, s, site, photo, service, date, cle, u, assiste, passe, horsLigne, horlogeSuspecte, idHorsLigne, now }) {
+async function declarerSecondService(tx, { refJour, refCompteur, jour, compteur, membre, v, details, s, site, photo, service, date, cle, u, assiste, passe, horsLigne, horlogeSuspecte, idHorsLigne, now, controleAuto = null, photoImmat = null }) {
   const j = jour.exists ? jour.data() : null;
   const err = controlerSecondService({ fonction: membre.fonction, jour: j, service, situation: s?.k });
   if (err) refus(err, "failed-precondition");
@@ -423,7 +447,10 @@ async function declarerSecondService(tx, { refJour, refCompteur, jour, compteur,
   const auteur = { uid: u.uid, nom: u.nom };
   tx.update(refJour, {
     second: {
-      service, situation: s.k, site, details, photo: photo || null, gps: gpsPropre(v.gps), etat: "declaree", decision: null, soir: null,
+      service, situation: s.k, site, details, photo: photo || null, gps: gpsPropre(v.gps), soir: null, ...(photoImmat ? { photoImmat } : {}),
+      // Tongon (17/12/2026) : position dans la zone → second service confirmé d'office
+      etat: controleAuto?.auto ? "validee" : "declaree",
+      decision: controleAuto?.auto ? { par: auteur, at: now, valide: true, auto: true, motif: `Pointage autonome : ${controleAuto.raison}` } : null,
       precisionSite: site === "Hors site" ? texte(v.precisionSite, 120) : "",
       declaration: { par: auteur, assiste, motifAssistance: assiste ? texte(v.motifAssistance, 200) : "", heureAppareil: Number(v.heureAppareil) || null, recuLe: now, horsLigne, horlogeSuspecte, ...(passe ? { apresCoup: true } : {}) },
     },
@@ -478,6 +505,16 @@ async function declarerFinDeJournee(request) {
       const { nonDecides } = await etatClotureSite(siteSup, date);
       if (nonDecides.length) refus(messageNonDecides(siteSup, nonDecides));
     }
+  }
+  // Pointage autonome à Tongon (17/12/2026) : fin de journée par la personne elle-même, photo de lui en direct, position
+  // dans la zone du site
+  const avantSoir = (await ref.get()).data();
+  const jSoir = v.second === true ? (avantSoir?.second ? { ...avantSoir.second, date: avantSoir.date, fonction: avantSoir.fonction, nom: avantSoir.nom } : null) : avantSoir;
+  const autonome = !!jSoir && estAutonome(siteActuel(jSoir.site) || jSoir.site, date);
+  if (autonome) {
+    const zonesA = (await db().doc(`pointage_zones/${cleSite(siteControle(jSoir.site) || jSoir.site)}`).get()).data()?.zones || [];
+    const c = controlerAutonome({ site: jSoir.site, assiste, photo, galerie: v.photoGalerie === true, gps: gpsPropre(v.gps), zones: zonesA, soir: true });
+    if (c.erreur) refus(c.erreur, "failed-precondition");
   }
   const now = Date.now();
   let aPrevenir = null;
@@ -549,7 +586,13 @@ async function declarerFinDeJournee(request) {
       description: `Panne signalée en fin de journée (${date.split("-").reverse().join("/")}) : ${libelleJourneeSoir(roulante.journee)}. Le camion a pu travailler.` } })
       .catch((e) => console.error("Panne roulante du soir :", e.message));
   }
-  return { ok: true, panneBloquante: !!aPrevenir };
+  // Tongon (17/12/2026) : le soir du 12e jour de travail, l'application propose la demande de transport pour quitter le site
+  let proposerTransport = null;
+  if (autonome && v.second !== true && estChauffeur(jSoir.fonction)) {
+    const r = await rangDuJour({ cle, nom: jSoir.nom, date }).catch(() => null);
+    if (r && r.rang >= r.max) proposerTransport = { rang: r.rang, max: r.max, site: r.site };
+  }
+  return { ok: true, panneBloquante: !!aPrevenir, ...(proposerTransport ? { proposerTransport } : {}) };
 }
 
 /**
@@ -1064,7 +1107,6 @@ export async function tournerAlertesRotation(maintenant = Date.now()) {
   const { date } = horloge(maintenant);
   const index = await lireIndexRotations({ au: date, joursAvant: 75 });
   const alertes = alertesFinRotation(index, date, { estChauffeur: (x) => estChauffeur(x.fonction), maintenant });
-  if (!alertes.length) return { alertes: 0, envois: 0 };
   const cfgOps = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
   const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, ...d.data() })).filter((x) => x.actif !== false);
   const rh = [...await destinatairesRH(config), ...comptes.filter((x) => estResponsableNomme(x.nom)).map((x) => x.uid)];
@@ -1077,7 +1119,18 @@ export async function tournerAlertesRotation(maintenant = Date.now()) {
     const chauffeur = a.uid || comptes.find((x) => cleSansOrdre(x.nom) === cleSansOrdre(a.nom))?.uid || null;
     const destinataires = [...new Set([chauffeur, ...rh, ...superviseurs].filter(Boolean))];
     await ref.set({ cle: a.cle, nom: a.nom, site, jours: a.jours, debut: a.debut, departPrevu: a.departPrevu, destinataires, at: maintenant });
-    envois += await envoyer(destinataires, { ...texteAlerteRotation({ ...a, site }), tag: `rotation-${a.cleAlerte}` });
+    // Tongon (17/12/2026) : le chauffeur reçoit son propre message (prévenir son superviseur, plus de ration au 13e jour)
+    const autres = destinataires.filter((x) => x !== chauffeur);
+    envois += await envoyer(autres, { ...texteAlerteRotation({ ...a, site }), tag: `rotation-${a.cleAlerte}` });
+    if (chauffeur) envois += await envoyer([chauffeur], { ...texteAlerteRotationChauffeur({ ...a, site }), tag: `rotation-${a.cleAlerte}` });
+  }
+  // Fin du repos dans 3 jours (Tongon, 17/12/2026) : demande de transport pour le jour du départ vers le site
+  for (const a of alertesFinRepos(index, date, { estChauffeur: (x) => estChauffeur(x.fonction), maintenant })) {
+    const ref = db().doc(`pointage_rotations/${a.cleAlerte}`);
+    if ((await ref.get()).exists) continue;
+    const chauffeur = a.uid || comptes.find((x) => cleSansOrdre(x.nom) === cleSansOrdre(a.nom))?.uid || null;
+    await ref.set({ cle: a.cle, nom: a.nom, site: a.site, repos: a.depuis, depart: a.depart, destinataires: chauffeur ? [chauffeur] : [], at: maintenant });
+    if (chauffeur) envois += await envoyer([chauffeur], { ...texteAlerteFinRepos(a), tag: `repos-${a.cleAlerte}` });
   }
   return { alertes: alertes.length, envois };
 }

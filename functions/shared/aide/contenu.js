@@ -711,6 +711,19 @@ export const QUESTIONS = [
       { t: "Indiquez l'entreprise, ce que vous avez fait et le résultat ; une date de relance si besoin. La fiche du client est créée d'office.",
         img: { e: "RÉPERTOIRE", t: "Démarche commerciale", b: [["champ", "Entreprise", "Mine exemple"], ["choix", ["Intéressé", "À relancer", "Devis"], 1], ["bouton", "Enregistrer la démarche", "orange"]], f: 2 } },
     ] },
+  { id: "pointage-tongon", module: "pointage", q: "À Tongon, comment je me pointe seul (photo, immatriculation, 12 jours, transport) ?", mots: ["tongon", "pointer", "seul", "zone", "position", "photo", "immatriculation", "5000", "2500", "deuxieme", "chauffeur", "camion", "rotation", "12", "repos", "transport", "arrivee", "bon", "retenue"], cible: { module: "pointage", vue: "jour" },
+    etapes: [
+      { t: "À Tongon, vous vous pointez vous-même avec votre téléphone, sur le site : votre position est vérifiée. Si vous n'êtes pas sur le site, le pointage est impossible. Sur le site, votre journée est confirmée tout de suite, sans attendre le superviseur.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["champ", "Site", "Tongon"], ["alerte", "Position vérifiée : vous êtes sur le site"], ["bouton", "Enregistrer", "orange"]], f: 2 } },
+      { t: "Prenez votre photo en direct (la galerie est refusée). Pour la ration de 5 000 F avec votre camion, photographiez aussi l'immatriculation du camion.",
+        img: { e: "POINTAGE", t: "Photos en direct", b: [["photo", "Prendre ma photo"], ["photo", "Photographier l'immatriculation"]], f: 1 } },
+      { t: "Un seul chauffeur touche 5 000 F sur un camion (par service, jour ou nuit). Si le camion est déjà pointé, choisissez « Sur site sans camion » puis « Deuxième chauffeur sur un camion » : 2 500 F, sans photo d'immatriculation.",
+        img: { e: "POINTAGE", t: "Sans votre camion", b: [["choix", ["Agent de bennage", "Repos à la villa", "Deuxième chauffeur sur un camion"], 2], ["champ", "Camion", "Immatriculation"]], f: 0 } },
+      { t: "Une rotation, c'est 12 jours de travail. 3 jours avant, l'application vous prévient : dites-le à votre superviseur pour être remplacé. Le soir du 12e jour, elle vous propose la demande de transport. Au 13e jour, plus de ration. Pas de reprise avant 7 jours de repos : 3 jours avant, faites votre demande de transport de départ, puis pointez dès votre arrivée.",
+        img: { e: "POINTAGE", t: "Fin de votre rotation", b: [["alerte", "C'était votre 12e jour de travail"], ["bouton", "Faire ma demande de transport", "orange"]], f: 1 } },
+      { t: "Chaque jour confirmé avec un camion donne un bon. Si le bon manque 10 jours plus tard, 5 000 F sont retranchés au chauffeur : la Finance, la Direction et le chauffeur sont prévenus.",
+        img: { e: "BONS", t: "Bon manquant", b: [["carte", "Camion exemple · 18/12 · Jour", "10 jours sans bon : retenue de 5 000 F"]], f: 0 } },
+    ] },
   { id: "controle-sites", module: "rapports", q: "J'ai reçu « URGENT — Contrôle des sites » : que dois-je faire ?", mots: ["controle", "questionnaire", "urgent", "confirmer", "comparatif", "personnel", "flotte", "camion", "site", "superviseur"], cible: { module: "controle", vue: "sites" },
     etapes: [
       { t: "Touchez la notification, ou à l'accueil « Direction et indicateurs » puis « Contrôle personnel et flotte ». Vos sites sont en tête, marqués « À faire ».",
@@ -743,6 +756,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-17", version: 491, titre: "Tongon : pointage seul, position vérifiée", texte: "À partir du 18/12/2026 à Tongon : chacun se pointe lui-même dans la zone du site (journée confirmée tout de suite), photo en direct, immatriculation pour la ration de 5 000 F, un seul 5 000 F par camion et par service, rotation de 12 jours, repos de 7 jours, retenue de 5 000 F si le bon manque 10 jours plus tard.", question: "pointage-tongon" },
   { date: "2026-12-17", version: 490, titre: "Contrôle des sites : personnel et flotte", texte: "Questionnaire urgent envoyé à la RH, au coordinateur, au responsable des opérations et aux superviseurs : chacun confirme le personnel et les camions de son site ; la Direction voit le comparatif avec l'application.", question: "controle-sites" },
   { date: "2026-12-17", version: 489, titre: "Rations de Tongon et Fonondara confirmées par le responsable des opérations", texte: "Une demande de rations de Tongon ou de Fonondara/Boundiali passe d'abord par M. KAMARA JAMES IBRAHIM, qui la confirme avant le circuit de la Caisse (N1, RH, RAF, validation finale)." },
   { date: "2026-12-17", version: 488, titre: "CNI et permis demandés au pointage", texte: "À partir du 17/12/2026, le pointage demande la photo du recto et du verso de la CNI et du permis de conduire qui manquent dans le dossier RH. À partir du 22/12/2026, plus de pointage sans ces pièces ; le pointage est débloqué dès l'envoi.", question: "pieces-identite-pointage" },

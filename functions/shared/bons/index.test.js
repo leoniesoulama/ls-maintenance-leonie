@@ -47,3 +47,20 @@ describe("Bons : règle du soir (journées du 16/12/2026)", () => {
     expect(syntheseEtats(["ancien"], {}).produit).toBe(true);
   });
 });
+
+describe("Tongon : retenue de 5 000 F après 10 jours sans bon (17/12/2026)", async () => {
+  const { messageRetenueFinance, messageRetenueChauffeur } = await import("./index.js");
+  const J = 864e5;
+  const T = Date.UTC(2026, 11, 18, 20);
+  it("J10 seulement à Tongon, à partir du 18/12/2026, une seule fois", () => {
+    const b = { statut: "attendu", confirmeLe: T, site: "Tongon", date: "2026-12-18", plaque: "AA-635-JV01", service: "jour", chauffeurs: ["KONE ALI"], alertes: { J7: 1, J8: 1 } };
+    expect(alertesDues(b, T + 9 * J)).toEqual([]);
+    expect(alertesDues(b, T + 10 * J)).toEqual(["J10"]);
+    expect(alertesDues({ ...b, alertes: { J7: 1, J8: 1, J10: 1 } }, T + 11 * J)).toEqual([]);
+    expect(alertesDues({ ...b, site: "PFO Soubré" }, T + 10 * J)).toEqual([]);
+    expect(alertesDues({ ...b, date: "2026-12-17" }, T + 10 * J)).toEqual([]);
+    expect(texteDecompte(b, T + 10 * J)).toMatch(/retenue de 5 000 F/);
+    expect(messageRetenueFinance([b]).corps).toMatch(/Retrancher 5 000 F.*KONE ALI \(AA-635-JV01 · 18\/12\/2026 · Jour\)/);
+    expect(messageRetenueChauffeur(b).corps).toMatch(/AA-635-JV01 le 18\/12\/2026.*5 000 F vont vous être retranchés/);
+  });
+});

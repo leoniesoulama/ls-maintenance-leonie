@@ -17,6 +17,7 @@ import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import {
   diffBons, libelleBon, alertesDues, compteBons, controlerRemise, sitesBons, voitBon, peutRemettreBon, peutConfirmerBon,
   uidsSuperviseursBon, syntheseEtats, avecCloture, libelleCloture, cleBon, regleDuSoir as regleSoir, messageUrgent, messageResponsable, messageDirection, messageResumeFinance, ROLES_FINANCE_BONS,
+  messageRetenueFinance, messageRetenueChauffeur, JOURS_RETENUE, MONTANT_RETENUE,
 } from "./shared/bons/index.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { siteActuel } from "./shared/sites.js";
@@ -268,10 +269,10 @@ export const COMMANDES_BONS = { listerBons, remettreBon, deciderBon, rattraperBo
 export async function tournerAlertesBons(now = Date.now()) {
   const s = await db().collection("bons").where("statut", "==", "attendu").get();
   const bons = s.docs.map((d) => ({ cle: d.id, ref: d.ref, ...d.data() })).map((b) => ({ ...b, dues: alertesDues(b, now) })).filter((b) => b.dues.length);
-  if (!bons.length) return { urgents: 0, direction: 0 };
+  if (!bons.length) return { urgents: 0, direction: 0, retenues: 0 };
   const cfg = await lireConfigOps();
   const parSup = { J7: new Map(), J8: new Map() };
-  for (const b of bons) for (const a of b.dues) for (const uid of uidsSuperviseursBon(b, cfg)) {
+  for (const b of bons) for (const a of b.dues.filter((x) => x !== "J10")) for (const uid of uidsSuperviseursBon(b, cfg)) {
     if (!parSup[a].has(uid)) parSup[a].set(uid, []);
     parSup[a].get(uid).push(b);
   }
@@ -282,13 +283,26 @@ export async function tournerAlertesBons(now = Date.now()) {
     const noms = [...new Set(direction.flatMap((b) => b.superviseurs || []))];
     await prevenir(await uidsRoles(["DG"]), { ...messageDirection(direction, noms), tag: "bons-direction" }, { url: "/?module=financier", urgent: true }).catch((e) => console.error("Bons Direction :", e.message));
   }
+  // Tongon (17/12/2026) : 10 jours sans bon → retenue de 5 000 F au chauffeur (Finance, Direction, chauffeur)
+  const retenues = bons.filter((b) => b.dues.includes("J10"));
+  if (retenues.length) {
+    await prevenir([...new Set([...await uidsRoles(ROLES_FINANCE_BONS), ...await uidsRoles(["DG"])])], { ...messageRetenueFinance(retenues), tag: "bons-retenue" }, { url: "/?module=financier", urgent: true })
+      .catch((e) => console.error("Bons retenue :", e.message));
+    for (const b of retenues) {
+      const uids = (await Promise.all((b.journees || []).map((id) => db().doc(`pointage_jours/${id}`).get()))).map((d) => d.data()?.uid).filter(Boolean);
+      if (uids.length) await prevenir([...new Set(uids)], { ...messageRetenueChauffeur(b), tag: `bon-retenue-${b.cle}` }, { urgent: true }).catch((e) => console.error("Retenue chauffeur :", e.message));
+    }
+  }
   for (const b of bons) {
+    const action = b.dues.includes("J10") ? `${JOURS_RETENUE} jours sans bon : retenue de ${MONTANT_RETENUE} F demandée (Finance, Direction, chauffeur)`
+      : b.dues.includes("J8") ? "8 jours : Direction prévenue, superviseur déclaré responsable" : "7 jours : alerte urgente au superviseur";
     await b.ref.update({
       alertes: { ...(b.alertes || {}), ...Object.fromEntries(b.dues.map((a) => [a, now])) },
-      histo: FieldValue.arrayUnion({ at: now, action: b.dues.includes("J8") ? "8 jours : Direction prévenue, superviseur déclaré responsable" : "7 jours : alerte urgente au superviseur" }),
+      ...(b.dues.includes("J10") ? { retenue: { montant: MONTANT_RETENUE, demandeeLe: now, chauffeurs: b.chauffeurs || [] } } : {}),
+      histo: FieldValue.arrayUnion({ at: now, action }),
     });
   }
-  return { urgents: bons.filter((b) => b.dues.includes("J7")).length, direction: direction.length };
+  return { urgents: bons.filter((b) => b.dues.includes("J7")).length, direction: direction.length, retenues: retenues.length };
 }
 export const alertesBons = onSchedule({ schedule: "0 * * * *", timeZone: "Africa/Abidjan", region: "europe-west1" }, async () => {
   await tournerAlertesBons().catch((e) => console.error("Alertes bons :", e.message));

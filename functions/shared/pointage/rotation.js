@@ -15,6 +15,14 @@
 import { cleMotsTries } from "../caisse/personnel.js";
 
 export const JOURS_ROTATION = 14;
+/**
+ * Tongon (Mme SOULAMA, 17/12/2026) : 12 jours de travail par rotation ; 3 jours avant, le chauffeur est averti qu'il devra
+ * descendre et prévenir son superviseur pour être remplacé ; au 13e jour, plus de ration. Repos de 7 jours au moins.
+ */
+export const JOURS_ROTATION_SITE = { Tongon: 12 };
+export const joursRotationSite = (site) => JOURS_ROTATION_SITE[String(site || "").trim()] || JOURS_ROTATION;
+export const JOURS_REPOS_MIN = 7;
+export const SITES_REPOS_MIN = ["Tongon"];
 export const JOURS_AVANT_ALERTE = 3;
 export const JOURS_REPOS_PRIORITE = 7;
 export const DEBUT_ROTATIONS = "2026-12-16";
@@ -94,15 +102,17 @@ export function rangRotation(x, date) {
 }
 
 /** Le jour `date` dépasse-t-il les 14 jours de présence de la rotation ? (la journée doit être une présence) */
-export const auDelaDeLaRotation = (x, date) => !!x?.presences?.has(date) && rangRotation(x, date).rang > JOURS_ROTATION;
+export const auDelaDeLaRotation = (x, date) => !!x?.presences?.has(date) && rangRotation(x, date).rang > joursRotationSite(x.sites?.get(date));
 
 /** État de la rotation à `aujourdhui` : { debut, jours, reste, dernier, site, departPrevu } */
 export function etatRotation(x, aujourdhui) {
   const { debut, rang } = rangRotation(x, aujourdhui);
   const jours = [...(x?.presences || [])].filter((d) => d >= debut && d <= aujourdhui).sort();
   const dernier = jours[jours.length - 1] || "";
-  const reste = Math.max(0, JOURS_ROTATION - rang);
-  return { debut, jours: rang, reste, dernier, site: dernier ? x.sites.get(dernier) || "" : "", departPrevu: dernier ? plus(dernier, reste + 1) : "" };
+  const site = dernier ? x.sites.get(dernier) || "" : "";
+  const max = joursRotationSite(site);
+  const reste = Math.max(0, max - rang);
+  return { debut, jours: rang, reste, dernier, site, max, departPrevu: dernier ? plus(dernier, reste + 1) : "" };
 }
 
 /** En repos : le dernier trajet payé est un départ en repos (aucune remontée payée après) → { depuis, num, site } */
@@ -167,7 +177,7 @@ export function alertesFinRotation(index = new Map(), aujourdhui, { estChauffeur
   for (const x of index.values()) {
     if (!estChauffeur(x) || enRepos(x, maintenant)) continue;
     const e = etatRotation(x, aujourdhui);
-    if (e.jours < JOURS_ROTATION - JOURS_AVANT_ALERTE || e.jours > JOURS_ROTATION || !e.dernier || ecart(e.dernier, aujourdhui) > 2) continue;
+    if (e.jours < e.max - JOURS_AVANT_ALERTE || e.jours > e.max || !e.dernier || ecart(e.dernier, aujourdhui) > 2) continue;
     r.push({ cle: x.cle, nom: x.nom, uid: x.uid, ...e, cleAlerte: `${x.cle.replace(/[^A-Z0-9]+/g, "_")}_${e.debut}` });
   }
   return r;
@@ -175,6 +185,51 @@ export function alertesFinRotation(index = new Map(), aujourdhui, { estChauffeur
 const fr = (d) => (d ? d.split("-").reverse().join("/") : "");
 export const texteAlerteRotation = (a) => ({
   titre: "Fin de rotation dans 3 jours",
-  corps: `${a.nom} : ${a.jours} jours de présence sur ${a.site || "le site"} depuis le ${fr(a.debut)}, plus que ${a.reste} jour(s). Départ en repos prévu le ${fr(a.departPrevu)} (après le ${JOURS_ROTATION}e jour, il ne figure plus dans les rations). Désignez son remplaçant : Pointage > Remplacements.`,
+  corps: `${a.nom} : ${a.jours} jours de présence sur ${a.site || "le site"} depuis le ${fr(a.debut)}, plus que ${a.reste} jour(s). Départ en repos prévu le ${fr(a.departPrevu)} (après le ${a.max || JOURS_ROTATION}e jour, il ne figure plus dans les rations). Désignez son remplaçant : Pointage > Remplacements.`,
 });
-export const RAISON_FIN_ROTATION = `Au-delà de ${JOURS_ROTATION} jours de présence dans la rotation : repos à prendre`;
+/** Message au chauffeur lui-même (Tongon, 17/12/2026) */
+export const texteAlerteRotationChauffeur = (a) => ({
+  titre: "Vous devrez descendre dans 3 jours",
+  corps: `Vous avez ${a.jours} jours de travail sur ${a.site || "le site"} depuis le ${fr(a.debut)} : plus que ${a.reste} jour(s). Prévenez dès maintenant votre superviseur : il doit vous faire remplacer. `
+    + `À partir du ${(a.max || JOURS_ROTATION) + 1}e jour (${fr(a.departPrevu)}), vous ne pourrez plus faire de demande de ration. Le soir de votre ${a.max || JOURS_ROTATION}e jour, l'application vous proposera de faire votre demande de transport pour quitter le site.`,
+});
+export const RAISON_FIN_ROTATION = "Fin de la rotation (12 jours de travail à Tongon, 14 jours ailleurs) : repos à prendre";
+
+/**
+ * Repos de 7 jours au moins (Tongon, 17/12/2026) : départ du site le lendemain du paiement du transport de départ en repos ;
+ * pas de reprise du travail avant 7 jours de repos. → { bloque, depuis, reprise, num } (bloque faux sans départ en repos)
+ */
+export function reposMinimum(x, date, maintenant = Date.now()) {
+  const repos = (x?.trajets || []).filter((t) => t.sens === "repos" && t.at <= maintenant && t.date < date);
+  const t = repos[repos.length - 1];
+  if (!t) return { bloque: false };
+  const reprise = plus(t.date, 1 + JOURS_REPOS_MIN);
+  return { bloque: date < reprise, depuis: plus(t.date, 1), reprise, num: t.num };
+}
+export const messageReposMinimum = (nom, r) =>
+  `${String(nom || "").toUpperCase()} est en repos depuis le ${fr(r.depuis)} : pas de reprise du travail avant 7 jours de repos, soit le ${fr(r.reprise)}. En repos, seuls « Congé / permission » et « Malade » se déclarent.`;
+
+/**
+ * Fin du repos dans 3 jours (Tongon, 17/12/2026) : le chauffeur doit faire sa demande de transport pour le jour du départ
+ * vers le site (fin des 7 jours) et confirmer le site. → [{ cle, nom, uid, site, depuis, depart, cleAlerte }]
+ */
+export function alertesFinRepos(index = new Map(), aujourdhui, { estChauffeur = () => true, sites = SITES_REPOS_MIN, maintenant = Date.now() } = {}) {
+  const r = [];
+  for (const x of index.values()) {
+    if (!estChauffeur(x)) continue;
+    const t = enRepos(x, maintenant);
+    if (!t) continue;
+    const derniere = [...(x.presences || [])].filter((d) => d <= t.depuis).sort().pop();
+    const site = (derniere && x.sites.get(derniere)) || t.site || "";
+    if (!sites.includes(site)) continue;
+    const depart = plus(t.depuis, 1 + JOURS_REPOS_MIN);
+    if (aujourdhui < plus(depart, -JOURS_AVANT_ALERTE) || aujourdhui >= depart) continue;
+    r.push({ cle: x.cle, nom: x.nom, uid: x.uid, site, depuis: plus(t.depuis, 1), depart, cleAlerte: `${x.cle.replace(/[^A-Z0-9]+/g, "_")}_repos_${t.depuis}` });
+  }
+  return r;
+}
+export const texteAlerteFinRepos = (a) => ({
+  titre: "Fin de votre repos : demande de transport à faire",
+  corps: `Votre repos se termine. Faites dès maintenant votre demande de transport pour le départ vers ${a.site} le ${fr(a.depart)} (Mon espace > Mon transport, « Départ sur site »), et confirmez le site. `
+    + "Dès votre arrivée sur le site, pointez dans l'application pour confirmer votre arrivée : votre position est vérifiée, et vos rations commencent à partir de ce jour-là.",
+});

@@ -14,6 +14,16 @@ import { situationDe, DEBUT_JOURNEE_SOIR, libelleJourneeSoir } from "../pointage
 
 export const JOURS_URGENT = 7;
 export const JOURS_DIRECTION = 8;
+/**
+ * Tongon (Mme SOULAMA, 17/12/2026) : « chaque jour confirmé donne droit à un bon. Si un bon est manquant 10 jours plus tard,
+ * envoyez une notification qui demande de retrancher 5 000 F au chauffeur qui dit avoir travaillé alors que son camion était
+ * à l'arrêt » — à la Finance (RAF, Caisse), à la Direction et au chauffeur lui-même.
+ */
+export const JOURS_RETENUE = 10;
+export const MONTANT_RETENUE = 5000;
+export const SITES_RETENUE = ["Tongon"];
+export const DEBUT_RETENUE = "2026-12-18";
+export const retenueApplicable = (b) => SITES_RETENUE.includes(String(b?.site || "").trim()) && String(b?.date || "") >= DEBUT_RETENUE;
 const JOUR_MS = 86400000;
 
 export const STATUTS_BON = {
@@ -114,6 +124,8 @@ export const joursRestants = (b, now = Date.now()) => Math.max(0, JOURS_URGENT -
 /** Texte du décompte affiché sur un bon attendu */
 export function texteDecompte(b, now = Date.now()) {
   const j = joursAttente(b, now);
+  if (j >= JOURS_RETENUE && retenueApplicable(b)) return `${j} jours sans bon : retenue de 5 000 F demandée au chauffeur`;
+  if (j >= JOURS_DIRECTION && retenueApplicable(b)) return `${j} jours de retard : signalé à la Direction ; au ${JOURS_RETENUE}e jour, retenue de 5 000 F au chauffeur`;
   if (j >= JOURS_DIRECTION) return `${j} jours de retard : signalé à la Direction`;
   if (j >= JOURS_URGENT) return `${j} jours : urgent, la Direction sera prévenue demain`;
   const r = JOURS_URGENT - j;
@@ -125,8 +137,22 @@ export function alertesDues(b, now = Date.now()) {
   if (b?.statut !== "attendu") return [];
   const j = joursAttente(b, now);
   const deja = b.alertes || {};
-  return [j >= JOURS_URGENT && !deja.J7 && "J7", j >= JOURS_DIRECTION && !deja.J8 && "J8"].filter(Boolean);
+  return [j >= JOURS_URGENT && !deja.J7 && "J7", j >= JOURS_DIRECTION && !deja.J8 && "J8", j >= JOURS_RETENUE && retenueApplicable(b) && !deja.J10 && "J10"].filter(Boolean);
 }
+
+const millier = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+/** Retenue de 5 000 F : message à la Finance et à la Direction (tous les bons concernés) */
+export const messageRetenueFinance = (liste) => ({
+  titre: `Bon${liste.length > 1 ? "s" : ""} manquant${liste.length > 1 ? "s" : ""} depuis ${JOURS_RETENUE} jours : retenue de ${millier(MONTANT_RETENUE)} F`,
+  corps: `Retrancher ${millier(MONTANT_RETENUE)} F à chaque chauffeur qui a déclaré avoir travaillé alors que son camion était à l'arrêt : `
+    + liste.map((b) => `${(b.chauffeurs || []).join(", ") || "chauffeur ?"} (${libelleBon(b)})`).join(" ; ") + ".",
+});
+/** Retenue de 5 000 F : message au chauffeur */
+export const messageRetenueChauffeur = (b) => ({
+  titre: `Retenue de ${millier(MONTANT_RETENUE)} F : bon manquant`,
+  corps: `Aucun bon n'a été remis pour le camion ${b.plaque || "?"} le ${jourFr(b.date)} (${b.service === "nuit" ? "nuit" : "jour"}), ${JOURS_RETENUE} jours après votre journée déclarée au travail sur ce camion. `
+    + `Le camion est considéré à l'arrêt : ${millier(MONTANT_RETENUE)} F vont vous être retranchés. Si le bon existe, remettez-le vite à votre superviseur.`,
+});
 
 export const messageUrgent = (liste) => ({
   titre: `URGENT : ${liste.length} bon${liste.length > 1 ? "s" : ""} non remis depuis 7 jours`,

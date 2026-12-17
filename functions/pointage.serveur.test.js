@@ -563,9 +563,12 @@ describe("alerte 3 jours avant la fin de la rotation", () => {
     }
     const r = await tournerAlertesRotation(Date.UTC(2026, 11, 26, 7, 30));
     expect(r).toMatchObject({ alertes: 1 });
-    const m = envoyes.at(-1);
-    expect(m.tokens.sort()).toEqual(["jeton-ch1", "jeton-rh1", "jeton-sup2"]);
-    expect(m.data.corps).toMatch(/KOUASSI JEAN : 11 jours de présence sur Tongon.*30\/12\/2026/);
+    // Tongon (17/12/2026) : rotation de 12 jours ; le chauffeur reçoit son propre message
+    const m = envoyes.at(-2);
+    expect(m.tokens.sort()).toEqual(["jeton-rh1", "jeton-sup2"]);
+    expect(m.data.corps).toMatch(/KOUASSI JEAN : 11 jours de présence sur Tongon.*plus que 1 jour.*28\/12\/2026/);
+    expect(envoyes.at(-1).tokens).toEqual(["jeton-ch1"]);
+    expect(envoyes.at(-1).data.corps).toMatch(/Prévenez dès maintenant votre superviseur.*13e jour/);
     const n = envoyes.length;
     await tournerAlertesRotation(Date.UTC(2026, 11, 26, 7, 30));
     expect(envoyes.length).toBe(n);
@@ -655,5 +658,45 @@ describe("pièces d'identité réclamées au pointage (16/12/2026)", () => {
     const d = [...base.entries()].find(([k]) => k.startsWith("rh_documents/"))[1];
     expect(d.depot.parLeSalarie).toBe(false);
     expect(d.histo[0].action).toMatch(/responsable/);
+  });
+});
+
+describe("Tongon : pointage autonome à partir du 18/12/2026 (17/12/2026)", () => {
+  const ZONE = { site: "Tongon", zones: [{ lat: 9.53, lng: -5.63, rayonKm: 2 }] };
+  const camion = (o = {}) => ({ site: "Tongon", situation: "en_fonction_camion", service: "jour", vehicule: "AA-635-JV01", compteur: 1000, photo: PHOTO, photoImmat: PHOTO, ...o });
+  beforeEach(() => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 18, 7, 0)));
+    base.set("pointage_zones/tongon", ZONE);
+    base.set("pointage_equipes/tous", { membres: [{ cle: "u:ch1", nom: "KOUASSI JEAN", uid: "ch1", fonction: "CHAUFFEUR POIDS LOURD" }, { cle: "u:ch2", nom: "KONE ALI", uid: "ch2", fonction: "CHAUFFEUR POIDS LOURD" }] });
+    base.set("planning/KONE ALI", { nom: "KONE ALI", poste: "chauffeur", site: "Tongon", situation: "activite", debut: "2026-09-01" });
+  });
+  it("dans la zone, photo et immatriculation en direct : journée confirmée d'office", async () => {
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", camion({ photoImmat: null })))).rejects.toThrow(/immatriculation/);
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", camion({ photoGalerie: true })))).rejects.toThrow(/galerie/);
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", camion({ gps: { lat: 6.3, lng: -4.0, precision: 20 } })))).rejects.toThrow(/pas sur le site de Tongon/);
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", camion()));
+    const j = base.get("pointage_jours/2026-12-18_u:ch1");
+    expect(j).toMatchObject({ etat: "validee", decision: { auto: true }, autonome: { auto: true }, photoImmat: { path: PHOTO.path } });
+  });
+  it("le superviseur ne pointe plus pour un autre", async () => {
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("sup1", { ...camion(), cle: "u:ch1", motifAssistance: "Téléphone en panne" })))
+      .rejects.toThrow(/chacun se pointe lui-même/);
+  });
+  it("deux chauffeurs sur le même camion : le second touche 2 500 F", async () => {
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", camion()));
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch2", camion({ compteur: 1010 })))).rejects.toThrow(/déjà pointé par KOUASSI JEAN.*Deuxième chauffeur/);
+    await COMMANDES_POINTAGE.declarerSituation(req("ch2", { site: "Tongon", situation: "sans_camion", service: "jour", motif: "Deuxième chauffeur sur le camion", camionPartage: "AA-635-JV01", photo: PHOTO }));
+    expect(base.get("pointage_jours/2026-12-18_u:ch2")).toMatchObject({ etat: "validee", details: { motif: "Deuxième chauffeur sur le camion", camionPartage: "AA-635-JV01" } });
+  });
+  it("le même camion la nuit : un autre chauffeur peut toucher 5 000 F", async () => {
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", camion()));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch2", camion({ service: "nuit", compteur: 1100 })));
+    expect(base.get("pointage_jours/2026-12-18_u:ch2")).toMatchObject({ etat: "validee", service: "nuit" });
+  });
+  it("repos de 7 jours au moins après le départ en repos, même avec la remontée payée", async () => {
+    const t = (sens, at) => ({ type: "transport", statut: "paye", num: `LS-${sens}`, paiement: { at }, groupe: [{ nom: "KOUASSI JEAN", sens, montant: 15000 }] });
+    base.set("demandes/t1", t("repos", Date.UTC(2026, 11, 12, 18)));
+    base.set("demandes/t2", t("remontee", Date.UTC(2026, 11, 17, 8)));
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", camion()))).rejects.toThrow(/pas de reprise du travail avant 7 jours.*20\/12\/2026/);
   });
 });

@@ -133,12 +133,12 @@ describe("Bons de travail (serveur)", () => {
   });
   it("7 jours : urgent au superviseur ; 8 jours : Direction et superviseur « responsable » ; une seule fois chacune", async () => {
     await appliquerJourneeAuxBons("c", null, journee());
-    expect(await tournerAlertesBons(confirme + 6 * JOUR)).toEqual({ urgents: 0, direction: 0 });
-    expect(await tournerAlertesBons(confirme + 7 * JOUR + 60000)).toEqual({ urgents: 1, direction: 0 });
+    expect(await tournerAlertesBons(confirme + 6 * JOUR)).toMatchObject({ urgents: 0, direction: 0 });
+    expect(await tournerAlertesBons(confirme + 7 * JOUR + 60000)).toMatchObject({ urgents: 1, direction: 0 });
     expect(envoyes.at(-1)).toMatchObject({ tokens: ["jeton-sup"], data: { titre: expect.stringMatching(/URGENT/) } });
-    expect(await tournerAlertesBons(confirme + 7 * JOUR + 120000)).toEqual({ urgents: 0, direction: 0 });
+    expect(await tournerAlertesBons(confirme + 7 * JOUR + 120000)).toMatchObject({ urgents: 0, direction: 0 });
     envoyes.length = 0;
-    expect(await tournerAlertesBons(confirme + 8 * JOUR + 60000)).toEqual({ urgents: 0, direction: 1 });
+    expect(await tournerAlertesBons(confirme + 8 * JOUR + 60000)).toMatchObject({ urgents: 0, direction: 1 });
     expect(envoyes.find((e) => e.tokens.includes("jeton-sup")).data.corps).toMatch(/responsable.*pénalise l'entreprise/);
     expect(envoyes.find((e) => e.tokens.includes("jeton-dg")).data.corps).toMatch(/AA-721-FZ01 · 13\/12\/2026 · Jour.*SUP/);
     // Bon remis avant le 7e jour : aucune alerte
@@ -147,6 +147,21 @@ describe("Bons de travail (serveur)", () => {
     envoyes.length = 0;
     await tournerAlertesBons(confirme + 9 * JOUR);
     expect(envoyes).toHaveLength(0);
+  });
+  it("Tongon (17/12/2026) : 10 jours sans bon → retenue de 5 000 F (Finance, Direction, chauffeur), une seule fois", async () => {
+    ecrire("utilisateurs/ch", { nom: "KONE ALI" });
+    ecrire("push_tokens/j-ch", { uid: "ch", token: "jeton-ch" });
+    const soir = Date.UTC(2026, 11, 18, 19);
+    const j18 = journee({ date: "2026-12-18", uid: "ch", soir: { etat: "declaree", journee: { reponse: "oui", complete: true }, declaration: { recuLe: soir } } });
+    ecrire("pointage_jours/2026-12-18_u:ch", j18);
+    await appliquerJourneeAuxBons("2026-12-18_u:ch", null, j18);
+    expect(await tournerAlertesBons(soir + 9 * JOUR + 60000)).toMatchObject({ retenues: 0 });
+    envoyes.length = 0;
+    expect(await tournerAlertesBons(soir + 10 * JOUR + 60000)).toMatchObject({ retenues: 1 });
+    expect(envoyes.find((e) => e.tokens.includes("jeton-raf") && e.tokens.includes("jeton-dg")).data.corps).toMatch(/Retrancher 5 000 F.*KONE ALI/);
+    expect(envoyes.find((e) => e.tokens.includes("jeton-ch")).data.titre).toMatch(/Retenue de 5 000 F/);
+    expect(base.get("bons/AA721FZ01_2026-12-18_jour").data.retenue).toMatchObject({ montant: 5000, chauffeurs: ["KONE ALI"] });
+    expect(await tournerAlertesBons(soir + 11 * JOUR)).toMatchObject({ retenues: 0 });
   });
   it("chaque matin : nombre de bons en attente au service financier", async () => {
     await appliquerJourneeAuxBons("c", null, journee());
@@ -174,7 +189,7 @@ describe("Rattrapage des bons (Direction)", () => {
     const b = base.get("bons/AA721FZ01_2026-12-16_jour").data;
     expect(b).toMatchObject({ statut: "non_produit", motif: "Panne : Moteur", panne: true });
     expect((await C.listerBons(req("sup", {}, "SUP"))).bons[0]).toMatchObject({ statut: "non_produit" });
-    expect(await tournerAlertesBons(confirme + 30 * JOUR)).toEqual({ urgents: 0, direction: 0 });
+    expect(await tournerAlertesBons(confirme + 30 * JOUR)).toMatchObject({ urgents: 0, direction: 0 });
     // Un second chauffeur fait la journée complète sur le même camion : le bon devient attendu, décompte depuis sa confirmation
     await appliquerJourneeAuxBons("n", null, { ...soir({ reponse: "oui", complete: true }, confirme + 6 * JOUR), nom: "YAO" });
     expect(base.get("bons/AA721FZ01_2026-12-16_jour").data).toMatchObject({ statut: "attendu", confirmeLe: confirme + 6 * JOUR });

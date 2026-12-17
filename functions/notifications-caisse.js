@@ -86,7 +86,9 @@ export const onDemandeCaisseEcrite = onDocumentWritten(
       const comptes = (await db.collection("utilisateurs").get()).docs.filter((c) => c.data().actif !== false && cles.has(cleMotsTries(c.data().nom)));
       for (const c of comptes) {
         const m = montees.find((x) => cleMotsTries(x.nom) === cleMotsTries(c.data().nom));
-        await envoyer(db, [c.id], { titre: "🚚 Votre prochaine montée sur site est confirmée", corps: [m.site && `Site : ${m.site}`, m.date && `Le ${m.date.split("-").reverse().join("/")}`].filter(Boolean).join(" · ") || "Touchez pour voir la date et le site.",
+        await envoyer(db, [c.id], { titre: "🚚 Votre prochaine montée sur site est confirmée", corps: `${[m.site && `Site : ${m.site}`, m.date && `Le ${m.date.split("-").reverse().join("/")}`].filter(Boolean).join(" · ") || "Touchez pour voir la date et le site."}`
+          // Tongon (17/12/2026) : l'arrivée se confirme dans l'application, position vérifiée, avant toute ration
+          + " Dès votre arrivée sur le site, pointez dans l'application pour confirmer votre arrivée : votre position est vérifiée, et vos rations commencent à partir de ce jour-là.",
           tag: `montee-${event.params.id}-${c.id}`, url: "/?espace=dossier" });
       }
     }

@@ -13,6 +13,8 @@ import EntreesSite from "../planning/EntreesSite";
 import { peutFaireEntree, estCoordinateur, estRh } from "../../functions/shared/planning/circuit-entrees.js";
 import Select from "../Select";
 import BoutonsPhoto from "./BoutonsPhoto";
+import { confirmer } from "../Dialogues";
+import { estAutonome, MOTIF_CAMION_PARTAGE, MESSAGE_SEUL } from "../../functions/shared/pointage/autonome.js";
 import { suivreConfigRH } from "../rh/rh-service";
 import React, { useEffect, useMemo, useState } from "react";
 import { IllustrationPointage } from "../IllustrationsModules";
@@ -324,7 +326,7 @@ function AssisteHorsLigne({ session, participants, sites, onToast }) {
 }
 
 // ---------------------------------------------------------------- Ma journée
-export function MaJournee({ session, config, sites, administratif = false, superviseur: superviseurProp, onToast }) {
+export function MaJournee({ session, config, sites, administratif = false, superviseur: superviseurProp, onToast, onTransport = null }) {
   // Superviseur (16/12/2026) : sans camion, confirmé d'office par sa localisation
   const superviseur = superviseurProp ?? estSuperviseurFonction(session?.poste);
   const { date } = horloge();
@@ -424,7 +426,7 @@ export function MaJournee({ session, config, sites, administratif = false, super
       {finVeille && (
         <Carte titre={`Fin de service du ${dateFr(finVeille.date)} (service de nuit)`}>
           <p className="text-xs text-slate-600">Votre service d'hier n'est pas encore fermé : pointez le compteur de fin avant {HEURE_LIMITE_VEILLE} h.</p>
-          <FormFinDeJournee uid={session.uid} jour={finVeille} donnees={{ cle, veille: true }} onToast={onToast} />
+          <FormFinDeJournee uid={session.uid} jour={finVeille} donnees={{ cle, veille: true }} onToast={onToast} onTransport={onTransport} />
         </Carte>
       )}
       {soirAttendu(jour) && (
@@ -435,7 +437,7 @@ export function MaJournee({ session, config, sites, administratif = false, super
             <PastilleJournee journee={jour.soir?.journee} />
           </div>
           {etatSoir !== "declaree" || modifierSoir ? (
-            <FormFinDeJournee uid={session.uid} jour={jour} donnees={{ cle }} onToast={onToast} onFini={() => setModifierSoir(false)} />
+            <FormFinDeJournee uid={session.uid} jour={jour} donnees={{ cle }} onToast={onToast} onFini={() => setModifierSoir(false)} onTransport={onTransport} />
           ) : (
             <button onClick={() => setModifierSoir(true)} className="w-full py-2 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm text-slate-700">Corriger ma fin de journée</button>
           )}
@@ -477,7 +479,7 @@ function EtatSoir({ etat }) {
  */
 const s0vehicule = (jour) => !!situationDe(jour?.situation)?.vehicule;
 
-function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "", onToast, onFini }) {
+function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "", onToast, onFini, onTransport = null }) {
   const [v, setV] = useState({ compteurFin: "", motifEcart: "", commentaire: "", motifAssistance: "" });
   const [photo, setPhoto] = useState(null);
   const [galerie, setGalerie] = useState(false);
@@ -511,7 +513,10 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
     if (!file) return;
     try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
   };
-  const erreurs = controlerFinDeJournee({ ...v, changement, ...(s?.vehicule ? { journee: jr } : {}), photo: photo ? { url: "x" } : null }, jour, { assiste, administratif: estSuperviseurFonction(jour?.fonction) });
+  // Tongon (17/12/2026) : fin de journée par la personne elle-même, photo en direct, position dans la zone du site
+  const autonomeSoir = estAutonome(jour?.site, jour?.date || horloge().date);
+  const erreurs = [...controlerFinDeJournee({ ...v, changement, ...(s?.vehicule ? { journee: jr } : {}), photo: photo ? { url: "x" } : null }, jour, { assiste, administratif: estSuperviseurFonction(jour?.fonction) }),
+    ...(autonomeSoir && assiste ? [MESSAGE_SEUL] : []), ...(autonomeSoir && !photo ? ["Prenez une photo en direct pour pointer votre fin de journée."] : [])];
   const egal = !panne && s?.vehicule && v.compteurFin !== "" && Number(v.compteurFin) === borne && (!changer || Number(ch.compteurRemise) === Number(jour.details?.compteur));
   const envoyer = async () => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
@@ -523,8 +528,16 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
         await commandePointage("declarerFinDeJournee", { ...donneesSoir, photo: await envoyerPhotoPointage(photo), heureAppareil: Date.now() });
         onToast(`Fin de journée de ${nomPersonne} enregistrée`);
       } else {
-        const { enAttente } = await pointer({ uid, type: "declarerFinDeJournee", data: donneesSoir, photo });
+        const { enAttente, resultat } = await pointer({ uid, type: "declarerFinDeJournee", data: donneesSoir, photo });
         onToast(enAttente ? "📴 Fin de journée gardée sur ce téléphone : envoi au retour du réseau" : journee && !journee.complete ? "✅ Fin de journée enregistrée : tout le monde est prévenu" : "✅ Fin de journée enregistrée");
+        // Tongon (17/12/2026) : le soir du 12e jour de travail, proposer la demande de transport pour quitter le site
+        const p = resultat?.proposerTransport;
+        if (p) {
+          const oui = await confirmer(`C'était votre ${p.rang}e jour de travail sur ${p.site} : votre rotation est terminée. À partir de demain, vous ne pourrez plus faire de demande de ration. Voulez-vous faire maintenant votre demande de transport pour quitter le site ?`,
+            { titre: "Fin de votre rotation", ok: "Faire ma demande de transport" });
+          if (oui && onTransport) onTransport();
+          else if (oui) onToast("Ouvrez « Mon espace » puis « Mon transport » (Départ en repos).", "info");
+        }
       }
       onFini?.();
     } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnvoi(""); }
@@ -631,9 +644,9 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
         </Etape>
       )}
       {/* Siège = administratif (14/12/2026) : pas de photo sans camion */}
-      {!(!s?.vehicule && (estSiege(jour?.site) || estSuperviseurFonction(jour?.fonction))) && (
-      <Etape n={s?.vehicule ? 3 : 1} titre={s?.vehicule ? "Photo du compteur" : "Photo sur place"} fait={!!photo}>
-        <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />
+      {(autonomeSoir || !(!s?.vehicule && (estSiege(jour?.site) || estSuperviseurFonction(jour?.fonction)))) && (
+      <Etape n={s?.vehicule ? 3 : 1} titre={autonomeSoir ? "Photo en direct (obligatoire à Tongon)" : s?.vehicule ? "Photo du compteur" : "Photo sur place"} fait={!!photo}>
+        <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} cameraSeule={autonomeSoir} />
         {apercu && <img src={apercu} alt="" className="w-full max-h-48 object-contain rounded-2xl bg-slate-100 border border-slate-200" />}
       </Etape>
       )}
@@ -724,10 +737,13 @@ function DernierReleve({ vehicule, saisie, peutCorriger, onToast }) {
 export function FormSituation({ uid, donnees, assiste = false, administratif = false, superviseur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", onToast, onFini }) {
   // Second service d'un porte-char (15/12/2026) : l'autre service, une situation de travail
   const second = donnees?.second === true;
-  const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", superviseurCommission: "", lieu: "", commentaire: "", motifAssistance: "", service: serviceImpose || "" });
+  const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", superviseurCommission: "", camionPartage: "", lieu: "", commentaire: "", motifAssistance: "", service: serviceImpose || "" });
   const [photo, setPhoto] = useState(null);
   const [galerie, setGalerie] = useState(false);
   const [apercu, setApercu] = useState(null);
+  // Tongon (17/12/2026) : photo de l'immatriculation pour la ration de 5 000 F
+  const [immat, setImmat] = useState(null);
+  const [apercuImmat, setApercuImmat] = useState(null);
   const [gps, setGps] = useState(undefined);
   const [envoi, setEnvoi] = useState("");
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
@@ -767,27 +783,38 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
     if (!file) return;
     try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
   };
+  const choisirImmat = async (file) => {
+    if (!file) return;
+    try { const b = await compresserImage(file); setImmat(b); setApercuImmat(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
+  };
   // Siège = administratif (14/12/2026) : ni camion, ni repos sur site, ni motif, ni photo
   const siege = estSiege(v.site);
+  // Pointage autonome à Tongon (Mme SOULAMA, 17/12/2026) : seul, photo de soi en direct, immatriculation pour 5 000 F,
+  // position dans la zone du site ; journée confirmée d'office
+  const autonome = estAutonome(v.site, datePassee || horloge().date);
   useEffect(() => { if (siege && v.situation && !SITUATIONS_SIEGE.includes(v.situation)) set("situation", ""); }, [siege]);
   // Superviseur (Mme SOULAMA, 16/12/2026) : il travaille sans camion ; ni motif ni photo, la localisation fait foi
   const sup = superviseur && !second;
   // Au siège, pas de travail de nuit : « Travail de jour » choisi d'office
   useEffect(() => { if (siege && choixService && !v.service) set("service", "jour"); }, [siege, choixService]);
-  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo ? { url: "x" } : null, gps: gps || null }, { assiste, administratif: administratif || siege, superviseur: sup }), ...(erreurService ? [erreurService] : [])];
+  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo ? { url: "x" } : null, gps: gps || null }, { assiste, administratif: administratif || siege, superviseur: sup }), ...(erreurService ? [erreurService] : []),
+    ...(autonome && s && assiste ? [MESSAGE_SEUL] : []),
+    ...(autonome && s && !photo ? ["Prenez une photo de vous, en direct."] : []),
+    ...(autonome && s?.vehicule && !immat ? ["Prenez en direct la photo de l'immatriculation du camion (obligatoire pour la ration de 5 000 F)."] : [])];
 
   const envoyer = async () => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
     try {
       const declaration = {
-        ...donnees, situation: v.situation, vehicule: v.vehicule, compteur: v.compteur, unite, motif: v.motif, ...(v.motif === MOTIF_COMMISSION ? { superviseurCommission: v.superviseurCommission } : {}), lieu: v.lieu,
+        ...donnees, situation: v.situation, vehicule: v.vehicule, compteur: v.compteur, unite, motif: v.motif, ...(v.motif === MOTIF_COMMISSION ? { superviseurCommission: v.superviseurCommission } : {}),
+        ...(v.motif === MOTIF_CAMION_PARTAGE ? { camionPartage: v.camionPartage } : {}), lieu: v.lieu,
         commentaire: v.commentaire, motifAssistance: v.motifAssistance, gps: gps || null, site: v.site, precisionSite: v.site === "Hors site" ? v.precisionSite : "", photoGalerie: galerie,
         ...(choixService ? { service: v.service, ...(v.service === "nuit" ? { nuit: true } : {}) } : {}), ...(datePassee ? { datePassee } : {}),
         ...(avecReparation && Object.values(repReponses).some((x) => ["oui", "non"].includes(x?.reponse))
           ? { reparations: Object.fromEntries(Object.entries(repReponses).filter(([, x]) => ["oui", "non"].includes(x?.reponse))) } : {}),
       };
       setEnvoi("Enregistrement…");
-      const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, assiste, nomPersonne });
+      const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, photoImmat: autonome && s?.vehicule ? immat : null, assiste, nomPersonne });
       if (enAttente) onToast(assiste ? `📴 Situation de ${nomPersonne} gardée sur ce téléphone` : "📴 Situation gardée sur ce téléphone : envoi au retour du réseau");
       else onToast(second ? "✅ Second service enregistré" : assiste ? `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}` : "✅ Situation du jour enregistrée");
       onFini?.({ site: v.site, date: datePassee || horloge().date, nuit: v.service === "nuit" });
@@ -904,11 +931,11 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       {s?.motif && !siege && !sup && (
         <Champ label="Sans votre camion aujourd'hui, vous êtes :" requis>
           {/* Chauffeur sur site sans son camion (16/12/2026) : agent de bennage, commissionné par un superviseur, repos à la villa */}
-          <ChoixBoutons options={[[MOTIF_BENNAGE, "Agent de bennage", Truck], [MOTIF_COMMISSION, "Commissionné par un superviseur", IconeEnvoi], [MOTIF_VILLA, "Repos à la villa", Moon], [MOTIF_PANNE, "Mon camion est en panne", AlertTriangle]]}
-            value={[MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE].includes(v.motif) ? v.motif : ""} onChange={(x) => set("motif", x)} colonnes={2} couleur="bleu" />
+          <ChoixBoutons options={[[MOTIF_BENNAGE, "Agent de bennage", Truck], [MOTIF_COMMISSION, "Commissionné par un superviseur", IconeEnvoi], [MOTIF_VILLA, "Repos à la villa", Moon], [MOTIF_PANNE, "Mon camion est en panne", AlertTriangle], ...(autonome ? [[MOTIF_CAMION_PARTAGE, "Deuxième chauffeur sur un camion", Truck]] : [])]}
+            value={[MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE, MOTIF_CAMION_PARTAGE].includes(v.motif) ? v.motif : ""} onChange={(x) => set("motif", x)} colonnes={2} couleur="bleu" />
           <div className="mt-2">
-            <Select value={[MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE].includes(v.motif) ? "" : v.motif} onChange={(e) => set("motif", e.target.value)} className={classeChamp} aria-label="Autre raison">
-              <option value="">Autre raison…</option>{MOTIFS_SANS_CAMION.filter((m) => ![MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE].includes(m)).map((m) => <option key={m}>{m}</option>)}
+            <Select value={[MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE, MOTIF_CAMION_PARTAGE].includes(v.motif) ? "" : v.motif} onChange={(e) => set("motif", e.target.value)} className={classeChamp} aria-label="Autre raison">
+              <option value="">Autre raison…</option>{MOTIFS_SANS_CAMION.filter((m) => ![MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE, MOTIF_CAMION_PARTAGE].includes(m)).map((m) => <option key={m}>{m}</option>)}
             </Select>
           </div>
         </Champ>
@@ -919,6 +946,19 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
             <input value={v.superviseurCommission} onChange={(e) => set("superviseurCommission", e.target.value)} className={classeChamp} placeholder="Nom du superviseur" />
           </Champ>
           <p className="rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50 px-3 py-2 text-sm font-bold text-ls-blue-900">Ration de 5 000 F. Les courses pour un superviseur : {MAX_JOURS_COMMISSION} jours au plus sur {FENETRE_COMMISSION_JOURS} jours.</p>
+        </>
+      )}
+      {s?.motif && !siege && !sup && v.motif === MOTIF_CAMION_PARTAGE && (
+        <>
+          <Champ label="Camion sur lequel vous êtes deuxième chauffeur" requis>
+            <Select value={v.camionPartage} onChange={(e) => set("camionPartage", e.target.value)} className={classeChamp}>
+              <option value="">Choisir…</option>
+              {OPTIONS_ENGINS.map((g) => (
+                <optgroup key={g.famille} label={g.famille}>{g.engins.map((e) => <option key={e.id} value={e.id}>{e.id} — {e.marque}</option>)}</optgroup>
+              ))}
+            </Select>
+          </Champ>
+          <p className="rounded-2xl border-2 border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700">Deux chauffeurs ne touchent pas 5 000 F sur le même camion : le deuxième chauffeur touche 2 500 F. Pas de photo d'immatriculation.</p>
         </>
       )}
       {s?.motif && !siege && !sup && v.motif === MOTIF_BENNAGE && (
@@ -945,7 +985,22 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
           {apercu && <img src={apercu} alt="" className="w-full max-h-56 object-contain rounded-lg bg-slate-100" />}
         </div>
       )}
-      {!siege && !sup && s?.photo && (s.vehicule || !administratif) && (
+      {autonome && s && (
+        <div className="space-y-2 rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50/60 p-3">
+          <p className="text-xs font-bold text-ls-blue-900">À Tongon, vous vous pointez seul : votre position est vérifiée et votre journée est confirmée tout de suite si vous êtes sur le site. Photos prises en direct uniquement.</p>
+          <span className="block text-xs font-bold text-slate-700">Photo de vous, en direct<span className="text-red-600"> *</span></span>
+          <BoutonsPhoto photo={photo} galerie={false} onChoix={choisirPhoto} cameraSeule capture="user" libelle="Prendre ma photo" />
+          {apercu && <img src={apercu} alt="" className="w-full max-h-56 object-contain rounded-lg bg-slate-100" />}
+          {s.vehicule && (
+            <>
+              <span className="block text-xs font-bold text-slate-700">Photo de l'immatriculation du camion, en direct<span className="text-red-600"> *</span> <span className="font-normal text-slate-500">(ration de 5 000 F)</span></span>
+              <BoutonsPhoto photo={immat} galerie={false} onChoix={choisirImmat} cameraSeule libelle="Photographier l'immatriculation" />
+              {apercuImmat && <img src={apercuImmat} alt="" className="w-full max-h-56 object-contain rounded-lg bg-slate-100" />}
+            </>
+          )}
+        </div>
+      )}
+      {!autonome && !siege && !sup && s?.photo && (s.vehicule || !administratif) && (
         <div className="space-y-2">
           <span className="block text-xs font-bold text-slate-600">{s.vehicule ? "Photo du compteur" : "Photo sur place"}<span className="text-red-600"> *</span></span>
           <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />

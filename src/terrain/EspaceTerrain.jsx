@@ -103,7 +103,7 @@ export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onC
         {vue === "pointage" && (
           <>
             {retour}
-            {!config ? <ChargementZone /> : <MaJournee session={session} config={config} sites={sites} onToast={onToast} />}
+            {!config ? <ChargementZone /> : <MaJournee session={session} config={config} sites={sites} onToast={onToast} onTransport={() => { try { sessionStorage.setItem("ls-transport-sens", "repos"); } catch { /* */ } setVue("transport"); }} />}
           </>
         )}
         {vue === "dossier" && <>{retour}<DossierAdministratif session={session} onToast={onToast} onJours={() => setVue("jours")} /></>}
@@ -206,7 +206,8 @@ function FormEpi({ sites, site: siteDefaut, onToast, onFini }) {
 
 function FormTransport({ session, sites, site: siteDefaut, onToast, onFini }) {
   const [trajet, setTrajet] = useState("");
-  const [sens, setSens] = useState("");
+  // Tongon (17/12/2026) : depuis la fin du 12e jour, « Départ en repos » est déjà choisi
+  const [sens, setSens] = useState(() => { try { const x = sessionStorage.getItem("ls-transport-sens") || ""; sessionStorage.removeItem("ls-transport-sens"); return x; } catch { return ""; } });
   const [site, setSite] = useState(siteDefaut);
   const [montant, setMontant] = useState("");
   const [wave, setWave] = useState(() => waveConnu(session.uid));
