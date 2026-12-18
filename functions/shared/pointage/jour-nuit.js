@@ -130,7 +130,7 @@ export function messageDejaPointe(j) {
   const quand = heure(j?.declaration?.recuLe);
   return `${j?.nom || "Cette personne"} est déjà pointé(e) le ${jourFr(j?.date)} (${libelleService(j).toLowerCase()}${j?.site ? `, ${j.site}` : ""}${par}${quand ? ` à ${quand}` : ""}). `
     + "Une personne ne se pointe qu'une seule fois par jour, de jour ou de nuit. "
-    + "En cas d'erreur : le responsable retourne la journée (elle pourra être refaite), ou la RAF / la Direction la corrige.";
+    + "En cas d'erreur : la personne qui a fait le pointage le corrige elle-même dans les 2 heures (« Corriger mon pointage ») ; ensuite, un responsable de la gestion des pointages ou la RAF le modifie.";
 }
 
 /**

@@ -240,6 +240,8 @@ export function fusionnerConfigPointage(c) {
     .filter((s) => s?.uid && !vusS.has(String(s.uid)) && vusS.add(String(s.uid)))
     .map((s) => ({ uid: String(s.uid), nom: String(s.nom || "").replace(/\s+/g, " ").trim().slice(0, 80) }));
   x.suppresseurUids = x.suppresseurs.map((s) => s.uid);
+  // Gestion des pointages, tous sites (18/12/2026) : ils lisent les journées de tous les sites comme les valideurs
+  x.validateurUids = [...new Set([...x.validateurUids, ...x.suppresseurUids])];
   x.superviseurUids = x.superviseurs.map((s) => s.uid);
   x.rhUids = [...new Set((Array.isArray(x.rhUids) ? x.rhUids : []).map(String).filter(Boolean))];
   // Tous les sites en service (08/11/2026) : un ancien choix d'un seul site enregistré est ignoré
@@ -461,9 +463,9 @@ export const ROLES_LECTURE_POINTAGE = [];
  * responsables et coordinateurs des Opérations) ; sinon la liste de ses sites (superviseurs et dispatcheurs des Opérations,
  * Hors site compris s'il y est habilité). Liste vide = aucun site attribué : rien à voir tant que la Direction ne coche pas.
  */
-export function sitesVisiblesPointage(u, cfgOps, { habiliteUids = [] } = {}) {
+export function sitesVisiblesPointage(u, cfgOps, { habiliteUids = [], gestionnaireUids = [] } = {}) {
   if (!u) return [];
-  if (u.roleCaisse === "DG" || u.support || estResponsableNomme(u.nom) || pointeTousSites(u.nom) || habiliteUids.includes(u.uid)) return null;
+  if (u.roleCaisse === "DG" || u.support || estResponsableNomme(u.nom) || pointeTousSites(u.nom) || habiliteUids.includes(u.uid) || gestionnaireUids.includes(u.uid)) return null;
   const est = (l) => (Array.isArray(l) ? l : []).some((x) => x?.uid === u.uid);
   if (est(cfgOps?.responsables) || est(cfgOps?.coordinateurs)) return null;
   const sites = new Set();

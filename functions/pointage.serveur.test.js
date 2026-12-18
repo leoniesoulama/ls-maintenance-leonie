@@ -466,6 +466,40 @@ describe("modification et suppression d'un pointage (RAF, Direction, support —
   });
 });
 
+describe("correction par son auteur dans les 2 heures, gestion des pointages (18/12/2026)", () => {
+  const id = "pointage_jours/2026-10-14_u:ch1";
+  it("la personne corrige elle-même son pointage dans les 2 heures, tous les contrôles refaits, tracé", async () => {
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }));
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "malade", photo: PHOTO }))).rejects.toThrow(/déjà pointé/);
+    vi.setSystemTime(new Date(Date.UTC(2026, 9, 14, 13, 30)));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "malade", photo: PHOTO, corriger: true }));
+    const j = base.get(id);
+    expect(j.situation).toBe("malade");
+    expect(j.corrections[0]).toMatchObject({ auteur: true, avant: { situation: "repos" } });
+    expect(j.histo.at(-1).action).toMatch(/corrigé par son auteur/);
+  });
+  it("après 2 heures, ou par quelqu'un d'autre : refusé", async () => {
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }));
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("sup1", { cle: "u:ch1", site: "Tongon", situation: "malade", photo: PHOTO, motifAssistance: "Erreur", corriger: true })))
+      .rejects.toThrow(/Seule la personne/);
+    vi.setSystemTime(new Date(Date.UTC(2026, 9, 14, 14, 1)));
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "malade", photo: PHOTO, corriger: true }))).rejects.toThrow(/2 heures/);
+  });
+  it("un responsable de la gestion des pointages modifie, supprime et confirme sur tous les sites", async () => {
+    base.set("pointage_config/config", { ...base.get("pointage_config/config"), suppresseurs: [{ uid: "gest", nom: "GEST" }], gestionnairesInitiaux: true,
+      validateursSites: { Tongon: [{ uid: "sup2", nom: "SEKA" }] } });
+    base.set("deverrouillages/gest", { pointage: { toMillis: () => Date.now() + 3600000 } });
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }));
+    await expect(COMMANDES_POINTAGE.decisionPointage(req("sup1", { id: "2026-10-14_u:ch1", decision: "valider" }))).rejects.toThrow(/SEKA/);
+    await COMMANDES_POINTAGE.decisionPointage(req("gest", { id: "2026-10-14_u:ch1", decision: "valider" }));
+    expect(base.get(id).etat).toBe("validee");
+    await COMMANDES_POINTAGE.corrigerPointage(req("gest", { id: "2026-10-14_u:ch1", situation: "malade", motif: "Erreur de saisie" }));
+    expect(base.get(id).situation).toBe("malade");
+    await COMMANDES_POINTAGE.supprimerPointage(req("gest", { id: "2026-10-14_u:ch1", motif: "Pointage en double" }));
+    expect(base.has(id)).toBe(false);
+  });
+});
+
 describe("liste des non-pointés du 18 (12/12/2026)", () => {
   it("le 18 seulement, une fois par mois, aux RH, à la RAF, au coordinateur et à la Direction", async () => {
     base.set("utilisateurs/raf1", { nom: "TANO AXELLE MARIE-ANDREE", roleCaisse: "RAF", actif: true });

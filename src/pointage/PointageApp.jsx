@@ -62,7 +62,7 @@ import { vueMonSite } from "../../functions/shared/pointage/mon-site.js";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
 import { jourAvecAttente } from "../../functions/shared/pointage/attente.js";
 import { nuitPermise, regleNuit, controlerService, serviceExige, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee, libelleHoraire, dateDuService, SITUATIONS_SECOND_SERVICE, secondServicePossible, autreService, estPorteChar } from "../../functions/shared/pointage/jour-nuit.js";
-import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage } from "../../functions/shared/pointage/correction.js";
+import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, estGestionnairePointage, correctionAuteur, texteReste } from "../../functions/shared/pointage/correction.js";
 import { pointer, suivreAttente, synchroniserPointage } from "./attente-service";
 import { ENGINS, FAMILLES, getEngin, listeVivante } from "../data/parc";
 import { compresserImage, suivrePersonnel } from "../caisse/caisse-service";
@@ -157,7 +157,7 @@ export default function PointageApp({ session, onMenu, onToast }) {
   // RH habilitée : tous les pointages, tous les sites, en lecture (04/11/2026)
   const lecteur = !admin && !responsable && (rhLecture || lecteurPointage(session, configRH?.habiliteUids || []));
   // Réorganisation du 12/12/2026 : chaque service ne voit que le pointage de son site ; RH, Direction (null) : tous les sites
-  const sitesPermis = useMemo(() => sitesVisiblesPointage(session, cfgOps, { habiliteUids: configRH?.habiliteUids || [] }), [session, cfgOps, configRH]);
+  const sitesPermis = useMemo(() => sitesVisiblesPointage(session, cfgOps, { habiliteUids: configRH?.habiliteUids || [], gestionnaireUids: config?.suppresseurUids || [] }), [session, cfgOps, configRH, config]);
   // Équipe du jour : toujours visible pour la Direction / le support ; pour les superviseurs, une fois en service
   const activites = !!metierDe(session) || peutValiderActivites(session) || peutAssisterActivites(session);
   // Valideur désigné d'un ou plusieurs sites (Mme SOULAMA, 14/12/2026) : confirme les pointages et envoie les rations de ses sites
@@ -340,6 +340,10 @@ export function MaJournee({ session, config, sites, administratif = false, super
   const jour = jourAvecAttente((jours || []).find((j) => j.date === date) || null, miennes, date);
   const etat = jour?.etat || "attendu";
   const [modifier, setModifier] = useState(false);
+  // Correction de son propre pointage dans les 2 heures (18/12/2026) ; l'écran se met à jour chaque minute
+  const [minute, setMinute] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setMinute(Date.now()), 60000); return () => clearInterval(t); }, []);
+  const correction = jour?.declaration?.recuLe && !jour?.enAttente ? correctionAuteur(jour, session.uid, minute) : { ok: false };
   const [notif, setNotif] = useState(() => pushActifPour(session.uid));
   // Lien avec les Opérations : le site d'affectation est proposé ; un écart sera signalé au responsable
   const [affOps, setAffOps] = useState(null);
@@ -389,15 +393,20 @@ export function MaJournee({ session, config, sites, administratif = false, super
         {etat === "declaree" && jour?.confirmationAuto && !jour.confirmationAuto.auto && <p className="text-xs font-bold text-amber-800">Superviseur : {jour.confirmationAuto.raison}. La journée sera confirmée par le valideur du site.</p>}
         {(jour?.tentatives || []).map((t) => <p key={t.id} className="text-xs font-bold text-amber-800">⚠ Pointage hors connexion non retenu : {t.motif}</p>)}
       </Carte>
-      {(etat === "attendu" || etat === "non_renseignee" || etat === "retournee" || modifier) && etat !== "validee" ? (
+      {(etat === "attendu" || etat === "non_renseignee" || etat === "retournee") ? (
         <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle }} sites={sites} administratif={administratif} superviseur={superviseur} nomPlanning={session.nom}
           siteParDefaut={jour?.site || (rappro && !rappro.transit ? rappro.siteAffecte : "") || dernierSite(jours)} siteAffecte={rappro && !rappro.transit ? rappro.siteAffecte : ""}
           siteImpose={estCoursier(session) ? SIEGE : ""} />
-      ) : etat === "declaree" ? (
-        // Une seule fois par jour (13/12/2026) : plus de seconde déclaration ; le responsable retourne la journée en cas d'erreur
-        <p className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600 flex items-start gap-2">
-          <Info className="w-4 h-4 shrink-0 text-ls-blue-600" />Vous êtes pointé(e) pour aujourd'hui{jour?.service === "nuit" ? " (service de nuit)" : ""}. On ne se pointe qu'une fois par jour : en cas d'erreur, demandez à votre responsable de retourner la journée, vous pourrez alors la refaire.
-        </p>
+      ) : correction.ok && modifier ? (
+        // Correction par son auteur dans les 2 heures (18/12/2026)
+        <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle, corriger: true }} sites={sites} administratif={administratif} superviseur={superviseur} nomPlanning={session.nom}
+          siteParDefaut={jour?.site || ""} siteAffecte={rappro && !rappro.transit ? rappro.siteAffecte : ""} siteImpose={estCoursier(session) ? SIEGE : ""} corriger onAnnuler={() => setModifier(false)} />
+      ) : etat === "declaree" || correction.ok ? (
+        // Une seule fois par jour (13/12/2026) ; en cas d'erreur, correction par soi-même dans les 2 heures (18/12/2026)
+        <div className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600 space-y-2">
+          <p className="flex items-start gap-2"><Info className="w-4 h-4 shrink-0 text-ls-blue-600" />Vous êtes pointé(e) pour aujourd'hui{jour?.service === "nuit" ? " (service de nuit)" : ""}. {correction.ok ? "Une erreur ? Vous pouvez corriger votre pointage vous-même pendant 2 heures." : "En cas d'erreur, demandez à votre responsable de corriger la journée."}</p>
+          {correction.ok && <BoutonCorriger reste={correction.reste} onClick={() => setModifier(true)} />}
+        </div>
       ) : null}
       {/* Porte-char (15/12/2026) : service de jour et service de nuit le même jour, enregistrés à part */}
       {jour && etat !== "retournee" && (jour.second?.situation && jour.second.etat !== "retournee" ? (
@@ -734,7 +743,16 @@ function DernierReleve({ vehicule, saisie, peutCorriger, onToast }) {
  * Déclaration de la situation du jour. `donnees.cle` = personne pointée ; `assiste` = le responsable
  * pointe pour elle (motif obligatoire). Photo obligatoire (décision du 14/10/2026), GPS facultatif.
  */
-export function FormSituation({ uid, donnees, assiste = false, administratif = false, superviseur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", onToast, onFini }) {
+/** Bouton « Corriger mon pointage » avec le temps qui reste (18/12/2026) */
+export function BoutonCorriger({ reste, onClick, libelle = "Corriger mon pointage" }) {
+  return (
+    <button type="button" onClick={onClick} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 text-white text-sm font-black flex items-center justify-center gap-2 shadow-sm">
+      <Pencil className="w-4 h-4" />{libelle}<span className="font-bold text-[11px] bg-white/25 rounded-full px-2 py-0.5">encore {texteReste(reste)}</span>
+    </button>
+  );
+}
+
+export function FormSituation({ uid, donnees, assiste = false, administratif = false, superviseur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", corriger = false, onAnnuler = null, onToast, onFini }) {
   // Second service d'un porte-char (15/12/2026) : l'autre service, une situation de travail
   const second = donnees?.second === true;
   const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", superviseurCommission: "", camionPartage: "", lieu: "", commentaire: "", motifAssistance: "", service: serviceImpose || "" });
@@ -804,6 +822,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
 
   const envoyer = async () => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
+    if (corriger && !navigator.onLine) { onToast("La correction d'un pointage demande le réseau. Réessayez avec une connexion.", "err"); return; }
     try {
       const declaration = {
         ...donnees, situation: v.situation, vehicule: v.vehicule, compteur: v.compteur, unite, motif: v.motif, ...(v.motif === MOTIF_COMMISSION ? { superviseurCommission: v.superviseurCommission } : {}),
@@ -816,6 +835,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       setEnvoi("Enregistrement…");
       const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, photoImmat: autonome && s?.vehicule ? immat : null, assiste, nomPersonne });
       if (enAttente) onToast(assiste ? `📴 Situation de ${nomPersonne} gardée sur ce téléphone` : "📴 Situation gardée sur ce téléphone : envoi au retour du réseau");
+      else if (corriger) onToast(assiste ? `✅ Pointage de ${nomPersonne} corrigé` : "✅ Pointage corrigé.");
       else onToast(second ? "✅ Second service enregistré" : assiste ? `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}` : "✅ Arrivée pointée. Avant de partir, pointez votre fin de service.");
       onFini?.({ site: v.site, date: datePassee || horloge().date, nuit: v.service === "nuit" });
     } catch (e) {
@@ -824,7 +844,13 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   };
 
   return (
-    <Carte titre={second ? `${assiste ? `${nomPersonne} : second` : "Mon second"} service (${serviceImpose === "nuit" ? "nuit" : "jour"})` : assiste ? `Pointer pour ${nomPersonne}` : "Déclarer ma situation"}>
+    <Carte titre={corriger ? (assiste ? `Corriger le pointage de ${nomPersonne}` : "Corriger mon pointage") : second ? `${assiste ? `${nomPersonne} : second` : "Mon second"} service (${serviceImpose === "nuit" ? "nuit" : "jour"})` : assiste ? `Pointer pour ${nomPersonne}` : "Déclarer ma situation"}>
+      {corriger && (
+        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 space-y-1.5">
+          <p className="flex items-start gap-2"><Pencil className="w-4 h-4 shrink-0" />Refaites le pointage avec les bonnes informations : il remplacera le précédent. Tous les contrôles sont refaits (photo, position, compteur).</p>
+          {onAnnuler && <button type="button" onClick={onAnnuler} className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-900">Annuler la correction</button>}
+        </div>
+      )}
       {second && <p className="rounded-2xl border-2 border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">Porte-char : service de jour et service de nuit le même jour. Ce second service est enregistré à part, avec sa propre fin de service et sa propre confirmation.</p>}
       {!second && !datePassee && (
         <p className="rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50 px-3 py-2 text-xs font-bold text-ls-blue-900 flex items-start gap-2">
@@ -1058,7 +1084,8 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
   const peutDeciderJour = (j, m, site) => {
     if (posteCoursier(m?.fonction || j?.fonction)) return peutConfirmerPresenceCoursier({ nom: session.nom, support: !!session.support });
     if (j?.uid && j.uid === session.uid && !estValideurTitulaire(config || {}, site, session.uid)) return false;
-    return peutValider(site);
+    // Gestion des pointages, tous sites (18/12/2026)
+    return peutValider(site) || estGestionnairePointage(session, config || {});
   };
   const passe = date < aujourdhui;
   const fermerVeille = date === veilleDe(aujourdhui) && finDeVeillePossible();
@@ -1139,7 +1166,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
   const [retour, setRetour] = useState(null);
   const [zoom, setZoom] = useState(null);
   // Correction d'un pointage erroné (demande de David du 22/11/2026) : RAF, Direction, support
-  const peutCorr = peutCorrigerPointage({ role: session.roleCaisse, support: !!session.support });
+  const peutCorr = peutCorrigerPointage({ uid: session.uid, role: session.roleCaisse, support: !!session.support }, config || {});
   // Suppression d'un pointage erroné, même confirmé : aussi les personnes désignées (M. SEKA, 15/12/2026)
   const peutSuppr = peutSupprimerPointage({ uid: session.uid, role: session.roleCaisse, support: !!session.support }, config);
   const vms = monSite && jours ? vueMonSite({ site: siteMS, date, participants: tousLesParticipants, jours, index: planning.index, cases: casesPlanning,
@@ -1272,6 +1299,10 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                   {!journeePointee(j) && etat !== "validee" && (!passe || pointablePasse) && (
                     <button onClick={() => setAssiste(m)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-ls-blue-50 hover:bg-ls-blue-100 text-ls-blue-800 text-xs font-bold"><UserCheck className="w-4 h-4" /> {passe ? `Pointer le ${dateFr(date)} pour lui / elle` : "Pointer pour lui / elle"}</button>
                   )}
+                  {/* Correction par son auteur dans les 2 heures (18/12/2026) : le responsable qui a pointé pour la personne */}
+                  {!passe && j?.declaration?.assiste && (() => { const c = correctionAuteur(j, session.uid); return c.ok ? (
+                    <button onClick={() => setAssiste({ ...m, corriger: true })} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold"><Pencil className="w-4 h-4" /> Corriger (encore {texteReste(c.reste)})</button>
+                  ) : null; })()}
                   {soirAttendu(j) && j.soir?.etat !== "declaree" && (!passe || fermerVeille || pointablePasse) && (
                     <button onClick={() => setAssisteSoir({ m, j, veille: passe && fermerVeille, datePassee: passe && !fermerVeille ? date : "" })} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold"><Moon className="w-4 h-4" /> Fin de journée pour lui / elle</button>
                   )}
@@ -1459,8 +1490,8 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
         </ul>
       )}
       {assiste && (
-        <Fenetre titre={`Pointage assisté — ${assiste.nom}`} onClose={() => setAssiste(null)}>
-          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle, ...(assiste.second ? { second: true } : {}) }} serviceImpose={assiste.serviceImpose || ""} assiste administratif={estAdministratif(assiste)} superviseur={!assiste.second && estSuperviseurFonction(assiste.fonction)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : filtreSite && filtreSite !== "__aucun" ? filtreSite : "")}
+        <Fenetre titre={`${assiste.corriger ? "Corriger le pointage" : "Pointage assisté"} — ${assiste.nom}`} onClose={() => setAssiste(null)}>
+          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle, ...(assiste.second ? { second: true } : {}), ...(assiste.corriger ? { corriger: true } : {}) }} corriger={!!assiste.corriger} serviceImpose={assiste.serviceImpose || ""} assiste administratif={estAdministratif(assiste)} superviseur={!assiste.second && estSuperviseurFonction(assiste.fonction)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : filtreSite && filtreSite !== "__aucun" ? filtreSite : "")}
             datePassee={passe ? date : ""} onToast={onToast} onFini={() => { setAssiste(null); setPointesIci((n) => n + 1); }} />
         </Fenetre>
       )}
@@ -1784,8 +1815,8 @@ function SuppresseursPointage({ c, setC, utilisateurs }) {
     setUid("");
   };
   return (
-    <Carte titre="Suppression des pointages erronés" Icone={Trash2}>
-      <p className="text-xs text-slate-500 -mt-1">Ces personnes peuvent supprimer un pointage erroné, même déjà confirmé par un superviseur, avec un motif et leur code personnel. La RAF, la Direction et le support le peuvent toujours. Une journée déjà comprise dans une demande de rations ne se supprime pas.</p>
+    <Carte titre="Gestion des pointages (tous les sites)" Icone={ShieldCheck}>
+      <p className="text-xs text-slate-500 -mt-1">Ces personnes peuvent, sur tous les sites, confirmer, modifier ou supprimer un pointage, même déjà confirmé, avec un motif et leur code personnel. La RAF, la Direction et le support le peuvent toujours. Une journée déjà comprise dans une demande de rations ne se supprime pas et ne change ni de situation ni de site. Chacun peut aussi corriger son propre pointage pendant 2 heures.</p>
       {liste.length ? (
         <div className="flex flex-wrap gap-2">
           {liste.map((x) => (

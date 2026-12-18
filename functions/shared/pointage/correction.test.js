@@ -49,3 +49,24 @@ describe("correction d'un pointage", () => {
     expect(bloqueParRations(null)).toBe("");
   });
 });
+
+import { correctionAuteur, estGestionnairePointage, texteReste, DELAI_CORRECTION_AUTEUR_MS, peutSupprimerPointage } from "./correction.js";
+describe("correction par son auteur, gestion des pointages (18/12/2026)", () => {
+  const j = { situation: "repos", etat: "declaree", declaration: { par: { uid: "a" }, recuLe: 1000 } };
+  it("2 heures, auteur seulement, pas après la fin de journée", () => {
+    expect(correctionAuteur(j, "a", 1000 + 3600000)).toMatchObject({ ok: true, reste: 3600000 });
+    expect(correctionAuteur(j, "b", 2000).ok).toBe(false);
+    expect(correctionAuteur(j, "a", 1000 + DELAI_CORRECTION_AUTEUR_MS + 1).raison).toMatch(/2 heures/);
+    expect(correctionAuteur({ ...j, soir: { etat: "declaree" } }, "a", 2000).ok).toBe(false);
+    expect(correctionAuteur({ ...j, etat: "validee" }, "a", 2000).ok).toBe(true);
+    expect(correctionAuteur({ ...j, etat: "retournee" }, "a", 2000).ok).toBe(false);
+    expect(texteReste(85 * 60000)).toBe("1 h 25");
+  });
+  it("gestionnaires désignés : modifier et supprimer", () => {
+    const config = { suppresseurUids: ["g"] };
+    expect(estGestionnairePointage({ uid: "g" }, config)).toBe(true);
+    expect(peutCorrigerPointage({ uid: "g" }, config)).toBe(true);
+    expect(peutCorrigerPointage({ uid: "x", role: "SUP" }, config)).toBe(false);
+    expect(peutSupprimerPointage({ uid: "g" }, config)).toBe(true);
+  });
+});

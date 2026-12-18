@@ -7,14 +7,37 @@ import { situationDe, MOTIFS_SANS_CAMION } from "./index.js";
 
 /** Rôles Caisse autorisés (plus le compte support) */
 export const ROLES_CORRECTION_POINTAGE = ["RAF", "DG"];
-/** `u` = { role (rôle Caisse), support } */
-export const peutCorrigerPointage = (u) => !!u && (u.support === true || ROLES_CORRECTION_POINTAGE.includes(u.role));
 /**
- * Suppression d'un pointage erroné, même déjà confirmé : RAF, Direction, support, et les personnes désignées dans
- * Pointage > Réglages (`config.suppresseurUids` ; M. SEKA ASSOH YANNICK MAX, Mme SOULAMA, 15/12/2026).
- * `u` = { uid, role, support }
+ * Gestion des pointages, tous sites (Mme SOULAMA, 18/12/2026 : « James, Stone et Seka pourront confirmer, supprimer ou
+ * modifier ») : personnes désignées dans Pointage > Réglages (`config.suppresseurUids`, liste créée le 15/12/2026 pour la
+ * suppression et étendue à la confirmation et à la modification). `u` = { uid }
  */
-export const peutSupprimerPointage = (u, config = {}) => peutCorrigerPointage(u) || (!!u?.uid && (config?.suppresseurUids || []).includes(u.uid));
+export const estGestionnairePointage = (u, config = {}) => !!u?.uid && (config?.suppresseurUids || []).includes(u.uid);
+/** `u` = { uid, role (rôle Caisse), support } ; `config` = configuration du Pointage (gestionnaires désignés) */
+export const peutCorrigerPointage = (u, config = {}) => !!u && (u.support === true || ROLES_CORRECTION_POINTAGE.includes(u.role) || estGestionnairePointage(u, config));
+/** Suppression d'un pointage erroné, même déjà confirmé : mêmes personnes que la modification. `u` = { uid, role, support } */
+export const peutSupprimerPointage = (u, config = {}) => peutCorrigerPointage(u, config);
+
+/**
+ * Correction par son auteur (Mme SOULAMA, 18/12/2026 : « pour tous les sites, possibilité de modifier le pointage en cas
+ * d'erreur pendant 2 heures maximum ») : la personne qui a fait le pointage (elle-même, ou le responsable en pointage
+ * assisté) le refait, avec tous les contrôles, dans les 2 heures, tant que la fin de journée n'est pas pointée.
+ */
+export const DELAI_CORRECTION_AUTEUR_MS = 2 * 3600 * 1000;
+export const MESSAGE_CORRECTION_TARDIVE = "Plus de 2 heures depuis le pointage : demandez la modification à un responsable de la gestion des pointages ou à la RAF.";
+export function correctionAuteur(j, uid, now = Date.now()) {
+  if (!j?.situation || !uid) return { ok: false, raison: "Aucun pointage à corriger." };
+  if (j.declaration?.par?.uid !== uid) return { ok: false, raison: "Seule la personne qui a fait ce pointage peut le corriger." };
+  if (!["declaree", "validee"].includes(j.etat)) return { ok: false, raison: "Ce pointage ne peut plus être corrigé ici." };
+  if (j.soir?.etat === "declaree") return { ok: false, raison: "La fin de journée est déjà pointée : la correction n'est plus possible ici." };
+  if (j.second?.situation) return { ok: false, raison: "Un second service est déjà pointé : demandez la modification à un responsable." };
+  const t = Number(j.declaration?.recuLe) || 0;
+  const reste = t + DELAI_CORRECTION_AUTEUR_MS - now;
+  if (!t || reste <= 0) return { ok: false, raison: MESSAGE_CORRECTION_TARDIVE };
+  return { ok: true, reste };
+}
+/** « encore 1 h 25 » */
+export const texteReste = (ms) => { const m = Math.max(1, Math.ceil(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`; };
 
 const texte = (s, max = 200) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const nombre = (x) => (x === "" || x == null ? "" : Number(x));

@@ -733,6 +733,15 @@ export const QUESTIONS = [
       { t: "Coursier : sur le lieu de chaque course, ouvrez la course et touchez « Je suis arrivé sur place ». Le demandeur est prévenu. Sans position (téléphone sans GPS), l'arrivée est quand même pointée.",
         img: { e: "COURSIERS", t: "Course en route", b: [["carte", "Dépôt de courrier → Plateau", "En route"], ["bouton", "Je suis arrivé sur place", "vert"], ["bouton", "Course faite", "orange"]], f: 1 } },
     ] },
+  { id: "corriger-mon-pointage", module: "pointage", q: "Je me suis trompé dans mon pointage : comment le corriger ?", mots: ["corriger", "modifier", "erreur", "trompe", "pointage", "2 heures", "supprimer", "confirmer", "gestion"], cible: { module: "pointage", vue: "jour" },
+    etapes: [
+      { t: "Pendant 2 heures après votre pointage, ouvrez « Ma journée » et touchez « Corriger mon pointage ». Le temps qui reste est affiché sur le bouton.",
+        img: { e: "POINTAGE", t: "Ma journée", b: [["carte", "Ma situation du jour", "En fonction avec camion · Site A"], ["bouton", "Corriger mon pointage · encore 1 h 25", "orange"]], f: 1 } },
+      { t: "Refaites le pointage avec les bonnes informations : il remplace le précédent. Les contrôles sont refaits (photo, position, compteur). Si vous avez été pointé par votre superviseur, c'est lui qui corrige, aussi dans les 2 heures.",
+        img: { e: "POINTAGE", t: "Corriger mon pointage", b: [["alerte", "Il remplacera le pointage précédent"], ["choix", ["Avec camion", "Sans camion", "Repos"], 0], ["bouton", "Enregistrer", "orange"]], f: 2 } },
+      { t: "Après 2 heures, ou si la fin de journée est déjà pointée : demandez la modification à un responsable de la gestion des pointages (il confirme, modifie ou supprime sur tous les sites) ou à la RAF.",
+        img: { e: "POINTAGE", t: "Équipe du jour", b: [["carte", "Nom fictif", "Pointé · à confirmer"], ["bouton", "Modifier le pointage", "violet"], ["bouton", "Supprimer", "rouge"]], f: 1 } },
+    ] },
   { id: "controle-sites", module: "rapports", q: "J'ai reçu « URGENT — Contrôle des sites » : que dois-je faire ?", mots: ["controle", "questionnaire", "urgent", "confirmer", "comparatif", "personnel", "flotte", "camion", "site", "superviseur"], cible: { module: "controle", vue: "sites" },
     etapes: [
       { t: "Touchez la notification, ou à l'accueil « Direction et indicateurs » puis « Contrôle personnel et flotte ». Vos sites sont en tête, marqués « À faire ».",
@@ -765,6 +774,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-18", version: 494, titre: "Corriger son pointage pendant 2 heures", texte: "Sur tous les sites, la personne qui a fait un pointage peut le corriger elle-même pendant 2 heures (« Corriger mon pointage »), tant que la fin de journée n'est pas pointée. Des responsables de la gestion des pointages, désignés dans les Réglages, confirment, modifient ou suppriment les pointages sur tous les sites.", question: "corriger-mon-pointage" },
   { date: "2026-12-18", version: 493, titre: "Arrivée et fin de service pour tous", texte: "Au pointage, chacun est rappelé de pointer son arrivée et sa fin de service ; au siège aussi, la fin de service est maintenant demandée. Les coursiers pointent leur arrivée sur le lieu de chaque course (« Je suis arrivé sur place »), aussi pour les courses de L'Abidjanaise.", question: "arrivee-fin-service" },
   { date: "2026-12-18", version: 492, titre: "Camions « en panne » qui travaillent : détection élargie", texte: "Un camion en panne à la Maintenance mais vu au travail depuis (pointage du chauffeur, convoi parti, clôture du soir du superviseur, bennage ou planning du Drive, sur 120 jours) n'est plus compté immobilisé : il apparaît dans « états à mettre à jour », avec la preuve, et la Maintenance peut le remettre en service." },
   { date: "2026-12-17", version: 491, titre: "Tongon : pointage seul, position vérifiée", texte: "À partir du 18/12/2026 à Tongon : chacun se pointe lui-même dans la zone du site (journée confirmée tout de suite), photo en direct, immatriculation pour la ration de 5 000 F, un seul 5 000 F par camion et par service, rotation de 12 jours, repos de 7 jours, retenue de 5 000 F si le bon manque 10 jours plus tard.", question: "pointage-tongon" },
