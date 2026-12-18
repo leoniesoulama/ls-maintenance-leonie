@@ -767,6 +767,15 @@ export const QUESTIONS = [
       { t: "Jusqu'à cette date, ses rations continuent, il peut pointer et il n'est plus signalé en fin de rotation. La prolongation se modifie ou s'annule (avec un motif) dans la même carte.",
         img: { e: "RH", t: "Prolongations en cours", b: [["carte", "Nom fictif", "Site A · jusqu'au 23/12/2026"], ["bouton", "Modifier", "bleu"], ["bouton", "Annuler", "rouge"]], f: 0 } },
     ] },
+  { id: "jours-sans-repos", module: "pointage", q: "Où voir les personnes qui travaillent depuis longtemps sans repos ?", mots: ["repos", "sans repos", "jours", "travailles", "22", "30", "liste", "equipe", "alerte"], cible: { module: "pointage", vue: "equipe" },
+    etapes: [
+      { t: "Dans le Pointage, ouvrez « Équipe du jour ». En haut, la carte « Jours travaillés sans repos » est repliée : elle montre seulement trois compteurs (30 jours et plus en rouge, 22 à 29 jours en orange, 21 jours ou moins en jaune).",
+        img: { e: "POINTAGE", t: "Jours travaillés sans repos (12)", b: [["choix", ["≥ 30 jours : 2", "22 – 29 jours : 4", "≤ 21 jours : 6"], 0], ["bouton", "Voir la liste (12)", "bleu"], ["carte", "Équipe du jour", "Toujours visible juste en dessous"]], f: 1 } },
+      { t: "Touchez « Voir la liste » pour voir tous les noms, ou touchez un compteur pour ne voir que ce niveau. Touchez une ligne pour le détail.",
+        img: { e: "POINTAGE", t: "Jours travaillés sans repos", b: [["liste", ["CHAUFFEUR EXEMPLE · 31 jours", "CHAUFFEUR B · 24 jours"]], ["bouton", "Replier la liste", "bleu"]], f: 0 } },
+      { t: "Touchez « Replier la liste » pour retrouver l'équipe du jour sans faire défiler tous les noms.",
+        img: { e: "POINTAGE", t: "Jours travaillés sans repos (12)", b: [["bouton", "Replier la liste", "bleu"], ["carte", "Équipe du jour", "Attendus · Déclarés · Confirmés"]], f: 0 } },
+    ] },
   { id: "controle-sites", module: "rapports", q: "J'ai reçu « URGENT — Contrôle des sites » : que dois-je faire ?", mots: ["controle", "questionnaire", "urgent", "confirmer", "comparatif", "personnel", "flotte", "camion", "site", "superviseur"], cible: { module: "controle", vue: "sites" },
     etapes: [
       { t: "Touchez la notification, ou à l'accueil « Direction et indicateurs » puis « Contrôle personnel et flotte ». Vos sites sont en tête, marqués « À faire ».",
@@ -801,6 +810,7 @@ export const QUESTIONS = [
 export const NOUVEAUTES = [
   { date: "2026-12-18", version: 498, titre: "La RH prolonge la rotation d'un chauffeur", texte: "Quand un chauffeur qui devait descendre reste sur le site, la RH (Mme SORO) ou la Direction prolonge sa rotation jusqu'à une date (21 jours au plus) dans RH > Rotation : ses rations continuent, il peut pointer et il n'est plus signalé en fin de rotation jusqu'à cette date.", question: "prolonger-rotation" },
   { date: "2026-12-18", version: 497, titre: "La photo de l'agent à chaque pointage", texte: "À partir du 19/12/2026, sur tous les sites et au siège, chaque pointage d'arrivée porte la photo de la personne prise en direct (jamais la galerie), en plus de la photo du compteur pour un chauffeur. Elle apparaît dans l'Équipe du jour et dans le dossier RH.", question: "photo-agent-pointage" },
+  { date: "2026-12-18", version: 496, titre: "La liste des jours sans repos est repliée", texte: "Dans l'Équipe du jour du Pointage, la carte « Jours travaillés sans repos » ne montre plus que ses trois compteurs : l'équipe du jour reste visible. Touchez « Voir la liste » ou un compteur pour afficher les noms.", question: "jours-sans-repos" },
   { date: "2026-12-18", version: 495, titre: "Une pensée du jour après le pointage", texte: "Après le pointage du matin, un message confirme l'arrivée (site, situation, camion), rappelle de pointer la fin de service et donne la pensée du jour. Le soir, la fin de service pointée se termine par « Bonne soirée ! ».", question: "message-apres-pointage" },
   { date: "2026-12-18", version: 494, titre: "Corriger son pointage pendant 2 heures", texte: "Sur tous les sites, la personne qui a fait un pointage peut le corriger elle-même pendant 2 heures (« Corriger mon pointage »), tant que la fin de journée n'est pas pointée. Des responsables de la gestion des pointages, désignés dans les Réglages, confirment, modifient ou suppriment les pointages sur tous les sites.", question: "corriger-mon-pointage" },
   { date: "2026-12-18", version: 493, titre: "Arrivée et fin de service pour tous", texte: "Au pointage, chacun est rappelé de pointer son arrivée et sa fin de service ; au siège aussi, la fin de service est maintenant demandée. Les coursiers pointent leur arrivée sur le lieu de chaque course (« Je suis arrivé sur place »), aussi pour les courses de L'Abidjanaise.", question: "arrivee-fin-service" },
