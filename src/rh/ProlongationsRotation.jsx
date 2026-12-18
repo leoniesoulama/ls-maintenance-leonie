@@ -44,7 +44,7 @@ export default function ProlongationsRotation({ onToast, personnes = [] }) {
                 <div key={p.cle} className="rounded-2xl border border-amber-200 bg-amber-50 p-3 flex items-start gap-2">
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-sm text-[#0B1E45] mot-entier">{p.nom}</p>
-                    <p className="text-xs text-slate-700">{p.site || "Site"} · jusqu’au <b>{fr(p.jusquau)}</b></p>
+                    <p className="text-xs text-slate-700">{p.site ? `${p.site} · ` : ""}jusqu’au <b>{fr(p.jusquau)}</b></p>
                     <p className="text-[11px] text-slate-500 mot-entier">{p.motif} — {p.par?.nom}</p>
                   </div>
                   {d.peutProlonger && <div className="flex flex-col gap-1 shrink-0">
