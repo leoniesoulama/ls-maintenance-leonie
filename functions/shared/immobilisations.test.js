@@ -62,3 +62,32 @@ describe("états de la Maintenance à vérifier (15/12/2026)", () => {
     expect(r.aVerifier).toHaveLength(0);
   });
 });
+
+import { analyseImmobilisations, preuvesTravail } from "./immobilisations.js";
+describe("Pannes de longue durée vues au travail (18/12/2026)", () => {
+  const parc = [
+    { cle: "AA1", immat: "AA-1", etat: "panne", site: "Tongon", episode: { debut: Date.parse("2026-10-20T08:00:00Z") }, motif: "Boîte" },
+    { cle: "BB2", immat: "BB-2", etat: "panne", site: "Tongon", episode: { debut: Date.parse("2026-11-02T08:00:00Z") }, motif: "Moteur" },
+    { cle: "CC3", immat: "CC-3", etat: "attente_piece", site: "PFO Soubré", episode: { debut: Date.parse("2026-11-10T08:00:00Z") } },
+    { cle: "DD4", immat: "DD-4", etat: "panne", site: "Tongon", episode: { debut: Date.parse("2026-12-10T08:00:00Z") } },
+  ];
+  const preuves = preuvesTravail({
+    convois: [{ id: "CV-1", statut: "arrive", date: "2026-11-15", contexte: "Tongon", vehicules: [{ immat: "AA-1", chauffeurNom: "KONE" }] },
+      { id: "CV-2", statut: "prevu", date: "2026-12-12", contexte: "Tongon", vehicules: [{ immat: "DD-4" }] }],
+    clotures: [{ date: "2026-12-01", site: "Tongon", par: { nom: "KAMARA" }, vehicules: [{ cle: "BB2", plaque: "BB-2", decision: { travaille: true } }, { cle: "DD4", plaque: "DD-4", decision: { travaille: false, motif: "Panne" } }] }],
+    bennages: [],
+    lignesPlanning: [{ nom: "TRAORE", mois: "2026-11", j: { "25": { c: "J", s: "PFO Soubré", e: "CC-3", src: "drive" }, "28": { c: "J", e: "CC-3", src: "rh" } } }],
+    aujourdhui: "2026-12-18",
+  });
+  it("convoi parti, clôture « a travaillé », Drive : le camion part dans « à mettre à jour »", () => {
+    const { liste, aVerifier } = analyseImmobilisations({ parc, jours: [], aujourdhui: "2026-12-18", preuves });
+    expect(aVerifier.map((x) => [x.immat, x.dernierTravail, x.preuve])).toEqual([
+      ["CC-3", "2026-11-25", "Planning du superviseur (Drive)"], ["AA-1", "2026-11-15", "Convoi CV-1"], ["BB-2", "2026-12-01", "Clôture du soir du superviseur"]]);
+    expect(liste.map((x) => x.immat)).toEqual(["DD-4"]); // convoi « prévu » et « n'a pas travaillé » ne comptent pas
+  });
+  it("pointage ancien d'un camion en panne (fenêtre longue)", () => {
+    const joursVehicules = [{ cle: "u:a", nom: "KONE", date: "2026-11-05", etat: "validee", site: "Tongon", situation: "en_fonction_camion", details: { vehicule: "BB-2" } }];
+    const { aVerifier } = analyseImmobilisations({ parc: [parc[1]], jours: [], joursVehicules, aujourdhui: "2026-12-18" });
+    expect(aVerifier[0]).toMatchObject({ immat: "BB-2", dernierTravail: "2026-11-05", preuve: "Pointage du chauffeur" });
+  });
+});

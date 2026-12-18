@@ -24,7 +24,7 @@ import { horloge } from "./shared/pointage/index.js";
 import { couperAuMot } from "./shared/texte.js";
 import { lireSitesConfig } from "./parametres.js";
 import { lireCamionsJour } from "./clotures.js";
-import { lireImmobilisations, lireAnalyseImmobilisations } from "./immobilisations.js";
+import { lireImmobilisations, lireAnalyseImmobilisations, oublierImmobilisations } from "./immobilisations.js";
 import { changerEtat } from "./maintenance-parc.js";
 import { journaliser } from "./journal-notifications.js";
 import { getMessaging } from "firebase-admin/messaging";
@@ -300,15 +300,16 @@ async function regulariserCamionsTravail(request) {
   const par = { uid: u.uid, nom: u.nom };
   const faits = [];
   for (const x of liste) {
-    const r = await regulariserCamion({ immat: x.immat, par, note: `pointé au travail par ${x.chauffeur || "un chauffeur"} le ${jj(x.dernierTravail)}` }).catch((e) => ({ immat: x.immat, erreur: e.message }));
+    const r = await regulariserCamion({ immat: x.immat, par, note: `au travail le ${jj(x.dernierTravail)} (${(x.preuve || "pointage").toLowerCase()}${x.chauffeur ? `, ${x.chauffeur}` : ""})` }).catch((e) => ({ immat: x.immat, erreur: e.message }));
     faits.push({ ...x, ...r });
   }
   const ok = faits.filter((x) => x.fait);
+  oublierImmobilisations();
   if (ok.length) {
     const s = await db().collection("utilisateurs").get();
     const uids = [...s.docs.filter((d) => d.data().actif !== false && (d.data().roleCaisse === "DG" || d.data().roleCaisse === "TECH" || d.data().roleMaintenance === "responsable")).map((d) => d.id), ...(cfg.maintenance || []).map((x) => x.uid)];
     await prevenir(uids.filter((x) => x !== u.uid), { titre: `🔧 ${ok.length} camion${ok.length > 1 ? "s" : ""} remis en service (régularisation)`,
-      corps: couperAuMot(`En panne à la Maintenance mais pointés au travail : ${ok.map((x) => `${x.immat}${x.site ? ` (${x.site})` : ""}`).join(", ")}. Par ${u.nom}.`, 600), tag: `regul-${Date.now()}` }, "/?vue=dispo").catch(() => 0);
+      corps: couperAuMot(`En panne à la Maintenance mais vus au travail : ${ok.map((x) => `${x.immat}${x.site ? ` (${x.site})` : ""}`).join(", ")}. Par ${u.nom}.`, 600), tag: `regul-${Date.now()}` }, "/?vue=dispo").catch(() => 0);
   }
   return { mode: "appliquer", faits };
 }

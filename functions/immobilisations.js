@@ -10,7 +10,8 @@
 import { getFirestore } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
-import { analyseImmobilisations, texteImmobilisations, texteAVerifier, JOURS_POINTAGE_IMMOBILISATION } from "./shared/immobilisations.js";
+import { analyseImmobilisations, texteImmobilisations, texteAVerifier, preuvesTravail, JOURS_POINTAGE_IMMOBILISATION, JOURS_PREUVES_TRAVAIL } from "./shared/immobilisations.js";
+import { estIndisponible } from "./shared/maintenance/etats.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { MOTIF_PANNE, horloge } from "./shared/pointage/index.js";
@@ -34,20 +35,51 @@ function utilisateur(request) {
   return { uid: request.auth.uid, c: t.c || null, m: t.m || null, support: t.t === true };
 }
 
-/** Liste du jour : Maintenance (mnt_parc) + pointage des 21 derniers jours → { liste, aVerifier } */
-export async function lireAnalyseImmobilisations(aujourdhui = horloge().date) {
+/** Liste du jour : Maintenance (mnt_parc) + pointage des 21 derniers jours + preuves de travail sur 120 jours → { liste, aVerifier } */
+const plage = (aujourdhui, n) => new Date(Date.parse(`${aujourdhui}T12:00:00Z`) - (n - 1) * 86400000).toISOString().slice(0, 10);
+const docs = (s) => s.docs.map((d) => ({ id: d.id, ...d.data() }));
+let cache = null; // { cle, at, valeur } : 5 minutes, l'écran des Opérations relit souvent
+export async function lireAnalyseImmobilisations(aujourdhui = horloge().date, { enCache = false } = {}) {
+  if (enCache && cache && cache.cle === aujourdhui && Date.now() - cache.at < 5 * 60000) return cache.valeur;
   await lireSitesConfig().catch(() => {});
-  const debut = new Date(Date.parse(`${aujourdhui}T12:00:00Z`) - (JOURS_POINTAGE_IMMOBILISATION - 1) * 86400000).toISOString().slice(0, 10);
+  const debut = plage(aujourdhui, JOURS_POINTAGE_IMMOBILISATION);
+  const debutLong = plage(aujourdhui, JOURS_PREUVES_TRAVAIL);
+  const vide = () => [];
   const [parc, jours, registre] = await Promise.all([
     db().collection("mnt_parc").get().then((s) => s.docs.map((d) => ({ cle: d.id, ...d.data() }))),
     db().collection("pointage_jours").where("date", ">=", debut).where("date", "<=", aujourdhui).get().then((s) => s.docs.map((d) => d.data())),
     db().doc("mnt_config/parc").get().then((s) => fusionnerRegistre(s.data()?.fiches || {})).catch(() => []),
   ]);
+  // 18/12/2026 : preuves de travail des camions « indisponibles » sur une fenêtre longue (pannes de longue durée)
+  const enPanne = parc.filter((m) => !m.retire && estIndisponible(m.etat));
+  const plaques = new Set();
+  for (const m of enPanne) {
+    const e = registre.find((x) => x.cle === m.cle || x.id === m.immat);
+    for (const v of [m.immat, m.cle, e?.id, ...(e?.alias || [])]) if (v) plaques.add(String(v));
+  }
+  const paquets = [];
+  const liste = [...plaques];
+  for (let i = 0; i < liste.length; i += 30) paquets.push(liste.slice(i, i + 30));
+  const moisListe = [];
+  for (let d = debutLong.slice(0, 7); d <= aujourdhui.slice(0, 7);) { moisListe.push(d); const [a, m] = d.split("-").map(Number); d = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, "0")}`; }
+  const [joursVehicules, convois, clotures, bennages, lignesPlanning] = await Promise.all([
+    Promise.all(paquets.map((p) => db().collection("pointage_jours").where("details.vehicule", "in", p).get().then((s) => s.docs.map((d) => d.data())).catch(vide)))
+      .then((l) => l.flat().filter((j) => j.date >= debutLong && j.date <= aujourdhui)),
+    db().collection("ops_convois").where("date", ">=", debutLong).get().then(docs).catch(vide),
+    db().collection("pointage_clotures").where("date", ">=", debutLong).get().then(docs).catch(vide),
+    db().collection("bennages").where("date", ">=", debutLong).get().then(docs).catch(vide),
+    db().collection("planning_lignes").where("mois", "in", moisListe.slice(-10)).get().then(docs).catch(vide),
+  ]);
+  const preuves = preuvesTravail({ convois, clotures, bennages, lignesPlanning, aujourdhui });
   const retires = new Set(registre.filter((e) => e.retire).map((e) => e.cle));
-  const { liste, aVerifier } = analyseImmobilisations({ parc, jours, aujourdhui, retires });
+  const { liste: immo, aVerifier } = analyseImmobilisations({ parc, jours, aujourdhui, retires, preuves, joursVehicules });
   const site = (x) => ({ ...x, site: siteActuel(x.site) || x.site });
-  return { liste: liste.map(site), aVerifier: aVerifier.map(site) };
+  const valeur = { liste: immo.map(site), aVerifier: aVerifier.map(site) };
+  cache = { cle: aujourdhui, at: Date.now(), valeur };
+  return valeur;
 }
+/** Après une remise en service, la liste doit être relue */
+export const oublierImmobilisations = () => { cache = null; };
 export const lireImmobilisations = async (aujourdhui) => (await lireAnalyseImmobilisations(aujourdhui)).liste;
 
 /** Destinataires : { centraux: uids qui reçoivent tout, parSite: Map site → uids de la Maintenance du site } */
@@ -101,7 +133,7 @@ export async function envoyerSynthese({ liste, aVerifier, aujourdhui = horloge()
   }
   // États de la Maintenance à mettre à jour : en panne pour la Maintenance, mais pointés au travail depuis
   const titreAv = (n) => `🔧 ${n} état${n > 1 ? "s" : ""} de la Maintenance à mettre à jour`;
-  const corpsAv = (x) => couperAuMot(`${date} — En panne à la Maintenance mais pointés au travail par un chauffeur depuis : ${texteAVerifier(x)}. Mettez l'état à jour dans Maintenance > Tableau.`, 1500);
+  const corpsAv = (x) => couperAuMot(`${date} — En panne à la Maintenance mais vus au travail depuis (pointage, convoi, clôture du superviseur, bennage ou planning du Drive) : ${texteAVerifier(x)}. Mettez l'état à jour dans Maintenance > Tableau.`, 1500);
   if (av.length) envoyes += await envoyer(centraux.filter((x) => x !== sauf), { titre: titreAv(av.length), corps: corpsAv(av), tag: `immo-verifier-${aujourdhui}` });
   for (const [site, uids] of parSite) {
     const ici = av.filter((x) => (siteActuel(x.site) || x.site) === site);
@@ -115,7 +147,7 @@ export async function envoyerSynthese({ liste, aVerifier, aujourdhui = horloge()
 // ---------------------------------------------------------------- Commandes
 async function listerImmobilisations(request) {
   utilisateur(request);
-  return { aujourdhui: horloge().date, ...(await lireAnalyseImmobilisations()) };
+  return { aujourdhui: horloge().date, ...(await lireAnalyseImmobilisations(undefined, { enCache: true })) };
 }
 async function envoyerImmobilisations(request) {
   const u = utilisateur(request);

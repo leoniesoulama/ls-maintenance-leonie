@@ -180,12 +180,12 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
         {aVerifierSite.length > 0 && (
           <details className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
             <summary className="text-[12px] font-bold text-amber-900 cursor-pointer">{aVerifierSite.length} état{aVerifierSite.length > 1 ? "s" : ""} de la Maintenance à mettre à jour (non comptés)</summary>
-            <p className="text-[11px] text-amber-900 mt-1">En panne pour la Maintenance, mais un chauffeur les a pointés au travail depuis : la Maintenance doit remettre leur état à jour.</p>
+            <p className="text-[11px] text-amber-900 mt-1">En panne pour la Maintenance, mais vus au travail depuis (pointage, convoi, clôture du superviseur, bennage ou planning du Drive) : la Maintenance doit remettre leur état à jour.</p>
             <div className="mt-1.5 space-y-1">
               {aVerifierSite.map((x) => (
                 <div key={`v-${x.site}-${x.immat}`} className="rounded-lg bg-white border border-amber-100 px-2 py-1.5 text-[12px]">
                   <b className="font-mono text-slate-900">{x.immat}</b>{!filtre.site && x.site ? <span className="text-slate-500"> · {x.site}</span> : null}
-                  <span className="block text-slate-600 mot-entier">En panne depuis le {jj(x.depuis)} ({x.cause}) · pointé au travail le {jj(x.dernierTravail)}{x.chauffeur ? ` par ${x.chauffeur}` : ""}</span>
+                  <span className="block text-slate-600 mot-entier">En panne depuis le {jj(x.depuis)} ({x.cause}) · au travail le {jj(x.dernierTravail)} ({(x.preuve || "pointage").toLowerCase()}){x.chauffeur ? ` · ${x.chauffeur}` : ""}</span>
                 </div>
               ))}
             </div>
@@ -335,12 +335,12 @@ export function TableauSiteOps({ ctx, donnees, site, onPresents, onSite, onVue }
           {aVerifierSite.length > 0 && (
             <details className="rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2">
               <summary className="text-[12px] font-bold text-amber-900 cursor-pointer">{aVerifierSite.length} état{aVerifierSite.length > 1 ? "s" : ""} de la Maintenance à mettre à jour (non comptés)</summary>
-              <p className="text-[11px] text-amber-900 mt-1">En panne pour la Maintenance, mais un chauffeur les a pointés au travail depuis : la Maintenance doit remettre leur état à jour.</p>
+              <p className="text-[11px] text-amber-900 mt-1">En panne pour la Maintenance, mais vus au travail depuis (pointage, convoi, clôture du superviseur, bennage ou planning du Drive) : la Maintenance doit remettre leur état à jour.</p>
               <div className="mt-1.5 space-y-1">
                 {aVerifierSite.map((x) => (
                   <div key={`v-${x.site}-${x.immat}`} className="rounded-lg bg-white border border-amber-100 px-2 py-1.5 text-[12px]">
                     <b className="font-mono text-slate-900">{x.immat}</b>{!site && x.site ? <span className="text-slate-500"> · {x.site}</span> : null}
-                    <span className="block text-slate-600 mot-entier">En panne depuis le {jj(x.depuis)} ({x.cause}) · pointé au travail le {jj(x.dernierTravail)}{x.chauffeur ? ` par ${x.chauffeur}` : ""}</span>
+                    <span className="block text-slate-600 mot-entier">En panne depuis le {jj(x.depuis)} ({x.cause}) · au travail le {jj(x.dernierTravail)} ({(x.preuve || "pointage").toLowerCase()}){x.chauffeur ? ` · ${x.chauffeur}` : ""}</span>
                   </div>
                 ))}
               </div>

@@ -28,7 +28,7 @@ export function useImmobilisationsPointage(demo) {
   return { liste: liste || [], aVerifier, relire: () => setN((x) => x + 1) };
 }
 
-/** Camions en panne à la Maintenance mais pointés au travail par un chauffeur (16/12/2026) : remise en service */
+/** Camions en panne à la Maintenance mais vus au travail (pointage, convoi, clôture, bennage, Drive ; 16 et 18/12/2026) : remise en service */
 function EnPanneAuTravail({ liste, site, peut, onToast, onFait }) {
   const [envoi, setEnvoi] = useState(false);
   const ici = liste.filter((x) => ["panne", "attente_piece", "arret"].includes(x.etat) && (!site || x.site === site));
@@ -38,7 +38,7 @@ function EnPanneAuTravail({ liste, site, peut, onToast, onFait }) {
     try {
       const r = await appeler("regulariserCamionsTravail", { mode: "appliquer" });
       const n = (r.faits || []).filter((x) => x.fait).length;
-      onToast(`✅ ${n} camion${n > 1 ? "s" : ""} remis en service : pointé${n > 1 ? "s" : ""} au travail par un chauffeur.`);
+      onToast(`✅ ${n} camion${n > 1 ? "s" : ""} remis en service : vu${n > 1 ? "s" : ""} au travail.`);
       onFait?.();
     } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnvoi(false); }
   };
@@ -46,9 +46,9 @@ function EnPanneAuTravail({ liste, site, peut, onToast, onFait }) {
   return (
     <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2">
       <div className="flex items-start gap-2 text-[13px] font-black text-amber-950"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
-        {ici.length} camion{ici.length > 1 ? "s" : ""} en panne à la Maintenance mais pointé{ici.length > 1 ? "s" : ""} au travail par un chauffeur depuis</div>
+        {ici.length} camion{ici.length > 1 ? "s" : ""} en panne à la Maintenance mais vu{ici.length > 1 ? "s" : ""} au travail depuis</div>
       <ul className="space-y-1 text-[12px] text-amber-950">
-        {ici.map((x) => <li key={x.immat} className="mot-entier"><b className="font-mono">{x.immat}</b>{!site && x.site ? ` (${x.site})` : ""} : en panne depuis le {jj(x.depuis)}, pointé au travail le {jj(x.dernierTravail)}{x.chauffeur ? ` par ${x.chauffeur}` : ""}</li>)}
+        {ici.map((x) => <li key={x.immat} className="mot-entier"><b className="font-mono">{x.immat}</b>{!site && x.site ? ` (${x.site})` : ""} : en panne depuis le {jj(x.depuis)}, au travail le {jj(x.dernierTravail)} ({(x.preuve || "pointage").toLowerCase()}){x.chauffeur ? ` · ${x.chauffeur}` : ""}</li>)}
       </ul>
       {peut ? (
         <button onClick={regulariser} disabled={envoi} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 disabled:from-slate-300 disabled:to-slate-300 text-white text-sm font-black inline-flex items-center justify-center gap-1.5">
