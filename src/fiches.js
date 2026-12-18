@@ -166,7 +166,9 @@ export function ficheJourPointage(j) {
         ["Site déclaré", j.second.site], ["Véhicule", j.second.details?.vehicule], ["Compteur de départ", j.second.details?.compteur], ["Compteur de fin", j.second.soir?.compteurFin],
         ["État", j.second.etat], ["Décision", j.second.decision ? `${j.second.decision.par?.nom || ""}${j.second.decision.motif ? ` : ${j.second.decision.motif}` : ""}` : ""]] }] : []),
     ],
-    photos: [j.photo?.url && { url: j.photo.url, libelle: "Photo du matin" }, j.soir?.photo?.url && { url: j.soir.photo.url, libelle: "Photo du soir" },
+    photos: [j.photoAgent?.url && { url: j.photoAgent.url, libelle: "Photo de la personne" },
+      j.photo?.url && { url: j.photo.url, libelle: j.autonome ? "Photo de la personne" : j.details?.vehicule ? "Photo du compteur" : "Photo du matin" },
+      j.photoImmat?.url && { url: j.photoImmat.url, libelle: "Photo de l'immatriculation" }, j.soir?.photo?.url && { url: j.soir.photo.url, libelle: "Photo du soir" },
       j.second?.photo?.url && { url: j.second.photo.url, libelle: "Photo du second service" }, j.second?.soir?.photo?.url && { url: j.second.soir.photo.url, libelle: "Photo de fin du second service" }].filter(Boolean),
     nomFichier: `LS_pointage_${j.date}_${j.nom || ""}`,
   };

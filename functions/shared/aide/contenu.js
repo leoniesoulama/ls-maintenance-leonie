@@ -749,6 +749,15 @@ export const QUESTIONS = [
       { t: "Le soir, après votre fin de service, le message « Fin de service pointée » vous souhaite une bonne soirée.",
         img: { e: "POINTAGE", t: "Fin de service pointée", b: [["etat", "Fin de service pointée", "bleu"], ["bouton", "Bonne soirée !", "orange"]], f: 1 } },
     ] },
+  { id: "photo-agent-pointage", module: "pointage", q: "Pourquoi l'application demande-t-elle ma photo au pointage ?", mots: ["photo", "visage", "selfie", "agent", "personne", "pointage", "direct", "galerie", "compteur"], cible: { module: "pointage", vue: "jour" },
+    etapes: [
+      { t: "Depuis le 19/12/2026, sur tous les sites et au siège, chaque pointage d'arrivée porte votre photo, prise en direct : touchez « Prendre ma photo », visage bien visible. Une photo de la galerie n'est pas acceptée.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["carte", "Photo de vous, en direct", "Votre visage bien visible"], ["photo", "Prendre ma photo"], ["bouton", "Enregistrer", "orange"]], f: 1 } },
+      { t: "Un chauffeur avec son camion prend aussi la photo du compteur. Malade, congé ou jour passé pointé après coup : pas de photo de la personne. En pointage assisté, le superviseur photographie la personne.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["photo", "Prendre ma photo"], ["photo", "Photo du compteur"], ["bouton", "Enregistrer", "orange"]], f: 1 } },
+      { t: "La photo apparaît sur votre journée dans l'Équipe du jour (rond bleu) et dans votre dossier RH, avec chaque journée pointée.",
+        img: { e: "POINTAGE", t: "Équipe du jour", b: [["carte", "Nom fictif", "Photo de la personne · En fonction avec camion"]], f: 0 } },
+    ] },
   { id: "controle-sites", module: "rapports", q: "J'ai reçu « URGENT — Contrôle des sites » : que dois-je faire ?", mots: ["controle", "questionnaire", "urgent", "confirmer", "comparatif", "personnel", "flotte", "camion", "site", "superviseur"], cible: { module: "controle", vue: "sites" },
     etapes: [
       { t: "Touchez la notification, ou à l'accueil « Direction et indicateurs » puis « Contrôle personnel et flotte ». Vos sites sont en tête, marqués « À faire ».",
@@ -781,6 +790,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-18", version: 497, titre: "La photo de l'agent à chaque pointage", texte: "À partir du 19/12/2026, sur tous les sites et au siège, chaque pointage d'arrivée porte la photo de la personne prise en direct (jamais la galerie), en plus de la photo du compteur pour un chauffeur. Elle apparaît dans l'Équipe du jour et dans le dossier RH.", question: "photo-agent-pointage" },
   { date: "2026-12-18", version: 495, titre: "Une pensée du jour après le pointage", texte: "Après le pointage du matin, un message confirme l'arrivée (site, situation, camion), rappelle de pointer la fin de service et donne la pensée du jour. Le soir, la fin de service pointée se termine par « Bonne soirée ! ».", question: "message-apres-pointage" },
   { date: "2026-12-18", version: 494, titre: "Corriger son pointage pendant 2 heures", texte: "Sur tous les sites, la personne qui a fait un pointage peut le corriger elle-même pendant 2 heures (« Corriger mon pointage »), tant que la fin de journée n'est pas pointée. Des responsables de la gestion des pointages, désignés dans les Réglages, confirment, modifient ou suppriment les pointages sur tous les sites.", question: "corriger-mon-pointage" },
   { date: "2026-12-18", version: 493, titre: "Arrivée et fin de service pour tous", texte: "Au pointage, chacun est rappelé de pointer son arrivée et sa fin de service ; au siège aussi, la fin de service est maintenant demandée. Les coursiers pointent leur arrivée sur le lieu de chaque course (« Je suis arrivé sur place »), aussi pour les courses de L'Abidjanaise.", question: "arrivee-fin-service" },

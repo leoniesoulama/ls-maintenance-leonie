@@ -40,7 +40,7 @@ const retirer = async (id) => { await action("readwrite", (m) => m.delete(id)); 
 
 /** Déclarations en attente de ce compte, sans les photos */
 export function suivreAttente(uid, callback) {
-  const lire = () => lister(uid).then((l) => callback(l.map(({ photo, ...e }) => e))).catch(() => callback([]));
+  const lire = () => lister(uid).then((l) => callback(l.map(({ photo, photoImmat, photoAgent, ...e }) => e))).catch(() => callback([]));
   abonnes.add(lire);
   lire();
   return () => abonnes.delete(lire);
@@ -56,7 +56,9 @@ async function envoyerEntree(e, depuisFile) {
   const photo = e.photo ? await envoyerPhotoPointage(e.photo) : null;
   // Tongon (17/12/2026) : photo de l'immatriculation du camion, envoyée avec le pointage
   const photoImmat = e.photoImmat ? await envoyerPhotoPointage(e.photoImmat) : null;
-  return commandePointage(e.type, { ...e.data, photo, ...(photoImmat ? { photoImmat } : {}), ...(depuisFile ? { depuisFile: true } : {}) });
+  // Photo de l'agent prise en direct (18/12/2026), sur tous les sites
+  const photoAgent = e.photoAgent ? await envoyerPhotoPointage(e.photoAgent) : null;
+  return commandePointage(e.type, { ...e.data, photo, ...(photoImmat ? { photoImmat } : {}), ...(photoAgent ? { photoAgent } : {}), ...(depuisFile ? { depuisFile: true } : {}) });
 }
 
 /**
@@ -73,10 +75,10 @@ function identifiantUnique() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-export async function pointer({ uid, type, data, photo, photoImmat = null, assiste = false, nomPersonne = "", remise = false, par = null }) {
+export async function pointer({ uid, type, data, photo, photoImmat = null, photoAgent = null, assiste = false, nomPersonne = "", remise = false, par = null }) {
   const id = identifiantUnique();
   const at = Date.now();
-  const entree = { id, uid, type, at, date: horloge(at).date, photo: photo || null, photoImmat: photoImmat || null, assiste, nomPersonne, remise, par, data: { ...data, horsLigneId: id, heureAppareil: at } };
+  const entree = { id, uid, type, at, date: horloge(at).date, photo: photo || null, photoImmat: photoImmat || null, photoAgent: photoAgent || null, assiste, nomPersonne, remise, par, data: { ...data, horsLigneId: id, heureAppareil: at } };
   if (navigator.onLine) {
     try { const resultat = await avecDelai(envoyerEntree(entree, false), DELAI_DIRECT_MS); return { enAttente: false, resultat }; }
     catch (e) { if (!erreurReseau(e)) throw e; }

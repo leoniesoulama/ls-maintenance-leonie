@@ -734,3 +734,20 @@ describe("Tongon : pointage autonome à partir du 18/12/2026 (17/12/2026)", () =
     await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", camion()))).rejects.toThrow(/pas de reprise du travail avant 7 jours.*20\/12\/2026/);
   });
 });
+
+describe("photo de l'agent sur tous les sites (18/12/2026)", () => {
+  const AGENT = { id: "a", path: "photos/pointage/a.jpg", url: "https://firebasestorage.googleapis.com/a" };
+  it("à partir du 19/12 : refusé sans la photo de la personne ou avec une photo de la galerie, enregistrée sinon", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 20, 8, 0)));
+    const d = { site: "Siège LS", situation: "sans_camion", service: "jour" };
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", d))).rejects.toThrow(/photo de la personne/);
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { ...d, photoAgent: AGENT, photoAgentGalerie: true }))).rejects.toThrow(/galerie/);
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { ...d, photoAgent: AGENT }));
+    expect(base.get("pointage_jours/2026-12-20_u:ch1").photoAgent).toMatchObject({ url: AGENT.url });
+  });
+  it("malade : pas de photo demandée", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 20, 8, 0)));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Siège LS", situation: "malade" }));
+    expect(base.get("pointage_jours/2026-12-20_u:ch1").situation).toBe("malade");
+  });
+});

@@ -55,6 +55,7 @@ import {
   cadenceRappels, resumeJour, bilanEquipe, MESSAGE_ARRIVEE_FIN, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
   QUESTION_JOURNEE, QUESTION_EMPECHE, REPONSES_JOURNEE, MOTIFS_PANNE_SOIR, MOTIFS_ARRET_SOIR, AUTRE_MOTIF_SOIR, nettoyerJourneeSoir,
+  photoAgentExigee, MESSAGE_PHOTO_AGENT, photoDeLaPersonne,
 } from "../../functions/shared/pointage/index.js";
 import { estCoursier, posteCoursier, peutConfirmerPresenceCoursier } from "../../functions/shared/coursiers/index.js";
 import { suivreConfigOps, suivreAffectations } from "../operations/operations-service";
@@ -766,6 +767,9 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   // Tongon (17/12/2026) : photo de l'immatriculation pour la ration de 5 000 F
   const [immat, setImmat] = useState(null);
   const [apercuImmat, setApercuImmat] = useState(null);
+  // Photo de l'agent prise en direct (18/12/2026), sur tous les sites
+  const [agent, setAgent] = useState(null);
+  const [apercuAgent, setApercuAgent] = useState(null);
   const [gps, setGps] = useState(undefined);
   const [envoi, setEnvoi] = useState("");
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
@@ -805,6 +809,10 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
     if (!file) return;
     try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
   };
+  const choisirAgent = async (file) => {
+    if (!file) return;
+    try { const b = await compresserImage(file); setAgent(b); setApercuAgent(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
+  };
   const choisirImmat = async (file) => {
     if (!file) return;
     try { const b = await compresserImage(file); setImmat(b); setApercuImmat(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
@@ -819,10 +827,13 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   const sup = superviseur && !second;
   // Au siège, pas de travail de nuit : « Travail de jour » choisi d'office
   useEffect(() => { if (siege && choixService && !v.service) set("service", "jour"); }, [siege, choixService]);
-  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo ? { url: "x" } : null, gps: gps || null }, { assiste, administratif: administratif || siege, superviseur: sup }), ...(erreurService ? [erreurService] : []),
+  // Photo de l'agent (Mme SOULAMA, 18/12/2026) : sur tous les sites sauf Tongon, où la photo du pointage est déjà la sienne
+  const avecPhotoAgent = !autonome && photoAgentExigee({ situation: v.situation, date: datePassee || horloge().date, passe: !!datePassee, second });
+  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo || (siege && agent) ? { url: "x" } : null, gps: gps || null }, { assiste, administratif: administratif || siege, superviseur: sup }), ...(erreurService ? [erreurService] : []),
     ...(autonome && s && assiste ? [MESSAGE_SEUL] : []),
     ...(autonome && s && !photo ? ["Prenez une photo de vous, en direct."] : []),
-    ...(autonome && s?.vehicule && !immat ? ["Prenez en direct la photo de l'immatriculation du camion (obligatoire pour la ration de 5 000 F)."] : [])];
+    ...(autonome && s?.vehicule && !immat ? ["Prenez en direct la photo de l'immatriculation du camion (obligatoire pour la ration de 5 000 F)."] : []),
+    ...(avecPhotoAgent && !agent ? [MESSAGE_PHOTO_AGENT] : [])];
 
   const envoyer = async () => {
     if (erreurs.length) { onToast(erreurs[0], "err"); return; }
@@ -837,7 +848,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
           ? { reparations: Object.fromEntries(Object.entries(repReponses).filter(([, x]) => ["oui", "non"].includes(x?.reponse))) } : {}),
       };
       setEnvoi("Enregistrement…");
-      const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, photoImmat: autonome && s?.vehicule ? immat : null, assiste, nomPersonne });
+      const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, photoImmat: autonome && s?.vehicule ? immat : null, photoAgent: avecPhotoAgent ? agent : null, assiste, nomPersonne });
       if (enAttente) { if (assiste || second || corriger) onToast(assiste ? `📴 Situation de ${nomPersonne} gardée sur ce téléphone` : "📴 Situation gardée sur ce téléphone : envoi au retour du réseau"); }
       else if (corriger) onToast(assiste ? `✅ Pointage de ${nomPersonne} corrigé` : "✅ Pointage corrigé.");
       else if (second || assiste) onToast(second ? "✅ Second service enregistré" : `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}`);
@@ -1018,7 +1029,15 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       )}
       {s?.k === "malade" && <p className="text-xs text-slate-500">Ne donnez aucun détail médical ici : le justificatif suit la procédure RH.</p>}
 
-      {siege && s && (
+      {avecPhotoAgent && (
+        <div className="space-y-2 rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50/60 p-3">
+          <span className="flex items-center gap-1.5 text-xs font-bold text-slate-700"><User className="w-4 h-4 text-ls-blue-600" />{assiste ? `Photo de ${nomPersonne}, en direct` : "Photo de vous, en direct"}<span className="text-red-600"> *</span></span>
+          <p className="text-[11px] text-slate-600">{assiste ? "Photographiez la personne, visage bien visible. Photo prise maintenant : la galerie n'est pas acceptée." : "Votre visage bien visible. Photo prise maintenant : la galerie n'est pas acceptée."}</p>
+          <BoutonsPhoto photo={agent} galerie={false} onChoix={choisirAgent} cameraSeule capture={assiste ? "environment" : "user"} libelle={assiste ? "Photographier la personne" : "Prendre ma photo"} />
+          {apercuAgent && <img src={apercuAgent} alt="" className="w-full max-h-56 object-contain rounded-lg bg-slate-100" />}
+        </div>
+      )}
+      {siege && s && !avecPhotoAgent && (
         <div className="space-y-2">
           <span className="block text-xs font-bold text-slate-600">Photo ou localisation <span className="font-normal text-slate-500">(l’un des deux suffit au siège)</span></span>
           <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />
@@ -1060,8 +1079,8 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
           )}
         </div>
       )}
-      <p className={`text-xs flex items-center gap-1.5 rounded-xl px-3 py-2 ${gps ? "bg-emerald-50 text-emerald-800" : siege && photo ? "bg-amber-50 text-amber-800" : gps === undefined ? "bg-slate-50 text-slate-500" : "bg-red-50 text-red-800 font-bold"}`}>
-        <MapPin className="w-3.5 h-3.5 shrink-0" /> {gps === undefined ? "Position en cours…" : gps ? `Position enregistrée (± ${Math.round(gps.precision || 0)} m)` : (siege ? (photo ? "Position non disponible : la photo suffit au siège" : "Position non disponible : au siège, prenez une photo ou activez la localisation") : "Position non disponible : la localisation est obligatoire pour pointer")}
+      <p className={`text-xs flex items-center gap-1.5 rounded-xl px-3 py-2 ${gps ? "bg-emerald-50 text-emerald-800" : siege && (photo || agent) ? "bg-amber-50 text-amber-800" : gps === undefined ? "bg-slate-50 text-slate-500" : "bg-red-50 text-red-800 font-bold"}`}>
+        <MapPin className="w-3.5 h-3.5 shrink-0" /> {gps === undefined ? "Position en cours…" : gps ? `Position enregistrée (± ${Math.round(gps.precision || 0)} m)` : (siege ? (photo || agent ? "Position non disponible : la photo suffit au siège" : "Position non disponible : au siège, prenez une photo ou activez la localisation") : "Position non disponible : la localisation est obligatoire pour pointer")}
       </p>
       {sansLocalisation && (!ecart || siege) && (
         <button type="button" onClick={relocaliser} className="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md flex items-center justify-center gap-2"><MapPin className="w-4 h-4" /> Activer / réessayer la localisation</button>
@@ -1072,7 +1091,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       {s && erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
       {avecPieces && !piecesOk && <p className="text-xs font-bold text-red-700">Déposez d'abord la photo du recto et du verso des pièces demandées (en haut) : le pointage sera ensuite possible.</p>}
       {s && !annonceOk && <p className="text-xs font-bold text-ls-orange-700">Enregistrez d'abord les camions du site (ci-dessus) : votre pointage sera ensuite validé.</p>}
-      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && photo)) || !!sansEntree || !annonceOk || (avecReparation && !repOk) || (avecPieces && !piecesOk)}
+      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && (photo || agent))) || !!sansEntree || !annonceOk || (avecReparation && !repOk) || (avecPieces && !piecesOk)}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
         {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />} {envoi || "Enregistrer"}
       </button>
@@ -1237,8 +1256,10 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                 )}
                 {j?.situation && (
                   <div className="flex items-center gap-2.5 text-sm text-slate-800 rounded-xl bg-slate-50 p-2">
-                    {j.photo?.url ? <button onClick={() => setZoom(j.photo.url)} className="w-12 h-12 rounded-xl overflow-hidden bg-slate-100 shrink-0 ring-2 ring-white shadow-sm"><img src={j.photo.url} alt="" className="w-full h-full object-cover" /></button>
-                      : IconeSit && <span className={`w-10 h-10 rounded-xl text-white flex items-center justify-center shrink-0 ${fondSit}`}><IconeSit className="w-5 h-5" /></span>}
+                    {/* Photo de la personne d'abord (18/12/2026), puis la photo du compteur */}
+                    {photoDeLaPersonne(j) && <button onClick={() => setZoom(photoDeLaPersonne(j).url)} title="Photo de la personne" className="w-12 h-12 rounded-full overflow-hidden bg-slate-100 shrink-0 ring-2 ring-ls-blue-300 shadow-sm"><img src={photoDeLaPersonne(j).url} alt="" className="w-full h-full object-cover" /></button>}
+                    {j.photo?.url && photoDeLaPersonne(j)?.url !== j.photo.url ? <button onClick={() => setZoom(j.photo.url)} title={j.details?.vehicule ? "Photo du compteur" : "Photo sur place"} className="w-12 h-12 rounded-xl overflow-hidden bg-slate-100 shrink-0 ring-2 ring-white shadow-sm"><img src={j.photo.url} alt="" className="w-full h-full object-cover" /></button>
+                      : !photoDeLaPersonne(j) && IconeSit && <span className={`w-10 h-10 rounded-xl text-white flex items-center justify-center shrink-0 ${fondSit}`}><IconeSit className="w-5 h-5" /></span>}
                     <span className="min-w-0 font-semibold">
                       {resumeJour(j)}
                       <span className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 font-normal">

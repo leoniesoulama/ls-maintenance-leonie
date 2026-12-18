@@ -36,6 +36,7 @@ function ficheHistorique({ sorte, x }, nom, matricule) {
   if (sorte === "pointage") return {
     titre: `Journée du ${jourFr(x.date)}`, sousTitre: qui, rubrique: "JOURNÉE POINTÉE", nomFichier: `journee-${matricule}-${x.date}`,
     sections: [{ titre: "Journée", lignes: [["Date", jourFr(x.date)], ["Site", x.site], ["Situation", situation(x.situation)], ["Au travail", x.travail ? "Oui" : "Non"], ["Véhicule", x.vehicule], ["État", x.etat]] }],
+    photos: x.photo ? [{ url: x.photo, libelle: "Photo de la personne au pointage" }] : [],
   };
   if (sorte === "versement") return {
     titre: `${x.nature || "Somme reçue"} — ${fcfa(x.montant)}`, sousTitre: qui, rubrique: "SOMME REÇUE", nomFichier: `versement-${matricule}-${x.num || x.date}`,
@@ -137,6 +138,7 @@ export function HistoriqueSalarie({ matricule, nom, onToast }) {
             { titre: "Site", rendu: (p) => p.site || "—" },
             { titre: "Situation", rendu: (p) => <Pastille classe={p.travail ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}>{situation(p.situation)}</Pastille> },
             { titre: "Véhicule", rendu: (p) => <span className="font-mono text-[12px]">{p.vehicule || "—"}</span> },
+            { titre: "Photo", rendu: (p) => p.photo ? <img src={p.photo} alt="" className="w-8 h-8 rounded-full object-cover ring-1 ring-slate-200" /> : <span className="text-slate-300">—</span> },
           ]} />
         </Bloc>
 

@@ -54,7 +54,9 @@ export function historiqueSalarie(personne, { jours = [], demandes = [], entries
   // ---- Pointages (une ligne par journée)
   const pointages = jours.filter((j) => j?.date && ((uid && j.uid === uid) || estLui(j.nom)))
     .map((j) => ({ id: j.id || `${j.cle}_${j.date}`, date: j.date, site: j.site || j.affectationOps?.siteAffecte || "", situation: j.situation || "",
-      travail: SITUATIONS_TRAVAIL.includes(j.situation), vehicule: j.vehicule || "", etat: j.etat || j.statut || "", assiste: !!j.assiste }))
+      travail: SITUATIONS_TRAVAIL.includes(j.situation), vehicule: j.vehicule || j.details?.vehicule || "", etat: j.etat || j.statut || "", assiste: !!(j.assiste || j.declaration?.assiste),
+      // Photo de la personne prise au pointage (18/12/2026) : photo de l'agent, ou à Tongon la photo du pointage autonome
+      photo: j.photoAgent?.url || (j.autonome && j.photo?.url) || "" }))
     .sort((a, b) => b.date.localeCompare(a.date));
 
   // ---- Sommes reçues

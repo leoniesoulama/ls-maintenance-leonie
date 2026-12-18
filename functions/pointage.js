@@ -32,6 +32,7 @@ import {
   situationDe, controlerDeclaration, fusionnerConfigPointage, avecCoordinateurs, nettoyerEquipe, cleSite, idJour, horloge, participantsDe, ID_PARTICIPANTS, avecSuperviseurs,
   attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, MOTIF_COMMISSION, joursCommission, messageCommissionDepassee, FENETRE_COMMISSION_JOURS, MAX_JOURS_COMMISSION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif, estSiege, MOTIF_SIEGE,
   nettoyerJourneeSoir, libelleJourneeSoir, estSuperviseurFonction, MOTIF_SUPERVISEUR,
+  photoAgentExigee, MESSAGE_PHOTO_AGENT, MESSAGE_PHOTO_AGENT_GALERIE,
 } from "./shared/pointage/index.js";
 import { confirmationSuperviseur, siteControle } from "./shared/pointage/zones.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
@@ -314,6 +315,13 @@ async function declarerSituation(request) {
     });
     if (controleAuto.erreur) refus(controleAuto.erreur, "failed-precondition");
   }
+  // Photo de l'agent (Mme SOULAMA, 18/12/2026) : à partir du 19/12/2026, sur tous les sites, photo de la personne prise en
+  // direct à chaque pointage d'arrivée (à Tongon, la photo du pointage autonome l'est déjà)
+  const photoAgent = !autonome && !second ? photoPropre(v.photoAgent) : null;
+  if (!autonome && photoAgentExigee({ situation: texte(v.situation, 40), date, passe, second })) {
+    if (!photoAgent) refus(MESSAGE_PHOTO_AGENT, "failed-precondition");
+    if (v.photoAgentGalerie === true) refus(MESSAGE_PHOTO_AGENT_GALERIE, "failed-precondition");
+  }
   // Entrées de site par la RH (12/12/2026) : pas de pointage sur un site où la RH ne l'a pas fait entrer ; la demande part
   // à la RH et au coordinateur
   const sansEntree = await verifierEntree({ nom: membre.nom, site, situation: texte(v.situation, 40), u, origine: assiste ? "pointage assisté" : "pointage" });
@@ -418,7 +426,7 @@ async function declarerSituation(request) {
     const dernier = plusRecent ? null : compteur?.exists && compteur.data().date !== date ? Number(compteur.data().valeur) : compteur?.exists ? Number(compteur.data().avant ?? NaN) : null;
     // Date du dernier relevé : sert au contrôle du saut de compteur (au plus 1 200 km / 24 h par jour écoulé)
     const dateDernier = plusRecent || !compteur?.exists ? "" : compteur.data().date !== date ? compteur.data().date : compteur.data().dateAvant || "";
-    const erreurs = controlerDeclaration({ ...v, ...details, site, photo, gps: gpsPropre(v.gps) }, {
+    const erreurs = controlerDeclaration({ ...v, ...details, site, photo: photo || photoAgent, gps: gpsPropre(v.gps) }, {
       dernierCompteur: Number.isFinite(dernier) ? dernier : null, dateDernier, date, assiste, administratif: estAdministratif(membre), superviseur,
     });
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
@@ -445,6 +453,7 @@ async function declarerSituation(request) {
       decision: auto ? { par: auteur, at: now, valide: true, auto: true, motif: controleAuto ? `Pointage autonome : ${controleAuto.raison}` : `Superviseur : ${confirmation.raison}` } : null,
       ...(controleAuto ? { autonome: { auto: !!controleAuto.auto, raison: controleAuto.raison, km: controleAuto.controle?.km ?? null } } : {}),
       ...(photoImmat ? { photoImmat } : {}),
+      ...(photoAgent ? { photoAgent } : {}),
       ...(superviseur ? { superviseur: true, confirmationAuto: confirmation ? { auto, raison: confirmation.raison, statut: confirmation.controle?.statut || null } : null } : {}),
       histo, majLe: FieldValue.serverTimestamp(),
       ...(corriger ? {

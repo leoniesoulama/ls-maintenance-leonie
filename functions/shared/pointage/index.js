@@ -570,6 +570,23 @@ export const SOIR_AU_SIEGE = ["mixte", "mission"];
 export const soirAttendu = (j) => !!situationDe(j?.situation)?.soir && ["declaree", "validee", "retournee"].includes(j?.etat);
 /** Rappel affiché à chaque pointage (18/12/2026) */
 export const MESSAGE_ARRIVEE_FIN = "Pointez votre arrivée dès que vous arrivez, et votre fin de service avant de partir. Sans les deux, votre journée n'est pas complète.";
+/**
+ * Photo de l'agent (Mme SOULAMA, 18/12/2026 : « lors des pointages il y a normalement la photo de l'agent ») : à partir du
+ * 19/12/2026, sur tous les sites, siège compris, chaque pointage d'arrivée porte une photo de la personne prise en direct
+ * (jamais la galerie), en plus de la photo du compteur pour un chauffeur. Pas pour malade ni congé (la personne n'est pas
+ * là), ni pour un jour passé pointé après coup, ni pour le second service d'un porte-char (déjà photographié le matin).
+ * À Tongon (pointage autonome), la photo du pointage est déjà celle de la personne.
+ */
+export const DEBUT_PHOTO_AGENT = "2026-12-19";
+export const MESSAGE_PHOTO_AGENT = "Prenez la photo de la personne, en direct : elle est obligatoire à chaque pointage.";
+export const MESSAGE_PHOTO_AGENT_GALERIE = "La photo de la personne doit être prise en direct avec l'appareil photo de l'application : une photo de la galerie n'est pas acceptée.";
+export function photoAgentExigee({ situation, date = "", passe = false, second = false } = {}) {
+  const s = situationDe(situation);
+  return !!s?.photo && String(date || "") >= DEBUT_PHOTO_AGENT && !passe && !second;
+}
+/** Photo de la personne d'une journée : photo de l'agent, ou à Tongon la photo du pointage autonome */
+export const photoDeLaPersonne = (j) => j?.photoAgent?.url ? j.photoAgent : j?.autonome && j?.photo?.url ? j.photo : null;
+
 /** Fin de journée pas encore pointée */
 export const soirOuvert = (j) => soirAttendu(j) && j?.soir?.etat !== "declaree";
 
