@@ -758,6 +758,15 @@ export const QUESTIONS = [
       { t: "La photo apparaît sur votre journée dans l'Équipe du jour (rond bleu) et dans votre dossier RH, avec chaque journée pointée.",
         img: { e: "POINTAGE", t: "Équipe du jour", b: [["carte", "Nom fictif", "Photo de la personne · En fonction avec camion"]], f: 0 } },
     ] },
+  { id: "deplacer-vehicule", module: "operations", q: "Comment déplacer un camion vers un autre site avec la bonne date ?", mots: ["deplacer", "deplacement", "camion", "vehicule", "engin", "site", "date", "affecter", "rotation", "sortir", "ancienne"], cible: { module: "operations", vue: "sites" },
+    etapes: [
+      { t: "Dans Opérations > Rotation, choisissez le site d'arrivée, puis « Affecter un véhicule ». Choisissez le camion et la date et l'heure réelles de son arrivée. Le responsable des opérations, le coordinateur et la Direction peuvent mettre une date de plus de 24 h.",
+        img: { e: "OPÉRATIONS", t: "Affecter un véhicule — Site A", b: [["champ", "Camion ou engin", "AA-000-XX01"], ["champ", "Date et heure réelles d'arrivée sur le site", "12/12/2026 08:00"], ["bouton", "Affecter", "bleu"]], f: 2 } },
+      { t: "Avant d'enregistrer, l'application vérifie la date : si elle a plus de 24 h, ou si le camion a été pointé par un chauffeur ou est parti en convoi sur un autre site pendant cette période, elle vous le montre et vous pose la question « Le camion est-il bien arrivé à ce site à cette date ? ».",
+        img: { e: "OPÉRATIONS", t: "Affecter un véhicule", b: [["alerte", "AA-000-XX01 est-il bien arrivé à Site A le 12/12/2026 ?"], ["liste", ["14/12/2026 · Pointé sur Site B par un chauffeur"]], ["case", "Je confirme la date"], ["champ", "Motif"]], f: 2 } },
+      { t: "Cochez « Je confirme », écrivez le motif et touchez « Confirmer et affecter ». Un écart n'empêche pas d'enregistrer, mais la Direction est prévenue. Pour retirer un camion d'un site où il n'est plus, utilisez « Sortir du site » dans la fiche du camion (Flotte ou Tableau de bord).",
+        img: { e: "OPÉRATIONS", t: "Affecter un véhicule", b: [["case", "Je confirme la date", true], ["bouton", "Confirmer et affecter", "bleu"]], f: 1 } },
+    ] },
   { id: "prolonger-rotation", module: "rh", q: "Un chauffeur devait descendre mais reste sur le site : comment garder ses rations ?", mots: ["prolonger", "prolongation", "rotation", "descendre", "repos", "ration", "reste", "chauffeur", "rh", "fin"], cible: { module: "rh", vue: "rotation" },
     etapes: [
       { t: "Dans le module RH, ouvrez l'onglet « Rotation ». La carte « Prolonger une rotation » liste les chauffeurs en fin de rotation.",
@@ -808,6 +817,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-18", version: 500, titre: "Déplacer un camion avec la bonne date", texte: "Le responsable des opérations et le coordinateur peuvent déplacer un camion vers un site avec une date de plus de 24 h et le sortir d'un site. Avant d'enregistrer, l'application compare la date au pointage des chauffeurs et aux convois, pose la question « est-il bien arrivé ce jour-là ? » et demande un motif ; un écart est signalé à la Direction.", question: "deplacer-vehicule" },
   { date: "2026-12-18", version: 498, titre: "La RH prolonge la rotation d'un chauffeur", texte: "Quand un chauffeur qui devait descendre reste sur le site, la RH (Mme SORO) ou la Direction prolonge sa rotation jusqu'à une date (21 jours au plus) dans RH > Rotation : ses rations continuent, il peut pointer et il n'est plus signalé en fin de rotation jusqu'à cette date.", question: "prolonger-rotation" },
   { date: "2026-12-18", version: 497, titre: "La photo de l'agent à chaque pointage", texte: "À partir du 19/12/2026, sur tous les sites et au siège, chaque pointage d'arrivée porte la photo de la personne prise en direct (jamais la galerie), en plus de la photo du compteur pour un chauffeur. Elle apparaît dans l'Équipe du jour et dans le dossier RH.", question: "photo-agent-pointage" },
   { date: "2026-12-18", version: 496, titre: "La liste des jours sans repos est repliée", texte: "Dans l'Équipe du jour du Pointage, la carte « Jours travaillés sans repos » ne montre plus que ses trois compteurs : l'équipe du jour reste visible. Touchez « Voir la liste » ou un compteur pour afficher les noms.", question: "jours-sans-repos" },

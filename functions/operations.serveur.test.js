@@ -297,7 +297,7 @@ describe("Opérations O2 — convois, états des camions, équipes", () => {
 
   it("équipe : un membre doit être affecté au site (AFF-001) ; heures obligatoires pour un présent", async () => {
     await expect(C.declarerEquipe(req("supT", { contexte: "Tongon", date: "2026-10-15", service: "hse", membres: [{ cle: P("KONE ALI"), presence: "present" }] }))).rejects.toThrow(/heures/);
-    await C.affecterRessource(req("supC", { type: "vehicule", immat: "AA1", contexte: "Nassian", at: H(1) }, "DG"));
+    await C.affecterRessource(req("supC", { type: "vehicule", immat: "AA1", contexte: "Nassian", at: H(1), dateConfirmee: true, motifDate: "Arrivée réelle" }, "DG"));
     await expect(C.declarerEquipe(req("supC", { contexte: "Nassian", date: "2026-10-15", service: "hse", membres: [{ cle: P("KONE ALI"), presence: "present", debut: "06:00", fin: "18:00" }] }))).rejects.toThrow(/n'est pas affecté/);
   });
 });
@@ -429,9 +429,36 @@ describe("Affectation directe d'un chauffeur (18/10/2026)", () => {
   });
 });
 
+describe("Déplacement d'un véhicule par James et M. Ibrahim Traoré (18/12/2026)", () => {
+  it("date ancienne : refusée au superviseur, possible pour le responsable des opérations et le coordinateur avec la date confirmée et un motif", async () => {
+    await expect(C.affecterRessource(req("supT", { type: "vehicule", immat: "AA-721-FZ01", contexte: "Tongon", at: IL_Y_A(72) }))).rejects.toThrow(/plus de 24 h/);
+    await expect(C.affecterRessource(req("resp", { type: "vehicule", immat: "AA-721-FZ01", contexte: "Tongon", at: IL_Y_A(72) }))).rejects.toThrow(/Confirmez la date/);
+    await C.affecterRessource(req("resp", { type: "vehicule", immat: "AA-721-FZ01", contexte: "Tongon", at: IL_Y_A(72), dateConfirmee: true, motifDate: "Arrivé lundi, saisi en retard" }));
+    expect(base.get("ops_affectations/V_AA721FZ01").data.contexte).toBe("Tongon");
+    const v = await C.verifierDeplacement(req("coord", { immat: "1791LR01", contexte: "Tongon", at: IL_Y_A(48) }));
+    expect(v).toMatchObject({ retro: true, ecarts: [] });
+    expect(v.question).toMatch(/1791LR01 est-il bien arrivé à Tongon le/);
+  });
+
+  it("écart avec le pointage ou un convoi : signalé, confirmation et motif exigés même pour une date récente, Direction prévenue", async () => {
+    ecrire("utilisateurs/dgx", { nom: "SOULAMA", roleCaisse: "DG", actif: true });
+    ecrire("push_tokens/dgx", { uid: "dgx", token: "jeton-dgx" });
+    const aujourdhui = new Date().toISOString().slice(0, 10);
+    ecrire(`pointage_jours/${aujourdhui}_x`, { date: aujourdhui, site: "Nassian", nom: "YAO PAUL", etat: "validee", details: { vehicule: "AA-721-FZ01" } });
+    const v = await C.verifierDeplacement(req("resp", { immat: "AA-721-FZ01", contexte: "Tongon", at: IL_Y_A(2) }));
+    expect(v.retro).toBe(false);
+    expect(v.ecarts).toEqual([expect.objectContaining({ source: "pointage", site: "Nassian" })]);
+    await expect(C.affecterRessource(req("resp", { type: "vehicule", immat: "AA-721-FZ01", contexte: "Tongon", at: IL_Y_A(2) }))).rejects.toThrow(/Écart trouvé.*Nassian/);
+    await C.affecterRessource(req("resp", { type: "vehicule", immat: "AA-721-FZ01", contexte: "Tongon", at: IL_Y_A(2), dateConfirmee: true, motifDate: "Le chauffeur s'est trompé de site" }));
+    const j = dansCollection("ops_journal").map((k) => base.get(k).data).find((x) => /malgré 1 écart/.test(x.action));
+    expect(j).toMatchObject({ motif: "Le chauffeur s'est trompé de site", contexte: "Tongon" });
+    expect(envoyes.some((m) => m.tokens.includes("jeton-dgx") && /Déplacement de véhicule à vérifier/.test(m.data.titre))).toBe(true);
+  });
+});
+
 describe("Formation du 19/10/2026 — date rétroactive (point 2) et suppression par la Direction (point 1)", () => {
   it("date de plus de 24 h : refusée au superviseur, acceptée pour la Direction et tracée ; correction de la date d'une affectation", async () => {
-    await expect(C.affecterRessource(req("supT", { cle: P("KONE ALI"), contexte: "Tongon", at: IL_Y_A(30) }))).rejects.toThrow(/rétroactive/);
+    await expect(C.affecterRessource(req("supT", { cle: P("KONE ALI"), contexte: "Tongon", at: IL_Y_A(30) }))).rejects.toThrow(/plus de 24 h/);
     await C.affecterRessource(req("dg", { cle: P("KONE ALI"), contexte: "Tongon", at: IL_Y_A(30) }, "DG"));
     const journal = dansCollection("ops_journal").map((k) => base.get(k).data.action);
     expect(journal.some((a) => /date rétroactive/.test(a))).toBe(true);

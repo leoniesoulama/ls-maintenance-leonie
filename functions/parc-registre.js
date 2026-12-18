@@ -130,7 +130,7 @@ async function sortirMaterielDuSite(request) {
   if (t.actif !== true) refus("Compte inactif.", "permission-denied");
   const u = { uid: request.auth.uid, nom: request.auth.nom || "", roleCaisse: t.c || null, roleMaintenance: t.m || null, support: t.t === true };
   const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
-  if (!peutSortirDuSite(u, cfg)) refus("Réservé à la RAF, à la Direction et au responsable Maintenance.", "permission-denied");
+  if (!peutSortirDuSite(u, cfg)) refus("Réservé à la RAF, à la Direction, au responsable Maintenance, aux responsables des opérations et aux coordinateurs.", "permission-denied");
   const cle = cleMateriel(request.data?.immat);
   if (!cle) refus("Matériel manquant.");
   const motif = texte(request.data?.motif);

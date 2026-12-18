@@ -31,6 +31,9 @@ import { suivreConfigOps, suivreAffectations, suivrePreenregistrements, suivreTe
   suivreParcMaintenance, suivreEvenementsMaintenance, suivreAnomaliesMateriel, suivreDemandesAchat, suivreSynthesePointage } from "./operations-service";
 import { Rapports, Alertes, nonLues } from "./ControleOps";
 import { maintenantLocal, versIso, fmt, lancer, Bouton, FenetreMotif, ChoixContexte, CarteOps as Carte, useSiteOps } from "./ui-ops";
+import { commandeOps } from "./operations-service";
+import { messageErreur } from "../session";
+import { peutDateAncienne } from "../../functions/shared/operations/dates-deplacement.js";
 import { Convois, Camions, Equipes, FenetreAnomalie } from "./ExploitationOps";
 import { TableauBord } from "./TableauBordOps";
 import { AccueilPortesOps, PagePorteOps, PORTES_OPS } from "./PortesOps";
@@ -649,9 +652,32 @@ function FenetreAffecter({ type, st = false, contexte, u, cfg, personnes, active
   const actuelle = actives.find((a) => a.cle === cleRessource);
   const ailleurs = actuelle && actuelle.contexte !== contexte;
   const transfertPossible = ailleurs && peutEcrireSur(u, cfg, actuelle.contexte);
-  const envoyer = (transfert) => lancer(onToast, "affecterRessource", { type, cle, immat: immatFinale, contexte, at: versIso(at), lieu, mission, motif, transfert, motifChauffeur: choisiChauffeur ? motifChauffeur : "",
-    ...(type === "vehicule" ? { nature, sousTraitant, nomSousTraitant, modele } : {}) },
+  // Date ancienne (18/12/2026) : aussi les responsables des opérations et les coordinateurs
+  const dateAncienne = peutDateAncienne({ ...u, roleCaisse: u?.roleCaisse || u?.c }, cfg);
+  // Déplacement d'un véhicule : avant d'enregistrer, l'application vérifie la date (pointage, convois) et la fait confirmer
+  const [verif, setVerif] = useState(null);
+  const [confirme, setConfirme] = useState(false);
+  const [motifDate, setMotifDate] = useState("");
+  const [encours, setEncours] = useState(false);
+  useEffect(() => { setVerif(null); setConfirme(false); }, [at, immatFinale, contexte]);
+  const envoyer = (transfert, extra = {}) => lancer(onToast, "affecterRessource", { type, cle, immat: immatFinale, contexte, at: versIso(at), lieu, mission, motif, transfert, motifChauffeur: choisiChauffeur ? motifChauffeur : "",
+    ...(type === "vehicule" ? { nature, sousTraitant, nomSousTraitant, modele } : {}), ...extra },
     transfert ? "Transfert enregistré" : "Affectation enregistrée");
+  const valider = async () => {
+    if (type !== "vehicule" || hors) { if (await envoyer(!!transfertPossible)) onClose(); return; }
+    if (verif && (verif.retro || verif.ecarts.length)) {
+      if (await envoyer(!!transfertPossible, { dateConfirmee: confirme, motifDate })) onClose();
+      return;
+    }
+    setEncours(true);
+    try {
+      const r = await commandeOps("verifierDeplacement", { immat: immatFinale, contexte, at: versIso(at) });
+      if (r?.retro || r?.ecarts?.length) { setVerif(r); setEncours(false); return; }
+      if (await envoyer(!!transfertPossible)) onClose();
+    } catch (e) { onToast("❌ " + messageErreur(e), "err"); }
+    setEncours(false);
+  };
+  const aConfirmer = verif && (verif.retro || verif.ecarts.length);
   return (
     <Fenetre titre={`${type === "personne" ? "Affecter du personnel" : st ? "Ajouter un camion sous-traitant" : "Affecter un véhicule"} — ${contexte}`} onClose={onClose}>
       {type === "personne" ? (
@@ -684,8 +710,8 @@ function FenetreAffecter({ type, st = false, contexte, u, cfg, personnes, active
         <Champ label="Lieu réel ou itinéraire" requis><input value={lieu} onChange={(e) => setLieu(e.target.value)} placeholder="ex. Bouaké, route Abidjan → Tongon" className={classeChamp} /></Champ>
         <Champ label="Mission / activité" requis><input value={mission} onChange={(e) => setMission(e.target.value)} placeholder="ex. Dépannage, convoyage, lavage extérieur" className={classeChamp} /></Champ>
       </>}
-      <Champ label="Date et heure" requis><input type="datetime-local" value={at} max={maintenantLocal()} min={estDirectionOps(u) ? undefined : ilYA24h()} onChange={(e) => setAt(e.target.value)} className={classeChamp} />
-        {!estDirectionOps(u) && <span className="text-[11px] text-slate-500">Au plus 24 h en arrière ; une date plus ancienne se fait par la Direction.</span>}</Champ>
+      <Champ label={type === "vehicule" ? "Date et heure réelles d'arrivée sur le site" : "Date et heure"} requis><input type="datetime-local" value={at} max={maintenantLocal()} min={dateAncienne ? undefined : ilYA24h()} onChange={(e) => setAt(e.target.value)} className={classeChamp} />
+        {!dateAncienne && <span className="text-[11px] text-slate-500">Au plus 24 h en arrière ; une date plus ancienne se fait par la Direction, le responsable des opérations ou le coordinateur.</span>}</Champ>
       {ailleurs && (
         <div className="rounded-lg bg-red-50 border-2 border-red-200 p-2 text-sm text-red-800">
           <b>Déjà affecté(e) à {actuelle.contexte}{actuelle.lieu ? ` (${actuelle.lieu})` : ""}</b> depuis le {fmt(actuelle.depuis)}.
@@ -699,9 +725,27 @@ function FenetreAffecter({ type, st = false, contexte, u, cfg, personnes, active
         </Champ>
       )}
       {transfertPossible && <Champ label="Motif du transfert" requis><input value={motif} onChange={(e) => setMotif(e.target.value)} className={classeChamp} /></Champ>}
-      <button disabled={!cleRessource || (type === "vehicule" && immat.trim().length < 3) || (transfertPossible && motif.trim().length < 4) || (choisiChauffeur && motifChauffeur.trim().length < 4)} onClick={async () => { if (await envoyer(!!transfertPossible)) onClose(); }}
+      {aConfirmer && (
+        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2">
+          <p className="text-sm font-black text-amber-900 flex items-center gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{verif.question}</p>
+          {verif.retro && <p className="text-xs text-amber-900">Cette date a plus de 24 h. Vérifiez-la bien avant de confirmer.</p>}
+          {verif.ecarts.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-red-700">Attention : ce n'est pas ce qui a été enregistré ailleurs pendant cette période.</p>
+              {verif.ecarts.slice(0, 8).map((e, i) => (
+                <div key={i} className="text-xs rounded-lg bg-white border border-red-200 px-2 py-1 text-slate-800"><b>{e.date.split("-").reverse().join("/")}</b> · {e.detail}</div>
+              ))}
+              {verif.ecarts.length > 8 && <p className="text-[11px] text-slate-600">… et {verif.ecarts.length - 8} autre(s)</p>}
+              <p className="text-[11px] text-slate-600">Vous pouvez quand même confirmer : la Direction sera prévenue de l'écart.</p>
+            </div>
+          )}
+          <label className="flex items-start gap-2 text-sm font-bold text-slate-800"><input type="checkbox" checked={confirme} onChange={(e) => setConfirme(e.target.checked)} className="w-5 h-5 mt-0.5" /> Je confirme que le véhicule est arrivé à {contexte} à cette date</label>
+          <Champ label="Motif (pourquoi cette date, ou pourquoi l'écart)" requis><textarea rows={2} value={motifDate} onChange={(e) => setMotifDate(e.target.value)} placeholder="ex. arrivé lundi, saisi en retard ; le chauffeur s'est trompé de site au pointage" className={classeChamp} /></Champ>
+        </div>
+      )}
+      <button disabled={encours || !cleRessource || (type === "vehicule" && immat.trim().length < 3) || (transfertPossible && motif.trim().length < 4) || (choisiChauffeur && motifChauffeur.trim().length < 4) || (aConfirmer && (!confirme || motifDate.trim().length < 4))} onClick={valider}
         className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-ls-blue-800 to-ls-blue-600 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-black text-sm shadow-md flex items-center justify-center gap-2">
-        {transfertPossible ? <><ArrowRightLeft className="w-4 h-4" /> Transférer</> : "Affecter"}
+        {encours ? "Vérification de la date…" : aConfirmer ? <><Check className="w-4 h-4" /> Confirmer et {transfertPossible ? "transférer" : "affecter"}</> : transfertPossible ? <><ArrowRightLeft className="w-4 h-4" /> Transférer</> : "Affecter"}
       </button>
     </Fenetre>
   );

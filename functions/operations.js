@@ -35,6 +35,7 @@ import { lireSitesConfig } from "./parametres.js";
 import { bloquerSiSanction } from "./sanctions-blocage.js";
 import { bloquerSiVehiculeHse } from "./hse-inspections.js";
 import { couperAuMot } from "./shared/texte.js";
+import { peutDateAncienne, ecartsDeplacement, controlerConfirmation, questionDate, messageEcartDirection } from "./shared/operations/dates-deplacement.js";
 
 const db = () => getFirestore();
 
@@ -269,10 +270,47 @@ async function declarerDepart(request) {
  */
 const RETROACTIF_MS = 24 * 3600000;
 const estDirection = (u) => u.support === true || u.roleCaisse === "DG";
-function controlerRetroactif(u, at) {
+// 18/12/2026 : aussi les responsables des opérations et les coordinateurs (James, M. Ibrahim Traoré), avec confirmation
+function controlerRetroactif(u, at, cfg) {
   const t = Date.parse(at);
-  if (Number.isFinite(t) && Date.now() - t > RETROACTIF_MS && !estDirection(u)) refus("Date de plus de 24 h dans le passé : seule la Direction générale peut saisir une date rétroactive.", "permission-denied");
+  if (Number.isFinite(t) && Date.now() - t > RETROACTIF_MS && !peutDateAncienne(u, cfg)) refus("Date de plus de 24 h dans le passé : réservée à la Direction générale, aux responsables des opérations et aux coordinateurs.", "permission-denied");
   return Number.isFinite(t) && Date.now() - t > RETROACTIF_MS;
+}
+
+/**
+ * Déplacement d'un véhicule (18/12/2026) : écarts entre la date choisie et le pointage des chauffeurs / les convois
+ * d'un autre site, de cette date à aujourd'hui (120 jours au plus). Lecture des seuls champs utiles.
+ */
+const JOURS_MAX_ECARTS = 120;
+async function ecartsVehicule(immat, contexte, at) {
+  const t = Date.parse(at);
+  if (!Number.isFinite(t)) return [];
+  const debut = new Date(Math.max(t, Date.now() - JOURS_MAX_ECARTS * 86400000)).toISOString().slice(0, 10);
+  const qj = db().collection("pointage_jours").where("date", ">=", debut);
+  const qc = db().collection("ops_convois").where("date", ">=", debut);
+  const [sj, sc] = await Promise.all([
+    (qj.select ? qj.select("date", "site", "nom", "etat", "details", "soir", "second") : qj).get(),
+    (qc.select ? qc.select("id", "date", "departAt", "contexte", "statut", "mode", "vehicules") : qc).get(),
+  ]);
+  return ecartsDeplacement({ immat, contexte, depuis: new Date(t).toISOString(), journees: sj.docs.map((d) => d.data()), convois: sc.docs.map((d) => ({ id: d.id, ...d.data() })) });
+}
+
+/** Avant d'affecter un véhicule : la question à poser, la date ancienne ou non, les écarts trouvés */
+async function verifierDeplacement(request) {
+  const u = utilisateur(request);
+  const cfg = await lireConfig();
+  const v = request.data || {};
+  const contexte = texte(v.contexte, 60);
+  const at = texte(v.at, 30);
+  const immat = texte(v.immat, 30).toUpperCase();
+  if (!peutEcrireSur(u, cfg, contexte)) refus(`Vous n'êtes pas habilité(e) à saisir pour ${contexte}.`, "permission-denied");
+  const erreur = controlerHeureReelle(at);
+  if (erreur) refus(erreur);
+  const t = Date.parse(at);
+  const retro = Date.now() - t > RETROACTIF_MS;
+  if (retro && !peutDateAncienne(u, cfg)) refus("Date de plus de 24 h dans le passé : réservée à la Direction générale, aux responsables des opérations et aux coordinateurs.", "permission-denied");
+  const ecarts = contexte === HORS_SITE || immat.length < 3 ? [] : await ecartsVehicule(immat, contexte, at);
+  return { retro, ecarts, question: questionDate({ nom: immat, contexte, at }) };
 }
 async function tracerRetroactif(u, ressource, contexte, at, action) {
   await db().collection("ops_journal").add({ at: Date.now(), par: signature(u), action: `${action} à date rétroactive (${quand(at)})`, cle: ressource.cle, nom: ressource.nom, contexte });
@@ -370,7 +408,7 @@ async function confirmerArrivee(request) {
   if (!peutEcrireSur(u, cfg, site)) refus(`Vous n'êtes pas habilité(e) à saisir pour ${site}.`, "permission-denied");
   const erreur = controlerHeureReelle(at, { apres: pre?.departAt ? new Date(pre.departAt).toISOString() : null });
   if (erreur) refus(erreur);
-  const retroArrivee = controlerRetroactif(u, at);
+  const retroArrivee = controlerRetroactif(u, at, cfg);
   const ressource = pre ? { type: "personne", cle: pre.cle, nom: pre.nom, poste: pre.poste, uid: pre.uid || null } : await ressourceDe({ type: "personne", cle: texte(v.cle, 90) });
   // Formation du 19/10/2026 (point 8) : l'arrivée sans pré-enregistrement est ouverte à tout le personnel (chauffeurs
   // compris), confirmée visuellement sur place par le superviseur du site d'accueil ; pour un chauffeur, motif tracé
@@ -412,8 +450,15 @@ async function affecterRessource(request) {
   const cible = { contexte, lieu: texte(v.lieu, 120), mission: texte(v.mission, 200), depuis: Date.parse(texte(v.at, 30)) };
   const erreur = controlerHorsSite(cible) || controlerHeureReelle(texte(v.at, 30));
   if (erreur) refus(erreur);
-  const retro = controlerRetroactif(u, texte(v.at, 30));
+  const retro = controlerRetroactif(u, texte(v.at, 30), cfg);
   const ressource = await ressourceDe(v);
+  // Véhicule (18/12/2026) : date ancienne ou écart avec le pointage / les convois → date confirmée et motif ; jamais bloquant
+  const ecarts = ressource.type === "vehicule" && contexte !== HORS_SITE ? await ecartsVehicule(ressource.nom, contexte, texte(v.at, 30)) : [];
+  const motifDate = texte(v.motifDate, 300);
+  if (ressource.type === "vehicule") {
+    const manque = controlerConfirmation({ retro, ecarts, confirme: v.dateConfirmee === true, motif: motifDate });
+    if (manque) refus(ecarts.length ? `${manque} Écart trouvé : ${ecarts.slice(0, 3).map((e) => `${e.date.split("-").reverse().join("/")} ${e.detail}`).join(" ; ")}.` : manque);
+  }
   if (ressource.type === "personne" && contexte !== HORS_SITE) {
     const sansEntree = await verifierEntree({ nom: ressource.nom, site: contexte, u, origine: "affectation (Opérations)", auto: true });
     if (sansEntree) refus(sansEntree);
@@ -430,6 +475,13 @@ async function affecterRessource(request) {
   }
   await activer(u, cfg, ressource, cible, { fermerAvant, motif: texte(v.motif) });
   if (retro) await tracerRetroactif(u, ressource, contexte, texte(v.at, 30), "Affectation");
+  if (ressource.type === "vehicule" && (retro || ecarts.length)) {
+    await db().collection("ops_journal").add({ at: Date.now(), par: signature(u), action: `Date du déplacement confirmée${ecarts.length ? ` malgré ${ecarts.length} écart(s)` : ""}`, cle: ressource.cle, nom: ressource.nom, contexte, motif: motifDate, depuis: texte(v.at, 30), ecarts: ecarts.slice(0, 20) });
+    if (ecarts.length) {
+      await prevenir((await uidsParRole(["DG"])).filter((x) => x !== u.uid), messageEcartDirection({ nom: ressource.nom, contexte, at: texte(v.at, 30), ecarts, par: u.nom || "Un responsable", motif: motifDate }))
+        .catch((e) => console.error("Écart de déplacement → Direction :", e));
+    }
+  }
   if (ressource.chauffeur && contexte !== HORS_SITE) {
     await db().collection("ops_journal").add({ at: Date.now(), par: signature(u), action: "Chauffeur affecté directement (sans pré-enregistrement)", cle: ressource.cle, nom: ressource.nom, contexte, motif: motifChauffeur });
   }
@@ -1063,7 +1115,7 @@ export const alertesOperations = onSchedule({ schedule: "every 60 minutes", time
 
 export const COMMANDES_OPERATIONS = { completerBLConvoi,
   enregistrerConfigOps, creerPreenregistrement, modifierPreenregistrement, annulerPreenregistrement,
-  declarerDepart, confirmerArrivee, affecterRessource, sortirRessource,
+  declarerDepart, confirmerArrivee, affecterRessource, sortirRessource, verifierDeplacement,
   creerConvoi, modifierConvoi, departConvoi, arriveeConvoi, annulerConvoi, declarerEtatCamion, terminerEtatCamion, declarerEquipe,
   soumettreRapport, attesterLecture, accuserAlerte, resoudreAlerte, majTicket, corrigerDateAffectation, enregistrerJourneeProduction,
 };

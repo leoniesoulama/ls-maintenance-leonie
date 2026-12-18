@@ -60,4 +60,11 @@ describe("Sortie d'un site (09/11/2026)", () => {
     expect([{ uid: "a", roleCaisse: "RAF" }, { uid: "b", roleCaisse: "DG" }, { uid: "m" }, { uid: "r", roleMaintenance: "responsable" }, { uid: "t", support: true }].every((u) => peutSortirDuSite(u, cfg))).toBe(true);
     expect([{ uid: "s" }, { uid: "x", roleCaisse: "SUP" }, null].some((u) => peutSortirDuSite(u, cfg))).toBe(false);
   });
+  it("sortie du site aussi pour les responsables des opérations et les coordinateurs (18/12/2026)", async () => {
+    const { peutSortirDuSite } = await import("./registre.js");
+    const cfg = { superviseurs: [{ uid: "s" }], responsables: [{ uid: "james" }], coordinateurs: [{ uid: "ibrahim" }] };
+    expect(peutSortirDuSite({ uid: "james" }, cfg)).toBe(true);
+    expect(peutSortirDuSite({ uid: "ibrahim" }, cfg)).toBe(true);
+    expect(peutSortirDuSite({ uid: "s" }, cfg)).toBe(false);
+  });
 });

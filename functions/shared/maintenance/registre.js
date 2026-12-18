@@ -20,8 +20,9 @@ export const peutGererParc = (u, cfg) => !!u && (u.support === true || u.roleCai
  * Opérations ne l'y rattache (site repris d'une ancienne déclaration de panne). Réservé à la RAF, à la Direction, au
  * responsable Maintenance et au support.
  */
+// 18/12/2026 (Mme SOULAMA) : aussi les responsables des opérations et les coordinateurs (James, M. Ibrahim Traoré)
 export const peutSortirDuSite = (u, cfg) => !!u && (u.support === true || ["DG", "RAF"].includes(u.roleCaisse) || u.roleMaintenance === "responsable"
-  || (cfg?.maintenance || []).some((x) => x.uid === u.uid));
+  || [...(cfg?.maintenance || []), ...(cfg?.responsables || []), ...(cfg?.coordinateurs || [])].some((x) => x.uid === u.uid));
 
 /** Fiche saisie nettoyée : immatriculation, famille, marque et modèle, compteur, autres écritures, attelage */
 export function nettoyerFiche(v = {}) {
