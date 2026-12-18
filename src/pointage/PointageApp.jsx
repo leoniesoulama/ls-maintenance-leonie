@@ -2104,6 +2104,8 @@ const initialesRepos = (nom) => String(nom || "").trim().split(/\s+/).slice(0, 2
 function AlertesSansRepos({ alertes }) {
   const [q, setQ] = useState("");
   const [niveau, setNiveau] = useState("");
+  // v496 (18/12/2026) : la liste (souvent plus de 70 noms) poussait l'équipe du jour hors de l'écran ; repliée par défaut
+  const [ouvert, setOuvert] = useState(false);
   const tries = [...alertes].sort((a, b) => b.n - a.n);
   const nq = q.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const visibles = tries.filter((x) => (!niveau || niveauRepos(x.n).k === niveau)
@@ -2121,8 +2123,8 @@ function AlertesSansRepos({ alertes }) {
         {NIVEAUX_REPOS.map((x) => {
           const nb = alertes.filter((a) => x.test(a.n)).length;
           return (
-            <button key={x.k} type="button" onClick={() => setNiveau(niveau === x.k ? "" : x.k)} aria-pressed={niveau === x.k}
-              className={`rounded-xl ${x.fond} px-1.5 py-1.5 flex items-center justify-center gap-1.5 ${niveau === x.k ? "ring-2 ring-offset-1" : ""}`} style={{ "--tw-ring-color": x.bord }}>
+            <button key={x.k} type="button" onClick={() => { const n = niveau === x.k && ouvert ? "" : x.k; setNiveau(n); setOuvert(!!n || !ouvert); }} aria-pressed={ouvert && niveau === x.k}
+              className={`rounded-xl ${x.fond} px-1.5 py-1.5 flex items-center justify-center gap-1.5 ${ouvert && niveau === x.k ? "ring-2 ring-offset-1" : ""}`} style={{ "--tw-ring-color": x.bord }}>
               <Users className={`w-3.5 h-3.5 shrink-0 ${x.encre}`} />
               <span className="min-w-0 text-center">
                 <span className={`block font-black text-base leading-none font-chiffres ${x.encre}`}>{nb}</span>
@@ -2132,6 +2134,12 @@ function AlertesSansRepos({ alertes }) {
           );
         })}
       </div>
+      <button type="button" onClick={() => setOuvert(!ouvert)} aria-expanded={ouvert}
+        className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-xs font-bold text-ls-blue-700">
+        {ouvert ? "Replier la liste" : `Voir la liste (${alertes.length})`}
+        <ChevronRight className={`w-4 h-4 transition-transform ${ouvert ? "-rotate-90" : "rotate-90"}`} />
+      </button>
+      {ouvert && <>
       <div className="flex gap-2">
         <label className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -2179,6 +2187,7 @@ function AlertesSansRepos({ alertes }) {
           })}
         </ul>
       )}
+      </>}
     </section>
   );
 }
