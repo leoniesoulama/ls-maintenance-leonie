@@ -13,6 +13,7 @@ import EntreesSite from "../planning/EntreesSite";
 import { peutFaireEntree, estCoordinateur, estRh } from "../../functions/shared/planning/circuit-entrees.js";
 import Select from "../Select";
 import BoutonsPhoto from "./BoutonsPhoto";
+import { montrerMessagePointage } from "./MessagePointage";
 import { confirmer } from "../Dialogues";
 import { estAutonome, MOTIF_CAMION_PARTAGE, MESSAGE_SEUL } from "../../functions/shared/pointage/autonome.js";
 import { suivreConfigRH } from "../rh/rh-service";
@@ -538,7 +539,10 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
         onToast(`Fin de journée de ${nomPersonne} enregistrée`);
       } else {
         const { enAttente, resultat } = await pointer({ uid, type: "declarerFinDeJournee", data: donneesSoir, photo });
-        onToast(enAttente ? "📴 Fin de journée gardée sur ce téléphone : envoi au retour du réseau" : journee && !journee.complete ? "✅ Fin de journée enregistrée : tout le monde est prévenu" : "✅ Fin de journée enregistrée");
+        if (!enAttente && journee && !journee.complete) onToast("✅ Fin de journée enregistrée : tout le monde est prévenu");
+        // Message de fin de service : « Bonne soirée ! » (v495)
+        await montrerMessagePointage({ sorte: "soir", horsLigne: !!enAttente, lignes: [["Site", jour?.site || ""],
+          ...(s?.vehicule && jr ? [["Journée", jr.reponse === "oui" ? "Complète, sans panne" : "Avec un problème signalé"]] : [])] });
         // Tongon (17/12/2026) : le soir du 12e jour de travail, proposer la demande de transport pour quitter le site
         const p = resultat?.proposerTransport;
         if (p) {
@@ -834,9 +838,14 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       };
       setEnvoi("Enregistrement…");
       const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, photoImmat: autonome && s?.vehicule ? immat : null, assiste, nomPersonne });
-      if (enAttente) onToast(assiste ? `📴 Situation de ${nomPersonne} gardée sur ce téléphone` : "📴 Situation gardée sur ce téléphone : envoi au retour du réseau");
+      if (enAttente) { if (assiste || second || corriger) onToast(assiste ? `📴 Situation de ${nomPersonne} gardée sur ce téléphone` : "📴 Situation gardée sur ce téléphone : envoi au retour du réseau"); }
       else if (corriger) onToast(assiste ? `✅ Pointage de ${nomPersonne} corrigé` : "✅ Pointage corrigé.");
-      else onToast(second ? "✅ Second service enregistré" : assiste ? `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}` : "✅ Arrivée pointée. Avant de partir, pointez votre fin de service.");
+      else if (second || assiste) onToast(second ? "✅ Second service enregistré" : `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}`);
+      // Message de confirmation avec la pensée du jour (v495, demande de Mme SOULAMA du 18/12/2026)
+      if (!assiste && !second && !corriger) {
+        montrerMessagePointage({ sorte: "matin", horsLigne: !!enAttente, lignes: [["Site", v.site === "Hors site" && v.precisionSite ? `Hors site (${v.precisionSite})` : v.site],
+          ["Situation", situationDe(v.situation)?.libelle], ["Camion", v.vehicule || ""], ...(v.service === "nuit" ? [["Service", "Travail de nuit"]] : [])] });
+      }
       onFini?.({ site: v.site, date: datePassee || horloge().date, nuit: v.service === "nuit" });
     } catch (e) {
       onToast("❌ " + messageErreur(e), "err");

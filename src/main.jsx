@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
 import { HoteDialogues } from "./Dialogues";
 import HoteAide from "./aide/HoteAide";
+import { HoteMessagePointage } from "./pointage/MessagePointage";
 import MiseAJour, { MessageMiseAJourFaite } from "./MiseAJour";
 import "@fontsource-variable/montserrat";
 import "./index.css";
@@ -49,6 +50,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     <App />
     <HoteDialogues />
     <HoteAide />
+    <HoteMessagePointage />
     <MiseAJour />
     <MessageMiseAJourFaite />
   </React.StrictMode>
