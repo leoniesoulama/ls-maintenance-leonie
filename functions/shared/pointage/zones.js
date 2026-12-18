@@ -124,7 +124,7 @@ export const zonesDefinitives = (date) => String(date || "") >= DATE_ZONES_DEFIN
  * Contrôle d'une position par rapport aux zones de son site.
  * → { statut: "sans_zone" | "dans_zone" | "hors_zone", km (au centre le plus proche), au-delà (km au-delà de la zone), zone }
  */
-export function controlerPosition(zones, p) {
+export function controlerPosition(zones, p, marge = MARGE_KM) {
   if (!zones?.length) return { statut: "sans_zone" };
   let best = null;
   for (const z of zones) {
@@ -132,7 +132,28 @@ export function controlerPosition(zones, p) {
     const marge = Math.max(0, km - z.rayonKm - (p.precision ? p.precision / 1000 : 0));
     if (!best || marge < best.audela) best = { km, audela: marge, zone: z };
   }
-  return { statut: best.audela > MARGE_KM ? "hors_zone" : "dans_zone", km: +best.km.toFixed(1), audela: +best.audela.toFixed(1), zone: { lat: best.zone.lat, lng: best.zone.lng, rayonKm: best.zone.rayonKm } };
+  const m = Number.isFinite(Number(marge)) && Number(marge) >= 0 ? Number(marge) : MARGE_KM;
+  return { statut: best.audela > m ? "hors_zone" : "dans_zone", km: +best.km.toFixed(1), audela: +best.audela.toFixed(1), zone: { lat: best.zone.lat, lng: best.zone.lng, rayonKm: best.zone.rayonKm } };
+}
+
+/**
+ * Rayon de pointage élargi pour une personne (Mme SOULAMA, 18/12/2026 : « permettre à M. Badji de pointer jusqu'à 200 km
+ * autour de lui ») : `pointage_config/config.margesZone` = [{ uid, nom, km }] ; la marge remplace les 5 km habituels
+ * au-delà des zones de son site. Réglable par la Direction dans Pointage > Réglages.
+ */
+export const MARGE_PERSO_MAX_KM = 300;
+const motsNom = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).sort().join(" ");
+export function nettoyerMarges(l) {
+  const vus = new Set();
+  return (Array.isArray(l) ? l : [])
+    .filter((x) => x?.uid && Number(x.km) > 0 && !vus.has(String(x.uid)) && vus.add(String(x.uid)))
+    .map((x) => ({ uid: String(x.uid), nom: String(x.nom || "").replace(/\s+/g, " ").trim().slice(0, 80), km: Math.min(MARGE_PERSO_MAX_KM, Math.round(Number(x.km))) }));
+}
+/** Marge (km) d'une personne : la sienne si elle en a une, sinon 5 km. Reconnue par son compte ou par son nom (mots dans le désordre). */
+export function margeDe(config, { uid = "", nom = "" } = {}) {
+  const l = nettoyerMarges(config?.margesZone);
+  const x = l.find((m) => uid && m.uid === uid) || (nom ? l.find((m) => m.nom && motsNom(m.nom) === motsNom(nom)) : null);
+  return x ? Math.max(MARGE_KM, x.km) : MARGE_KM;
 }
 
 const MOMENTS = { matin: "matin", soir: "fin de journée", second: "second service", second_soir: "fin du second service" };
@@ -153,10 +174,10 @@ export function messageHorsZone(site, liste, definitif) {
  * confirmant la zone du site. Position hors de la zone du site → la journée reste à confirmer par le valideur du site.
  * → { auto, raison, controle }
  */
-export function confirmationSuperviseur({ site, situation, gps, zones }) {
+export function confirmationSuperviseur({ site, situation, gps, zones, marge = MARGE_KM }) {
   const s = siteControle(site);
   if (!s || !SITUATIONS_CONTROLEES.includes(situation) || !gpsValide(gps)) return { auto: true, raison: "superviseur" };
-  const c = controlerPosition(zones, { lat: Number(gps.lat), lng: Number(gps.lng), precision: Number.isFinite(Number(gps.precision)) ? Number(gps.precision) : null });
+  const c = controlerPosition(zones, { lat: Number(gps.lat), lng: Number(gps.lng), precision: Number.isFinite(Number(gps.precision)) ? Number(gps.precision) : null }, marge);
   if (c.statut === "hors_zone") return { auto: false, raison: `localisation hors de la zone de ${s} (${c.audela} km au-delà)`, controle: c };
   return { auto: true, raison: c.statut === "dans_zone" ? `localisation dans la zone de ${s}` : `zone de ${s} pas encore établie`, controle: c };
 }

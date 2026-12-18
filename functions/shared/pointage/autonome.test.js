@@ -42,3 +42,13 @@ describe("pointage autonome à Tongon (17/12/2026)", () => {
     expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: MOTIF_CAMION_PARTAGE, camionPartage: "AA-635-JV01", gps: DANS, photo: P })).toEqual([]);
   });
 });
+
+describe("Tongon : rayon élargi d'une personne (18/12/2026)", () => {
+  it("accepte une position lointaine dans le rayon personnel", () => {
+    const zones = [{ lat: 9.9, lng: -5.6, rayonKm: 2 }];
+    const gps = { lat: 9.9 + 150 / 111, lng: -5.6, precision: 20 };
+    const base = { site: "Tongon", photo: { path: "p" }, gps, zones };
+    expect(controlerAutonome(base).erreur).toMatch(/pas sur le site/);
+    expect(controlerAutonome({ ...base, marge: 200 }).auto).toBe(true);
+  });
+});

@@ -16,7 +16,7 @@ import { cleSite, horloge } from "./shared/pointage/index.js";
 import { validateursDuSite } from "./shared/pointage/validateurs.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import {
-  DEBUT_SIGNALEMENT, JOURS_APPRENTISSAGE, positionsParSite, calculerZones, positionFiable, zonesDefinitives, positionsJournee, controlerPosition, messageHorsZone,
+  DEBUT_SIGNALEMENT, JOURS_APPRENTISSAGE, positionsParSite, calculerZones, positionFiable, zonesDefinitives, positionsJournee, controlerPosition, messageHorsZone, margeDe,
 } from "./shared/pointage/zones.js";
 
 const db = () => getFirestore();
@@ -77,6 +77,8 @@ export async function controlerZones(maintenant = Date.now()) {
   const dates = [jourAvant(date, 1), date].filter((d) => d >= DEBUT_SIGNALEMENT);
   if (!dates.length) return { controles: 0, horsZone: 0 };
   const zones = await lireZones();
+  // Rayon de pointage élargi par personne (18/12/2026)
+  const config = (await db().doc("pointage_config/config").get()).data() || {};
   const snap = await db().collection("pointage_jours").where("date", "in", dates).get();
   const aSignaler = {};
   let controles = 0;
@@ -86,7 +88,7 @@ export async function controlerZones(maintenant = Date.now()) {
     for (const p of positionsJournee(j)) {
       if (j.zoneControle?.[p.moment]) continue;
       const z = zones[p.site];
-      const c = controlerPosition(z?.zones, p);
+      const c = controlerPosition(z?.zones, p, margeDe(config, { uid: j.uid, nom: j.nom }));
       if (c.statut === "sans_zone") continue; // contrôlé plus tard, quand le site aura ses zones
       maj[`zoneControle.${p.moment}`] = { statut: c.statut, km: c.km, audela: c.audela, at: maintenant, definitif: !!z?.definitif };
       controles += 1;

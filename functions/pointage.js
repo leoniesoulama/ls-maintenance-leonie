@@ -34,7 +34,7 @@ import {
   nettoyerJourneeSoir, libelleJourneeSoir, estSuperviseurFonction, MOTIF_SUPERVISEUR,
   photoAgentExigee, MESSAGE_PHOTO_AGENT, MESSAGE_PHOTO_AGENT_GALERIE,
 } from "./shared/pointage/index.js";
-import { confirmationSuperviseur, siteControle } from "./shared/pointage/zones.js";
+import { confirmationSuperviseur, siteControle, margeDe, nettoyerMarges } from "./shared/pointage/zones.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule, dateDuService, controlerSecondService } from "./shared/pointage/jour-nuit.js";
@@ -95,6 +95,7 @@ const lireConfig = async () => {
   if (p.exists && !brut?.gestionnairesInitiaux) brut = { ...brut, suppresseurs: await gestionnairesInitiaux(brut) };
   if (p.exists && !brut?.mobilesInitiaux) brut = { ...brut, validateursSites: await mobilesInitiaux(brut.validateursSites) };
   if (p.exists && !brut?.suppleantsInitiaux) brut = { ...brut, suppleantsSites: await suppleantsInitiaux(brut) };
+  if (p.exists && !brut?.margesInitiales) brut = { ...brut, margesZone: await margesInitiales(brut) };
   const c = avecCoordinateurs(fusionnerConfigPointage(brut), o.data());
   return avecSitesMobiles(c);
 };
@@ -109,6 +110,21 @@ async function mobilesInitiaux(actuels = {}) {
   const ajout = MOBILES_INITIAUX.map((n) => comptes.filter((c) => cleSansOrdre(c.nom) === cleSansOrdre(n))).filter((l) => l.length === 1).map(([c]) => ({ uid: c.uid, nom: c.nom }));
   const v = nettoyerValidateurs({ ...(actuels || {}), [SITE_MOBILE]: [...((actuels || {})[SITE_MOBILE] || []), ...ajout] });
   await db().doc("pointage_config/config").set({ validateursSites: v, validateurUids: validateurUids(v), mobilesInitiaux: true }, { merge: true });
+  return v;
+}
+
+/**
+ * Rayon de pointage élargi (Mme SOULAMA, 18/12/2026 : « permettre à M. Badji de pointer jusqu'à 200 km autour de lui ») :
+ * posé une fois, réglable ensuite dans Pointage > Réglages
+ */
+const MARGES_INITIALES = [{ nom: "BADJI OMAR", km: 200 }];
+async function margesInitiales(brut = {}) {
+  const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, nom: d.data().nom, actif: d.data().actif }))
+    .filter((c) => c.actif !== false && c.nom);
+  const ajout = MARGES_INITIALES.map((m) => ({ m, l: comptes.filter((c) => cleSansOrdre(c.nom) === cleSansOrdre(m.nom)) }))
+    .filter((x) => x.l.length === 1).map(({ m, l: [c] }) => ({ uid: c.uid, nom: c.nom, km: m.km }));
+  const v = nettoyerMarges([...(Array.isArray(brut.margesZone) ? brut.margesZone : []), ...ajout]);
+  await db().doc("pointage_config/config").set({ margesZone: v, margesInitiales: true }, { merge: true });
   return v;
 }
 
@@ -312,6 +328,7 @@ async function declarerSituation(request) {
     controleAuto = controlerAutonome({
       site, assiste, photo: photoPropre(v.photo), galerie: v.photoGalerie === true, avecCamion: !!situationDe(v.situation)?.vehicule,
       immat: photoPropre(v.photoImmat), immatGalerie: v.photoImmatGalerie === true, gps: gpsPropre(v.gps), zones: zonesA,
+      marge: margeDe(config, { uid: membre.uid, nom: membre.nom }),
     });
     if (controleAuto.erreur) refus(controleAuto.erreur, "failed-precondition");
   }
@@ -351,7 +368,7 @@ async function declarerSituation(request) {
   const superviseur = !second && estSuperviseurFonction(membre.fonction);
   const siteZone = superviseur && !assiste ? siteControle(site) : "";
   const zonesSite = siteZone ? (await db().doc(`pointage_zones/${cleSite(siteZone)}`).get()).data()?.zones || [] : [];
-  const confirmation = superviseur && !assiste && s ? confirmationSuperviseur({ site, situation: s.k, gps: gpsPropre(v.gps), zones: zonesSite }) : null;
+  const confirmation = superviseur && !assiste && s ? confirmationSuperviseur({ site, situation: s.k, gps: gpsPropre(v.gps), zones: zonesSite, marge: margeDe(config, { uid: membre.uid, nom: membre.nom }) }) : null;
   const details = {
     ...(s?.vehicule ? { vehicule: texte(v.vehicule, 40).toUpperCase(), compteur: v.compteur === "" || v.compteur == null ? "" : Number(v.compteur), unite: v.unite === "h" ? "h" : "km" } : {}),
     // Siège = administratif (14/12/2026) : « Au bureau », motif posé d'office
@@ -565,7 +582,8 @@ async function declarerFinDeJournee(request) {
   const autonome = !!jSoir && estAutonome(siteActuel(jSoir.site) || jSoir.site, date);
   if (autonome) {
     const zonesA = (await db().doc(`pointage_zones/${cleSite(siteControle(jSoir.site) || jSoir.site)}`).get()).data()?.zones || [];
-    const c = controlerAutonome({ site: jSoir.site, assiste, photo, galerie: v.photoGalerie === true, gps: gpsPropre(v.gps), zones: zonesA, soir: true });
+    const c = controlerAutonome({ site: jSoir.site, assiste, photo, galerie: v.photoGalerie === true, gps: gpsPropre(v.gps), zones: zonesA, soir: true,
+      marge: margeDe(config, { uid: jSoir.uid, nom: jSoir.nom }) });
     if (c.erreur) refus(c.erreur, "failed-precondition");
   }
   const now = Date.now();
@@ -745,7 +763,8 @@ async function enregistrerConfigPointage(request) {
   // Une ancienne version de l'écran n'envoie pas les valideurs par site : ils sont gardés
   const c = fusionnerConfigPointage({ ...(request.data || {}), ...(request.data?.validateursSites === undefined ? { validateursSites: avant.validateursSites } : {}),
     ...(request.data?.suppresseurs === undefined ? { suppresseurs: avant.suppresseurs } : {}),
-    ...(request.data?.suppleantsSites === undefined ? { suppleantsSites: avant.suppleantsSites } : {}) });
+    ...(request.data?.suppleantsSites === undefined ? { suppleantsSites: avant.suppleantsSites } : {}),
+    ...(request.data?.margesZone === undefined ? { margesZone: avant.margesZone } : {}) });
   const service = periodeService(avant, c.actif, horloge().date);
   await db().doc("pointage_config/config").set({ ...c, ...service, majLe: FieldValue.serverTimestamp(), majPar: { uid: u.uid, nom: u.nom } });
   // Responsables (superviseurs) : mot de passe personnel obligatoire (décision de David du 14/10/2026)

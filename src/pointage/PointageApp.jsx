@@ -1870,6 +1870,45 @@ function SuppresseursPointage({ c, setC, utilisateurs }) {
   );
 }
 
+/** Rayon de pointage élargi pour certaines personnes (Mme SOULAMA, 18/12/2026 : M. Badji, 200 km) */
+function MargesZonePointage({ c, setC, utilisateurs }) {
+  const [uid, setUid] = useState("");
+  const [km, setKm] = useState("200");
+  const liste = c.margesZone || [];
+  const maj = (l) => setC({ ...c, margesZone: l });
+  const ajouter = () => {
+    const u = utilisateurs.find((x) => x.uid === uid);
+    const n = Math.min(300, Math.round(Number(km)));
+    if (u && n > 0) maj([...liste.filter((x) => x.uid !== u.uid), { uid: u.uid, nom: u.nom, km: n }]);
+    setUid("");
+  };
+  return (
+    <Carte titre="Rayon de pointage élargi" Icone={MapPin}>
+      <p className="text-xs text-slate-500 -mt-1">Pour une personne qui se déplace entre les sites : sa position est acceptée jusqu'à la distance choisie autour des zones de pointage de son site, au lieu de 5 km. Pas de refus à Tongon, pas de signalement « hors zone », et la journée d'un superviseur reste confirmée d'office dans ce rayon. 300 km au plus.</p>
+      {liste.length ? (
+        <div className="flex flex-wrap gap-2">
+          {liste.map((x) => (
+            <span key={x.uid} className="inline-flex items-center gap-1.5 pl-1 pr-1 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-900 text-xs font-bold">
+              <span className="w-6 h-6 rounded-full bg-sky-600 text-white text-[10px] font-black flex items-center justify-center">{initialesNom(x.nom)}</span>
+              <span className="mot-entier">{x.nom} · {x.km} km</span>
+              <button type="button" onClick={() => maj(liste.filter((y) => y.uid !== x.uid))} className="w-5 h-5 rounded-full hover:bg-sky-200 flex items-center justify-center" aria-label={`Retirer ${x.nom}`}><X className="w-3 h-3" /></button>
+            </span>
+          ))}
+        </div>
+      ) : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-3 text-xs text-slate-500 text-center">Personne : 5 km pour tout le monde.</p>}
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_7rem_auto] gap-2">
+        <Select value={uid} onChange={(e) => setUid(e.target.value)} className={classeChamp} aria-label="Personne">
+          <option value="">Choisir la personne…</option>
+          {utilisateurs.filter((u) => u.actif !== false).map((u) => <option key={u.uid} value={u.uid}>{u.nom}{u.poste ? ` — ${u.poste}` : ""}</option>)}
+        </Select>
+        <input type="number" min="6" max="300" value={km} onChange={(e) => setKm(e.target.value)} className={classeChamp} aria-label="Rayon en km" placeholder="km" />
+        <button type="button" disabled={!uid || !(Number(km) > 0)} onClick={ajouter} className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"><Plus className="w-4 h-4" /> Ajouter</button>
+      </div>
+      <p className="text-[11px] text-slate-500">N’oubliez pas « Enregistrer les réglages » en bas de la page.</p>
+    </Carte>
+  );
+}
+
 /** Contrôles « hors zone » d'une journée (zones de pointage du site, 15/12/2026) */
 const MOMENTS_ZONE = { matin: "matin", soir: "fin de journée", second: "second service", second_soir: "fin du second service" };
 function horsZoneJournee(j) {
@@ -2006,6 +2045,7 @@ function Reglages({ config, participants, attendus, onToast }) {
       <ValideursSites c={c} setC={setC} sites={tousLesSites(sitesAjoutes)} utilisateurs={utilisateurs} />
       <ZonesPointage />
       <SuppresseursPointage c={c} setC={setC} utilisateurs={utilisateurs} />
+      <MargesZonePointage c={c} setC={setC} utilisateurs={utilisateurs} />
 
       <Carte titre="RH : situations non renseignées">
         <p className="text-xs text-slate-500 -mt-1">Ces personnes reçoivent le point des situations non renseignées en fin de journée.</p>

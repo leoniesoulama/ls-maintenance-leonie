@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { calculerZones, controlerPosition, positionsJournee, zonesParSite, zonesDefinitives, distanceKm, messageHorsZone } from "./zones.js";
+import { calculerZones, controlerPosition, positionsJournee, zonesParSite, zonesDefinitives, distanceKm, messageHorsZone, margeDe, nettoyerMarges, confirmationSuperviseur } from "./zones.js";
 
 const TONGON = { lat: 9.926, lng: -5.722 };
 const pos = (cle, lat, lng, extra = {}) => ({ cle, nom: cle, lat, lng, precision: 20, assiste: false, date: "2026-12-15", site: "Tongon", ...extra });
@@ -62,5 +62,29 @@ describe("zones de pointage", () => {
     expect(m.corps).toContain("2 pointages");
     expect(m.corps).toContain("538 km");
     expect(m.corps).toContain("téléphone du superviseur");
+  });
+});
+
+describe("Rayon de pointage élargi (M. Badji, 18/12/2026)", () => {
+  const zones = [{ lat: 9.9, lng: -5.6, rayonKm: 2 }];
+  const loin = { lat: 9.9 + 150 / 111, lng: -5.6 }; // environ 150 km au nord
+  const config = { margesZone: [{ uid: "badji", nom: "BADJI OMAR", km: 200 }] };
+  it("150 km : hors zone pour les autres, dans la zone pour lui", () => {
+    expect(controlerPosition(zones, loin).statut).toBe("hors_zone");
+    expect(controlerPosition(zones, loin, margeDe(config, { uid: "badji" })).statut).toBe("dans_zone");
+    expect(margeDe(config, { uid: "x", nom: "OMAR BADJI" })).toBe(200);
+    expect(margeDe(config, { uid: "x", nom: "AUTRE" })).toBe(5);
+  });
+  it("au-delà de 200 km : toujours hors zone", () => {
+    const tresLoin = { lat: 9.9 + 260 / 111, lng: -5.6 };
+    expect(controlerPosition(zones, tresLoin, 200).statut).toBe("hors_zone");
+  });
+  it("marges nettoyées : 300 km au plus, sans doublon", () => {
+    expect(nettoyerMarges([{ uid: "a", nom: "A", km: 900 }, { uid: "a", km: 10 }, { uid: "b", km: 0 }])).toEqual([{ uid: "a", nom: "A", km: 300 }]);
+  });
+  it("superviseur : confirmé d'office dans son rayon", () => {
+    const gps = { ...loin, precision: 20 };
+    expect(confirmationSuperviseur({ site: "Tongon", situation: "sans_camion", gps, zones }).auto).toBe(false);
+    expect(confirmationSuperviseur({ site: "Tongon", situation: "sans_camion", gps, zones, marge: 200 }).auto).toBe(true);
   });
 });

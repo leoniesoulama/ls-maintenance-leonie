@@ -13,6 +13,7 @@
 
 import { clePlanning, cleSansOrdre } from "../planning/index.js";
 import { nettoyerValidateurs, validateurUids } from "./validateurs.js";
+import { nettoyerMarges } from "./zones.js";
 
 /** Responsables du pointage par leur nom, pour tout le personnel (demandes de David du 02/11/2026) ; réglages : Direction seule */
 // Réorganisation du 12/12/2026 (Mme SOULAMA) : le pointage relève des RH ; Mme TANO et la caisse n'y ont plus accès
@@ -242,6 +243,8 @@ export function fusionnerConfigPointage(c) {
   x.suppresseurUids = x.suppresseurs.map((s) => s.uid);
   // Gestion des pointages, tous sites (18/12/2026) : ils lisent les journées de tous les sites comme les valideurs
   x.validateurUids = [...new Set([...x.validateurUids, ...x.suppresseurUids])];
+  // Rayon de pointage élargi par personne (18/12/2026)
+  x.margesZone = nettoyerMarges(x.margesZone);
   x.superviseurUids = x.superviseurs.map((s) => s.uid);
   x.rhUids = [...new Set((Array.isArray(x.rhUids) ? x.rhUids : []).map(String).filter(Boolean))];
   // Tous les sites en service (08/11/2026) : un ancien choix d'un seul site enregistré est ignoré

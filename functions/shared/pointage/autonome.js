@@ -11,7 +11,7 @@
 //   d'immatriculation).
 // Logique pure (aucune dépendance Firebase).
 // =============================================================
-import { controlerPosition } from "./zones.js";
+import { controlerPosition, MARGE_KM } from "./zones.js";
 import { MOTIF_CAMION_PARTAGE } from "./index.js";
 
 export const SITES_AUTONOMES = ["Tongon"];
@@ -36,7 +36,7 @@ const gpsOk = (g) => g && Number.isFinite(Number(g.lat)) && Number.isFinite(Numb
  * (seulement le matin, « avec camion »). → { erreur } ou { auto, raison, controle }
  * Zone pas encore établie : pointage accepté, journée à confirmer par le valideur du site.
  */
-export function controlerAutonome({ site, assiste = false, photo = null, galerie = false, avecCamion = false, immat = null, immatGalerie = false, gps = null, zones = [], soir = false }) {
+export function controlerAutonome({ site, assiste = false, photo = null, galerie = false, avecCamion = false, immat = null, immatGalerie = false, gps = null, zones = [], soir = false, marge = MARGE_KM }) {
   if (assiste) return { erreur: MESSAGE_SEUL };
   if (!photo) return { erreur: soir ? "Prenez une photo en direct pour pointer votre fin de journée." : MESSAGE_PHOTO_PERSONNE };
   if (galerie) return { erreur: MESSAGE_PHOTO_DIRECTE };
@@ -45,7 +45,7 @@ export function controlerAutonome({ site, assiste = false, photo = null, galerie
     if (immatGalerie) return { erreur: MESSAGE_PHOTO_DIRECTE };
   }
   if (!gpsOk(gps)) return { erreur: MESSAGE_GPS };
-  const c = controlerPosition(zones, { lat: Number(gps.lat), lng: Number(gps.lng), precision: Number.isFinite(Number(gps.precision)) ? Number(gps.precision) : null });
+  const c = controlerPosition(zones, { lat: Number(gps.lat), lng: Number(gps.lng), precision: Number.isFinite(Number(gps.precision)) ? Number(gps.precision) : null }, marge);
   if (c.statut === "hors_zone") return { erreur: messageHorsZone(site, c), controle: c };
   if (c.statut === "sans_zone") return { auto: false, raison: `zone de ${site} pas encore établie : à confirmer par le valideur du site`, controle: c };
   return { auto: true, raison: `position dans la zone de ${site}`, controle: c };
