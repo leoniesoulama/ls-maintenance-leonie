@@ -542,7 +542,7 @@ const DONNEES_SECRETES = ["initialiserComptes", "definirMotDePasseCompte", "defi
 
 /** Exécute une commande déposée par l'application et y écrit la réponse */
 export const traiterCommande = onDocumentCreated(
-  { document: "commandes/{id}", region: REGION, timeoutSeconds: 300 },
+  { document: "commandes/{id}", region: REGION, timeoutSeconds: 300, memory: "1GiB" },
   async (event) => {
     const snap = event.data;
     const cmd = snap?.data();

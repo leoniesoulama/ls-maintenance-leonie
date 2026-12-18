@@ -19,7 +19,9 @@ const jourIso = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 /** Trajets payés (départ en repos, remontée) des demandes de transport */
 export async function lireTrajets() {
-  const snap = await db().collection("demandes").where("type", "==", "transport").get();
+  // Seulement les champs utiles (mémoire du serveur : 18/12/2026)
+  const q = db().collection("demandes").where("type", "==", "transport");
+  const snap = await (q.select ? q.select("type", "statut", "paiement", "acomptes", "groupe", "num", "site") : q).get();
   return trajetsPayes(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
 }
 
@@ -30,12 +32,14 @@ export async function lireTrajets() {
 export async function lireIndexRotations({ au = jourIso(Date.now()), joursAvant = 75 } = {}) {
   const depuis = jourIso(Date.parse(`${au}T12:00:00Z`) - joursAvant * 864e5);
   const [jours, trajets, prolongations] = await Promise.all([
-    db().collection("pointage_jours").where("date", ">=", depuis).where("date", "<=", au).get(),
+    champsRotation(db().collection("pointage_jours").where("date", ">=", depuis).where("date", "<=", au)).get(),
     lireTrajets(),
     lireProlongations({ depuis }),
   ]);
   return indexRotations(jours.docs.map((d) => d.data()), trajets, prolongations);
 }
+
+const champsRotation = (q) => (q.select ? q.select("nom", "cle", "date", "fonction", "uid", "etat", "situation", "site") : q);
 
 /** Prolongations de rotation en cours ou récentes (`pointage_prolongations`, une par personne) */
 export async function lireProlongations({ depuis = "" } = {}) {

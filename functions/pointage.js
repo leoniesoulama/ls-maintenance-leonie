@@ -783,7 +783,9 @@ async function syntheseJourRH(request) {
   r.lignes = r.lignes.map((l) => ({ ...l, site: l.site === "Site non connu" ? l.site : siteActuel(l.site) }));
   // Rotation (15/12/2026) : jours travaillés des 30 derniers jours, pour classer qui travaille le plus et le moins
   const debut = new Date(Date.parse(`${date}T12:00:00Z`) - (JOURS_ROTATION_RH - 1) * 86400000).toISOString().slice(0, 10);
-  const recents = await db().collection("pointage_jours").where("date", ">=", debut).where("date", "<=", date).get().then((x) => x.docs.map((d) => d.data()));
+  // Seulement les champs utiles (mémoire du serveur, 18/12/2026)
+  const qRecents = db().collection("pointage_jours").where("date", ">=", debut).where("date", "<=", date);
+  const recents = await (qRecents.select ? qRecents.select("nom", "cle", "date", "situation", "etat", "uid") : qRecents).get().then((x) => x.docs.map((d) => d.data()));
   r.lignes = avecJoursTravailles(r.lignes, joursTravaillesRH(recents, debut, date));
   return { date, aujourdhui: horloge().date, ...r, ...comptesJour(r.lignes), lignes: r.lignes, debut30: debut };
 }
