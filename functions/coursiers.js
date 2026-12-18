@@ -216,6 +216,7 @@ async function agirCourse(request) {
   });
   const lib = `${course.num} · ${libelleCourse(course)}`;
   const messages = {
+    arriver: [[course.demandeur?.uid], { titre: "Coursier arrivé sur place", corps: `${lib} : ${course.coursier?.nom} est arrivé${res.maj.arrivee?.sansGps ? " (position non disponible)" : ""}.` }],
     demarrer: [[course.demandeur?.uid], { titre: "Votre course est en route", corps: `${lib} : ${course.coursier?.nom} est parti.` }],
     terminer: [[course.demandeur?.uid], { titre: "Votre course est faite", corps: `${lib}${res.maj.fini?.remisA ? ` · remis à ${res.maj.fini.remisA}` : ""}` }],
     echec: [[course.demandeur?.uid], { titre: "Course non faite", corps: `${lib} : ${res.maj.fini?.motif}` }],

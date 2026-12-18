@@ -51,7 +51,7 @@ import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur, appeler } from "
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   SITUATIONS, MOTIFS_SANS_CAMION, MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, ETATS_JOUR, situationsDuSite, situationsPour, estSuperviseurFonction, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
-  cadenceRappels, resumeJour, bilanEquipe, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
+  cadenceRappels, resumeJour, bilanEquipe, MESSAGE_ARRIVEE_FIN, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
   QUESTION_JOURNEE, QUESTION_EMPECHE, REPONSES_JOURNEE, MOTIFS_PANNE_SOIR, MOTIFS_ARRET_SOIR, AUTRE_MOTIF_SOIR, nettoyerJourneeSoir,
 } from "../../functions/shared/pointage/index.js";
@@ -816,7 +816,7 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
       setEnvoi("Enregistrement…");
       const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, photoImmat: autonome && s?.vehicule ? immat : null, assiste, nomPersonne });
       if (enAttente) onToast(assiste ? `📴 Situation de ${nomPersonne} gardée sur ce téléphone` : "📴 Situation gardée sur ce téléphone : envoi au retour du réseau");
-      else onToast(second ? "✅ Second service enregistré" : assiste ? `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}` : "✅ Situation du jour enregistrée");
+      else onToast(second ? "✅ Second service enregistré" : assiste ? `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}` : "✅ Arrivée pointée. Avant de partir, pointez votre fin de service.");
       onFini?.({ site: v.site, date: datePassee || horloge().date, nuit: v.service === "nuit" });
     } catch (e) {
       onToast("❌ " + messageErreur(e), "err");
@@ -826,6 +826,11 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   return (
     <Carte titre={second ? `${assiste ? `${nomPersonne} : second` : "Mon second"} service (${serviceImpose === "nuit" ? "nuit" : "jour"})` : assiste ? `Pointer pour ${nomPersonne}` : "Déclarer ma situation"}>
       {second && <p className="rounded-2xl border-2 border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">Porte-char : service de jour et service de nuit le même jour. Ce second service est enregistré à part, avec sa propre fin de service et sa propre confirmation.</p>}
+      {!second && !datePassee && (
+        <p className="rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50 px-3 py-2 text-xs font-bold text-ls-blue-900 flex items-start gap-2">
+          <Clock className="w-4 h-4 shrink-0 text-ls-blue-600" />{assiste ? "Rappelez-lui : pointer son arrivée maintenant, et sa fin de service avant de partir. Sans les deux, la journée n'est pas complète." : MESSAGE_ARRIVEE_FIN}
+        </p>
+      )}
       {avecPieces && <PiecesIdentite cle={assiste ? donnees?.cle || "" : ""} onEtat={setPiecesOk} onToast={onToast} />}
       {datePassee && (
         <p className="rounded-2xl border-2 border-violet-300 bg-violet-50 px-3 py-2 text-sm font-bold text-violet-900 flex items-start gap-2">

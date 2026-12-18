@@ -561,9 +561,13 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
 /** Le pointage du soir est-il attendu pour cette journée ? (situation du matin déclarée, hors malade / congé) */
 /** Situations du siège qui gardent une fin de journée : la journée quitte le siège (mixte, mission) */
 export const SOIR_AU_SIEGE = ["mixte", "mission"];
-/** Siège = administratif (14/12/2026) : pas de fin de journée, sauf journée mixte ou mission */
-export const soirAttendu = (j) => !!situationDe(j?.situation)?.soir && ["declaree", "validee", "retournee"].includes(j?.etat)
-  && (!estSiege(j?.site) || SOIR_AU_SIEGE.includes(j?.situation));
+/**
+ * Fin de service attendue (Mme SOULAMA, 18/12/2026 : « tous les collaborateurs doivent pointer leurs arrivées et fin de
+ * service ») : siège compris, alors que la v430 l'avait retirée au siège. `SOIR_AU_SIEGE` reste pour l'historique.
+ */
+export const soirAttendu = (j) => !!situationDe(j?.situation)?.soir && ["declaree", "validee", "retournee"].includes(j?.etat);
+/** Rappel affiché à chaque pointage (18/12/2026) */
+export const MESSAGE_ARRIVEE_FIN = "Pointez votre arrivée dès que vous arrivez, et votre fin de service avant de partir. Sans les deux, votre journée n'est pas complète.";
 /** Fin de journée pas encore pointée */
 export const soirOuvert = (j) => soirAttendu(j) && j?.soir?.etat !== "declaree";
 

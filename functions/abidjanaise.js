@@ -48,7 +48,7 @@ const CACHE_MS = 2 * 60000;
 const PAUSE_MS = 10 * 60000;
 const GARDE_MS = 12 * 3600000;
 const CHAMPS_GARDES = ["coursier", "coursierNom", "statut", "type", "date", "heure", "lieu", "zone", "precisionZone", "objet",
-  "priorite", "contact", "tel", "attente", "createdAt", "demandePar"];
+  "priorite", "contact", "tel", "attente", "arriveeLs", "createdAt", "demandePar"];
 let memo = null; // { docs, lu }
 let pauseJusqua = 0;
 

@@ -39,7 +39,7 @@ describe("Module Coursier (14/12/2026)", () => {
     expect(actionsCourse(course(), coursierU)).toEqual(["demarrer", "transferer"]);
     expect(actionsCourse(course(), { uid: "a" })).toEqual(["reaffecter", "annuler"]);
     expect(actionsCourse(course({ statut: "en_cours" }), { uid: "a" })).toEqual([]);
-    expect(actionsCourse(course({ statut: "en_cours" }), coursierU)).toEqual(["terminer", "chercher_ailleurs", "attendre", "echec"]);
+    expect(actionsCourse(course({ statut: "en_cours" }), coursierU)).toEqual(["arriver", "terminer", "chercher_ailleurs", "attendre", "echec"]);
     expect(() => agirSurCourse(course({ statut: "en_cours" }), "echec", coursierU, { moyen: "moto" })).toThrow(/pourquoi/);
     expect(() => agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { remisA: "x" })).toThrow(/comment/);
     expect(() => agirSurCourse(course({ statut: "en_cours" }), "terminer", coursierU, { moyen: "taxi", gps: { lat: 5 } })).toThrow(/photo/);
@@ -110,7 +110,7 @@ describe("Courses de l'appli de l'Abidjanaise (14/12/2026)", () => {
     expect(abj).toHaveLength(1);
     expect(abj[0]).toMatchObject({ id: "abj-a", source: "abidjanaise", coursier: { uid: "c1" }, urgence: "urgente" });
     expect(libelleCourse(abj[0])).toBe("Course Abidjanaise → SUNU Assurances");
-    expect(actionsCourse(abj[0], { uid: "c1", nom: "DJAKI" })).toEqual(["terminer", "attendre"]);
+    expect(actionsCourse(abj[0], { uid: "c1", nom: "DJAKI" })).toEqual(["arriver", "terminer", "attendre"]);
     expect(actionsCourse(abj[0], { uid: "autre", nom: "AUTRE" })).toEqual([]);
     expect(actionsCourse({ ...abj[0], statut: "en_attente" }, { uid: "c1", nom: "DJAKI" })).toEqual(["reprendre", "terminer"]);
     expect(actionsCourse({ ...abj[0], recup: true }, { uid: "c1", nom: "DJAKI" })).toEqual([]);
@@ -249,5 +249,31 @@ describe("Coursiers : chercher ailleurs, fin de service, course du soir (14/12/2
     const non = agirSurCourse(c, "refuser_soir", coursierU, { motif: "Déjà rentré", demain: "2026-12-15" }, 5);
     expect(non.maj).toMatchObject({ date: "2026-12-15", horsService: { reponse: "refusee", motif: "Déjà rentré" } });
     expect(non.histo.action).toMatch(/reportée au 15\/12\/2026/);
+  });
+});
+
+import { champsVersAbidjanaise } from "./abidjanaise.js";
+describe("Arrivée sur le lieu de la course (18/12/2026)", () => {
+  const coursierU = { uid: "c1", nom: "DJAKI", roleCaisse: "COURSIER" };
+  it("le coursier pointe son arrivée une fois, avec ou sans position ; chercher ailleurs permet de la repointer", () => {
+    const c = course({ statut: "en_cours" });
+    expect(actionsCourse(c, coursierU)).toContain("arriver");
+    const r = agirSurCourse(c, "arriver", coursierU, { gps: { lat: 5.3, lng: -4 } }, 1000);
+    expect(r.maj.arrivee).toMatchObject({ at: 1000, gps: { lat: 5.3, lng: -4 } });
+    expect(r.maj.arrivees).toHaveLength(1);
+    const arrive = { ...c, ...r.maj };
+    expect(actionsCourse(arrive, coursierU)).not.toContain("arriver");
+    const sans = agirSurCourse(c, "arriver", coursierU, {}, 1000);
+    expect(sans.maj.arrivee.sansGps).toBe(true);
+    expect(sans.histo.action).toMatch(/position non disponible/);
+    expect(() => agirSurCourse(course({ statut: "a_faire" }), "arriver", coursierU)).toThrow();
+  });
+  it("course de l'Abidjanaise : arrivée pointée dans LS, recopiée en arriveeLs", () => {
+    const c = { id: "abj-1", source: "abidjanaise", statut: "a_faire", coursier: { uid: coursierU.uid } };
+    expect(actionsCourse(c, coursierU)).toContain("arriver");
+    const res = agirSurCourse(c, "arriver", coursierU, { gps: { lat: 5, lng: -4, precision: 12 } }, 2000);
+    const champs = champsVersAbidjanaise("arriver", res, coursierU, {}, 2000);
+    expect(champs.arriveeLs).toMatchObject({ at: 2000, gps: { lat: 5, lng: -4, acc: 12 } });
+    expect(actionsCourse({ ...c, arrivee: { at: 2000 } }, coursierU)).not.toContain("arriver");
   });
 });

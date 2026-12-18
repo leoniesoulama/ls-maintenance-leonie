@@ -73,6 +73,7 @@ function CarteCourse({ c, onOuvrir, montrerCoursier = true }) {
       {c.statut === "en_attente" && c.attente && <p className="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><Pause className="w-3.5 h-3.5 shrink-0" />En attente depuis {heure(c.attente.at).slice(-5)} : {texteAttente(c.attente)}</p>}
       {soirEnAttente(c) && estOuverte(c) && <p className="text-[11px] font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><Moon className="w-3.5 h-3.5 shrink-0" />Demandée après {HEURE_FIN_SERVICE} h : le coursier doit accepter ou refuser</p>}
       {(c.recherches || []).length > 0 && estOuverte(c) && <p className="text-[11px] font-bold text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><Search className="w-3.5 h-3.5 shrink-0" />Recherche : {c.recherches.length + 1}e endroit ({c.recherches.length} sans résultat)</p>}
+      {c.arrivee?.at && estOuverte(c) && <p className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 shrink-0" />Arrivé sur place à {heure(c.arrivee.at).slice(-5)}{c.arrivee.sansGps ? " (sans position)" : ""}</p>}
       {c.transfert?.vers && estOuverte(c) && <p className="text-[11px] font-bold text-purple-800 bg-purple-50 border border-purple-200 rounded-lg px-2 py-1 flex items-center gap-1.5"><ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />Transfert proposé à {c.transfert.vers.nom} : en attente de sa réponse</p>}
       <div className="flex flex-wrap gap-1.5 text-[11px]">
         <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 flex items-center gap-1"><User className="w-3 h-3" />Demandée par <b className="mot-entier">{c.demandeur?.nom}</b></span>
@@ -86,6 +87,20 @@ function CarteCourse({ c, onOuvrir, montrerCoursier = true }) {
 }
 
 /** Fiche d'une course : détails, historique, actions selon la personne */
+/** « Je suis arrivé sur place » : position prise si le téléphone la donne (jamais bloquant) (18/12/2026) */
+function BoutonArrivee({ c, onAgir }) {
+  const [envoi, setEnvoi] = useState(false);
+  const pointer = async () => {
+    setEnvoi(true);
+    try { const gps = await positionPonctuelle(12000); await onAgir(c, "arriver", { gps: gps || null }); } finally { setEnvoi(false); }
+  };
+  return (
+    <button onClick={pointer} disabled={envoi} className="col-span-2 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 disabled:from-slate-300 disabled:to-slate-300 text-white font-black flex items-center justify-center gap-2">
+      {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />}{envoi ? "Recherche de votre position…" : "Je suis arrivé sur place"}
+    </button>
+  );
+}
+
 function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChercher }) {
   const actions = actionsCourse(c, moi);
   const [reaffecter, setReaffecter] = useState(false); // false | "reaffecter" | "transferer"
@@ -124,6 +139,7 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChe
           {ligne(MapPin, "Départ :", lieuDepart(c))}
           {ligne(Play, "Parti à :", heureDepart(c) ? heure(heureDepart(c)) : "")}
           {ligne(Navigation, "Zone :", libelleZone(c))}
+          {c.arrivee?.at && <div className="flex items-center gap-2 text-sm"><MapPin className="w-4 h-4 text-emerald-600" /><span className="font-bold text-slate-700">Arrivé sur place à {heure(c.arrivee.at).slice(-5)}</span>{c.arrivee.gps ? <a target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${c.arrivee.gps.lat},${c.arrivee.gps.lng}`} className="font-bold text-emerald-700 underline">voir la position</a> : <span className="text-[11px] font-bold text-amber-700">position non disponible</span>}</div>}
           {ligne(MapPin, "Lieu :", c.destination === "Autre lieu" ? c.precisionLieu : c.destination)}
           {ligne(Clock, "Pour le :", `${dateFr(c.date)}${c.heureLimite ? ` avant ${c.heureLimite}` : ""}`)}
           {ligne(Building2, "Établissement :", (c.fini?.tiers || c.tiers)?.nom)}
@@ -160,6 +176,7 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChe
           </div>
         ) : actions.length > 0 && (
           <div className="grid grid-cols-2 gap-2">
+            {actions.includes("arriver") && <BoutonArrivee c={c} onAgir={onAgir} />}
             {actions.includes("demarrer") && <button onClick={() => onAgir(c, "demarrer")} className="col-span-2 py-3 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black flex items-center justify-center gap-2"><Play className="w-4 h-4" />Je pars faire la course</button>}
             {actions.includes("accepter_soir") && <button onClick={() => onAgir(c, "accepter_soir")} className="py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2"><ThumbsUp className="w-4 h-4" />Oui, je la fais ce soir</button>}
             {actions.includes("refuser_soir") && <button onClick={() => onAgir(c, "refuser_soir")} className="py-3 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white font-black flex items-center justify-center gap-2"><CalendarClock className="w-4 h-4" />Non, demain</button>}
@@ -757,7 +774,7 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
       const course = courseDepuisAbidjanaise(idAbj, doc, leCoursier);
       const res = agirSurCourse(course, action, moi, donneesAction, maintenant, donnees?.aujourdhui || new Date().toISOString().slice(0, 10));
       await majCourseAbidjanaiseDirect(idAbj, champsVersAbidjanaise(action, res, moi, doc, maintenant));
-      onToast({ terminer: "Course faite : enregistrée dans l'appli de L'Abidjanaise", attendre: "Course en attente : enregistrée dans l'appli de L'Abidjanaise", reprendre: "Course reprise" }[action] || "Fait");
+      onToast({ terminer: "Course faite : enregistrée dans l'appli de L'Abidjanaise", attendre: "Course en attente : enregistrée dans l'appli de L'Abidjanaise", reprendre: "Course reprise", arriver: "Arrivée pointée : enregistrée dans l'appli de L'Abidjanaise" }[action] || "Fait");
       setFinCourse(null); setAttente(null); setChercher(null); setOuverte(null);
       await charger();
     };
@@ -768,8 +785,8 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
     try {
       const r = await appeler("agirCourse", donneesAction);
       const regroupees = r?.regroupees?.length ? ` · ${r.regroupees.length} course(s) de la même zone ajoutée(s) à votre trajet` : "";
-      if (r?.abidjanaise) onToast({ terminer: "Course faite : enregistrée dans l'appli de L'Abidjanaise", attendre: "Course en attente : enregistrée dans l'appli de L'Abidjanaise", reprendre: "Course reprise" }[action] || "Fait");
-      else onToast(({ demarrer: "Bonne route !", terminer: "Course faite : le demandeur est prévenu", echec: "Le demandeur est prévenu", annuler: "Course annulée", reaffecter: "Course confiée à l'autre coursier", transferer: "Transfert proposé : en attente de sa réponse", accepter: "Course acceptée : elle est à vous", refuser: "Transfert refusé", retirer_transfert: "Transfert retiré", attendre: "Course en attente : le demandeur est prévenu", reprendre: "Course reprise", chercher_ailleurs: "Bonne recherche : le demandeur est prévenu", accepter_soir: "Course acceptée : le demandeur est prévenu", refuser_soir: "Course reportée à demain : le demandeur est prévenu" }[action] || "Fait") + regroupees);
+      if (r?.abidjanaise) onToast({ terminer: "Course faite : enregistrée dans l'appli de L'Abidjanaise", attendre: "Course en attente : enregistrée dans l'appli de L'Abidjanaise", reprendre: "Course reprise", arriver: "Arrivée pointée : enregistrée dans l'appli de L'Abidjanaise" }[action] || "Fait");
+      else onToast(({ arriver: "Arrivée pointée : le demandeur est prévenu", demarrer: "Bonne route !", terminer: "Course faite : le demandeur est prévenu", echec: "Le demandeur est prévenu", annuler: "Course annulée", reaffecter: "Course confiée à l'autre coursier", transferer: "Transfert proposé : en attente de sa réponse", accepter: "Course acceptée : elle est à vous", refuser: "Transfert refusé", retirer_transfert: "Transfert retiré", attendre: "Course en attente : le demandeur est prévenu", reprendre: "Course reprise", chercher_ailleurs: "Bonne recherche : le demandeur est prévenu", accepter_soir: "Course acceptée : le demandeur est prévenu", refuser_soir: "Course reportée à demain : le demandeur est prévenu" }[action] || "Fait") + regroupees);
       setFinCourse(null); setAttente(null); setChercher(null);
       await charger();
       if (r?.suivante) { setOuverte(null); setSuivante({ ...r.suivante, apresAttente: action === "attendre" }); }

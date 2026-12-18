@@ -1007,7 +1007,7 @@ export async function tournerRappels(maintenant = Date.now()) {
           ? (rang === 0 ? "🌙 Pointage du soir : fin de journée" : `⏰ Rappel ${rang} : fin de journée non pointée`)
           : (rang === 0 ? "🕗 Pointage : déclarez votre situation du jour" : `⏰ Rappel ${rang} : situation du jour non déclarée`);
         const role = m.uid ? roleCamions({ uid: m.uid, fonction: m.fonction }, cfgOpsRoles) : null;
-        const n = m.uid ? await envoyer([m.uid], { titre, corps: role ? `${messageRoleCamions(role, moment)} Touchez pour pointer.` : "Touchez pour pointer", tag: `pointage-${moment}-${date}` }) : 0;
+        const n = m.uid ? await envoyer([m.uid], { titre, corps: role ? `${messageRoleCamions(role, moment)} Touchez pour pointer.` : soirMoment ? "Pointez votre fin de service avant de partir. Touchez pour pointer." : "Pointez votre arrivée maintenant, puis votre fin de service avant de partir. Touchez pour pointer.", tag: `pointage-${moment}-${date}` }) : 0;
         envois += n;
         const rappels = [...(suivi.rappels || []), { rang, at: maintenant, remis: n > 0 }];
         // Après le 2e rappel (ou tout de suite pour une personne sans compte) : alerte aux responsables

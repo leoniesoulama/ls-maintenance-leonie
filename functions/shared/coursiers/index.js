@@ -295,7 +295,7 @@ export function actionsCourse(c, u) {
   // Course de l'appli de l'Abidjanaise : le coursier la confirme aussi dans LS (v439), sauf les récupérations d'argent
   if (c.source === "abidjanaise") {
     if (c.recup || c.lectureSeule || !(coursier || direction)) return [];
-    if (c.statut === "a_faire") return ["terminer", "attendre"];
+    if (c.statut === "a_faire") return [...(c.arrivee ? [] : ["arriver"]), "terminer", "attendre"];
     if (c.statut === "en_attente") return ["reprendre", "terminer"];
     return [];
   }
@@ -309,6 +309,9 @@ export function actionsCourse(c, u) {
   }
   if (c.statut === "a_faire" && !enTransfert && (coursier || direction)) a.push("demarrer");
   // Recherche d'une pièce : « pas trouvé ici, je cherche ailleurs » (lieu et zone), autant de fois que nécessaire
+  // Arrivée sur le lieu de la course (Mme SOULAMA, 18/12/2026 : « Kofi n'arrive pas à pointer son arrivée sur les lieux ») :
+  // une fois par endroit ; « chercher ailleurs » permet de la pointer de nouveau au nouvel endroit
+  if (c.statut === "en_cours" && (coursier || direction) && !c.arrivee) a.push("arriver");
   if (c.statut === "en_cours" && (coursier || direction)) a.push("terminer", "chercher_ailleurs", "attendre", "echec");
   if (c.statut === "en_attente" && (coursier || direction)) a.push("reprendre", "terminer", "chercher_ailleurs", "echec");
   // Le coursier transfère à un autre coursier, qui accepte ou refuse (Mme SOULAMA, 14/12/2026)
@@ -329,6 +332,14 @@ export function agirSurCourse(c, action, u, donnees = {}, now = Date.now(), aujo
   const note = texte(donnees.note, 300);
   // `depart` est le lieu de départ (texte) : l'heure du départ va dans `parti` (avant la v436 elle écrasait `depart`)
   if (action === "demarrer") return { maj: { statut: "en_cours", parti: { at: now, par }, ...(typeof c.depart === "object" && c.depart ? { depart: "Siège LS" } : {}) }, histo: { at: now, par, action: "Course commencée (en route)" } };
+  if (action === "arriver") {
+    // La position est prise si le téléphone la donne ; sans elle l'arrivée est quand même pointée, et signalée
+    const arrivee = { at: now, par, ...(donnees.gps ? { gps: donnees.gps } : { sansGps: true }) };
+    return {
+      maj: { arrivee, arrivees: [...(c.arrivees || []), { ...arrivee, lieu: texteEndroit(endroitDe(c)) }] },
+      histo: { at: now, par, action: `Arrivé(e) sur place${donnees.gps ? "" : " (position non disponible)"}` },
+    };
+  }
   if (action === "attendre") {
     // La cause est toujours demandée ; « Autre » doit être précisée
     const cause = CAUSES_ATTENTE[donnees.cause] ? donnees.cause : "";
@@ -354,7 +365,7 @@ export function agirSurCourse(c, action, u, donnees = {}, now = Date.now(), aujo
     const etape = { ...avant, at: now, par, note, ...(donnees.gps ? { gps: donnees.gps } : {}) };
     const nouvel = { lieu, zone, precisionZone };
     return {
-      maj: { statut: "en_cours", attente: null, destination: "Autre lieu", precisionLieu: lieu, zone, precisionZone, recherches: [...(c.recherches || []), etape] },
+      maj: { statut: "en_cours", attente: null, arrivee: null, destination: "Autre lieu", precisionLieu: lieu, zone, precisionZone, recherches: [...(c.recherches || []), etape] },
       histo: { at: now, par, action: `Pas trouvé à ${texteEndroit(avant)} : recherche à ${texteEndroit(nouvel)}`, note },
     };
   }

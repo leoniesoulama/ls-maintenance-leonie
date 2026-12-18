@@ -724,6 +724,15 @@ export const QUESTIONS = [
       { t: "Chaque jour confirmé avec un camion donne un bon. Si le bon manque 10 jours plus tard, 5 000 F sont retranchés au chauffeur : la Finance, la Direction et le chauffeur sont prévenus.",
         img: { e: "BONS", t: "Bon manquant", b: [["carte", "Camion exemple · 18/12 · Jour", "10 jours sans bon : retenue de 5 000 F"]], f: 0 } },
     ] },
+  { id: "arrivee-fin-service", module: "pointage", q: "Je dois pointer mon arrivée et ma fin de service : comment faire ?", mots: ["arrivee", "arriver", "fin de service", "fin de journee", "soir", "pointer", "siege", "bureau", "coursier", "sur place", "lieu"], cible: { module: "pointage", vue: "jour" },
+    etapes: [
+      { t: "En arrivant (sur le site ou au bureau), ouvrez le Pointage et déclarez votre situation : c'est votre arrivée. Faites-le dès que vous arrivez.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["alerte", "Pointez votre arrivée, puis votre fin de service avant de partir"], ["bouton", "Enregistrer", "orange"]], f: 1 } },
+      { t: "Avant de partir, revenez dans « Ma journée » et touchez « Pointer ma fin de service ». Sans la fin de service, votre journée n'est pas complète. Au siège aussi, c'est maintenant demandé.",
+        img: { e: "POINTAGE", t: "Ma journée", b: [["carte", "Arrivée pointée à 07 h 45", "Fin de service à pointer"], ["bouton", "Pointer ma fin de service", "orange"]], f: 1 } },
+      { t: "Coursier : sur le lieu de chaque course, ouvrez la course et touchez « Je suis arrivé sur place ». Le demandeur est prévenu. Sans position (téléphone sans GPS), l'arrivée est quand même pointée.",
+        img: { e: "COURSIERS", t: "Course en route", b: [["carte", "Dépôt de courrier → Plateau", "En route"], ["bouton", "Je suis arrivé sur place", "vert"], ["bouton", "Course faite", "orange"]], f: 1 } },
+    ] },
   { id: "controle-sites", module: "rapports", q: "J'ai reçu « URGENT — Contrôle des sites » : que dois-je faire ?", mots: ["controle", "questionnaire", "urgent", "confirmer", "comparatif", "personnel", "flotte", "camion", "site", "superviseur"], cible: { module: "controle", vue: "sites" },
     etapes: [
       { t: "Touchez la notification, ou à l'accueil « Direction et indicateurs » puis « Contrôle personnel et flotte ». Vos sites sont en tête, marqués « À faire ».",
@@ -756,6 +765,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-18", version: 493, titre: "Arrivée et fin de service pour tous", texte: "Au pointage, chacun est rappelé de pointer son arrivée et sa fin de service ; au siège aussi, la fin de service est maintenant demandée. Les coursiers pointent leur arrivée sur le lieu de chaque course (« Je suis arrivé sur place »), aussi pour les courses de L'Abidjanaise.", question: "arrivee-fin-service" },
   { date: "2026-12-18", version: 492, titre: "Camions « en panne » qui travaillent : détection élargie", texte: "Un camion en panne à la Maintenance mais vu au travail depuis (pointage du chauffeur, convoi parti, clôture du soir du superviseur, bennage ou planning du Drive, sur 120 jours) n'est plus compté immobilisé : il apparaît dans « états à mettre à jour », avec la preuve, et la Maintenance peut le remettre en service." },
   { date: "2026-12-17", version: 491, titre: "Tongon : pointage seul, position vérifiée", texte: "À partir du 18/12/2026 à Tongon : chacun se pointe lui-même dans la zone du site (journée confirmée tout de suite), photo en direct, immatriculation pour la ration de 5 000 F, un seul 5 000 F par camion et par service, rotation de 12 jours, repos de 7 jours, retenue de 5 000 F si le bon manque 10 jours plus tard.", question: "pointage-tongon" },
   { date: "2026-12-17", version: 490, titre: "Contrôle des sites : personnel et flotte", texte: "Questionnaire urgent envoyé à la RH, au coordinateur, au responsable des opérations et aux superviseurs : chacun confirme le personnel et les camions de son site ; la Direction voit le comparatif avec l'application.", question: "controle-sites" },

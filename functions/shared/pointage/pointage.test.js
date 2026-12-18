@@ -198,7 +198,7 @@ describe("Siège = administratif (14/12/2026)", () => {
     const { controlerService } = await import("./jour-nuit.js");
     expect(controlerService({ site: "Siège LS", situation: "sans_camion", service: "" })).toBeNull();
     expect(controlerService({ site: "Tongon", situation: "sans_camion", service: "" })).not.toBeNull();
-    expect(soirAttendu({ site: "Siège LS", situation: "sans_camion", etat: "declaree" })).toBe(false);
+    expect(soirAttendu({ site: "Siège LS", situation: "sans_camion", etat: "declaree" })).toBe(true); // 18/12/2026 : fin de service pour tous
     expect(soirAttendu({ site: "Siège LS", situation: "mission", etat: "declaree" })).toBe(true);
     expect(soirAttendu({ site: "Tongon", situation: "sans_camion", etat: "declaree" })).toBe(true);
   });

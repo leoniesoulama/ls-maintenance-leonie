@@ -64,6 +64,7 @@ export function courseDepuisAbidjanaise(id, d, coursier) {
     num: "Abidjanaise", statut: d.statut === "en_attente" ? "en_attente" : "a_faire",
     zone, precisionZone: zone === ZONE_AUTRE ? String(d.precisionZone || "") : "",
     ...(attente ? { attente } : {}),
+    ...(d.arriveeLs?.at ? { arrivee: { at: Number(d.arriveeLs.at) || 0, par: { nom: String(d.arriveeLs.par?.nom || "") }, ...(d.arriveeLs.gps ? { gps: d.arriveeLs.gps } : { sansGps: true }) } } : {}),
     motif: d.type === "recup" ? "Récupération d'un paiement" : "Course Abidjanaise",
     destination: "Autre lieu", precisionLieu: String(d.lieu || "Lieu non précisé"),
     objet: String(d.objet || ""), date: String(d.date || ""), heureLimite: String(d.heure || ""),
@@ -120,6 +121,10 @@ export function champsVersAbidjanaise(action, res, u, doc = {}, now = Date.now()
     return { statut: "en_attente", attente: att, attentes: [...(Array.isArray(doc.attentes) ? doc.attentes : []), att] };
   }
   if (action === "reprendre") return { statut: "a_faire", attente: null, reprisAt: now };
+  if (action === "arriver") {
+    const a = res.maj.arrivee || {};
+    return { arriveeLs: { at: now, heure: heureDe(now), par, gps: a.gps ? { lat: a.gps.lat, lng: a.gps.lng, acc: a.gps.precision ?? null } : null } };
+  }
   throw new Error("Action impossible sur cette course.");
 }
 
