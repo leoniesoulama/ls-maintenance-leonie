@@ -60,10 +60,10 @@ export function trajetsPayes(demandes = []) {
  * Index par personne : cle → { nom, presences: Set(dates), sites: Map(date → site), conges: [dates], trajets: [...],
  * travail: Map(date → part), fonction, uid }
  */
-export function indexRotations(journees = [], trajets = []) {
+export function indexRotations(journees = [], trajets = [], prolongations = []) {
   const m = new Map();
   const de = (cle, nom) => {
-    if (!m.has(cle)) m.set(cle, { cle, nom, presences: new Set(), sites: new Map(), conges: [], trajets: [], travail: new Map(), fonction: "", uid: null });
+    if (!m.has(cle)) m.set(cle, { cle, nom, presences: new Set(), sites: new Map(), conges: [], trajets: [], travail: new Map(), fonction: "", uid: null, prolongations: [] });
     return m.get(cle);
   };
   for (const j of journees) {
@@ -76,6 +76,8 @@ export function indexRotations(journees = [], trajets = []) {
     if (ETATS.includes(j.etat) && TRAVAIL[j.situation]) x.travail.set(j.date, Math.max(x.travail.get(j.date) || 0, TRAVAIL[j.situation]));
   }
   for (const t of trajets) de(t.cle, t.nom).trajets.push(t);
+  // Prolongations de la rotation accordées par la RH (18/12/2026)
+  for (const p of prolongations) if (p?.cle && p.jusquau && !p.annule) de(p.cle, p.nom).prolongations.push(p);
   for (const x of m.values()) { x.trajets.sort((a, b) => a.at - b.at); x.conges.sort(); }
   return m;
 }
@@ -102,7 +104,29 @@ export function rangRotation(x, date) {
 }
 
 /** Le jour `date` dépasse-t-il les 14 jours de présence de la rotation ? (la journée doit être une présence) */
-export const auDelaDeLaRotation = (x, date) => !!x?.presences?.has(date) && rangRotation(x, date).rang > joursRotationSite(x.sites?.get(date));
+export const auDelaDeLaRotation = (x, date) => !!x?.presences?.has(date) && !prolongeLe(x, date) && rangRotation(x, date).rang > joursRotationSite(x.sites?.get(date));
+
+/**
+ * Prolongation de la rotation par la RH (Mme SOULAMA, 18/12/2026 : « permettre à Fatima de prolonger un chauffeur qui doit
+ * descendre ; quand elle fait la modification, il continue à percevoir les rations ») : du début de la rotation en cours
+ * au jour de la prolongation jusqu'au jour fixé compris, la fin de rotation ne coupe plus la ration ni la ligne de ration
+ * de la Caisse, et ni l'alerte de fin de rotation ni la proposition du transport ne sont envoyées.
+ */
+export const JOURS_MAX_PROLONGATION = 21;
+export const prolongationLe = (x, date) => (x?.prolongations || []).find((p) => !p.annule && p.jusquau >= date && (!p.debut || date >= p.debut)) || null;
+export const prolongeLe = (x, date) => !!prolongationLe(x, date);
+export function controlerProlongation({ nom, jusquau, motif, aujourdhui }) {
+  if (!String(nom || "").trim()) return "Choisissez la personne.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(jusquau || ""))) return "Indiquez jusqu’à quel jour la personne reste sur le site.";
+  if (jusquau < aujourdhui) return "La date de fin ne peut pas être passée.";
+  if (ecart(aujourdhui, jusquau) > JOURS_MAX_PROLONGATION) return `Une prolongation ne dépasse pas ${JOURS_MAX_PROLONGATION} jours : refaites-en une plus tard si besoin.`;
+  if (String(motif || "").trim().length < 4) return "Indiquez le motif de la prolongation.";
+  return "";
+}
+export const texteProlongation = (p) => ({
+  titre: "Rotation prolongée",
+  corps: `${p.nom} reste sur ${p.site || "le site"} jusqu’au ${fr(p.jusquau)} (décision de ${p.par?.nom || "la RH"} : ${p.motif}). Ses rations continuent jusqu’à cette date.`,
+});
 
 /** État de la rotation à `aujourdhui` : { debut, jours, reste, dernier, site, departPrevu } */
 export function etatRotation(x, aujourdhui) {
@@ -175,7 +199,7 @@ export function candidatsRemontee(personnes = [], index = new Map(), aujourdhui,
 export function alertesFinRotation(index = new Map(), aujourdhui, { estChauffeur = () => true, maintenant = Date.now() } = {}) {
   const r = [];
   for (const x of index.values()) {
-    if (!estChauffeur(x) || enRepos(x, maintenant)) continue;
+    if (!estChauffeur(x) || enRepos(x, maintenant) || prolongeLe(x, aujourdhui)) continue;
     const e = etatRotation(x, aujourdhui);
     if (e.jours < e.max - JOURS_AVANT_ALERTE || e.jours > e.max || !e.dernier || ecart(e.dernier, aujourdhui) > 2) continue;
     r.push({ cle: x.cle, nom: x.nom, uid: x.uid, ...e, cleAlerte: `${x.cle.replace(/[^A-Z0-9]+/g, "_")}_${e.debut}` });
@@ -193,6 +217,21 @@ export const texteAlerteRotationChauffeur = (a) => ({
   corps: `Vous avez ${a.jours} jours de travail sur ${a.site || "le site"} depuis le ${fr(a.debut)} : plus que ${a.reste} jour(s). Prévenez dès maintenant votre superviseur : il doit vous faire remplacer. `
     + `À partir du ${(a.max || JOURS_ROTATION) + 1}e jour (${fr(a.departPrevu)}), vous ne pourrez plus faire de demande de ration. Le soir de votre ${a.max || JOURS_ROTATION}e jour, l'application vous proposera de faire votre demande de transport pour quitter le site.`,
 });
+/**
+ * Chauffeurs en fin de rotation pour l'écran de la RH (18/12/2026) : rotation en cours à 3 jours ou moins de la fin, ou
+ * dépassée, présents sur site il y a 2 jours au plus, pas en repos ; avec la prolongation en cours s'il y en a une.
+ */
+export function finsDeRotation(index = new Map(), aujourdhui, { estChauffeur = () => true, maintenant = Date.now() } = {}) {
+  const r = [];
+  for (const x of index.values()) {
+    if (!estChauffeur(x) || enRepos(x, maintenant)) continue;
+    const e = etatRotation(x, aujourdhui);
+    if (!e.dernier || e.jours < e.max - JOURS_AVANT_ALERTE || ecart(e.dernier, aujourdhui) > 2) continue;
+    const p = prolongationLe(x, aujourdhui) || (x.prolongations || []).filter((q) => !q.annule && q.jusquau >= aujourdhui).sort((a, b) => b.at - a.at)[0] || null;
+    r.push({ cle: x.cle, nom: x.nom, site: e.site, jours: e.jours, max: e.max, debut: e.debut, depasse: e.jours > e.max, prolongation: p });
+  }
+  return r.sort((a, b) => b.jours - a.jours || String(a.nom).localeCompare(String(b.nom)));
+}
 export const RAISON_FIN_ROTATION = "Fin de la rotation (12 jours de travail à Tongon, 14 jours ailleurs) : repos à prendre";
 
 /**

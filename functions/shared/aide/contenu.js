@@ -758,6 +758,15 @@ export const QUESTIONS = [
       { t: "La photo apparaît sur votre journée dans l'Équipe du jour (rond bleu) et dans votre dossier RH, avec chaque journée pointée.",
         img: { e: "POINTAGE", t: "Équipe du jour", b: [["carte", "Nom fictif", "Photo de la personne · En fonction avec camion"]], f: 0 } },
     ] },
+  { id: "prolonger-rotation", module: "rh", q: "Un chauffeur devait descendre mais reste sur le site : comment garder ses rations ?", mots: ["prolonger", "prolongation", "rotation", "descendre", "repos", "ration", "reste", "chauffeur", "rh", "fin"], cible: { module: "rh", vue: "rotation" },
+    etapes: [
+      { t: "Dans le module RH, ouvrez l'onglet « Rotation ». La carte « Prolonger une rotation » liste les chauffeurs en fin de rotation.",
+        img: { e: "RH", t: "Rotation", b: [["carte", "Prolonger une rotation", "Chauffeurs en fin de rotation"], ["carte", "Nom fictif", "Site A · 14 jours sur 14"], ["bouton", "Prolonger", "orange"]], f: 2 } },
+      { t: "Touchez « Prolonger », choisissez jusqu'à quel jour il reste (21 jours au plus) et le motif, puis « Prolonger ». Le chauffeur, les superviseurs du site et la Direction sont prévenus.",
+        img: { e: "RH", t: "Prolonger la rotation", b: [["champ", "Reste sur le site jusqu'au"], ["champ", "Motif"], ["bouton", "Prolonger", "orange"]], f: 2 } },
+      { t: "Jusqu'à cette date, ses rations continuent, il peut pointer et il n'est plus signalé en fin de rotation. La prolongation se modifie ou s'annule (avec un motif) dans la même carte.",
+        img: { e: "RH", t: "Prolongations en cours", b: [["carte", "Nom fictif", "Site A · jusqu'au 23/12/2026"], ["bouton", "Modifier", "bleu"], ["bouton", "Annuler", "rouge"]], f: 0 } },
+    ] },
   { id: "controle-sites", module: "rapports", q: "J'ai reçu « URGENT — Contrôle des sites » : que dois-je faire ?", mots: ["controle", "questionnaire", "urgent", "confirmer", "comparatif", "personnel", "flotte", "camion", "site", "superviseur"], cible: { module: "controle", vue: "sites" },
     etapes: [
       { t: "Touchez la notification, ou à l'accueil « Direction et indicateurs » puis « Contrôle personnel et flotte ». Vos sites sont en tête, marqués « À faire ».",
@@ -790,6 +799,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-18", version: 498, titre: "La RH prolonge la rotation d'un chauffeur", texte: "Quand un chauffeur qui devait descendre reste sur le site, la RH (Mme SORO) ou la Direction prolonge sa rotation jusqu'à une date (21 jours au plus) dans RH > Rotation : ses rations continuent, il peut pointer et il n'est plus signalé en fin de rotation jusqu'à cette date.", question: "prolonger-rotation" },
   { date: "2026-12-18", version: 497, titre: "La photo de l'agent à chaque pointage", texte: "À partir du 19/12/2026, sur tous les sites et au siège, chaque pointage d'arrivée porte la photo de la personne prise en direct (jamais la galerie), en plus de la photo du compteur pour un chauffeur. Elle apparaît dans l'Équipe du jour et dans le dossier RH.", question: "photo-agent-pointage" },
   { date: "2026-12-18", version: 495, titre: "Une pensée du jour après le pointage", texte: "Après le pointage du matin, un message confirme l'arrivée (site, situation, camion), rappelle de pointer la fin de service et donne la pensée du jour. Le soir, la fin de service pointée se termine par « Bonne soirée ! ».", question: "message-apres-pointage" },
   { date: "2026-12-18", version: 494, titre: "Corriger son pointage pendant 2 heures", texte: "Sur tous les sites, la personne qui a fait un pointage peut le corriger elle-même pendant 2 heures (« Corriger mon pointage »), tant que la fin de journée n'est pas pointée. Des responsables de la gestion des pointages, désignés dans les Réglages, confirment, modifient ou suppriment les pointages sur tous les sites.", question: "corriger-mon-pointage" },

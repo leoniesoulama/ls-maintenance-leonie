@@ -17,6 +17,7 @@ import { Champ as ChampI, Bloc, ChoixBoutons, Tuile, Recherche } from "../hse/ha
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import Logo from "../Logo";
 import RotationRH from "./RotationRH";
+import ProlongationsRotation from "./ProlongationsRotation";
 import JoursPeriodeRH from "./JoursPeriodeRH";
 import { EnTeteModule, BarreBas, EnTetePage, Chargement, BoutonRetour } from "../habillage";
 import { EnTeteFiche } from "../vuesFiche";
@@ -120,7 +121,7 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
   // Rôle de la RH (Mme SOULAMA, 13/12/2026) : absences, congés et arrivées sur site ; le reste par les superviseurs et le pointage
   // « RH aujourd'hui » et recrutement (16/12/2026) ; Mme YTE et Mme KOUMA y ont accès même sans habilitation RH
   const vues = [...(auj ? ["aujourdhui"] : []),
-    ...(complet ? ["tableau", "rotation", "jours", "pointage", "conges"] : []), "arrivees",
+    ...(complet ? ["tableau"] : []), ...(complet || auj ? ["rotation"] : []), ...(complet ? ["jours", "pointage", "conges"] : []), "arrivees",
     ...(auj ? ["recrutement"] : []),
     ...(complet ? ["agents", "dossiers", "signalements"] : []), ...(session.roleCaisse && complet ? ["paiements"] : [])];
   const [vue, setVue] = useVuePersistante("rh", "aujourdhui");
@@ -165,7 +166,7 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
         {vueAffichee === "recrutement" && <Recrutement session={session} onToast={onToast} cible={recrut} />}
         {vue === "tableau" && <TableauDeBord {...ctx} />}
         <EcransDossiers vue={vue} ctx={ctx} ouvert={dossierOuvert} setOuvert={setDossierOuvert} />
-        {vue === "rotation" && <RotationRH onToast={onToast} />}
+        {vueAffichee === "rotation" && <div className="space-y-3"><ProlongationsRotation onToast={onToast} personnes={(personnel?.personnel || []).map((p) => p.nom)} /><RotationRH onToast={onToast} /></div>}
         {vue === "jours" && <JoursPeriodeRH onToast={onToast} />}
         {vue === "pointage" && <Pointage {...ctx} />}
         {vue === "conges" && <Conges {...ctx} />}
