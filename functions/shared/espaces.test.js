@@ -120,6 +120,10 @@ describe("premierePageService (19/12/2026)", () => {
     expect(premierePageService({ uid: "r", roleCaisse: "RAF" }, {}, { cfgOps }, tous)).toEqual({ module: "caisse" });
     expect(premierePageService({ uid: "k", roleCaisse: "CAISSE" }, {}, { cfgOps }, tous)).toEqual({ module: "caisse" });
   });
+  it("agent de suivi des convois → Suivi des convois (v509)", () => {
+    const cfg = { ...cfgOps, agentsSuivi: [{ uid: "agent" }], dispatcheurs: [{ uid: "agent" }] };
+    expect(premierePageService({ uid: "agent" }, {}, { cfgOps: cfg }, tous)).toEqual({ module: "operations", vue: "suivi_convois" });
+  });
   it("Opérations → Opérations", () => {
     expect(premierePageService({ uid: "o", roleCaisse: "OPS" }, {}, { cfgOps }, tous)).toEqual({ module: "operations" });
     expect(premierePageService({ uid: "coord", roleCaisse: "N1" }, {}, { cfgOps }, tous)).toEqual({ module: "operations" });

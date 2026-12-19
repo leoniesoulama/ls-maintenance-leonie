@@ -78,11 +78,13 @@ export function fusionnerConfigOps(c) {
       .map((x) => ({ uid: x.uid.slice(0, 128), nom: texte(x.nom, 80), sites: [...new Set((x.sites || []).map((s) => texte(s, 60)).filter(Boolean))] }))
       .filter((x, i, t) => t.findIndex((y) => y.uid === x.uid) === i),
     destinatairesProduction: personnes(c?.destinatairesProduction),
+    // Suivi des convois (v509) : agents de vidéosurveillance et de suivi des convois (saisie des faits, rapports de mission)
+    agentsSuivi: personnes(c?.agentsSuivi),
   };
   // Comptes qui ont accès au module (règles Firestore)
   // Coordinateurs : responsables du Pointage d'office (demande de David du 05/11/2026), lus par les règles
   cfg.coordinateurUids = cfg.coordinateurs.map((x) => x.uid);
-  cfg.acteurUids = [...new Set([...cfg.responsables, ...cfg.coordinateurs, ...cfg.preenregistreurs, ...cfg.superviseurs, ...cfg.maintenance, ...cfg.hse, ...cfg.dispatcheurs, ...cfg.destinatairesProduction].map((x) => x.uid))];
+  cfg.acteurUids = [...new Set([...cfg.responsables, ...cfg.coordinateurs, ...cfg.preenregistreurs, ...cfg.superviseurs, ...cfg.maintenance, ...cfg.hse, ...cfg.dispatcheurs, ...cfg.destinatairesProduction, ...cfg.agentsSuivi].map((x) => x.uid))];
   return cfg;
 }
 

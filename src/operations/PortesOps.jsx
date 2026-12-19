@@ -9,6 +9,7 @@ import {
   Route, ListChecks, FileText, LineChart, Fuel, Wallet, Users, Send, Flag, ArrowRightLeft, ShieldCheck, MapPinned, Truck, AlertTriangle,
   Wrench, ShoppingCart, Boxes, LayoutDashboard, BarChart3, Bell, Settings, ClipboardList, Check, FolderOpen, CalendarDays, DoorOpen,
   HardHat, Bed, Thermometer, Plane, HelpCircle, UserX, CircleCheck, MapPin,
+  Cctv,
 } from "lucide-react";
 import { BoutonRetour } from "../habillage";
 import { HORS_SITE } from "../../functions/shared/operations/index.js";
@@ -48,6 +49,7 @@ function entreesPorte(porte, { onVue, onPanne, peutRH, peutRegler, compteurs }) 
   const c = compteurs;
   return {
     convois: [
+      ["suivi_convois", "Suivi des convois", Cctv, "suivi_convois", "Vidéosurveillance : où est chaque véhicule, alertes, relève, rapports de mission", 0],
       ["convois", "Créer ou suivre un convoi", Route, "convois", "Camions, chauffeurs, départ et arrivée", c.convoisOuverts],
       ["journalier", "Camion journalier", ListChecks, "journalier", "Production à la journée sur les sites sans convoi", 0],
       ["bl", "BL et documents", FileText, "bl", "Un bon par camion : manquants, photos, validation", c.blManquants],

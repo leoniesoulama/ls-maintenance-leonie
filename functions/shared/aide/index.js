@@ -105,6 +105,7 @@ export const ECRANS_MODULES = {
   operations: [
     ["accueil", "Accueil", "tableau de bord du site, indicateurs"],
     ["convois", "Convois", "créer un convoi, camion journalier, départ, arrivée"],
+    ["suivi_convois", "Suivi des convois", "vidéosurveillance, mission, position, alerte, relève, déchargement, réception, rapport de mission"],
     ["sites", "Rotation", "personnel et véhicules par site, affecter, sortir"],
     ["suivi", "Camions", "suivi des camions, états"],
     ["alertes", "Alertes", "alertes à traiter, tickets"],

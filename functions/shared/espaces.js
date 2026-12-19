@@ -74,6 +74,7 @@ const direction = (ctx) => !!ctx.u && (ctx.u.support === true || ["DG", "RAF", "
 export const CARTES_GENERAL = [
   { k: "operations", titre: "Opérations", sous: "Tableau de bord des sites", direct: "operations", rubriques: [
     { k: "ops", titre: "Tableau de bord des sites", module: "operations", acces: a("operations") },
+    { k: "suivi_convois", titre: "Suivi des convois", sous: "Où est chaque véhicule, alertes, relève, rapports de mission", module: "operations", vue: "suivi_convois", acces: a("operations") },
   ] },
   { k: "flotte", titre: "Flotte et engins", sous: "Dossier de chaque engin", rubriques: [
     { k: "flotte", titre: "Dossier de chaque engin", sous: "Papiers, conducteurs, pannes, entretien", module: "flotte", acces: a("flotte") },
@@ -268,6 +269,8 @@ export function premierePageService(u, compte = {}, cfgs = {}, modules = [], { o
   if (u.roleCaisse === "HSE" || dans(ops.hse, u.uid)) candidats.push({ module: "hse" });
   // 4. Maintenance (responsable technique, responsables Maintenance désignés dans les Opérations)
   if (u.roleCaisse === "TECH" || dans(ops.maintenance, u.uid)) candidats.push({ module: "maintenance" });
+  // 4 bis. Agent de suivi des convois (v509) : arrive sur « Suivi des convois »
+  if (dans(ops.agentsSuivi, u.uid)) candidats.push({ module: "operations", vue: "suivi_convois" });
   // 5. Opérations (responsable des opérations, N1, coordinateurs, superviseurs, dispatcheurs, pré-enregistrement)
   if (["OPS", "N1"].includes(u.roleCaisse) || ["responsables", "coordinateurs", "superviseurs", "dispatcheurs", "preenregistreurs"].some((k) => dans(ops[k], u.uid))) {
     candidats.push({ module: "operations" });

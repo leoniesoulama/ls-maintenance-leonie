@@ -11,7 +11,7 @@ import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   User, Loader2, LayoutDashboard, Send, Users, Settings, AlertTriangle, Truck, LogOut, ArrowRightLeft, Check, X, Plus, FileCheck2, Bell, BarChart3,
-  Home, MapPin, Route, Wrench, Boxes, Wallet, Ellipsis, CalendarDays, ChevronLeft, ShieldCheck, FileText, Fuel, LineChart, MapPinned, Flag, Inbox } from "lucide-react";
+  Home, MapPin, Route, Wrench, Boxes, Wallet, Ellipsis, CalendarDays, ChevronLeft, ShieldCheck, FileText, Fuel, LineChart, MapPinned, Flag, Inbox, Cctv } from "lucide-react";
 import Logo from "../Logo";
 import { suivreUtilisateurs, suivreSitesAjoutes } from "../session";
 import { suivrePersonnel } from "../caisse/caisse-service";
@@ -40,6 +40,8 @@ import { AccueilPortesOps, PagePorteOps, PORTES_OPS } from "./PortesOps";
 import EntreesSite from "../planning/EntreesSite";
 import { AccueilOps, SuiviCamions, BLDocuments, MaintenanceOps, HseOps, StockOps, DepensesCaisse, ProductionOps } from "./AccueilOps";
 import { TableauDispo } from "../maintenance/ParcMaintenance";
+import SuiviConvois from "./SuiviConvois";
+import { consommerLien } from "../lienEntrant";
 import { FenetrePanne } from "../maintenance/DeclarerPanne";
 import { PERIODES_ACCUEIL, bornesAccueil, synthesePointageJour, etatPointe } from "../../functions/shared/operations/accueil.js";
 
@@ -56,7 +58,7 @@ const ENTETES_OPS = {
   reglages: [Settings, "Paramètres", "Rôles, sites à convoi, unités et tarifs"],
 };
 const TUILES_PLUS = {
-  alertes: "rose", tableau: "bleu", production: "vert", suivi: "ciel", bl: "indigo", hse: "sarcelle", equipes: "violet", camions: "orange", carburant: "ambre", rh: "rose", reglages: "ardoise",
+  suivi_convois: "indigo", alertes: "rose", tableau: "bleu", production: "vert", suivi: "ciel", bl: "indigo", hse: "sarcelle", equipes: "violet", camions: "orange", carburant: "ambre", rh: "rose", reglages: "ardoise",
 };
 
 const COULEUR_SEJOUR = { ok: "bg-slate-100 text-slate-700", orange: "bg-orange-100 text-orange-800", rouge: "bg-red-600 text-white", a_documenter: "bg-amber-100 text-amber-900" };
@@ -122,6 +124,14 @@ export default function OperationsApp({ session, onMenu, onToast }) {
   const [sousExpl, setSousExpl] = useVuePersistante("ops-exploitation", "convois");
   // Porte ouverte sur l'accueil (12/12/2026) : le retour d'un écran ramène à la porte ; « Accueil » de la barre du bas aux 4 portes
   const [porte, setPorte] = useVuePersistante("ops-porte", "");
+  // Suivi des convois (v509) : lien d'une notification (« /?module=operations&suivi=… ») ou première page de l'agent de suivi
+  const [missionSuivi, setMissionSuivi] = useState(null);
+  useEffect(() => {
+    const lien = consommerLien("suivi");
+    let arrivee = null;
+    try { arrivee = JSON.parse(sessionStorage.getItem("ls-vue-operations") || "null"); sessionStorage.removeItem("ls-vue-operations"); } catch { /* stockage indisponible */ }
+    if (lien !== null && lien !== undefined) { setVue("suivi_convois"); if (lien) setMissionSuivi(lien); } else if (arrivee === "suivi_convois") setVue("suivi_convois");
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!cfg) return <Chargement />;
   const ecriture = contextesEcriture(u, cfg, contextes);
   // Navigation (maquette du 17/10/2026) : Accueil, Sites, Convois, Chauffeurs, Maintenance, Stock, Dépenses, Rapports, Plus ;
@@ -141,7 +151,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
     else setVue(v);
     window.scrollTo(0, 0);
   };
-  const navActive = vue === "accueil" ? "accueil" : ({ exploitation: ["convois", "journalier"].includes(sousExpl) ? "convois" : sousExpl === "camions" ? "suivi" : "", personnel: "sites" }[vue] ?? vue);
+  const navActive = vue === "accueil" ? "accueil" : ({ suivi_convois: "convois", exploitation: ["convois", "journalier"].includes(sousExpl) ? "convois" : sousExpl === "camions" ? "suivi" : "", personnel: "sites" }[vue] ?? vue);
   const NAV = [["accueil", Home, "Accueil"], ["convois", Route, "Convois"], ["sites", Users, "Rotation"], ["suivi", Truck, "Camions"], ["alertes", Bell, "Alertes"]];
   const retour = () => aller("accueil");
   return (
@@ -154,7 +164,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
       </EnTeteModule>
       <main className={`${vue === "accueil" || vue === "tableau" ? "max-w-6xl" : "max-w-3xl"} mx-auto px-4 py-4 space-y-4`}>
         {/* Accueil (maquette du 16/12/2026) : bandeau, Site et Date dans AccueilOperations ; les autres écrans gardent leurs filtres */}
-        {!(vue === "accueil" && !PORTES_OPS[porte]) && <div className="grid gap-3 sm:grid-cols-2">
+        {!(vue === "accueil" && !PORTES_OPS[porte]) && vue !== "suivi_convois" && <div className="grid gap-3 sm:grid-cols-2">
           <div className="relative z-20 rounded-3xl bg-gradient-to-br from-ls-blue-900 via-ls-blue-800 to-ls-blue-600 text-white px-4 py-3 shadow-lg flex flex-wrap items-center gap-3">
             <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0"><CalendarDays className="w-5 h-5" /></span>
             <div className="min-w-0 flex-1">
@@ -176,7 +186,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
             </Select>
           </div>
         </div>}
-        {!ecriture.length && !peutPreenregistrer(u, cfg) && (
+        {!ecriture.length && !peutPreenregistrer(u, cfg) && vue !== "suivi_convois" && (
           <div className="rounded-xl border-2 border-slate-200 bg-white p-3 text-sm text-slate-600">Consultation seulement : la saisie est réservée aux rôles Opérations attribués par la Direction.</div>
         )}
         {ENTETES_OPS[vue] && (
@@ -203,6 +213,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
           <TableauBord {...ctx} />
         </>)}
         {sitePresents && <PresentsDuSite site={sitePresents} date={datePointage} jours={joursPointage} onClose={() => setSitePresents(null)} />}
+        {vue === "suivi_convois" && <SuiviConvois session={u} onToast={onToast} onRetour={retour} missionInitiale={missionSuivi} />}
         {vue === "suivi" && <SuiviCamions ctx={ctx} filtre={filtre} donnees={donnees} onRetour={retour} />}
         {vue === "bl" && <BLDocuments ctx={ctx} filtre={filtre} onRetour={retour} />}
         {vue === "maintenance" && <MaintenanceOps ctx={ctx} filtre={filtre} donnees={donnees} onRetour={retour} onPanne={() => setPanne(true)} onAnomalie={() => setAnomalie(true)} />}
@@ -217,7 +228,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
         {vue === "production" && <ProductionOps ctx={ctx} filtre={filtre} donnees={donnees} onRetour={retour} onExports={() => aller("tableau")} />}
         {vue === "plus" && (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {[["alertes", Bell, "Alertes"], ["tableau", LayoutDashboard, "Tableau de bord"], ["production", LineChart, "Production & rentabilité"], ["suivi", MapPinned, "Suivi des camions"],
+            {[["suivi_convois", Cctv, "Suivi des convois"], ["alertes", Bell, "Alertes"], ["tableau", LayoutDashboard, "Tableau de bord"], ["production", LineChart, "Production & rentabilité"], ["suivi", MapPinned, "Suivi des camions"],
               ["bl", FileText, "BL & documents"], ["hse", ShieldCheck, "HSE & incidents"], ["equipes", Users, "Équipes du jour"], ["camions", Truck, "États des camions"],
               ["carburant", Fuel, "Carburant"], ...(peutSignalerRH(u, cfg) ? [["rh", Flag, "Signaler aux RH (maladie, explication…)"]] : []), ...(peutParametrerOps(u) ? [["reglages", Settings, "Paramètres"]] : [])].map(([v, I, l]) => (
               <button key={v} onClick={() => aller(v)} className="relative rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md hover:border-ls-blue-200 transition-shadow p-3 min-h-[104px] flex flex-col items-center justify-center gap-2 text-center active:scale-[0.98]">
@@ -816,6 +827,7 @@ function Reglages({ cfg, contextes, utilisateurs, onToast }) {
       {liste("preenregistreurs", "Superviseur des départs (pré-enregistrement)", "Pré-enregistre les chauffeurs avant départ ; cela ne donne pas la saisie quotidienne des sites.")}
       {liste("maintenance", "Responsable Maintenance (tickets)", "Reçoit les alertes camion 9 jours et panne de plus de 48 h, et suit les tickets Maintenance.")}
       {liste("hse", "Responsable HSE (équipes HSE)", "Déclare les équipes HSE sur tous les sites et consulte le module ; ne saisit ni affectation ni convoi.")}
+      {liste("agentsSuivi", "Agents de suivi des convois (vidéosurveillance)", "Saisissent les faits du trajet, les alertes et la relève, préparent les rapports de mission ; arrivent sur « Suivi des convois » après leur connexion.")}
       <Carte titre={`Superviseurs de site (${c.superviseurs.length})`}>
         <button onClick={tousLesSuperviseurs} className="w-full py-2.5 rounded-xl bg-ls-blue-50 border border-ls-blue-200 text-ls-blue-800 font-bold text-sm">Tous les superviseurs (comptes dont le poste contient « superviseur »)</button>
         {c.superviseurs.length > 0 && <button onClick={tousSitesPourTous} className="w-full py-2.5 rounded-xl bg-white border-2 border-ls-blue-300 text-ls-blue-800 font-bold text-sm">Tous les sites pour tous les superviseurs ({c.superviseurs.length})</button>}

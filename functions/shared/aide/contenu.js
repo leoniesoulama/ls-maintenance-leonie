@@ -539,6 +539,21 @@ export const QUESTIONS = [
       { t: "Touchez un chiffre : la liste détaillée s'ouvre dessous.",
         img: { e: "OPÉRATIONS", t: "Immobilisés · 3", b: [["liste", ["AA-000-XX01 · 2 j · Fuite", "AA-000-XX03 · 5 j · Pneus"]]], f: 0 } },
     ] },
+  { id: "suivi-convois", module: "operations", q: "Comment suivre un convoi (vidéosurveillance) et faire son rapport de mission ?", mots: ["suivi des convois", "videosurveillance", "camera", "gps", "mission", "relève", "releve", "dechargement", "reception", "stationnement", "rapport de mission", "position"], cible: { module: "operations", vue: "suivi_convois" },
+    etapes: [
+      { t: "Opérations > « Suivi des convois ». En haut, quatre chiffres : convois en cours, véhicules en attente de déchargement, alertes ouvertes, points de suivi échus. Touchez un chiffre pour sa liste.",
+        img: { e: "OPÉRATIONS", t: "Suivi des convois", b: [["tuiles", [["Convois en cours", "1"], ["En attente", "1"], ["Alertes", "0"], ["Points échus", "0"]]], ["recherche", "Plaque, référence, client…"]], f: 0 } },
+      { t: "« Nouvelle mission » : client, objet, départ, chef de convoi, agent du suivi, puis chaque véhicule (plaque, remorque, chauffeur) et ses destinations avec les engins à livrer. Enregistrez en brouillon ou lancez.",
+        img: { e: "OPÉRATIONS", t: "Nouvelle mission", b: [["champ", "Client", "Client exemple"], ["champ", "Plaque du véhicule moteur", "AA-000-XX01"], ["champ", "Destination", "Site exemple"], ["bouton", "Enregistrer et lancer", "orange"]], f: 3 } },
+      { t: "Sur la fiche du véhicule, « Ajouter un événement » : type (départ, passage, entrée sur site, stationnement de nuit, déchargement, réception…), heure réelle du fait, lieu, source. L'heure de saisie et votre nom sont enregistrés tout seuls.",
+        img: { e: "OPÉRATIONS", t: "Événement — AA-000-XX01", b: [["choix", ["Départ", "Passage", "Stationnement"], 2], ["champ", "Heure réelle du fait", "18:37"], ["champ", "Lieu", "Parking du site"], ["bouton", "Enregistrer l'événement", "bleu"]], f: 3 } },
+      { t: "Une panne, une perte de signal ou un incident : « Signaler une alerte » (personne prévenue, consigne, responsable, prochain point). Suivez-la jusqu'à « Marquer résolue ».",
+        img: { e: "OPÉRATIONS", t: "Alerte", b: [["champ", "Personne prévenue", "Coordinateur"], ["champ", "Prochain point", "20:00"], ["bouton", "Enregistrer l'alerte", "rouge"]], f: 2 } },
+      { t: "En fin de poste, « Passer la relève » : véhicules suivis, alertes et actions à reprendre ; choisissez l'agent entrant, il est prévenu.",
+        img: { e: "OPÉRATIONS", t: "Passer la relève", b: [["liste", ["AA-000-XX02 · en attente · prochain point 07:00"]], ["champ", "Agent entrant", "AGENT EXEMPLE"], ["bouton", "Transmettre la relève", "bleu"]], f: 2 } },
+      { t: "« Voir le rapport » sur la mission : il se remplit tout seul. Écrivez seulement la conclusion, puis téléchargez le PDF. La clôture est possible quand chaque livraison est réceptionnée.",
+        img: { e: "OPÉRATIONS", t: "Rapport de mission", b: [["alerte", "Rapport intermédiaire – mission ouverte", "orange"], ["champ", "Conclusion", "Six engins livrés"], ["bouton", "Télécharger le PDF", "bleu"]], f: 2 } },
+    ] },
   { id: "convoi", module: "operations", q: "Comment créer un convoi ou un camion journalier ?", mots: ["convoi", "camion journalier", "depart", "arrivee", "production", "tonnage"], cible: { module: "operations", vue: "convois" },
     etapes: [
       { t: "Onglet « Convois » : « Créer un convoi » (sites à convoi) ou « Camion journalier » (autres sites).",
@@ -845,6 +860,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-19", version: 509, titre: "Suivi des convois", texte: "Nouveau dans les Opérations : l'agent de suivi des convois voit où est chaque véhicule, la dernière information confirmée et ce qu'il reste à faire. Missions avec plusieurs véhicules et destinations, événements datés de l'heure réelle, alertes suivies jusqu'à leur résolution, relève entre agents et rapport de mission en PDF.", question: "suivi-convois" },
   { date: "2026-12-19", version: 508, titre: "Les bons comptés à l'accueil des Opérations", texte: "La tuile « Bons de livraison » compte maintenant les bons de travail nés du pointage (attendus, remis, reçus), en plus des BL saisis dans les convois. Les journées sans bon (panne, arrêt) sont listées à part.", question: "bons-travail" },
   { date: "2026-12-19", version: 507, titre: "Directement sur la page de votre service", texte: "Le site n'est plus demandé à l'entrée : après la connexion, chacun arrive sur la première page de son service (Opérations, Caisse, HSE, RH, Maintenance). Le site se change dans la liste « Site » de chaque tableau de bord.", question: "premiere-page-service" },
   { date: "2026-12-19", version: 506, titre: "Chaque chiffre se touche", texte: "Dans tous les tableaux de bord (Maintenance, Rapports, Caisse, Financier, HSE, RH, Pointage, Opérations, Contrôle des sites…), toucher un chiffre ouvre la liste de ce qu'il compte ; une ligne ouvre sa fiche.", question: "toucher-un-chiffre" },
