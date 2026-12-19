@@ -1,5 +1,6 @@
 // Maintenance V5, lot M2 : demandes de pièces, quatre visas, demande miroir Caisse, réception et montage (base simulée).
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { notificationPayeur } from "./shared/caisse/notifications.js";
 
 const base = new Map(); // chemin → { data, v }
 let compteur = 0;
@@ -122,7 +123,8 @@ describe("Maintenance M2 — demande de pièces (serveur)", () => {
     expect(miroir(id).statut).toBe("attente");
     await C.deciderDemandePieces(req("dg", { id, decision: "valider", note: "Accord" }, "DG"));
     expect([pdr(id).statut, miroir(id).statut, miroir(id).etat]).toEqual(["approuvee", "valide", "a_payer"]);
-    expect(envoyes.some((e) => e.tokens.includes("jeton-caisse"))).toBe(true);
+    // Avis urgent au payeur : envoyé par le déclencheur de la Caisse quand la demande miroir passe « validée » (19/12/2026)
+    expect(notificationPayeur({ statut: "attente" }, miroir(id), "pdr-" + id)?.urgent).toBe(true);
     expect(dansCollection("demandes")).toHaveLength(1);
   });
 

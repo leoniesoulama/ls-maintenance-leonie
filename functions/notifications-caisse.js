@@ -23,7 +23,8 @@ export function monteesConfirmees(avant, apres) {
   return (Array.isArray(apres.groupe) ? apres.groupe : []).filter((g) => g?.sens === "remontee" && g.nom)
     .map((g) => ({ nom: g.nom, site: (/remont[ée]e sur ([^:—\-,]+)/i.exec(g.lib || "")?.[1] || site || "").trim(), date: String(apres.date || "").slice(0, 10) }));
 }
-import { notificationValidation, notificationRepetition, notificationInfos, notificationRefusPaiement, nomCle, fusionnerConfig } from "./shared/caisse/index.js";
+import { notificationValidation, notificationRepetition, notificationInfos, notificationRefusPaiement, notificationDemandeur, notificationPayeur, nomCle, fusionnerConfig } from "./shared/caisse/index.js";
+import { ROLES_PAYEURS } from "./shared/caisse/permissions.js";
 
 const JETON_INVALIDE = new Set([
   "messaging/registration-token-not-registered",
@@ -42,7 +43,7 @@ async function envoyer(db, uids, n) {
   if (!jetons.length) { console.log(`${n.tag} : aucun téléphone abonné pour ${uids.length} compte(s)`); return; }
   const res = await getMessaging().sendEachForMulticast({
     tokens: jetons.map((d) => d.data().token),
-    data: { titre: n.titre, corps: n.corps, url: n.url || "/", tag: n.tag },
+    data: { titre: n.titre, corps: n.corps, url: n.url || "/", tag: n.tag, urgent: n.urgent ? "1" : "" },
     webpush: { headers: { Urgency: "high", TTL: "86400" } },
   });
   const echecs = res.responses.map((r, i) => (r.success ? null : `${r.error?.code || "?"} : ${r.error?.message || ""}`)).filter(Boolean);
@@ -91,6 +92,18 @@ export const onDemandeCaisseEcrite = onDocumentWritten(
           + " Dès votre arrivée sur le site, pointez dans l'application pour confirmer votre arrivée : votre position est vérifiée, et vos rations commencent à partir de ce jour-là.",
           tag: `montee-${event.params.id}-${c.id}`, url: "/?espace=dossier" });
       }
+    }
+
+    // Suivi par le demandeur à chaque étape (19/12/2026)
+    const sd = notificationDemandeur(avant, apres, event.params.id);
+    if (sd && sd.uids.length) await envoyer(db, sd.uids, sd);
+    // Demande entièrement validée : avis urgent au payeur désigné, sinon à tous les payeurs habilités (19/12/2026)
+    const py = notificationPayeur(avant, apres, event.params.id);
+    if (py) {
+      const payeurs = (await db.collection("utilisateurs").where("payeur", "==", true).get()).docs
+        .filter((c) => c.data().actif !== false && ROLES_PAYEURS.includes(c.data().roleCaisse)).map((c) => c.id);
+      const uids = py.executant && payeurs.includes(py.executant) ? [py.executant] : payeurs;
+      await envoyer(db, uids, py);
     }
 
     const rp = notificationRefusPaiement(avant, apres, event.params.id);

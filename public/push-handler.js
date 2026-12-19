@@ -18,6 +18,8 @@ self.addEventListener("push", (event) => {
       badge: "/icon-192.png",
       tag: d.tag || undefined,
       data: { url: d.url || "/" },
+      // Avis urgent (paiement à faire, 19/12/2026) : reste affiché jusqu'au toucher, vibre fort
+      ...(d.urgent === "1" ? { requireInteraction: true, renotify: !!d.tag, vibrate: [400, 150, 400, 150, 400] } : {}),
     })
   );
 });

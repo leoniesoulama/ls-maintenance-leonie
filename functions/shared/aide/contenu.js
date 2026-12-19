@@ -742,6 +742,13 @@ export const QUESTIONS = [
       { t: "Après 2 heures, ou si la fin de journée est déjà pointée : demandez la modification à un responsable de la gestion des pointages (il confirme, modifie ou supprime sur tous les sites) ou à la RAF.",
         img: { e: "POINTAGE", t: "Équipe du jour", b: [["carte", "Nom fictif", "Pointé · à confirmer"], ["bouton", "Modifier le pointage", "violet"], ["bouton", "Supprimer", "rouge"]], f: 1 } },
     ] },
+  { id: "suivi-demande-paiement", module: "caisse", q: "Comment suis-je prévenu de l'avancement de ma demande de paiement ?", mots: ["notification", "suivi", "demande", "paiement", "validation", "etape", "payeur", "urgent", "payee", "refusee"], cible: { module: "caisse", vue: "liste" },
+    etapes: [
+      { t: "Après l'envoi de votre demande, vous recevez une notification à chaque étape : étape validée (avec le nom du valideur et la prochaine étape), demande entièrement validée, refusée (avec le motif), payée ou annulée. Touchez la notification pour ouvrir la demande.",
+        img: { e: "CAISSE", t: "Mes notifications", b: [["carte", "✅ Étape 1 sur 3 validée", "Validée par le valideur · Prochaine étape : RAF"], ["carte", "✅ Demande entièrement validée", "En attente de paiement"], ["carte", "💰 Demande payée", "Mode : Wave"]], f: 0 } },
+      { t: "Dès que toutes les validations sont faites, la caisse reçoit un avis urgent « À payer » : l'exécutant désigné, sinon toutes les personnes habilitées à payer. L'avis reste affiché sur le téléphone jusqu'à ce qu'on le touche.",
+        img: { e: "CAISSE", t: "Avis urgent", b: [["etat", "🚨 URGENT — À payer", "rouge"], ["carte", "Carburant 50 000 F", "Toutes les validations sont faites"], ["bouton", "Ouvrir la demande", "orange"]], f: 2 } },
+    ] },
   { id: "message-apres-pointage", module: "pointage", q: "Que s'affiche-t-il après mon pointage ?", mots: ["message", "confirmation", "pensee", "citation", "pointage", "bonne soiree", "arrivee", "fin de service"], cible: { module: "pointage", vue: "jour" },
     etapes: [
       { t: "Le matin, après votre pointage, un message « Arrivée pointée ! » rappelle le site, la situation et le camion, puis vous donne la pensée du jour. Touchez « Merci, bonne journée ! » pour fermer.",
@@ -817,6 +824,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-19", version: 503, titre: "Suivi des demandes de paiement", texte: "Le demandeur est prévenu à chaque étape de sa demande de paiement (étape validée, demande validée, refusée, payée, annulée). Quand toutes les validations sont faites, la caisse reçoit un avis urgent « À payer ».", question: "suivi-demande-paiement" },
   { date: "2026-12-19", version: 502, titre: "Prolongation et jours oubliés", texte: "Quand la RH prolonge la rotation d'un chauffeur dont le transport de repos était déjà payé, il pointe de nouveau et touche ses rations. À Tongon, la Direction et les gestionnaires des pointages peuvent pointer un jour passé (7 jours au plus) pour la personne, avec un motif." },
   { date: "2026-12-18", version: 501, titre: "Rayon de pointage élargi", texte: "La Direction peut donner à une personne qui se déplace entre les sites un rayon de pointage plus grand (jusqu'à 300 km) : Pointage > Réglages > « Rayon de pointage élargi ». M. Badji a 200 km." },
   { date: "2026-12-18", version: 500, titre: "Déplacer un camion avec la bonne date", texte: "Le responsable des opérations et le coordinateur peuvent déplacer un camion vers un site avec une date de plus de 24 h et le sortir d'un site. Avant d'enregistrer, l'application compare la date au pointage des chauffeurs et aux convois, pose la question « est-il bien arrivé ce jour-là ? » et demande un motif ; un écart est signalé à la Direction.", question: "deplacer-vehicule" },

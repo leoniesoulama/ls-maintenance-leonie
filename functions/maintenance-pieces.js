@@ -275,7 +275,7 @@ async function deciderDemandePieces(request) {
   else {
     const msg = { approuvee: "✅ Achat autorisé par la Direction", refusee: "⛔ Demande refusée", renvoyee: "↩️ Demande renvoyée pour correction" }[apres.statut];
     await prevenir([apres.demandeur.uid], { titre: `${msg} : ${libelleMateriel(apres)}`, corps: `${id} · ${apres.visas.at(-1).note || ""}`, tag: `pdr-${id}` }).catch(() => {});
-    if (apres.statut === "approuvee") await prevenir(await uidsRole(["CAISSE", "RAF"]), { titre: `💳 Achat de pièces autorisé : ${libelleMateriel(apres)}`, corps: `${id} · demande Caisse ${apres.caisseNum || ""}`, tag: `pdr-${id}-caisse` }).catch(() => {});
+    // Achat autorisé : la Caisse envoie l'avis urgent au payeur quand la demande miroir passe « validée » (19/12/2026)
   }
   return { ok: true, statut: apres.statut };
 }
