@@ -275,13 +275,13 @@ export function iconeDuTitre(titre) {
 }
 
 /** Carte de section ; `Icone` + `classe` (facultatifs, v284) : icône de couleur devant le titre (devinée sinon, v307) */
-export function Carte({ titre, children, className = "", Icone: IconeDonnee, classe: classeDonnee = "", sobre = false }) {
+export function Carte({ titre, children, className = "", Icone: IconeDonnee, classe: classeDonnee = "", sobre = false, id }) {
   const [I0, c0] = IconeDonnee || sobre || typeof titre !== "string" ? [null, ""] : iconeDuTitre(titre);
   const Icone = IconeDonnee || I0;
   const classe = IconeDonnee ? classeDonnee : (classeDonnee || c0);
   return (
     // v340 : carte du formulaire de demande d'achat (grande pastille, titre bleu nuit), dans tous les modules ; `sobre` inchangé
-    <section className={sobre ? `bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 ${className}` : `bg-white rounded-3xl border border-slate-100 shadow-[0_4px_18px_rgba(15,40,90,0.08)] p-4 space-y-3 ${className}`}>
+    <section id={id} className={sobre ? `bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 scroll-mt-4 ${className}` : `scroll-mt-4 bg-white rounded-3xl border border-slate-100 shadow-[0_4px_18px_rgba(15,40,90,0.08)] p-4 space-y-3 ${className}`}>
       {titre && <h3 className={sobre ? "flex items-center gap-2 text-xs font-black text-ls-blue-700" : "flex items-center gap-2.5 text-[15px] font-black text-[#0B1E45] leading-tight"}>
         {Icone ? <span aria-hidden className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${classe}`}><Icone className="w-5 h-5" /></span>
           : <span aria-hidden className="w-1 h-4 rounded-full bg-ls-orange-500 shrink-0" />}{titre}</h3>}

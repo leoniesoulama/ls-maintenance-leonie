@@ -8,6 +8,7 @@ import { useVuePersistante } from "../vuePersistante";
 import React, { useEffect, useMemo, useState } from "react";
 import { Loader2, Download, PackagePlus, PackageMinus, Undo2, ArrowLeftRight, AlertTriangle, HardHat, BedDouble, Warehouse, History, Users, LayoutDashboard, Info, MapPin, Package, Receipt, Hash as Hash0, User, Sparkles, RefreshCw, Repeat, HelpCircle, CheckCircle2, XCircle, Boxes, Filter, Banknote, ClipboardCheck, ArrowRight } from "lucide-react";
 import { Bandeau, ChiffreBandeau, ChargementZone } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
@@ -354,6 +355,9 @@ function EtatStock({ rubrique, stocks, mouvements, sites, gere, onToast }) {
   const total = liste.reduce((t, s) => t + (s.valeur || 0), 0);
   const unites = liste.reduce((t, s) => t + (s.quantite || 0), 0);
   const faibles = liste.filter(stockFaible).length;
+  const dt = useDetail();
+  const voirStock = (titre, l) => dt.ouvrir({ titre, vide: "Aucun article.", lignes: l.map((x) => ({ cle: x.id, groupe: x.site, titre: libelleArticle(x),
+    sous: `Prix moyen ${fcfa(pmp(x))} · seuil ${x.seuil ?? 2}`, valeur: `${x.quantite || 0}`, alerte: stockFaible(x) })), unite: "unité(s)" });
   const exporter = () => telechargerCsv(`stock-${rubrique}-${aujourdhui()}.csv`, [
     ["Site", "Article", "Taille", "Stock initial", "Entrées", "Sorties", "Transferts reçus", "Transferts envoyés", "Retours réintégrés", "Rebuts", "Stock restant", "Prix moyen (F)", "Valeur (F)", "Seuil", "Alerte"],
     ...liste.map((s) => [s.site, s.designation, s.taille || "", s.initial || 0, s.entrees || 0, s.sorties || 0, s.transfertsEntrants || 0, s.transfertsSortants || 0, s.retours || 0, s.rebuts || 0,
@@ -361,6 +365,7 @@ function EtatStock({ rubrique, stocks, mouvements, sites, gere, onToast }) {
   ]);
   return (
     <div className="space-y-3">
+      {dt.fenetre}
       {aConfirmer.length > 0 && (
         <Carte titre={`Retours à confirmer (${aConfirmer.length})`} Icone={Undo2} classe={TEINTE.ciel}>
           {aConfirmer.map((r) => (
@@ -386,9 +391,9 @@ function EtatStock({ rubrique, stocks, mouvements, sites, gere, onToast }) {
           <span className="w-12 h-12 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0"><Warehouse className="w-6 h-6" /></span>
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="Articles" valeur={liste.length} />
-          <ChiffreBandeau libelle="Unités" valeur={unites} />
-          <ChiffreBandeau libelle="Stock faible" valeur={faibles} alerte={faibles > 0} />
+          <ChiffreBandeau libelle="Articles" valeur={liste.length} onClick={() => voirStock("Articles en stock", liste)} />
+          <ChiffreBandeau libelle="Unités" valeur={unites} onClick={() => voirStock("Unités par article", [...liste].sort((a, b) => (b.quantite || 0) - (a.quantite || 0)))} />
+          <ChiffreBandeau libelle="Stock faible" valeur={faibles} alerte={faibles > 0} onClick={() => voirStock("Articles en stock faible", liste.filter(stockFaible))} />
         </div>
       </Bandeau>
       <Carte titre={`État du stock — ${RUBRIQUES[rubrique].court}`} Icone={Warehouse} classe={TEINTE.bleu}>
@@ -589,13 +594,17 @@ function TableauDeBordHse({ stocks, mouvements, sites }) {
   const [f, setF] = useState({ du: debutMois(), au: aujourdhui(), site: "", rubrique: "" });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const t = tableauDeBord(stocks, mouvements, f);
-  const tuile = (l, v, s, accent) => <ChiffreBandeau libelle={l} valeur={v} sous={s} accent={accent} />;
+  const dt = useDetail();
+  const tuile = (l, v, s, accent, onClick) => <ChiffreBandeau libelle={l} valeur={v} sous={s} accent={accent} onClick={onClick} />;
+  const voirMvts = (titre, l) => dt.ouvrir({ titre, vide: "Aucun mouvement sur la période.", lignes: [...l].sort((a, b) => String(b.date).localeCompare(String(a.date))).map((m) => ({ cle: m.id,
+    titre: `${libelleArticle(m)} × ${m.quantite}`, sous: [jour(m.date), m.site, m.beneficiaire?.nom, m.fournisseur].filter(Boolean).join(" · "), valeur: m.montant != null ? fcfa(m.montant) : "" })) });
   const exporter = () => telechargerCsv(`tableau-de-bord-hse-${f.du}-${f.au}.csv`, [
     ["Bénéficiaire", "Matricule", "Fonction", "Dotations", "Quantité", "Valeur (F)"],
     ...t.beneficiaires.map((b) => [b.nom, b.matricule || "", b.poste || "", b.nombre, b.quantite, b.valeur]),
   ]);
   return (
     <div className="space-y-3">
+      {dt.fenetre}
       <Bloc Icone={Filter} titre="Période et filtres" teinte="indigo">
         <div className="grid grid-cols-2 gap-2">
           <Champ label="Du"><input type="date" value={f.du} onChange={(e) => set("du", e.target.value)} className={classeChamp} /></Champ>
@@ -611,10 +620,10 @@ function TableauDeBordHse({ stocks, mouvements, sites }) {
       </Bloc>
       <Bandeau>
         <div className="grid grid-cols-2 gap-2">
-          {tuile("Valeur du stock restant", fcfa(t.valeurStock), `${t.quantiteStock} unité(s)`, true)}
-          {tuile("Entrées de la période", fcfa(t.entrees.valeur), `${t.entrees.quantite} unité(s) · ${t.entrees.nombre} entrée(s)`)}
-          {tuile("Matériel distribué", fcfa(t.sorties.valeur), `${t.sorties.quantite} unité(s) · ${t.sorties.nombre} sortie(s)`)}
-          {tuile("Bénéficiaires", t.beneficiaires.length, `${t.alertes.length} alerte(s) de stock`)}
+          {tuile("Valeur du stock restant", fcfa(t.valeurStock), `${t.quantiteStock} unité(s)`, true, () => dt.ouvrir({ titre: "Valeur du stock par matériel", vide: "Aucun stock.", lignes: t.parArticle.map((a) => ({ cle: a.cle, titre: libelleArticle(a), sous: `${a.quantite} unité(s) · ${a.sites.map((x) => `${x.site} : ${x.quantite}`).join(" · ")}`, valeur: fcfa(a.valeur) })) }))}
+          {tuile("Entrées de la période", fcfa(t.entrees.valeur), `${t.entrees.quantite} unité(s) · ${t.entrees.nombre} entrée(s)`, false, () => voirMvts("Entrées de la période", t.entrees.liste))}
+          {tuile("Matériel distribué", fcfa(t.sorties.valeur), `${t.sorties.quantite} unité(s) · ${t.sorties.nombre} sortie(s)`, false, () => voirMvts("Matériel distribué", t.sorties.liste))}
+          {tuile("Bénéficiaires", t.beneficiaires.length, `${t.alertes.length} alerte(s) de stock`, false, () => dt.ouvrir({ titre: "Bénéficiaires de la période", vide: "Aucune sortie.", lignes: t.beneficiaires.map((b) => ({ cle: b.cle, titre: b.nom, sous: `${b.poste || ""} · ${b.nombre} dotation(s) · ${b.quantite} unité(s)`, valeur: fcfa(b.valeur) })) }))}
         </div>
       </Bandeau>
       {t.alertes.length > 0 && (

@@ -14,6 +14,7 @@ import { EnTeteModule, EnTetePage, Bandeau, ChiffreBandeau, ChargementZone, Bout
 import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
 import Tableau, { Pastille } from "../Tableau";
 import { Recherche, GrilleOnglets, Tuile } from "../hse/habillageHse";
+import { defiler, useDetail } from "../DetailChiffre";
 import { EnTeteFiche } from "../vuesFiche";
 import { useVuePersistante } from "../vuePersistante";
 import { appeler, messageErreur } from "../session";
@@ -233,15 +234,15 @@ function FicheTiers({ cle, onRetour, onToast, onOuvrirDemande, onModifier, onDem
       </Carte>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <Tuile libelle="Achats" valeur={t.achats} Icone={ShoppingCart} />
-        {d.droits.achats && <Tuile libelle="Payé" valeur={formatF(t.paye || 0)} Icone={Receipt} teinte="vert" />}
-        <Tuile libelle="Immatriculations" valeur={t.engins} Icone={Truck} teinte="orange" />
-        <Tuile libelle="Visites des coursiers" valeur={t.visites} Icone={Bike} teinte="violet" />
+        <Tuile libelle="Achats" valeur={t.achats} Icone={ShoppingCart} onClick={() => defiler("rep-achats")} />
+        {d.droits.achats && <Tuile libelle="Payé" valeur={formatF(t.paye || 0)} Icone={Receipt} teinte="vert" onClick={() => defiler("rep-achats")} />}
+        <Tuile libelle="Immatriculations" valeur={t.engins} Icone={Truck} teinte="orange" onClick={() => defiler("rep-immat")} />
+        <Tuile libelle="Visites des coursiers" valeur={t.visites} Icone={Bike} teinte="violet" onClick={() => defiler("rep-visites")} />
       </div>
 
       {d.droits.achats ? (
         <>
-          <Carte titre={`Ce qui a été acheté chez lui (${d.nbAchats})`} Icone={ShoppingCart}>
+          <Carte titre={`Ce qui a été acheté chez lui (${d.nbAchats})`} Icone={ShoppingCart} id="rep-achats">
             <div className="space-y-2">
               {d.nbAchats > 5 && <Recherche value={filtre} onChange={setFiltre} placeholder="Chercher une pièce, une immatriculation…" />}
               <Tableau largeurMin={760} hauteurMax={480} lignes={achats} cle={(a) => `${a.source}-${a.id}-${a.ligne}`}
@@ -261,7 +262,7 @@ function FicheTiers({ cle, onRetour, onToast, onOuvrirDemande, onModifier, onDem
             </div>
           </Carte>
           {d.parEngin.length > 0 && (
-            <Carte titre="Par immatriculation" Icone={Truck}>
+            <Carte titre="Par immatriculation" Icone={Truck} id="rep-immat">
               <Tableau largeurMin={290} lignes={d.parEngin} cle={(x) => x.engin}
                 colonnes={[
                   { titre: "Immatriculation", rendu: (x) => <span className="font-mono font-bold">{x.engin}</span> },
@@ -287,7 +288,7 @@ function FicheTiers({ cle, onRetour, onToast, onOuvrirDemande, onModifier, onDem
       )}
 
       {d.visites.length > 0 && (
-        <Carte titre={`Visites des coursiers (${d.visites.length})`} Icone={Bike}>
+        <Carte titre={`Visites des coursiers (${d.visites.length})`} Icone={Bike} id="rep-visites">
           <ul className="space-y-1.5">
             {d.visites.map((v, i) => (
               <li key={i} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
@@ -352,12 +353,15 @@ export default function RepertoireApp({ session, onMenu, onToast, onOuvrirDemand
   const affiches = useMemo(() => (q.trim().length >= 2 ? chercherTiers(liste, q) : liste), [liste, q]);
   const tous = donnees?.tiers || [];
   const compte = (g) => tous.filter((t) => dansGroupe(t, g)).length;
+  const dt = useDetail();
+  const onTiers = setOuvert;
   const apresEnregistrement = (cle) => { setEditer(null); setDemarche(null); setTour((x) => x + 1); if (cle) setOuvert(cle); };
 
   return (
     <div className="min-h-screen bg-slate-50 pb-10">
       <EnTeteModule module="Répertoire" session={session} onMenu={onMenu} cle="repertoire" recherche={false} />
       <main className="max-w-3xl mx-auto p-4 space-y-3">
+        {dt.fenetre}
         {ouvert ? (
           <FicheTiers cle={ouvert} rafraichir={tour} onRetour={() => setOuvert(null)} onToast={onToast} onOuvrirDemande={onOuvrirDemande}
             onModifier={setEditer} onDemarche={() => setDemarche(tous.find((t) => t.cle === ouvert) || { cle: ouvert })} />
@@ -378,8 +382,8 @@ export default function RepertoireApp({ session, onMenu, onToast, onOuvrirDemand
                   <div className={`grid gap-2 ${droitsAchats ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
                     <ChiffreBandeau libelle="Fournisseurs" valeur={compte("fournisseurs")} onClick={() => setVue("fournisseurs")} />
                     <ChiffreBandeau libelle="Clients" valeur={compte("clients")} onClick={() => setVue("clients")} />
-                    <ChiffreBandeau libelle="Avec téléphone" valeur={tous.filter((t) => t.telephones?.length).length} sous={`sur ${tous.length}`} />
-                    {droitsAchats && <ChiffreBandeau libelle="Total des achats" valeur={formatF(tous.reduce((s, t) => s + (t.montant || 0), 0))} accent />}
+                    <ChiffreBandeau libelle="Avec téléphone" valeur={tous.filter((t) => t.telephones?.length).length} sous={`sur ${tous.length}`} onClick={() => dt.ouvrir({ titre: "Avec téléphone", vide: "Aucun.", lignes: tous.filter((t) => t.telephones?.length).map((t) => ({ cle: t.cle, titre: t.nom, sous: (t.telephones || []).join(" · "), onClick: () => onTiers(t.cle) })) })} />
+                    {droitsAchats && <ChiffreBandeau libelle="Total des achats" valeur={formatF(tous.reduce((s, t) => s + (t.montant || 0), 0))} accent onClick={() => dt.ouvrir({ titre: "Achats par fournisseur", vide: "Aucun achat.", lignes: tous.filter((t) => t.montant).sort((a, b) => b.montant - a.montant).map((t) => ({ cle: t.cle, titre: t.nom, sous: `${t.achats || 0} achat(s)`, valeur: formatF(t.montant), onClick: () => onTiers(t.cle) })) })} />}
                   </div>
                 </Bandeau>
                 <GrilleOnglets colonnes={4} actif={vue === "demarche" ? "clients" : vue} onChange={setVue}

@@ -81,3 +81,6 @@ export function useDetail() {
 
 /** Montant lisible */
 export const fcfa = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR")} F`;
+
+/** Fait défiler l'écran jusqu'à l'élément `id` (chiffre qui renvoie à une liste déjà affichée plus bas) */
+export const defiler = (id) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });

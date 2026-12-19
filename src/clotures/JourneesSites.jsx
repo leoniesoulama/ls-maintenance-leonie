@@ -7,6 +7,7 @@ import { appeler } from "../session";
 import Select from "../Select";
 import { classeChamp, telechargerCsv } from "../caisse/ui";
 import { ChargementZone } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import { Tuile, ChoixBoutons } from "../hse/habillageHse";
 import Tableau from "../Tableau";
 import { groupesFinance, lignesExportCloture, jourFrCloture, DUREES_CLOTURE } from "../../functions/shared/pointage/cloture.js";
@@ -93,6 +94,7 @@ export default function JourneesSites({ onToast, vue = "finance" }) {
     }
     return [...m.values()].sort((a, b) => a.site.localeCompare(b.site));
   }, [clotures]);
+  const dt = useDetail();
   const exporterVehicules = () => {
     const l = clotures.flatMap(lignesExportCloture);
     telechargerCsv(`vehicules-au-travail-${debut}-${fin}.csv`, [["Date", "Site", "Service", "Type", "Immatriculation", "Chauffeurs / opérateurs", "Travail", "Motif"],
@@ -100,8 +102,13 @@ export default function JourneesSites({ onToast, vue = "finance" }) {
   };
   const exporterPersonnes = () => telechargerCsv(`personnes-au-travail-${debut}-${fin}.csv`, [["Date", "Site", "Nom", "Fonction", "Service", "Durée", "Véhicule", "Véhicule arrêté"],
     ...clotures.flatMap((c) => c.personnes.map((p) => [jourFrCloture(c.date), c.site, p.nom, p.fonction, p.service === "nuit" ? "Nuit" : "Jour", DUREES_CLOTURE[p.duree] || "", (p.vehicules || []).join(", "), p.nonTravail || ""]))]);
+  const voirVehicules = (titre, type) => dt.ouvrir({ titre, vide: "Aucun véhicule.", lignes: clotures.flatMap((c) => (c.vehicules || [])
+    .filter((v) => (type === "engin" ? v.type === "engin" : v.type !== "engin") && v.decision?.travaille)
+    .map((v, i) => ({ cle: `${c.id}-${v.plaque}-${v.service}-${i}`, groupe: `${jourFrCloture(c.date)} · ${c.site}`, titre: v.plaque,
+      sous: [v.service === "nuit" ? "Nuit" : "Jour", DUREES_CLOTURE[v.decision?.duree] || "", (v.chauffeurs || []).map((x) => x.nom).join(", ")].filter(Boolean).join(" · ") }))) });
   return (
     <div className="space-y-3">
+      {dt.fenetre}
       <ChoixBoutons options={PERIODES} value={periode} onChange={setPeriode} colonnes={4} />
       <div className="flex gap-2">
         <Select value={site} onChange={(e) => setSite(e.target.value)} icone={MapPin} aria-label="Site" className={classeChamp}>
@@ -112,10 +119,10 @@ export default function JourneesSites({ onToast, vue = "finance" }) {
       </div>
       {!donnees ? <ChargementZone texte="Journées des sites…" /> : (<>
         <div className="grid grid-cols-2 min-[460px]:grid-cols-4 gap-2">
-          <Tuile libelle="Camions au travail" valeur={total.camions} Icone={Truck} teinte="bleu" />
-          <Tuile libelle="Engins au travail" valeur={total.engins} Icone={Construction} teinte="orange" />
-          <Tuile libelle="Personnes" valeur={total.personnes} Icone={Users} teinte="vert" />
-          <Tuile libelle="Journées clôturées" valeur={clotures.length} Icone={ClipboardCheck} teinte="violet" />
+          <Tuile libelle="Camions au travail" valeur={total.camions} Icone={Truck} teinte="bleu" onClick={() => voirVehicules("Camions au travail", "camion")} />
+          <Tuile libelle="Engins au travail" valeur={total.engins} Icone={Construction} teinte="orange" onClick={() => voirVehicules("Engins au travail", "engin")} />
+          <Tuile libelle="Personnes" valeur={total.personnes} Icone={Users} teinte="vert" onClick={() => dt.ouvrir({ titre: "Personnes au travail", vide: "Personne.", lignes: clotures.flatMap((c) => (c.personnes || []).map((x, i) => ({ cle: `${c.id}-${i}`, groupe: `${jourFrCloture(c.date)} · ${c.site}`, titre: x.nom, sous: [x.fonction, x.service === "nuit" ? "Nuit" : "Jour", DUREES_CLOTURE[x.duree] || "", (x.vehicules || []).join(", ")].filter(Boolean).join(" · ") }))) })} />
+          <Tuile libelle="Journées clôturées" valeur={clotures.length} Icone={ClipboardCheck} teinte="violet" onClick={() => dt.ouvrir({ titre: "Journées clôturées", vide: "Aucune journée clôturée.", lignes: clotures.map((c) => ({ cle: c.id, titre: `${jourFrCloture(c.date)} · ${c.site}`, sous: `${c.resume?.camions || 0} camion(s) · ${c.resume?.engins || 0} engin(s) · ${c.resume?.personnes || 0} personne(s)`, onClick: () => setSite(c.site) })) })} />
         </div>
         {parSite.length > 1 && (
           <Tableau largeurMin={320} cle={(l) => l.site} onLigne={(l) => setSite(l.site)} lignes={parSite} colonnes={[

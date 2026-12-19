@@ -4,6 +4,7 @@
 // Chaque ligne ouvre la fiche de l'opération (point 14).
 import Select from "../Select";
 import { EnTetePage, BoutonRetour, ChargementZone } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import React, { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, CalendarDays, ArrowDownCircle, ArrowUpCircle, Scale, Loader2, ClipboardCopy, FileSpreadsheet, Inbox, Layers, Banknote, Landmark, FileText, User, Wallet, Filter } from "lucide-react";
 import { Bandeau, ChiffreBandeau } from "../habillage";
@@ -99,6 +100,7 @@ export default function Operations({ config, utilisateur, personnes = [], toutes
 
   const ops = (mouvements || []).map((m) => ({ ...m, d: m.demande?.id ? connues.get(m.demande.id) || demandes[m.demande.id] || null : null }));
   const [sens, setSens] = useState("");
+  const dt = useDetail();
   const liste = filtrerOperations(ops, f);
   const visibles = sens ? liste.filter((m) => m.type !== "solde" && (sens === "entrees" ? m.montant > 0 : m.montant < 0)) : liste;
   const tot = totauxOperations(liste);
@@ -106,16 +108,19 @@ export default function Operations({ config, utilisateur, personnes = [], toutes
   const ouvrir = (m) => (m.type === "paiement" && m.demande?.id ? onOuvrirDemande(m.demande.id) : setFiche(m));
   const natures = estN1 ? config.types.filter((t) => TYPES_N1.includes(t.k)) : config.types;
 
+  const voirOps = (titre, filtre) => dt.ouvrir({ titre, vide: "Aucune opération.", lignes: liste.filter(filtre).sort((a, b) => (b.at || 0) - (a.at || 0)).map((m) => ({ cle: m.id,
+    titre: libelleMouvement(m), sous: [formatDateHeure(m.at), m.par?.nom].filter(Boolean).join(" · "), valeur: `${m.montant > 0 ? "+ " : m.montant < 0 ? "− " : ""}${formatF(Math.abs(m.montant || 0))}`, alerte: m.montant < 0, onClick: () => ouvrir(m) })) });
   return (
     <div className="space-y-4">
+      {dt.fenetre}
       <BoutonRetour onClick={onRetour}>Demandes</BoutonRetour>
       <EnTetePage Icone={CalendarDays} titre="Opérations journalières" sousTitre="Entrées et sorties d’argent de la période, filtres et exports" />
       {estN1 && <p className="inline-block text-xs font-bold text-slate-600 rounded-full bg-slate-100 px-3 py-1">Transport du personnel et rations seulement.</p>}
       <Bandeau>
         <div className="grid grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="Entrées" valeur={formatF(tot.entrees)} />
-          <ChiffreBandeau libelle="Sorties" valeur={formatF(tot.sorties)} />
-          <ChiffreBandeau libelle="Solde" valeur={formatF(tot.solde)} alerte={tot.solde < 0} accent={tot.solde >= 0} />
+          <ChiffreBandeau libelle="Entrées" valeur={formatF(tot.entrees)} onClick={() => voirOps("Entrées d’argent", (m) => m.type !== "solde" && m.montant > 0)} />
+          <ChiffreBandeau libelle="Sorties" valeur={formatF(tot.sorties)} onClick={() => voirOps("Sorties d’argent", (m) => m.type !== "solde" && m.montant < 0)} />
+          <ChiffreBandeau libelle="Solde" valeur={formatF(tot.solde)} alerte={tot.solde < 0} accent={tot.solde >= 0} onClick={() => voirOps("Opérations de la période", () => true)} />
         </div>
         <p className="text-[11px] text-white/80">{liste.length} opération(s) du {periode.debut.split("-").reverse().join("/")} au {periode.fin.split("-").reverse().join("/")}</p>
       </Bandeau>

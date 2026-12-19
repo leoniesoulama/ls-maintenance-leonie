@@ -19,6 +19,7 @@ import { Carte, Fenetre, classeChamp, telechargerCsv } from "../caisse/ui";
 import { Champ, Bloc, ChoixBoutons, CartePersonne, Recherche, Tuile, initiales } from "./habillageHse";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { Bandeau, ChargementZone } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import Tableau, { Pastille } from "../Tableau";
 import Select from "../Select";
 import ListeCoches from "../ListeCoches";
@@ -47,11 +48,11 @@ function useDonnees() {
 }
 
 /** Tuile de chiffre du bandeau : même taille que ses voisines, contenu centré */
-const Chiffre = ({ libelle, valeur }) => (
-  <div className="rounded-2xl p-3 border bg-white/10 border-white/15 text-center min-w-0">
+const Chiffre = ({ libelle, valeur, onClick }) => (
+  <button type="button" onClick={onClick} className="rounded-2xl p-3 border bg-white/10 border-white/15 text-center min-w-0 hover:bg-white/20 transition">
     <div className="text-[10.5px] font-bold text-white/80 leading-tight">{libelle}</div>
     <div className="text-xl font-black leading-tight font-chiffres tabular-nums">{valeur}</div>
-  </div>
+  </button>
 );
 
 /** Fiche d'une formation (fiche d'activité commune, rapport PDF) */
@@ -198,11 +199,16 @@ export default function FormationsHse({ session, gere, onToast }) {
   const [personne, setPersonne] = useState("");
   const liste = useMemo(() => filtrerFormations(formations || [], f), [formations, f]);
   const s = syntheseFormations(liste);
+  const dt = useDetail();
+  const valides = liste.filter((x) => !x.annulee);
+  const voirParticipants = (titre, filtre) => dt.ouvrir({ titre, vide: "Personne.", lignes: valides.flatMap((fo) => (fo.participants || []).filter(filtre).map((p, i) => ({
+    cle: `${fo.id}-${p.cle || i}`, groupe: `${jour(fo.date)} · ${fo.theme}`, titre: p.nom, sous: [p.poste, p.resultat ? RESULTATS[p.resultat] : ""].filter(Boolean).join(" · "), onClick: () => setOuverte(fo.id) }))) });
   const fiche = ouverte ? (formations || []).find((x) => x.id === ouverte) : null;
   const historique = useMemo(() => (personne ? formationsDe(formations || [], personne) : []), [formations, personne]);
   if (formations === null) return <ChargementZone />;
   return (
     <div className="space-y-4">
+      {dt.fenetre}
       {erreur && <Carte titre="Lecture impossible"><p className="text-sm text-red-700">{erreur.message}</p></Carte>}
       <Bandeau>
         <div className="flex items-center gap-3">
@@ -213,10 +219,10 @@ export default function FormationsHse({ session, gere, onToast }) {
           </div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <Chiffre libelle="Formations" valeur={s.formations} />
-          <Chiffre libelle="Participants présents" valeur={s.presents} />
-          <Chiffre libelle="Acquis" valeur={s.acquis} />
-          <Chiffre libelle="À revoir" valeur={s.aRevoir} />
+          <Chiffre libelle="Formations" valeur={s.formations} onClick={() => dt.ouvrir({ titre: "Formations de la période", vide: "Aucune formation.", lignes: valides.map((fo) => ({ cle: fo.id, titre: fo.theme, sous: [jour(fo.date), fo.site, fo.formateur, `${(fo.participants || []).filter((p) => p.present).length} présent(s)`].filter(Boolean).join(" · "), onClick: () => setOuverte(fo.id) })) })} />
+          <Chiffre libelle="Participants présents" valeur={s.presents} onClick={() => voirParticipants("Participants présents", (p) => p.present)} />
+          <Chiffre libelle="Acquis" valeur={s.acquis} onClick={() => voirParticipants("Acquis", (p) => p.present && p.resultat === "acquis")} />
+          <Chiffre libelle="À revoir" valeur={s.aRevoir} onClick={() => voirParticipants("À revoir", (p) => p.present && p.resultat === "a_revoir")} />
         </div>
       </Bandeau>
       <div className="grid grid-cols-2 gap-1 bg-white border border-slate-200 shadow-sm p-1 rounded-full">

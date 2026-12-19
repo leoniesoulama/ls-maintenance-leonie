@@ -27,7 +27,7 @@ import { EnTeteFiche, GrilleInfos, HistoriqueFiche, TitreSection } from "../vues
 import { nouveauDocument } from "../caisse/pdf";
 import { formatF } from "../../functions/shared/caisse/outils.js";
 import {
-  CATEGORIES, STATUTS, TRANSITIONS, NATURES_CNPS, MODES, statutDe, nettoyerOperation, controlerOperation, doublonsCheque, tableauBanque,
+  CATEGORIES, STATUTS, TRANSITIONS, NATURES_CNPS, MODES, statutDe, nettoyerOperation, controlerOperation, doublonsCheque, tableauBanque, mouvementsBanque,
   filtrerOperations, dateOp, tiersOp, accesFinancier, peutGererFin, banqueDe, modeBancaire, controlerSaisieAvancee, relevesAttendus, libelleMois,
 } from "../../functions/shared/financier/index.js";
 import { suivreConfigFin, suivreOperationsFin, suivreRelevesFin, envoyerPieceFin, lienPieceFin, commandeFin } from "./financier-service";
@@ -732,8 +732,8 @@ export function TableauBord({ u, cfg, ops, releves = [], onToast, ouvrirFiche, o
             );
           })()}
           <div className="grid grid-cols-2 gap-2">
-            <ChiffreBandeau libelle="Solde prévisionnel" valeur={formatF(t.previsionnel)} sous="Avec les chèques en attente" />
-            <ChiffreBandeau libelle="Variation de la période" valeur={`${t.finPeriode - t.debutPeriode >= 0 ? "+ " : "− "}${formatF(Math.abs(t.finPeriode - t.debutPeriode))}`} sous={`Du ${jourFr(du)} au ${jourFr(au)}`} />
+            <ChiffreBandeau libelle="Solde prévisionnel" valeur={formatF(t.previsionnel)} sous="Avec les chèques en attente" onClick={() => setDetail({ titre: "Chèques en attente (solde prévisionnel)", liste: [...t.deposes.operations, ...t.emis.operations] })} />
+            <ChiffreBandeau libelle="Variation de la période" valeur={`${t.finPeriode - t.debutPeriode >= 0 ? "+ " : "− "}${formatF(Math.abs(t.finPeriode - t.debutPeriode))}`} sous={`Du ${jourFr(du)} au ${jourFr(au)}`} onClick={() => setDetail({ titre: "Mouvements de la période", liste: [...t.encaisses.operations, ...t.debites.operations, ...t.cnps.operations, ...t.impots.operations] })} />
           </div>
         </Bandeau>
         {soldes.length > 1 && (
@@ -758,8 +758,8 @@ export function TableauBord({ u, cfg, ops, releves = [], onToast, ouvrirFiche, o
         </Bloc>
         <Carte titre={`Période du ${jourFr(du)} au ${jourFr(au)}`} Icone={Scale} classe={TEINTE.bleu}>
           <div className="grid grid-cols-2 gap-2">
-            <Tuile titre="Solde début de période" montant={t.debutPeriode} Icone={CalendarDays} fondIcone={TEINTE.violet} />
-            <Tuile titre="Solde fin de période" montant={t.finPeriode} Icone={CalendarCheck} fondIcone={TEINTE.bleu} />
+            <Tuile titre="Solde début de période" montant={t.debutPeriode} liste={mouvementsBanque(ops, banque.id).filter((m) => (!t.dateDepart || String(m.date) >= String(t.dateDepart)) && String(m.date) < String(du)).map((m) => m.op)} sous="Mouvements avant la période" Icone={CalendarDays} fondIcone={TEINTE.violet} />
+            <Tuile titre="Solde fin de période" montant={t.finPeriode} liste={[...t.encaisses.operations, ...t.debites.operations, ...t.cnps.operations, ...t.impots.operations]} sous="Mouvements de la période" Icone={CalendarCheck} fondIcone={TEINTE.bleu} />
             <Tuile titre="Chèques clients encaissés" montant={t.encaisses.total} signe="+ " liste={t.encaisses.operations} sous={`${t.encaisses.operations.length} chèque(s)`} couleur="bg-emerald-50 border border-emerald-200 text-emerald-900" Icone={ArrowDownToLine} fondIcone="bg-emerald-100 text-emerald-700" />
             <Tuile titre="Chèques fournisseurs débités" montant={t.debites.total} signe="− " liste={t.debites.operations} sous={`${t.debites.operations.length} opération(s)`} couleur="bg-red-50 border border-red-200 text-red-900" Icone={Truck} fondIcone="bg-red-100 text-red-700" />
             <Tuile titre="CNPS (banque)" montant={t.cnps.total} signe="− " liste={t.cnps.operations} sous={`${t.cnps.operations.length} paiement(s)`} couleur="bg-red-50 border border-red-200 text-red-900" Icone={Users} fondIcone="bg-red-100 text-red-700" />

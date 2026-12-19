@@ -273,8 +273,8 @@ export function tableauDeBord(stocks = [], liste = [], f = {}) {
   return {
     valeurStock: somme(st, "valeur"), quantiteStock: somme(st, "quantite"),
     parArticle: [...parArticle.values()].sort((a, b) => a.rubrique.localeCompare(b.rubrique) || a.designation.localeCompare(b.designation)),
-    entrees: { nombre: entrees.length, quantite: somme(entrees, "quantite"), valeur: somme(entrees, "montant") },
-    sorties: { nombre: sorties.length, quantite: somme(sorties, "quantite"), valeur: somme(sorties, "montant") },
+    entrees: { nombre: entrees.length, quantite: somme(entrees, "quantite"), valeur: somme(entrees, "montant"), liste: entrees },
+    sorties: { nombre: sorties.length, quantite: somme(sorties, "quantite"), valeur: somme(sorties, "montant"), liste: sorties },
     beneficiaires: [...benef.values()].sort((a, b) => b.valeur - a.valeur),
     alertes: st.filter(stockFaible).sort((a, b) => (a.quantite || 0) - (b.quantite || 0)),
     repetees: dotationsRepetees(liste, f).filter((g) => !f.rubrique || g.rubrique === f.rubrique),

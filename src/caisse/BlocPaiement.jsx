@@ -10,6 +10,7 @@ import { Layers, Copy, Download, CheckSquare, Square, AlertTriangle, Users, Wall
 import Select from "../Select";
 import Tableau from "../Tableau";
 import { EnTetePage, BoutonRetour, Bandeau, ChiffreBandeau } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import { Carte, telechargerCsv, BoutonPdf, EtiquetteEtatDouce, Fenetre, Champ, classeChamp } from "./ui";
 import { ChampCode } from "./CodeCaisse";
 import { commandeCaisse, compresserImage, envoyerPhotoCaisse } from "./caisse-service";
@@ -47,6 +48,9 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
   const bloc = useMemo(() => blocPaiement(choisies), [choisies.map((d) => d.id).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const lignes = regroupe ? regrouperParNumero(bloc.lignes) : bloc.lignes;
   const totaux = totauxBloc(lignes, bloc.frais);
+  const dt = useDetail();
+  const voirEnvois = (titre) => dt.ouvrir({ titre, vide: "Aucun envoi.", lignes: lignes.map((l) => ({ cle: l.cle, titre: l.nom || "Sans nom", groupe: regroupe ? undefined : l.num || undefined,
+    sous: [l.intitule, l.wave ? `Wave ${l.wave}` : "Sans numéro Wave"].filter(Boolean).join(" · "), valeur: formatF(l.montant), alerte: !l.wave && typeActif === "wave", onClick: regroupe ? undefined : () => onOuvrir(l.id) })) });
   const basculer = (id) => setExclus((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const toutCocher = (oui) => setExclus(oui ? new Set() : new Set(visibles.map((d) => d.id)));
   const filtres = [libelleType(typeActif), site || "Tous les sites"].join(" · ");
@@ -68,15 +72,16 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
 
   return (
     <div className="space-y-4">
+      {dt.fenetre}
       <BoutonRetour onClick={onRetour}>Demandes</BoutonRetour>
       <EnTetePage Icone={Layers} titre="Bloc de paiement" sousTitre="Demandes entièrement validées (validation finale comprise), un bloc par type de paiement" />
 
       <Bandeau>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <ChiffreBandeau libelle="Demandes" valeur={bloc.demandes.length} sous={`sur ${visibles.length} à payer`} />
-          <ChiffreBandeau libelle="Envois" valeur={totaux.lignes} sous={regroupe ? "un par numéro" : "un par personne"} />
-          <ChiffreBandeau libelle="À envoyer" valeur={formatF(totaux.montant)} accent />
-          <ChiffreBandeau libelle="Total caisse" valeur={formatF(totaux.total)} sous={totaux.frais ? `dont frais ${formatF(totaux.frais)}` : "sans frais"} />
+          <ChiffreBandeau libelle="Demandes" valeur={bloc.demandes.length} sous={`sur ${visibles.length} à payer`} onClick={() => dt.ouvrir({ titre: "Demandes du bloc", vide: "Aucune demande.", lignes: bloc.demandes.map((d) => ({ cle: d.id, titre: `${d.num || "Demande"} · ${d.typeNom || d.type || ""}`, sous: [d.site, d.benef].filter(Boolean).join(" · "), valeur: formatF(d.total ?? d.montant ?? 0), onClick: () => onOuvrir(d.id) })) })} />
+          <ChiffreBandeau libelle="Envois" valeur={totaux.lignes} sous={regroupe ? "un par numéro" : "un par personne"} onClick={() => voirEnvois("Envois du bloc")} />
+          <ChiffreBandeau libelle="À envoyer" valeur={formatF(totaux.montant)} accent onClick={() => voirEnvois("Montants à envoyer")} />
+          <ChiffreBandeau libelle="Total caisse" valeur={formatF(totaux.total)} sous={totaux.frais ? `dont frais ${formatF(totaux.frais)}` : "sans frais"} onClick={() => voirEnvois("Total caisse : envois du bloc")} />
         </div>
       </Bandeau>
 

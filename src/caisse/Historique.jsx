@@ -5,6 +5,7 @@ import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronDown, Loader2, Search, RefreshCw, History, Inbox } from "lucide-react";
 import { Bandeau, ChiffreBandeau, EnTetePage, BoutonRetour, ChargementZone } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import { formatF, formatDate, achatsDePieces, grouperAchats, listeFournisseurs, ETATS, correspondRecherche } from "../../functions/shared/caisse/index.js";
 import { lireToutesLesDemandes } from "./caisse-service";
 import { messageErreur } from "../session";
@@ -26,6 +27,7 @@ export default function Historique({ utilisateur, onOuvrir, onRetour, onToast })
   const [q, setQ] = useState("");
   const [engin, setEngin] = useState("");
   const [ouvert, setOuvert] = useState(null);
+  const dt = useDetail();
   const charger = () => {
     setDemandes(null);
     lireToutesLesDemandes().then(setDemandes).catch((e) => { onToast("❌ " + messageErreur(e), "err"); setDemandes([]); });
@@ -44,8 +46,15 @@ export default function Historique({ utilisateur, onOuvrir, onRetour, onToast })
   const libellePeriode = PERIODES.find(([k]) => k === periode)?.[1];
   const filtres = [libellePeriode, q && `Recherche : ${q}`, onglet === "pieces" && engin && `Immatriculation : ${engin}`].filter(Boolean).join(" · ");
 
+  const voirPieces = (titre, tri) => dt.ouvrir({ titre, vide: "Aucun achat de pièce.", lignes: [...piecesVues].sort(tri).map((p) => ({ cle: p.cle, titre: p.nom,
+    sous: `${p.nombre} achat(s) · ${p.quantite} unité(s) · dernier le ${formatDate(p.dernier)}`, valeur: formatF(p.montant), alerte: p.nombre > 2, onClick: () => setOuvert(p.cle) })) });
+  const voirAchats = () => dt.ouvrir({ titre: "Achats de pièces", vide: "Aucun achat.", lignes: piecesVues.flatMap((p) => p.achats.map((a) => ({ cle: `${a.id}-${a.ligne}`, groupe: p.nom,
+    titre: `${a.num || "Demande"} · ${a.engin || "—"}`, sous: [formatDate(a.date), `${a.qte} × ${formatF(a.pu)}`, a.fournisseur, ETATS[a.etat]?.court].filter(Boolean).join(" · "), onClick: () => onOuvrir(a.id) }))) });
+  const voirFournisseurs = (titre, cle) => dt.ouvrir({ titre, vide: "Aucun fournisseur.", lignes: [...fournisseursVus].sort((a, b) => (b[cle] || 0) - (a[cle] || 0)).map((f) => ({ cle: f.cle, titre: f.nom,
+    sous: `${f.nombre} demande(s) · dernière le ${formatDate(f.dernier)}`, valeur: formatF(f[cle] || 0), onClick: () => setOuvert(f.cle) })) });
   return (
     <div className="space-y-4">
+      {dt.fenetre}
       <BoutonRetour onClick={onRetour}>Demandes</BoutonRetour>
       <EnTetePage Icone={History} titre="Historique des achats" sousTitre="Pièces achetées et fournisseurs, toutes demandes confondues" />
       <div className="grid grid-cols-2 gap-1 bg-white border border-slate-200 shadow-sm p-1 rounded-full">
@@ -77,9 +86,9 @@ export default function Historique({ utilisateur, onOuvrir, onRetour, onToast })
         <>
           <Bandeau>
             <div className="grid grid-cols-3 gap-2">
-              <ChiffreBandeau libelle="Pièces" valeur={piecesVues.length} />
-              <ChiffreBandeau libelle="Achats" valeur={piecesVues.reduce((s, p) => s + p.nombre, 0)} />
-              <ChiffreBandeau libelle="Montant" valeur={formatF(piecesVues.reduce((s, p) => s + p.montant, 0))} accent />
+              <ChiffreBandeau libelle="Pièces" valeur={piecesVues.length} onClick={() => voirPieces("Pièces achetées", (a, b) => b.nombre - a.nombre)} />
+              <ChiffreBandeau libelle="Achats" valeur={piecesVues.reduce((s, p) => s + p.nombre, 0)} onClick={voirAchats} />
+              <ChiffreBandeau libelle="Montant" valeur={formatF(piecesVues.reduce((s, p) => s + p.montant, 0))} accent onClick={() => voirPieces("Montant par pièce", (a, b) => b.montant - a.montant)} />
             </div>
           </Bandeau>
           {piecesVues.map((p) => (
@@ -126,9 +135,9 @@ export default function Historique({ utilisateur, onOuvrir, onRetour, onToast })
         <>
           <Bandeau>
             <div className="grid grid-cols-3 gap-2">
-              <ChiffreBandeau libelle="Fournisseurs" valeur={fournisseursVus.length} />
-              <ChiffreBandeau libelle="Engagé" valeur={formatF(fournisseursVus.reduce((s, f) => s + f.engage, 0))} />
-              <ChiffreBandeau libelle="Payé" valeur={formatF(fournisseursVus.reduce((s, f) => s + f.paye, 0))} accent />
+              <ChiffreBandeau libelle="Fournisseurs" valeur={fournisseursVus.length} onClick={() => voirFournisseurs("Fournisseurs", "engage")} />
+              <ChiffreBandeau libelle="Engagé" valeur={formatF(fournisseursVus.reduce((s, f) => s + f.engage, 0))} onClick={() => voirFournisseurs("Montant engagé par fournisseur", "engage")} />
+              <ChiffreBandeau libelle="Payé" valeur={formatF(fournisseursVus.reduce((s, f) => s + f.paye, 0))} accent onClick={() => voirFournisseurs("Montant payé par fournisseur", "paye")} />
             </div>
           </Bandeau>
           {fournisseursVus.map((f) => (
