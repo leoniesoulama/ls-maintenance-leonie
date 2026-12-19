@@ -6,7 +6,7 @@
 import { useVuePersistante } from "../vuePersistante";
 import { FACTURATIONS, NATURES_VEHICULE, libelleVehicule, immatSousTraitant } from "../../functions/shared/operations/index.js";
 import { EmettreSignalementRH, peutSignalerRH } from "../rh/SignalementsRH";
-import { sitePrefere } from "../sitePrefere";
+import { sitePrefere, retenirSite } from "../sitePrefere";
 import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -129,7 +129,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
   // Site choisi en haut (13/12/2026) : les alertes d'un autre site sont masquées (celles sans site restent visibles)
   const alertesVues = filtre.site ? alertes.filter((a) => !a.contexte || siteActuel(a.contexte) === filtre.site || siteActuel(a.contexteOrigine || "") === filtre.site) : alertes;
   const aLire = nonLues(alertesVues, u);
-  const ctx = { u, cfg, contextes, personnes, actives, pres, tentatives, journal, utilisateurs, ecriture, convois, etats, equipes, rapports, attestations, alertes: alertesVues, tickets, onToast, joursPointage, datePointage, siteGlobal: filtre.site, setSiteGlobal: (s) => setFiltre((f) => ({ ...f, site: s })) };
+  const ctx = { u, cfg, contextes, personnes, actives, pres, tentatives, journal, utilisateurs, ecriture, convois, etats, equipes, rapports, attestations, alertes: alertesVues, tickets, onToast, joursPointage, datePointage, siteGlobal: filtre.site, setSiteGlobal: (s) => { retenirSite(s); setFiltre((f) => ({ ...f, site: s })); } };
   const donnees = { parc, pannes, anomalies, demandesAchat, pointage: pointageVu };
   const aller = (v) => {
     if (v === "convois") { setVue("exploitation"); setSousExpl("convois"); }
@@ -170,7 +170,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
           </div>
           <div className="relative self-center">
             <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-ls-blue-700 fill-ls-blue-100 pointer-events-none z-10" />
-            <Select value={filtre.site} onChange={(e) => setFiltre({ ...filtre, site: e.target.value })} aria-label="Site"
+            <Select value={filtre.site} onChange={(e) => { retenirSite(e.target.value); setFiltre({ ...filtre, site: e.target.value }); }} aria-label="Site"
               className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-12 pr-3 font-bold text-slate-800 shadow-sm">
               <option value="">Tous les sites</option>{contextes.map((c) => <option key={c} value={c}>{c}</option>)}
             </Select>

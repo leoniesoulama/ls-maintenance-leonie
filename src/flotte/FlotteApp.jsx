@@ -25,7 +25,7 @@ import DocumentsEngin from "./DocumentsEngin";
 import FichiersFlotte from "./FichiersFlotte";
 import { DetailJoursTravailles } from "../JoursTravailles";
 import { useVuePersistante } from "../vuePersistante";
-import { sitePrefere } from "../sitePrefere";
+import { sitePrefere, retenirSite } from "../sitePrefere";
 import { siteActuel } from "../../functions/shared/sites.js";
 import { appeler, messageErreur } from "../session";
 import { REGISTRE, FAMILLES, surChangementParc } from "../data/parc";
@@ -497,7 +497,7 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
                   <option value="">Toutes les familles</option>
                   {FAMILLES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                 </Select>
-                <Select value={siteChoisi} onChange={(e) => setSite(e.target.value)} className={classeChamp} aria-label="Site" icone={MapPin}>
+                <Select value={siteChoisi} onChange={(e) => { retenirSite(e.target.value); setSite(e.target.value); }} className={classeChamp} aria-label="Site" icone={MapPin}>
                   <option value="">Tous les sites (tout le parc)</option>
                   {sites.map((s) => <option key={s} value={s}>{s}</option>)}
                   <option value={AUCUN_SITE}>{parJour ? "Sur aucun site ce jour-là" : "Non affectés"}</option>

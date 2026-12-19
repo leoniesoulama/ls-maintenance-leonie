@@ -107,3 +107,38 @@ describe("prochaine montée sur site", () => {
     expect(prochaineMontee({ nom: "ALI KONE", aujourdhui: auj, remplacements })).toMatchObject({ statut: "a_confirmer", site: "Gabiadji" });
   });
 });
+
+import { premierePageService } from "./espaces.js";
+describe("premierePageService (19/12/2026)", () => {
+  const tous = ["maintenance", "caisse", "operations", "hse", "rh", "pointage", "flotte"];
+  const cfgOps = { superviseurs: [{ uid: "sup" }], hse: [{ uid: "hseops" }], maintenance: [{ uid: "mnt" }], coordinateurs: [{ uid: "coord" }] };
+  it("Direction et support : l'accueil général", () => {
+    expect(premierePageService({ uid: "d", roleCaisse: "DG" }, {}, { cfgOps }, tous)).toBeNull();
+    expect(premierePageService({ uid: "s", support: true, roleCaisse: "DG" }, {}, { cfgOps }, tous)).toBeNull();
+  });
+  it("service financier → Caisse", () => {
+    expect(premierePageService({ uid: "r", roleCaisse: "RAF" }, {}, { cfgOps }, tous)).toEqual({ module: "caisse" });
+    expect(premierePageService({ uid: "k", roleCaisse: "CAISSE" }, {}, { cfgOps }, tous)).toEqual({ module: "caisse" });
+  });
+  it("Opérations → Opérations", () => {
+    expect(premierePageService({ uid: "o", roleCaisse: "OPS" }, {}, { cfgOps }, tous)).toEqual({ module: "operations" });
+    expect(premierePageService({ uid: "coord", roleCaisse: "N1" }, {}, { cfgOps }, tous)).toEqual({ module: "operations" });
+    expect(premierePageService({ uid: "sup", roleCaisse: "SUP", roleMaintenance: "responsable" }, {}, { cfgOps }, tous)).toEqual({ module: "operations" });
+  });
+  it("HSE → HSE, Maintenance → Maintenance, RH → RH aujourd'hui", () => {
+    expect(premierePageService({ uid: "h", roleCaisse: "HSE" }, {}, { cfgOps }, tous)).toEqual({ module: "hse" });
+    expect(premierePageService({ uid: "t", roleCaisse: "TECH", roleMaintenance: "responsable" }, {}, { cfgOps }, tous)).toEqual({ module: "maintenance" });
+    expect(premierePageService({ uid: "mnt", roleMaintenance: "responsable" }, {}, { cfgOps }, tous)).toEqual({ module: "maintenance" });
+    expect(premierePageService({ uid: "f", roleCaisse: "SUP" }, {}, { cfgOps }, tous, { ouvreRh: true })).toEqual({ module: "rh", vue: "aujourdhui" });
+  });
+  it("d'après le poste, seulement un module que la personne a", () => {
+    expect(premierePageService({ uid: "x", roleCaisse: "SUP" }, { poste: "Assistante comptable" }, { cfgOps }, tous)).toEqual({ module: "caisse" });
+    expect(premierePageService({ uid: "x", roleCaisse: "SUP" }, { poste: "Chargé RHSE" }, { cfgOps }, tous)).toEqual({ module: "hse" });
+    expect(premierePageService({ uid: "x", roleCaisse: "SUP" }, { poste: "Assistante comptable" }, { cfgOps }, ["pointage"])).toBeNull();
+    expect(premierePageService({ uid: "x", roleCaisse: "SUP" }, { poste: "Secrétaire" }, { cfgOps }, tous)).toBeNull();
+  });
+  it("terrain, atelier, coursier : leur espace", () => {
+    expect(premierePageService({ uid: "c", terrain: true }, {}, { cfgOps }, tous)).toBeNull();
+    expect(premierePageService({ uid: "a", roleMaintenance: "saisie" }, { categorie: "MAINTENANCE", poste: "Mécanicien" }, { cfgOps }, tous)).toBeNull();
+  });
+});

@@ -3,7 +3,7 @@
 // multi-sites, journal quotidien (« Enregistrer la journée »), remise en service à deux attestations, fiche de
 // diagnostic d'une panne. Logique : functions/shared/maintenance/etats.js ; écritures : functions/maintenance-parc.js.
 // =============================================================
-import { sitePrefere } from "../sitePrefere";
+import { sitePrefere, retenirSite } from "../sitePrefere";
 import Select from "../Select";
 import { voitPannesChauffeurs } from "../../functions/shared/maintenance/pannes-chauffeurs.js";
 import React, { useEffect, useMemo, useState } from "react";
@@ -289,7 +289,7 @@ export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast,
       <Bloc Icone={Filter} titre="Filtres" teinte="ardoise">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <ChampI label="Site">
-            <Select value={site} onChange={(e) => setSite(e.target.value)} className={classeChamp} aria-label="Site">
+            <Select value={site} onChange={(e) => { retenirSite(e.target.value); setSite(e.target.value); }} className={classeChamp} aria-label="Site">
               <option value="">Tous les sites (tout le parc)</option>{[...new Set([...sites, ...cartes.map((c) => c.site).filter((x) => x !== SANS)])].map((s) => <option key={s} value={s}>{s}</option>)}
               <option value={HORS_SITE}>{HORS_SITE}</option><option value={SANS}>{SANS}</option>
             </Select>

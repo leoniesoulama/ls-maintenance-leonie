@@ -749,6 +749,13 @@ export const QUESTIONS = [
       { t: "Dès que toutes les validations sont faites, la caisse reçoit un avis urgent « À payer » : l'exécutant désigné, sinon toutes les personnes habilitées à payer. L'avis reste affiché sur le téléphone jusqu'à ce qu'on le touche.",
         img: { e: "CAISSE", t: "Avis urgent", b: [["etat", "🚨 URGENT — À payer", "rouge"], ["carte", "Carburant 50 000 F", "Toutes les validations sont faites"], ["bouton", "Ouvrir la demande", "orange"]], f: 2 } },
     ] },
+  { id: "premiere-page-service", module: "general", q: "Sur quelle page j'arrive après la connexion ? Comment changer de site ?", mots: ["connexion", "premiere page", "accueil", "service", "site", "changer de site", "tous les sites", "arrivee"],
+    etapes: [
+      { t: "Le site n'est plus demandé à l'entrée. Après la connexion, vous arrivez directement sur la première page de votre service : Opérations pour les opérations, Caisse pour le service financier, HSE pour le HSE, « RH aujourd'hui » pour la RH, Maintenance pour la maintenance. La Direction arrive sur l'accueil général.",
+        img: { e: "OPÉRATIONS", t: "Tableau de bord des sites", b: [["carte", "Connexion faite", "Première page de votre service"], ["tuiles", ["Sur le site", "Au travail", "Camions"], 0]], f: 0 } },
+      { t: "Pour changer de site, utilisez la liste « Site » en haut du tableau de bord (ou « Tous les sites »). Le site choisi est repris par les autres modules (Opérations, Maintenance, Flotte). Le bouton « Accueil » ramène à votre accueil pour ouvrir un autre module.",
+        img: { e: "OPÉRATIONS", t: "Tableau de bord des sites", b: [["liste", ["Tous les sites", "Site A", "Site B"], "Site"], ["bouton", "Accueil", "orange"]], f: 0 } },
+    ] },
   { id: "toucher-un-chiffre", module: "general", q: "Comment voir le détail d'un chiffre d'un tableau de bord ?", mots: ["chiffre", "tableau de bord", "detail", "liste", "toucher", "consulter", "nombre", "total", "tuile"],
     etapes: [
       { t: "Dans tous les tableaux de bord, chaque chiffre se touche : une fenêtre s'ouvre avec la liste de ce qui est compté (camions, pannes, demandes, personnes…), rangée par site ou par jour.",
@@ -838,6 +845,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-19", version: 507, titre: "Directement sur la page de votre service", texte: "Le site n'est plus demandé à l'entrée : après la connexion, chacun arrive sur la première page de son service (Opérations, Caisse, HSE, RH, Maintenance). Le site se change dans la liste « Site » de chaque tableau de bord.", question: "premiere-page-service" },
   { date: "2026-12-19", version: 506, titre: "Chaque chiffre se touche", texte: "Dans tous les tableaux de bord (Maintenance, Rapports, Caisse, Financier, HSE, RH, Pointage, Opérations, Contrôle des sites…), toucher un chiffre ouvre la liste de ce qu'il compte ; une ligne ouvre sa fiche.", question: "toucher-un-chiffre" },
   { date: "2026-12-19", version: 505, titre: "Bouton « Accueil » bien visible", texte: "Un bouton orange « Accueil » est à côté de la recherche, en haut de chaque module : un toucher ramène à votre accueil. Il est aussi dans les fiches ouvertes, le mode d'emploi et « Mes notifications »." },
   { date: "2026-12-19", version: 504, titre: "Les notifications sonnent", texte: "Quand l'application est ouverte, une sonnerie retentit à chaque nouvelle notification (plus forte pour un avis urgent). Réglage et essai du son dans « Mes notifications ».", question: "son-notifications" },

@@ -243,3 +243,42 @@ export function prochaineMontee({ nom, aujourdhui, demandes = [], remplacements 
   if (derniere && !enRepos && derniere.site) return { statut: "sur_site", date: null, site: derniere.site, source: "pointage", detail: `Pointé(e) sur ${derniere.site} le ${derniere.date}` };
   return { statut: "inconnue", date: null, site: "", source: "" };
 }
+
+// ---------------------------------------------------------------- Première page selon le service (19/12/2026)
+/**
+ * Mme SOULAMA (19/12/2026) : plus de choix du site à l'entrée ; après la connexion, chacun arrive sur la première page de
+ * son service (Opérations → Opérations, service financier → Caisse, HSE → HSE, RH → RH aujourd'hui, Maintenance →
+ * Maintenance). Le site se change ensuite dans les filtres de chaque module.
+ * La Direction et le support gardent l'accueil général (leur tableau de bord) ; terrain, atelier, coursier et benneur gardent
+ * leur espace. Retour : { module, vue? } ou null (accueil). Seul un module que la personne a est proposé.
+ */
+const dans = (liste, uid) => (Array.isArray(liste) ? liste : []).some((x) => x?.uid === uid);
+export function premierePageService(u, compte = {}, cfgs = {}, modules = [], { ouvreRh = false } = {}) {
+  if (!u?.uid || u.support === true || u.roleCaisse === "DG") return null;
+  const espace = espaceDe(u, compte, cfgs);
+  if (espace && espace !== "general") return null;
+  const ops = cfgs.cfgOps || {};
+  const poste = majuscules(compte?.poste);
+  const candidats = [];
+  // 1. RH (habilités RH, Mme YTE, Mme KOUMA) : « RH aujourd'hui »
+  if (ouvreRh) candidats.push({ module: "rh", vue: "aujourdhui" });
+  // 2. Service financier (RAF, caisse) : la Caisse
+  if (["RAF", "CAISSE"].includes(u.roleCaisse)) candidats.push({ module: "caisse" });
+  // 3. HSE
+  if (u.roleCaisse === "HSE" || dans(ops.hse, u.uid)) candidats.push({ module: "hse" });
+  // 4. Maintenance (responsable technique, responsables Maintenance désignés dans les Opérations)
+  if (u.roleCaisse === "TECH" || dans(ops.maintenance, u.uid)) candidats.push({ module: "maintenance" });
+  // 5. Opérations (responsable des opérations, N1, coordinateurs, superviseurs, dispatcheurs, pré-enregistrement)
+  if (["OPS", "N1"].includes(u.roleCaisse) || ["responsables", "coordinateurs", "superviseurs", "dispatcheurs", "preenregistreurs"].some((k) => dans(ops[k], u.uid))) {
+    candidats.push({ module: "operations" });
+  }
+  // 6. Responsable Maintenance par son rôle
+  if (u.roleMaintenance === "responsable") candidats.push({ module: "maintenance" });
+  // 7. D'après le poste du profil
+  if (/COMPTA|CAISS|FINANC|TRESOR/.test(poste)) candidats.push({ module: "caisse" });
+  if (/HSE|SECURITE/.test(poste)) candidats.push({ module: "hse" });
+  if (/RESSOURCES HUMAINES|(^|[^A-Z])RH([^A-Z]|$)/.test(poste)) candidats.push({ module: "rh", vue: "aujourdhui" });
+  if (/MAINTENANCE|MECANI|ATELIER/.test(poste)) candidats.push({ module: "maintenance" });
+  if (/OPERATION|EXPLOITATION|LOGISTI|SUPERVISEUR|DISPATCH|COORDINAT/.test(poste)) candidats.push({ module: "operations" });
+  return candidats.find((c) => modules.includes(c.module)) || null;
+}

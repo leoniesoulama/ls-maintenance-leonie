@@ -29,7 +29,7 @@ import { horloge as horlogePointage } from "../functions/shared/pointage/index.j
 import Comptes from "./Comptes";
 import { AccueilGeneral, EspaceAtelier, EspaceCoursier } from "./accueils/Accueils";
 import DossierAdministratif from "./accueils/DossierAdministratif";
-import { espaceDe, estEncadrement } from "../functions/shared/espaces.js";
+import { espaceDe, estEncadrement, premierePageService } from "../functions/shared/espaces.js";
 const MaJourneeAtelier = lazy(() => import("./pointage/PointageApp").then((m) => ({ default: m.MaJournee })));
 const CaisseApp = lazy(() => import("./caisse/CaisseApp"));
 const PointageApp = lazy(() => import("./pointage/PointageApp"));
@@ -53,7 +53,7 @@ import { voitDepensesMaintenance } from "./financier/accesDepenses.js";
 import { AccueilTuiles, TableauDispo, JournalJour, FicheDiagnostic } from "./maintenance/ParcMaintenance";
 import Planification from "./maintenance/Planification";
 import { DemandesPieces } from "./maintenance/DemandesPieces";
-import { sitePrefere, siteDejaChoisi, choisirSitePrefere } from "./sitePrefere";
+import { choisirSitePrefere } from "./sitePrefere";
 import { correspondRecherche } from "../functions/shared/caisse/outils.js";
 import { ListeTickets } from "./maintenance/Tickets";
 import { PiecesDirection } from "./maintenance/PiecesDirection";
@@ -730,8 +730,7 @@ export default function App() {
   SITES = tousLesSites(sitesAjoutes);
   const me = modeComptes ? (session ? nomActuel(session.nom) : null) : meChoisi;
   const isAdmin = modeComptes ? session?.roleMaintenance === "responsable" : adminPin;
-  const [siteChoisi, setSiteChoisi] = useState(() => siteDejaChoisi());
-  // Accueil par profil (v400) : photo des Lions de LS et « Je suis… » avant la connexion
+    // Accueil par profil (v400) : photo des Lions de LS et « Je suis… » avant la connexion
   const [profilVisite, setProfilVisite] = useState(() => profilDeLaVisite());
   const [, setPointageTic] = useState(0);
   useEffect(() => { if (session === null) setProfilVisite(profilDeLaVisite()); }, [session]);
@@ -769,22 +768,26 @@ export default function App() {
       if (window.location.pathname + window.location.search !== voulu) window.history.replaceState(window.history.state, "", voulu);
     } catch { /* navigateur ancien */ }
   }, [module]);
-  // « RH aujourd'hui » (16/12/2026) : le profil RH (habilités RH, Mme YTE, Mme KOUMA) y arrive à la connexion, une fois ;
-  // la Direction l'ouvre depuis l'accueil. Clé « ls-vue-… » : effacée à la déconnexion (oublierVues).
+  // Première page selon le service (Mme SOULAMA, 19/12/2026) : plus de choix du site à l'entrée ; après la connexion, chacun
+  // arrive une fois sur la première page de son service (Opérations, Caisse, HSE, RH aujourd'hui, Maintenance). Le calcul est
+  // fait plus bas dans le rendu (arriveeServiceRef) ; cet effet l'applique une seule fois par connexion (clé « ls-vue-… »).
+  const arriveeServiceRef = useRef(null);
+  const [compteLu, setCompteLu] = useState(false);
   useEffect(() => {
-    if (!session || !configRH || !ouvreRhAujourdhui(session, configRH)) return;
+    const a = arriveeServiceRef.current;
+    if (!a?.pret) return;
     try {
-      if (sessionStorage.getItem("ls-vue-rh-auto")) return;
-      sessionStorage.setItem("ls-vue-rh-auto", "1");
-      if (LIEN_ENTRANT.get("module") || LIEN_ENTRANT.get("espace")) return;
-      sessionStorage.setItem("ls-vue-rh", JSON.stringify("aujourdhui"));
+      if (sessionStorage.getItem("ls-vue-arrivee-service")) return;
+      sessionStorage.setItem("ls-vue-arrivee-service", "1");
+      if (LIEN_ENTRANT.get("module") || LIEN_ENTRANT.get("espace") || a.moduleOuvert || !a.cible) return;
+      if (a.cible.vue) sessionStorage.setItem(`ls-vue-${a.cible.module}`, JSON.stringify(a.cible.vue));
     } catch { return; }
-    choisirModule("rh");
-  }, [session, configRH]); // eslint-disable-line react-hooks/exhaustive-deps
+    choisirModuleRef.current(a.cible.module);
+  });
 
   const uidSession = session?.uid;
   useEffect(() => (uidSession ? suivreConfigPointage(setConfigPointage) : undefined), [uidSession]);
-  useEffect(() => (uidSession ? suivreMonCompte(uidSession, setMonCompte) : undefined), [uidSession]);
+  useEffect(() => (uidSession ? suivreMonCompte(uidSession, (c) => { setMonCompte(c); setCompteLu(true); }) : undefined), [uidSession]);
   useEffect(() => (uidSession ? suivreEquipes(setEquipesPointage) : undefined), [uidSession]);
   // Planning → Pointage (04/11/2026) : une personne planifiée sous le nom de son compte ouvre le Pointage
   const [monPlanning, setMonPlanning] = useState(null);
@@ -1345,7 +1348,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 506 — 19/12/2026`;
+  const VERSION = `VERSION 507 — 19/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1423,24 +1426,12 @@ export default function App() {
   if (modeComptes && session && !arriveeFaite()) marquerArrivee();
   // Compte terrain : son espace d'abord ; les courses s'ouvrent depuis son espace (14/12/2026)
   const moduleActif = modules.includes(module) ? module : terrainSeul ? "terrain" : modules.length === 1 && !["atelier", "coursier", "benneur"].includes(espace) ? modules[0] : null;
-  // Formation du 19/10/2026 (point 4) : choix du site en premier, à chaque connexion (vue générale possible) ; pas pour l'atelier
-  if (modeComptes && session && !siteChoisi && !terrainSeul && espace !== "atelier" && espace !== "coursier" && espace !== "benneur") {
-    return (
-      <div className="min-h-screen bg-gradient-to-b from-ls-blue-700 to-[#14294F] flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl w-full max-w-md p-5 space-y-3">
-          <h2 className="text-xl font-black text-[#0B1E45] leading-tight">Votre site aujourd'hui</h2>
-          <p className="text-sm text-slate-600">Les tableaux de bord s'ouvriront sur ce site. Vous pourrez changer de site à tout moment.</p>
-          <button onClick={() => { choisirSitePrefere(""); setSiteChoisi(true); }} className="w-full py-3 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-bold">Tous les sites</button>
-          <div className="grid grid-cols-2 gap-2 max-h-[55vh] overflow-y-auto">
-            {SITES.filter((x) => x !== "Hors site").map((x) => (
-              <button key={x} onClick={() => { choisirSitePrefere(x); setSiteChoisi(true); }}
-                className={`py-2.5 px-2 rounded-xl border-2 text-sm font-bold ${sitePrefere() === x ? "border-ls-orange-500 bg-ls-orange-50 text-ls-orange-800" : "border-slate-200 text-slate-700"}`}>{x}</button>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
+  // Première page du service (19/12/2026) : calculée ici, appliquée une fois par l'effet plus haut
+  arriveeServiceRef.current = modeComptes && session ? {
+    pret: !!configOps && !!configRH && (compteLu || session.support === true),
+    moduleOuvert: !!module,
+    cible: premierePageService(session, monCompte || {}, cfgsEspace, modules, { ouvreRh: !!configRH && ouvreRhAujourdhui(session, configRH) }),
+  } : null;
   /** Ouvre un module (et son écran) depuis l'accueil général : rubrique, résultat de recherche */
   const ouvrirCible = (c) => {
     if (!c?.module) return;

@@ -9,7 +9,7 @@ import Select from "../Select";
 import Tableau, { Pastille } from "../Tableau";
 import { Carte, classeChamp } from "../caisse/ui";
 import { appeler, messageErreur } from "../session";
-import { sitePrefere } from "../sitePrefere";
+import { sitePrefere, retenirSite } from "../sitePrefere";
 import { STATUTS_PLAN } from "../../functions/shared/maintenance/planification.js";
 
 const COULEURS = { retard: "bg-red-100 text-red-700", semaine: "bg-orange-100 text-orange-700", mois: "bg-amber-100 text-amber-800", plus_tard: "bg-emerald-100 text-emerald-700", inconnu: "bg-slate-100 text-slate-600" };
@@ -42,7 +42,7 @@ export default function Planification({ sites = [], onBack, onDossier }) {
       <EnTetePage Icone={CalendarDays} titre="Planification de la maintenance"
         sousTitre="Prochaines vidanges calculées d'après le kilométrage journalier moyen des 30 derniers jours." />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <Select value={site} onChange={(e) => setSite(e.target.value)} aria-label="Site" icone={Truck} className={classeChamp}>
+        <Select value={site} onChange={(e) => { retenirSite(e.target.value); setSite(e.target.value); }} aria-label="Site" icone={Truck} className={classeChamp}>
           <option value="">Tous les sites</option>
           {sitesListe.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>
