@@ -14,6 +14,7 @@
 // =============================================================
 import { siteActuel } from "../sites.js";
 import { SANS_SITE } from "./index.js";
+import { estimerCA, caPrevuJour } from "../operations/grille-ca.js";
 
 export const MOMENTS_RAPPORT = {
   matin: { heure: 8, libelle: "Rapport de 8 h", titre: "Bilan d'hier", court: "8 h" },
@@ -90,11 +91,11 @@ export function depensesDuJour({ mouvements = [], demandes = [] }) {
  * @param aVerifier       camions en panne à la Maintenance mais vus au travail (états à mettre à jour)
  * @param depenses        depensesDuJour(...)
  */
-export function rapportQuotidien({ date, moment, synth, accueil = {}, immobilisations = [], aVerifier = [], depenses = { payees: [], engagees: [] }, flotte = [], genereLe = null }) {
+export function rapportQuotidien({ date, moment, synth, accueil = {}, convois = null, cfgOps = {}, immobilisations = [], aVerifier = [], depenses = { payees: [], engagees: [] }, flotte = [], genereLe = null }) {
   const sites = new Map();
   const ligne = (nom) => {
     const s = siteActuel(nom) || nom || SANS_SITE;
-    if (!sites.has(s)) sites.set(s, { site: s, flotte: 0, camionsTravail: 0, enginsTravail: 0, chauffeurs: 0, personnes: 0, surSite: 0, ca: 0, caIncomplet: false, convois: 0, tonnage: 0, enPanne: 0, depensesPayees: 0, depensesEngagees: 0 });
+    if (!sites.has(s)) sites.set(s, { site: s, flotte: 0, camionsTravail: 0, enginsTravail: 0, chauffeurs: 0, personnes: 0, surSite: 0, ca: 0, caLs: 0, caIncomplet: false, convois: 0, tonnage: 0, enPanne: 0, depensesPayees: 0, depensesEngagees: 0 });
     return sites.get(s);
   };
   const vehiculesTravail = []; const chauffeurs = []; const personnes = [];
@@ -103,7 +104,7 @@ export function rapportQuotidien({ date, moment, synth, accueil = {}, immobilisa
     const x = ligne(site);
     for (const c of d.camions || []) {
       if (c.type === "Engin") x.enginsTravail++; else x.camionsTravail++;
-      vehiculesTravail.push({ nom: c.nom, type: c.type, site: x.site, sousTraitant: c.sousTraitant || "", horsFlotte: c.deLaFlotte === false });
+      vehiculesTravail.push({ nom: c.nom, cle: c.cle, type: c.type, site: x.site, sousTraitant: c.sousTraitant || "", horsFlotte: c.deLaFlotte === false });
     }
     for (const p of d.salaries || []) {
       x.surSite++;
@@ -113,11 +114,19 @@ export function rapportQuotidien({ date, moment, synth, accueil = {}, immobilisa
       if (estConducteurFonction(p.fonction)) { x.chauffeurs++; chauffeurs.push({ nom: p.nom, fonction: p.fonction || "", site: x.site }); }
     }
   }
+  // Chiffre d'affaires (19/12/2026) : chaque camion ou engin au travail × tarif de son activité (grille du Drive) ;
+  // quantité réelle des convois quand elle est saisie, sinon moyenne d'un camion par jour. Sans convois : ancien calcul.
+  let estimation = null;
   for (const s of accueil?.sites || []) {
     if (!(s.ca || s.convois || s.caInconnu)) continue;
     const x = ligne(s.site);
-    x.ca += Math.round(Number(s.ca) || 0); x.convois += s.convois || 0; x.tonnage += Number(s.tonnage) || 0;
-    if (s.caInconnu) x.caIncomplet = true;
+    if (!Array.isArray(convois)) { x.ca += Math.round(Number(s.ca) || 0); x.caLs += Math.round(Number(s.ca) || 0); if (s.caInconnu) x.caIncomplet = true; }
+    x.convois += s.convois || 0; x.tonnage += Number(s.tonnage) || 0;
+  }
+  if (Array.isArray(convois)) {
+    estimation = estimerCA({ vehicules: vehiculesTravail, convois, flotte, cfg: cfgOps || {} });
+    for (const l of estimation.lignes) { const x = ligne(l.site); x.ca += l.montant; x.caLs += l.partLs; if (l.manque) x.caIncomplet = true; }
+    for (const n of estimation.nonChiffres) ligne(n.site).caIncomplet = true;
   }
   const typeDe = new Map(flotte.map((e) => [String(e.cle || "").toUpperCase(), e.type]));
   const pannes = immobilisations.map((m) => {
@@ -135,7 +144,7 @@ export function rapportQuotidien({ date, moment, synth, accueil = {}, immobilisa
   const somme = (k) => lignesSites.reduce((s, l) => s + (l[k] || 0), 0);
   const e = synth?.ensemble || {};
   const totaux = {
-    ca: somme("ca"), caIncomplet: lignesSites.some((l) => l.caIncomplet), convois: somme("convois"), tonnage: Math.round(somme("tonnage") * 10) / 10,
+    ca: somme("ca"), caLs: somme("caLs"), caIncomplet: lignesSites.some((l) => l.caIncomplet), convois: somme("convois"), tonnage: Math.round(somme("tonnage") * 10) / 10,
     camionsTravail: somme("camionsTravail"), enginsTravail: somme("enginsTravail"), vehiculesTravail: somme("camionsTravail") + somme("enginsTravail"),
     flotte: e.flotte || 0, flotteCamions: e.flotteCamions || 0, flotteEngins: e.flotteEngins || 0,
     chauffeurs: somme("chauffeurs"), personnes: somme("personnes"), surSite: somme("surSite"), effectif: e.effectif || 0,
@@ -144,9 +153,16 @@ export function rapportQuotidien({ date, moment, synth, accueil = {}, immobilisa
     aVerifier: aVerifier.length,
   };
   totaux.tauxFlotte = totaux.flotte ? Math.round((totaux.vehiculesTravail / totaux.flotte) * 1000) / 10 : null;
+  const prevu = estimation ? caPrevuJour(date, estimation.parCentre) : null;
+  if (prevu) {
+    totaux.caPrevu100 = prevu.total100; totaux.caPrevu70 = prevu.total70;
+    const horsAutres = totaux.ca - (estimation.parCentre.AUTRES?.ca || 0);
+    totaux.tauxRealisation = prevu.total100 ? Math.round((horsAutres / prevu.total100) * 1000) / 10 : null;
+  }
   return {
     date, moment, titre: titreRapport({ date, moment }), genereLe, enCours: moment === "soir",
-    totaux, sites: lignesSites, points: pointsDuRapport({ totaux, sites: lignesSites, pannes, aVerifier }),
+    totaux, sites: lignesSites, points: pointsDuRapport({ totaux, sites: lignesSites, pannes, aVerifier, estimation }),
+    ca: estimation ? { lignes: estimation.lignes.slice(0, 400), nonChiffres: estimation.nonChiffres.slice(0, 200), viaBons: estimation.viaBons, viaMoyennes: estimation.viaMoyennes, prevu } : null,
     pannes, aVerifier: aVerifier.map((m) => ({ immat: m.immat || m.cle || "", site: siteActuel(m.site) || m.site || SANS_SITE, preuve: m.preuve || "" })),
     vehicules: vehiculesTravail.sort((a, b) => a.site.localeCompare(b.site) || a.nom.localeCompare(b.nom)),
     chauffeursListe: chauffeurs.sort((a, b) => a.site.localeCompare(b.site) || a.nom.localeCompare(b.nom)),
@@ -157,13 +173,17 @@ export function rapportQuotidien({ date, moment, synth, accueil = {}, immobilisa
 
 const formatF = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/[\u202F\u00A0]/g, " ")} F`;
 /** Les points à retenir, en phrases courtes */
-export function pointsDuRapport({ totaux, sites, pannes = [], aVerifier = [] }) {
+export function pointsDuRapport({ totaux, sites, pannes = [], aVerifier = [], estimation = null }) {
   const p = [];
   const avecCa = sites.filter((s) => s.ca > 0).sort((a, b) => b.ca - a.ca);
   if (avecCa.length) p.push(`Chiffre d'affaires estimé : ${formatF(totaux.ca)}, surtout ${avecCa.slice(0, 2).map((s) => `${s.site} (${formatF(s.ca)})`).join(" et ")}.`);
-  else p.push("Aucun chiffre d'affaires estimé : aucune production saisie dans les convois et journées de production.");
+  else p.push(estimation ? "Aucun chiffre d'affaires estimé : aucun camion ni engin au travail." : "Aucun chiffre d'affaires estimé : aucune production saisie dans les convois et journées de production.");
+  if (estimation && totaux.caLs != null && totaux.caLs < totaux.ca) p.push(`Part revenant à LS : ${formatF(totaux.caLs)} (les sous-traitants gardent environ 69 % de leurs camions).`);
+  if (totaux.caPrevu100) p.push(`CA prévu au budget pour un jour : ${formatF(totaux.caPrevu100)} (100 %), ${formatF(totaux.caPrevu70)} (70 %) ; réalisé ${String(totaux.tauxRealisation ?? 0).replace(".", ",")} % du budget à 100 %.`);
+  if (estimation?.viaMoyennes) p.push(`${estimation.viaMoyennes} camion(s) ou engin(s) chiffrés à la moyenne de leur activité (pas de quantité saisie dans un convoi)${estimation.viaBons ? ` ; ${estimation.viaBons} d'après les quantités des convois` : ""}.`);
+  if (estimation?.nonChiffres?.length) p.push(`${estimation.nonChiffres.length} camion(s) au travail non chiffré(s) : activité ou quantité à saisir (${estimation.nonChiffres.slice(0, 4).map((n) => n.nom).join(", ")}${estimation.nonChiffres.length > 4 ? "…" : ""}).`);
   const incomplets = sites.filter((s) => s.caIncomplet).map((s) => s.site);
-  if (incomplets.length) p.push(`Chiffre d'affaires incomplet (tarif manquant) : ${incomplets.join(", ")}.`);
+  if (incomplets.length && !estimation) p.push(`Chiffre d'affaires incomplet (tarif manquant) : ${incomplets.join(", ")}.`);
   if (totaux.flotte) p.push(`${totaux.vehiculesTravail} camion(s) et engin(s) au travail sur ${totaux.flotte} (${String(totaux.tauxFlotte ?? 0).replace(".", ",")} % de la flotte).`);
   const longues = pannes.filter((x) => (x.jours || 0) > 7);
   if (pannes.length) p.push(`${pannes.length} camion(s) ou engin(s) en panne${longues.length ? `, dont ${longues.length} depuis plus de 7 jours` : ""}.`);
@@ -179,7 +199,7 @@ export function messageRapportPret(r) {
   const t = r.totaux || {};
   return {
     titre: `📊 ${titreRapport(r)} : rapport prêt`,
-    corps: `CA estimé ${formatF(t.ca)}${t.caIncomplet ? " (incomplet)" : ""} · ${t.vehiculesTravail || 0} camion(s) et engin(s) au travail · ${t.chauffeurs || 0} chauffeur(s) · ${t.personnes || 0} personne(s) au travail · ${t.enPanne || 0} en panne · dépenses payées ${formatF(t.depensesPayees)}.`,
+    corps: `CA estimé ${formatF(t.ca)}${t.caIncomplet ? " (incomplet)" : ""}${t.caPrevu100 ? ` (${String(t.tauxRealisation ?? 0).replace(".", ",")} % du budget du jour)` : ""} · ${t.vehiculesTravail || 0} camion(s) et engin(s) au travail · ${t.chauffeurs || 0} chauffeur(s) · ${t.personnes || 0} personne(s) au travail · ${t.enPanne || 0} en panne · dépenses payées ${formatF(t.depensesPayees)}.`,
   };
 }
 
@@ -197,5 +217,9 @@ export function lignesExportQuotidien(r) {
     ...r.sites.map((s) => [s.site, s.ca, s.camionsTravail, s.enginsTravail, s.flotte, s.chauffeurs, s.personnes, s.enPanne, s.depensesPayees, s.depensesEngagees]), [],
     ["En panne", "Site", "Depuis (jours)", "Cause"], ...r.pannes.map((p) => [p.immat, p.site, p.jours ?? "", p.cause]), [],
     ["Dépenses payées", "N°", "Site", "Bénéficiaire", "Montant (F)"], ...r.depenses.payees.map((d) => [d.libelle, d.num, d.site, d.benef, d.montant]),
+    ...(r.ca ? [[], ["Chiffre d'affaires par camion / engin", "Site", "Activité", "Calcul", "Source", "Sous-traitant", "CA (F)", "Part LS (F)"],
+      ...r.ca.lignes.map((l) => [l.nom, l.site, l.libelle, l.calcul, l.source === "bon" ? "Quantité du convoi" : "Moyenne de l'activité", l.sousTraitant, l.montant, l.partLs]),
+      ...(r.ca.nonChiffres.length ? [[], ["Non chiffrés", "Site", "Raison"], ...r.ca.nonChiffres.map((n) => [n.nom, n.site, n.raison])] : []),
+      ...(r.ca.prevu ? [[], ["Budget du jour (centre de profit)", "Prévu 100 % (F)", "Prévu 70 % (F)", "Estimé (F)"], ...r.ca.prevu.centres.map((c) => [c.libelle, c.prevu100, c.prevu70, c.estime])] : [])] : []),
   ];
 }

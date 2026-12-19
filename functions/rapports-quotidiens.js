@@ -72,7 +72,7 @@ export async function calculerRapportQuotidien(date, moment, maintenant = Date.n
   const accueil = syntheseAccueil({ du: date, au: date, convois, tarifs: cfg.tarifs, tarifsJour: cfg.tarifsJour, tarifsHeure: cfg.tarifsHeure, tarifsVoyage: cfg.tarifsVoyage, tarifsMois: cfg.tarifsMois });
   const flotte = flotteIntegrale(fusionnerRegistre(regDoc.fiches || {}), parc);
   const r = rapportQuotidien({
-    date, moment, synth, accueil, flotte, genereLe: maintenant,
+    date, moment, synth, accueil, flotte, genereLe: maintenant, convois, cfgOps: cfg,
     immobilisations: immo.liste || [], aVerifier: immo.aVerifier || [],
     depenses: depensesDuJour({ mouvements, demandes }),
   });

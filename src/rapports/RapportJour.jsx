@@ -70,10 +70,10 @@ export default function RapportJour({ session, onMenu, onToast }) {
   const ligne = site ? r?.sites?.find((s) => s.site === site) : null;
   const t = r?.totaux || {};
   const v = ligne ? {
-    ca: ligne.ca, caIncomplet: ligne.caIncomplet, vehicules: ligne.camionsTravail + ligne.enginsTravail, camions: ligne.camionsTravail, engins: ligne.enginsTravail, flotte: ligne.flotte,
+    ca: ligne.ca, caLs: ligne.caLs, caIncomplet: ligne.caIncomplet, vehicules: ligne.camionsTravail + ligne.enginsTravail, camions: ligne.camionsTravail, engins: ligne.enginsTravail, flotte: ligne.flotte,
     chauffeurs: ligne.chauffeurs, personnes: ligne.personnes, surSite: ligne.surSite, panne: ligne.enPanne, payees: ligne.depensesPayees, engagees: ligne.depensesEngagees, convois: ligne.convois, tonnage: ligne.tonnage,
   } : {
-    ca: t.ca, caIncomplet: t.caIncomplet, vehicules: t.vehiculesTravail, camions: t.camionsTravail, engins: t.enginsTravail, flotte: t.flotte,
+    ca: t.ca, caLs: t.caLs, prevu: t.caPrevu100, prevu70: t.caPrevu70, taux: t.tauxRealisation, caIncomplet: t.caIncomplet, vehicules: t.vehiculesTravail, camions: t.camionsTravail, engins: t.enginsTravail, flotte: t.flotte,
     chauffeurs: t.chauffeurs, personnes: t.personnes, surSite: t.surSite, panne: t.enPanne, payees: t.depensesPayees, engagees: t.depensesEngagees, convois: t.convois, tonnage: t.tonnage,
   };
   const duSite = (l) => !site || l.site === site;
@@ -86,8 +86,14 @@ export default function RapportJour({ session, onMenu, onToast }) {
     sous: [x.cause, x.source === "pointage" ? "Vu au pointage" : ""].filter(Boolean).join(" · "), valeur: x.jours ? `${x.jours} j` : undefined }));
   const lignesDepenses = (src) => (src || []).filter(duSite).map((x, i) => ({ cle: `d${i}`, titre: x.libelle, groupe: x.site,
     sous: [x.num, x.benef, x.objet].filter(Boolean).join(" · "), valeur: F(x.montant) }));
-  const lignesCa = () => (r?.sites || []).filter((s) => duSite(s) && (s.ca || s.convois)).map((s) => ({ cle: s.site, titre: s.site, Icone: MapPin,
+  const lignesCa = () => r?.ca ? [
+    ...(r.ca.lignes || []).filter(duSite).map((x, i) => ({ cle: `ca${i}`, titre: x.nom, groupe: x.site, Icone: x.type === "Engin" ? HardHat : Truck, alerte: x.manque,
+      sous: [x.libelle, x.calcul, x.source === "bon" ? "quantité du convoi" : "moyenne de l'activité", x.sousTraitant ? `sous-traitant ${x.sousTraitant} : part LS ${F(x.partLs)}` : ""].filter(Boolean).join(" · "), valeur: F(x.montant) })),
+    ...(r.ca.nonChiffres || []).filter(duSite).map((x, i) => ({ cle: `nc${i}`, titre: x.nom, groupe: "Non chiffrés", Icone: Truck, alerte: true, sous: `${x.site} · ${x.raison}` })),
+  ] : (r?.sites || []).filter((s) => duSite(s) && (s.ca || s.convois)).map((s) => ({ cle: s.site, titre: s.site, Icone: MapPin,
     sous: `${s.convois} convoi(s) / journée(s) de production${s.tonnage ? ` · ${String(s.tonnage).replace(".", ",")} t` : ""}${s.caIncomplet ? " · tarif manquant" : ""}`, valeur: F(s.ca), onClick: () => setSite(s.site) }));
+  const lignesPrevu = () => (r?.ca?.prevu?.centres || []).map((c) => ({ cle: c.centre, titre: c.libelle, Icone: Banknote, alerte: c.prevu100 > 0 && c.estime < c.prevu70,
+    sous: c.prevu100 ? `Prévu ${F(c.prevu100)} (100 %) · ${F(c.prevu70)} (70 %)` : "Hors budget prévisionnel", valeur: F(c.estime) }));
 
   const options = useMemo(() => (liste || []).map((x) => ({ id: x.id, titre: x.titre })), [liste]);
 
@@ -126,14 +132,31 @@ export default function RapportJour({ session, onMenu, onToast }) {
         ) : !r ? <ChargementZone texte="Préparation du rapport…" /> : (
           <>
             {/* Chiffre d'affaires, en grand */}
-            <button onClick={() => voir("Chiffre d'affaires estimé par site", lignesCa(), "Aucune production saisie (convois, journées de production).")}
+            <button onClick={() => voir(r.ca ? "Chiffre d'affaires estimé par camion et engin" : "Chiffre d'affaires estimé par site", lignesCa(), r.ca ? "Aucun camion ni engin au travail." : "Aucune production saisie (convois, journées de production).")}
               className="w-full text-left rounded-3xl bg-gradient-to-br from-ls-orange-500 to-ls-orange-600 text-white p-4 sm:p-5 shadow-lg">
               <span className="flex items-center gap-2 text-sm font-bold text-white/90"><Banknote className="w-5 h-5" /> Chiffre d'affaires estimé{site ? ` · ${site}` : ""}</span>
               <ValeurAjustee className="font-chiffres tabular-nums text-4xl sm:text-5xl font-black leading-tight mt-1">{F(v.ca)}</ValeurAjustee>
-              <span className="block text-xs text-white/85 mt-1">
-                {v.convois || 0} convoi(s) / journée(s) de production{v.tonnage ? ` · ${String(v.tonnage).replace(".", ",")} t` : ""}{v.caIncomplet ? " · incomplet : tarif manquant sur un site" : ""}
-              </span>
+              {r.ca ? (
+                <span className="block text-xs text-white/90 mt-1 space-y-0.5">
+                  {v.caLs != null && v.caLs < v.ca && <span className="block">Part revenant à LS : <b className="font-chiffres">{F(v.caLs)}</b> (camions des sous-traitants à 31 %)</span>}
+                  <span className="block">{r.ca.viaMoyennes || 0} camion(s) / engin(s) à la moyenne de leur activité · {r.ca.viaBons || 0} d'après les quantités des convois{r.ca.nonChiffres?.length ? ` · ${r.ca.nonChiffres.length} non chiffré(s)` : ""}</span>
+                  <span className="block text-white/75">Tarifs : grille du tableau de bord de décembre (Drive), sauf tarif réglé dans Opérations &gt; Paramètres. Montants hors taxes.</span>
+                </span>
+              ) : (
+                <span className="block text-xs text-white/85 mt-1">
+                  {v.convois || 0} convoi(s) / journée(s) de production{v.tonnage ? ` · ${String(v.tonnage).replace(".", ",")} t` : ""}{v.caIncomplet ? " · incomplet : tarif manquant sur un site" : ""}
+                </span>
+              )}
             </button>
+            {!site && v.prevu > 0 && (
+              <button onClick={() => voir("CA estimé et budget du jour, par centre de profit", lignesPrevu(), "Pas de budget pour ce mois.")}
+                className="w-full text-left rounded-3xl bg-white border border-slate-200 shadow-sm p-3 sm:p-4">
+                <span className="flex items-center justify-between gap-2 text-sm font-bold text-ls-blue-900"><span className="flex items-center gap-2"><Banknote className="w-5 h-5 text-ls-orange-500" /> Budget du jour</span><ChevronRight className="w-4 h-4 text-slate-400" /></span>
+                <span className="block text-xs text-slate-600 mt-1">Prévu : <b className="font-chiffres">{F(v.prevu)}</b> (100 %) · <b className="font-chiffres">{F(v.prevu70)}</b> (70 %)</span>
+                <span className="block mt-2 h-2.5 rounded-full bg-slate-100 overflow-hidden"><span className={`block h-full rounded-full ${v.taux >= 70 ? "bg-emerald-500" : "bg-ls-orange-500"}`} style={{ width: `${Math.min(100, v.taux || 0)}%` }} /></span>
+                <span className="block text-xs font-bold mt-1 text-ls-blue-900"><span className="font-chiffres">{String(v.taux ?? 0).replace(".", ",")} %</span> du budget à 100 % (activités prévues au budget)</span>
+              </button>
+            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <Tuile libelle="Camions et engins au travail" valeur={`${v.vehicules || 0} / ${v.flotte || 0}`} sous={`${v.camions || 0} camion(s) · ${v.engins || 0} engin(s)`} Icone={Truck} teinte="bleu"
