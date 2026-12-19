@@ -17,7 +17,7 @@ import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { flotteIntegrale } from "./shared/rapports/index.js";
 import {
   accesRapportQuotidien, MESSAGE_RAPPORT_RESERVE, rapportQuotidien, depensesDuJour, dateDuMoment, idRapportQuotidien,
-  momentDeLHeure, dernierAttendu, messageRapportPret, resumeRapport,
+  momentDeLHeure, dernierAttendu, messageRapportPret, resumeRapport, rapportMensuel,
 } from "./shared/rapports/quotidien.js";
 import { calculerRapport } from "./rapports.js";
 import { lireAnalyseImmobilisations } from "./immobilisations.js";
@@ -156,7 +156,43 @@ async function genererRapportQuotidien(request) {
   return { rapport: await produireRapport(date, moment, {}) };
 }
 
+// ---------------------------------------------------------------- Rapport du mois (v514)
+/** Premier mois proposé (budget et grille de tarifs disponibles) */
+export const PREMIER_MOIS_RAPPORT = "2026-10";
+const moisValide = (m, aujourdhui) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || "")) && m >= PREMIER_MOIS_RAPPORT && m <= aujourdhui.slice(0, 7);
+export function moisProposes(aujourdhui) {
+  const l = []; let m = aujourdhui.slice(0, 7);
+  while (m >= PREMIER_MOIS_RAPPORT && l.length < 24) {
+    l.push(m);
+    const [a, mm] = m.split("-").map(Number);
+    m = mm === 1 ? `${a - 1}-12` : `${a}-${String(mm - 1).padStart(2, "0")}`;
+  }
+  return l;
+}
+
+async function rapportMensuelActivite(request) {
+  await utilisateur(request);
+  const { date: aujourdhui } = horloge(Date.now());
+  const v = request.data || {};
+  const mois = moisValide(v.mois, aujourdhui) ? v.mois : aujourdhui.slice(0, 7);
+  const s = await db().collection(COLLECTION).where("date", ">=", `${mois}-01`).where("date", "<=", `${mois}-31`).get();
+  const rapports = s.docs.map((d) => d.data());
+  return { rapport: rapportMensuel({ mois, rapports, aujourdhui }), mois, moisProposes: moisProposes(aujourdhui) };
+}
+
+/** Calcule et garde le rapport d'une journée passée qui n'en a pas (sans notification) */
+async function preparerJourRapport(request) {
+  await utilisateur(request);
+  const { date: aujourdhui } = horloge(Date.now());
+  const date = String(request.data?.date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= aujourdhui || date < `${PREMIER_MOIS_RAPPORT}-01`) refus("Journée invalide : seulement une journée passée, depuis octobre 2026.");
+  const [m, sr] = await Promise.all(["matin", "soir"].map((mo) => db().doc(`${COLLECTION}/${idRapportQuotidien(date, mo)}`).get()));
+  if (m.exists || sr.exists) return { date, deja: true };
+  const r = await produireRapport(date, "matin", {});
+  return { date, ca: r.totaux.ca };
+}
+
 /** Dernier rapport attendu (pour l'écran) */
 export const dernierRapportAttendu = (maintenant = Date.now()) => { const h = horloge(maintenant); return dernierAttendu(h.date, Math.floor(h.minutes / 60)); };
 
-export const COMMANDES_RAPPORTS_QUOTIDIENS = { listerRapportsQuotidiens, rapportQuotidien: rapportQuotidienCmd, genererRapportQuotidien };
+export const COMMANDES_RAPPORTS_QUOTIDIENS = { listerRapportsQuotidiens, rapportQuotidien: rapportQuotidienCmd, genererRapportQuotidien, rapportMensuelActivite, preparerJourRapport };

@@ -255,7 +255,13 @@ export function prochaineMontee({ nom, aujourdhui, demandes = [], remplacements 
  * leur espace. Retour : { module, vue? } ou null (accueil). Seul un module que la personne a est proposé.
  */
 const dans = (liste, uid) => (Array.isArray(liste) ? liste : []).some((x) => x?.uid === uid);
+// M. SOULAMA ADAMA (Mme SOULAMA, 19/12/2026 : « l'appli d'Adama s'ouvrira toujours sur ce rapport ») : à chaque ouverture
+// de l'application, le rapport d'activité quotidien (avec le rapport du mois), même si un autre module était resté ouvert.
+export const ARRIVEE_RAPPORT_JOUR = ["SOULAMA ADAMA"];
+const motsTries = (s) => majuscules(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Z0-9]+/g, " ").trim().split(" ").filter(Boolean).sort().join(" ");
+export const arriveSurRapportJour = (u) => !!u?.nom && u.support !== true && ARRIVEE_RAPPORT_JOUR.some((n) => motsTries(n) === motsTries(u.nom));
 export function premierePageService(u, compte = {}, cfgs = {}, modules = [], { ouvreRh = false } = {}) {
+  if (arriveSurRapportJour(u) && modules.includes("rapport_jour")) return { module: "rapport_jour", toujours: true };
   if (!u?.uid || u.support === true || u.roleCaisse === "DG") return null;
   const espace = espaceDe(u, compte, cfgs);
   if (espace && espace !== "general") return null;

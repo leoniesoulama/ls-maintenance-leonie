@@ -781,7 +781,7 @@ export default function App() {
     try {
       if (sessionStorage.getItem("ls-vue-arrivee-service")) return;
       sessionStorage.setItem("ls-vue-arrivee-service", "1");
-      if (LIEN_ENTRANT.get("module") || LIEN_ENTRANT.get("espace") || a.moduleOuvert || !a.cible) return;
+      if (LIEN_ENTRANT.get("module") || LIEN_ENTRANT.get("espace") || (a.moduleOuvert && !a.cible?.toujours) || !a.cible) return;
       if (a.cible.vue) sessionStorage.setItem(`ls-vue-${a.cible.module}`, JSON.stringify(a.cible.vue));
     } catch { return; }
     choisirModuleRef.current(a.cible.module);
@@ -1350,7 +1350,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 513 — 19/12/2026`;
+  const VERSION = `VERSION 514 — 19/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)

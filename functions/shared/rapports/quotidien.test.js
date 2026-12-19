@@ -51,3 +51,38 @@ describe("Rapport d'activité quotidien", () => {
     expect(lignesExportQuotidien(r)[3][1]).toBe(500000);
   });
 });
+
+import { rapportMensuel, rapportsParJour, datesAttendues, lignesExportMensuel, titreMois } from "./quotidien.js";
+describe("Rapport du mois (v514)", () => {
+  const rap = (date, moment, ca, veh, extra = {}) => ({
+    date, moment, genereLe: Date.parse(`${date}T20:00:00Z`) + (moment === "matin" ? 12 * 3600000 : 0),
+    totaux: { ca, caLs: ca, vehiculesTravail: veh, camionsTravail: veh, enginsTravail: 0, chauffeurs: veh, personnes: veh + 1, flotte: 10, enPanne: 2, depensesPayees: 1000, depensesEngagees: 500, convois: 1, tonnage: 10 },
+    sites: [{ site: "Tongon", ca, caLs: ca, camionsTravail: veh, enginsTravail: 0, chauffeurs: veh, personnes: veh + 1, flotte: 10, depensesPayees: 1000, depensesEngagees: 500, convois: 1, tonnage: 10 }],
+    ca: { lignes: [{ nom: "AA-1", site: "Tongon", type: "Camion", montant: ca, partLs: ca, libelle: "Tongon minerai" }], prevu: { total100: 1000, total70: 700, centres: [{ centre: "TONGON", libelle: "Tongon", prevu100: 1000, prevu70: 700, estime: ca }] } },
+    pannes: [{ immat: "P-1", site: "Tongon" }, { immat: "P-2", site: "Tongon" }], depenses: { payees: [{ libelle: "Carburant", montant: 1000, site: "Tongon" }] },
+    ...extra,
+  });
+  it("un rapport par jour : le bilan de 8 h l'emporte sur le point de 20 h", () => {
+    const j = rapportsParJour([rap("2026-12-01", "soir", 100, 1), rap("2026-12-01", "matin", 200, 1)]);
+    expect(j).toHaveLength(1); expect(j[0].moment).toBe("matin");
+    expect(datesAttendues("2026-12", "2026-12-04")).toEqual(["2026-12-01", "2026-12-02", "2026-12-03"]);
+    expect(titreMois("2026-12")).toBe("décembre 2026");
+  });
+  it("additionne les journées, moyenne la flotte, compte les jours manquants et le budget", () => {
+    const r = rapportMensuel({ mois: "2026-12", aujourdhui: "2026-12-04", rapports: [rap("2026-12-01", "matin", 800, 2), rap("2026-12-02", "matin", 600, 4), rap("2026-12-04", "soir", 100, 1)] });
+    expect(r.totaux).toMatchObject({ jours: 3, ca: 1500, joursVehicules: 7, depensesPayees: 3000, caPrevu100: 3000, tauxRealisation: 50, caMoyenJour: 500, projection: 15500 });
+    expect(r.manquants).toEqual(["2026-12-03"]);
+    expect(r.vehicules[0]).toMatchObject({ nom: "AA-1", jours: 3, ca: 1500, caJour: 500 });
+    expect(r.sites[0]).toMatchObject({ site: "Tongon", ca: 1500, joursVehicules: 7, enPanne: 2 });
+    expect(r.centres[0]).toMatchObject({ centre: "TONGON", prevu100: 3000, estime: 1500 });
+    expect(r.totaux.budgetMois100).toBeGreaterThan(0);
+    expect(r.jours.map((j) => j.date)).toEqual(["2026-12-01", "2026-12-02", "2026-12-04"]);
+    expect(r.points.some((p) => /1 journée\(s\) pas encore calculée/.test(p))).toBe(true);
+    expect(lignesExportMensuel(r)[4][1]).toBe(1500);
+  });
+  it("pannes d'un jour rattrapé plus tard : non comptées", () => {
+    const tard = rap("2026-12-01", "matin", 100, 1, { genereLe: Date.parse("2026-12-10T10:00:00Z") });
+    const r = rapportMensuel({ mois: "2026-12", aujourdhui: "2026-12-10", rapports: [tard] });
+    expect(r.jours[0].enPanne).toBe(null);
+  });
+});

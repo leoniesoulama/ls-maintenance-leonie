@@ -116,6 +116,13 @@ describe("premierePageService (19/12/2026)", () => {
     expect(premierePageService({ uid: "d", roleCaisse: "DG" }, {}, { cfgOps }, tous)).toBeNull();
     expect(premierePageService({ uid: "s", support: true, roleCaisse: "DG" }, {}, { cfgOps }, tous)).toBeNull();
   });
+  it("M. SOULAMA ADAMA → toujours le rapport d'activité (v514)", () => {
+    const avec = [...tous, "rapport_jour"];
+    expect(premierePageService({ uid: "a", roleCaisse: "DG", nom: "SOULAMA ADAMA" }, {}, { cfgOps }, avec)).toEqual({ module: "rapport_jour", toujours: true });
+    expect(premierePageService({ uid: "a", roleCaisse: "DG", nom: "Adama Soulama" }, {}, { cfgOps }, avec)).toEqual({ module: "rapport_jour", toujours: true });
+    expect(premierePageService({ uid: "a", roleCaisse: "DG", nom: "SOULAMA ADAMA" }, {}, { cfgOps }, tous)).toBeNull();
+    expect(premierePageService({ uid: "l", roleCaisse: "DG", nom: "SOULAMA LEONIE" }, {}, { cfgOps }, avec)).toBeNull();
+  });
   it("service financier → Caisse", () => {
     expect(premierePageService({ uid: "r", roleCaisse: "RAF" }, {}, { cfgOps }, tous)).toEqual({ module: "caisse" });
     expect(premierePageService({ uid: "k", roleCaisse: "CAISSE" }, {}, { cfgOps }, tous)).toEqual({ module: "caisse" });

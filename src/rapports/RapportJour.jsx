@@ -5,8 +5,8 @@
 // et au coordinateur (contrôle côté serveur). Logique : functions/shared/rapports/quotidien.js ; serveur :
 // functions/rapports-quotidiens.js. Tout chiffre se touche (liste du détail).
 // =====================================================================
-import React, { useEffect, useMemo, useState } from "react";
-import { BarChart3, Truck, Users, Wrench, Wallet, MapPin, Download, RefreshCw, Radio, Lightbulb, Clock, HardHat, Banknote, ChevronRight, Sun, Moon } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { BarChart3, Truck, Users, Wrench, Wallet, MapPin, Download, RefreshCw, Radio, Lightbulb, Clock, HardHat, Banknote, ChevronRight, Sun, Moon, CalendarDays } from "lucide-react";
 import { EnTeteModule, EnTetePage, ChargementZone, ValeurAjustee } from "../habillage";
 import { Carte, telechargerCsv } from "../caisse/ui";
 import { Tuile } from "../hse/habillageHse";
@@ -14,7 +14,8 @@ import Select from "../Select";
 import Tableau from "../Tableau";
 import { appeler, messageErreur } from "../session";
 import { useDetail } from "../DetailChiffre";
-import { lignesExportQuotidien } from "../../functions/shared/rapports/quotidien.js";
+import { lignesExportQuotidien, titreRapport } from "../../functions/shared/rapports/quotidien.js";
+import RapportMois from "./RapportMois";
 
 const F = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/[\u202F\u00A0]/g, " ")} F`;
 const heureDe = (ms) => (ms ? new Date(ms).toISOString().slice(11, 16).replace(":", " h ") : "");
@@ -23,15 +24,20 @@ const TOUS = "";
 export default function RapportJour({ session, onMenu, onToast }) {
   const [liste, setListe] = useState(null);
   // Ouvre toujours sur le dernier rapport (notification « rapport prêt ») ; le mode d'emploi peut demander « direct »
-  const [choix, setChoix] = useState(() => {
-    try { const v = JSON.parse(sessionStorage.getItem("ls-vue-rapport_jour") || "null"); sessionStorage.removeItem("ls-vue-rapport_jour"); return v === "direct" ? "direct" : ""; }
-    catch { return ""; }
+  // Vue demandée (mode d'emploi, recherche) : « direct » ou « mois » (rapport du mois)
+  const [vueDemandee] = useState(() => {
+    try { const v = JSON.parse(sessionStorage.getItem("ls-vue-rapport_jour") || "null"); sessionStorage.removeItem("ls-vue-rapport_jour"); return v; }
+    catch { return null; }
   });
+  const [choix, setChoix] = useState(vueDemandee === "direct" ? "direct" : "");
   const [r, setR] = useState(null);
   const [erreur, setErreur] = useState("");
   const [site, setSite] = useState(TOUS);
   const [tour, setTour] = useState(0);
   const dt = useDetail();
+  // Journalier / Mensuel (v514) : le rapport du mois additionne les rapports de chaque journée
+  const [onglet, setOnglet] = useState(vueDemandee === "mois" ? "mois" : "jour");
+  const exportMois = useRef(null);
   const direction = session?.roleCaisse === "DG" || session?.support;
 
   // Liste des rapports gardés (le bilan d'hier est calculé tout de suite s'il manque)
@@ -62,6 +68,7 @@ export default function RapportJour({ session, onMenu, onToast }) {
     catch (e) { onToast?.(messageErreur(e), "err"); }
   };
   const exporter = () => {
+    if (onglet === "mois") { exportMois.current?.(); return; }
     if (!r) return;
     telechargerCsv(`Rapport_activite_${r.date}_${r.moment}.csv`, lignesExportQuotidien(r));
     onToast?.("Rapport téléchargé");
@@ -95,15 +102,29 @@ export default function RapportJour({ session, onMenu, onToast }) {
   const lignesPrevu = () => (r?.ca?.prevu?.centres || []).map((c) => ({ cle: c.centre, titre: c.libelle, Icone: Banknote, alerte: c.prevu100 > 0 && c.estime < c.prevu70,
     sous: c.prevu100 ? `Prévu ${F(c.prevu100)} (100 %) · ${F(c.prevu70)} (70 %)` : "Hors budget prévisionnel", valeur: F(c.estime) }));
 
-  const options = useMemo(() => (liste || []).map((x) => ({ id: x.id, titre: x.titre })), [liste]);
+  const options = useMemo(() => {
+    const l = (liste || []).map((x) => ({ id: x.id, titre: x.titre }));
+    // Journée ouverte depuis le rapport du mois et pas encore dans la liste
+    if (choix && choix !== "direct" && !l.some((x) => x.id === choix)) { const [date, moment] = choix.split("_"); l.unshift({ id: choix, titre: titreRapport({ date, moment }) }); }
+    return l;
+  }, [liste, choix]);
 
   return (
     <div className="min-h-screen bg-slate-50 pb-10">
       <EnTeteModule module="Rapport d'activité" session={session} onMenu={onMenu} cle="rapport_jour" recherche={false} />
       <main className="max-w-4xl mx-auto p-4 space-y-3">
-        <EnTetePage Icone={BarChart3} titre="Rapport d'activité" sousTitre="Chaque jour à 8 h (bilan d'hier) et à 20 h (point du jour) : production, flotte, personnel, pannes et dépenses"
-          action={<button onClick={exporter} disabled={!r} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Download className="w-4 h-4" /> Télécharger (Excel)</button>} />
+        <EnTetePage Icone={BarChart3} titre="Rapport d'activité" sousTitre="Chaque jour à 8 h (bilan d'hier) et à 20 h (point du jour), et le cumul du mois : production, flotte, personnel, pannes et dépenses"
+          action={<button onClick={exporter} disabled={onglet === "jour" && !r} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Download className="w-4 h-4" /> Télécharger (Excel)</button>} />
 
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-white border border-slate-200 shadow-sm">
+          {[["jour", "Journalier", Sun], ["mois", "Mensuel", CalendarDays]].map(([k, l, I]) => (
+            <button key={k} onClick={() => setOnglet(k)} className={`py-2.5 rounded-full text-sm font-black flex items-center justify-center gap-1.5 ${onglet === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-ls-blue-900"}`}>
+              <I className="w-4 h-4" /> {l}
+            </button>
+          ))}
+        </div>
+
+        {onglet === "mois" ? <RapportMois onToast={onToast} exportRef={exportMois} onOuvrirJour={(id) => { setChoix(id); setSite(TOUS); setOnglet("jour"); window.scrollTo(0, 0); }} /> : <>
         <div className="rounded-3xl bg-white border border-slate-200 shadow-sm p-3 space-y-2">
           <div className="grid sm:grid-cols-2 gap-2">
             <Select value={choix || ""} onChange={(e) => { setChoix(e.target.value); setSite(TOUS); }} aria-label="Rapport" titre="Rapport" icone={Clock} className="w-full">
@@ -209,6 +230,7 @@ export default function RapportJour({ session, onMenu, onToast }) {
             </div>
           </>
         )}
+        </>}
       </main>
     </div>
   );

@@ -142,4 +142,20 @@ describe("Rapport d'activité quotidien (serveur)", () => {
     expect(lu.rapport.totaux.ca).toBe(300000);
     vi.useRealTimers();
   });
+
+  it("rapport du mois : les journées manquantes se calculent une par une, puis s'additionnent (v514)", async () => {
+    vi.setSystemTime(new Date("2026-12-19T10:00:00Z"));
+    await expect(C.rapportMensuelActivite(req("sup", { c: "SUP" }, { mois: "2026-12" }))).rejects.toMatchObject({ code: "permission-denied" });
+    let m = await C.rapportMensuelActivite(req("dg", { c: "DG" }, { mois: "2026-12" }));
+    expect(m.rapport.manquants).toHaveLength(18);
+    expect(m.moisProposes).toEqual(["2026-12", "2026-11", "2026-10"]);
+    await expect(C.preparerJourRapport(req("dg", { c: "DG" }, { date: "2026-12-19" }))).rejects.toThrow(/passée/);
+    expect((await C.preparerJourRapport(req("raf", { c: "RAF" }, { date: "2026-12-18" }))).ca).toBe(300000);
+    expect((await C.preparerJourRapport(req("raf", { c: "RAF" }, { date: "2026-12-18" }))).deja).toBe(true);
+    expect(notifs).toHaveLength(0);
+    m = await C.rapportMensuelActivite(req("james", { c: "SUP" }, { mois: "2026-12" }));
+    expect(m.rapport.manquants).toHaveLength(17);
+    expect(m.rapport.totaux).toMatchObject({ jours: 1, ca: 300000 });
+    vi.useRealTimers();
+  });
 });

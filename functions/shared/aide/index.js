@@ -149,6 +149,7 @@ export const ECRANS_MODULES = {
   ],
   rapport_jour: [
     ["direct", "Rapport d'activité en direct", "chiffre d'affaires, camions, personnel, pannes, dépenses d'aujourd'hui"],
+    ["mois", "Rapport d'activité du mois", "cumul du mois : chiffre d'affaires, budget, jour par jour, camions qui ont le plus rapporté"],
   ],
   rapports: [
     ["jour", "Rapport journalier", "camions et salariés au travail ce jour-là, par site"],

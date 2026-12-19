@@ -14,7 +14,7 @@
 // =============================================================
 import { siteActuel } from "../sites.js";
 import { SANS_SITE } from "./index.js";
-import { estimerCA, caPrevuJour } from "../operations/grille-ca.js";
+import { estimerCA, caPrevuJour, BUDGET_CA, LIBELLES_CENTRES } from "../operations/grille-ca.js";
 
 export const MOMENTS_RAPPORT = {
   matin: { heure: 8, libelle: "Rapport de 8 h", titre: "Bilan d'hier", court: "8 h" },
@@ -221,5 +221,160 @@ export function lignesExportQuotidien(r) {
       ...r.ca.lignes.map((l) => [l.nom, l.site, l.libelle, l.calcul, l.source === "bon" ? "Quantité du convoi" : "Moyenne de l'activité", l.sousTraitant, l.montant, l.partLs]),
       ...(r.ca.nonChiffres.length ? [[], ["Non chiffrés", "Site", "Raison"], ...r.ca.nonChiffres.map((n) => [n.nom, n.site, n.raison])] : []),
       ...(r.ca.prevu ? [[], ["Budget du jour (centre de profit)", "Prévu 100 % (F)", "Prévu 70 % (F)", "Estimé (F)"], ...r.ca.prevu.centres.map((c) => [c.libelle, c.prevu100, c.prevu70, c.estime])] : [])] : []),
+  ];
+}
+
+// ---------------------------------------------------------------- Rapport du mois (v514)
+// Mme SOULAMA (19/12/2026) : « l'appli d'Adama s'ouvrira toujours sur ce rapport, avec aussi la possibilité de voir le rapport
+// journalier mensuel ». Le rapport du mois additionne les rapports de chaque journée (bilan de 8 h du lendemain, sinon point
+// de 20 h) : rien n'est recalculé autrement, une seule source de vérité.
+export const MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+export const titreMois = (mois) => { const [a, m] = String(mois || "").split("-"); return `${MOIS_FR[Number(m) - 1] || ""} ${a || ""}`.trim(); };
+export const joursDuMoisRapport = (mois) => { const [a, m] = String(mois).split("-").map(Number); return new Date(Date.UTC(a, m, 0)).getUTCDate(); };
+/** Dates du mois à couvrir : du 1er à hier (aujourd'hui en plus si son rapport de 20 h existe) */
+export function datesAttendues(mois, aujourdhui) {
+  const n = joursDuMoisRapport(mois); const dates = [];
+  for (let j = 1; j <= n; j++) {
+    const d = `${mois}-${String(j).padStart(2, "0")}`;
+    if (d < aujourdhui) dates.push(d);
+  }
+  return dates;
+}
+/** Un rapport par journée : le bilan de 8 h (journée complète) l'emporte sur le point de 20 h */
+export function rapportsParJour(rapports = []) {
+  const m = new Map();
+  for (const r of rapports) {
+    if (!r?.date) continue;
+    const avant = m.get(r.date);
+    if (!avant || (avant.moment !== "matin" && r.moment === "matin")) m.set(r.date, r);
+  }
+  return [...m.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+const cleVeh = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** État des pannes valable seulement si le rapport a été préparé au plus tard le lendemain de sa journée */
+export const pannesDuJour = (r) => !!r?.genereLe && r.genereLe <= Date.parse(`${r.date}T23:59:59.999Z`) + 86400000;
+
+/**
+ * Rapport du mois.
+ * @param mois       « AAAA-MM »
+ * @param rapports   rapports quotidiens gardés du mois (matin et soir)
+ * @param aujourdhui « AAAA-MM-JJ »
+ */
+export function rapportMensuel({ mois, rapports = [], aujourdhui }) {
+  const jours = rapportsParJour(rapports.filter((r) => String(r.date || "").startsWith(`${mois}-`) && r.date <= aujourdhui));
+  const presents = new Set(jours.map((r) => r.date));
+  const manquants = datesAttendues(mois, aujourdhui).filter((d) => !presents.has(d));
+  const sites = new Map(); const vehicules = new Map(); const centres = new Map(); const depenses = [];
+  const site = (nom) => {
+    if (!sites.has(nom)) sites.set(nom, { site: nom, ca: 0, caLs: 0, convois: 0, tonnage: 0, joursVehicules: 0, joursChauffeurs: 0, joursPersonnes: 0, jours: 0, flotte: 0, depensesPayees: 0, depensesEngagees: 0, enPanne: 0 });
+    return sites.get(nom);
+  };
+  const T = { ca: 0, caLs: 0, convois: 0, tonnage: 0, joursVehicules: 0, joursCamions: 0, joursEngins: 0, joursChauffeurs: 0, joursPersonnes: 0, depensesPayees: 0, depensesEngagees: 0, caPrevu100: 0, caPrevu70: 0, caBudget: 0 };
+  const lignesJours = [];
+  for (const r of jours) {
+    const t = r.totaux || {};
+    T.ca += t.ca || 0; T.caLs += t.caLs ?? t.ca ?? 0; T.convois += t.convois || 0; T.tonnage += t.tonnage || 0;
+    T.joursVehicules += t.vehiculesTravail || 0; T.joursCamions += t.camionsTravail || 0; T.joursEngins += t.enginsTravail || 0;
+    T.joursChauffeurs += t.chauffeurs || 0; T.joursPersonnes += t.personnes || 0;
+    T.depensesPayees += t.depensesPayees || 0; T.depensesEngagees += t.depensesEngagees || 0;
+    const prevu = r.ca?.prevu;
+    const autres = (prevu?.centres || []).find((c) => c.centre === "AUTRES")?.estime || 0;
+    if (prevu) { T.caPrevu100 += prevu.total100 || 0; T.caPrevu70 += prevu.total70 || 0; T.caBudget += (t.ca || 0) - autres; }
+    for (const c of prevu?.centres || []) {
+      if (!centres.has(c.centre)) centres.set(c.centre, { centre: c.centre, libelle: c.libelle || LIBELLES_CENTRES[c.centre] || c.centre, prevu100: 0, prevu70: 0, estime: 0 });
+      const x = centres.get(c.centre); x.prevu100 += c.prevu100 || 0; x.prevu70 += c.prevu70 || 0; x.estime += c.estime || 0;
+    }
+    for (const l of r.sites || []) {
+      const x = site(l.site);
+      x.ca += l.ca || 0; x.caLs += l.caLs ?? l.ca ?? 0; x.convois += l.convois || 0; x.tonnage += l.tonnage || 0;
+      x.joursVehicules += (l.camionsTravail || 0) + (l.enginsTravail || 0); x.joursChauffeurs += l.chauffeurs || 0; x.joursPersonnes += l.personnes || 0;
+      x.depensesPayees += l.depensesPayees || 0; x.depensesEngagees += l.depensesEngagees || 0;
+      if ((l.camionsTravail || 0) + (l.enginsTravail || 0) + (l.personnes || 0) > 0) x.jours++;
+      if (l.flotte) x.flotte = l.flotte;
+    }
+    // Chiffre d'affaires par camion et engin (lignes du CA, sinon simple liste des véhicules au travail)
+    const lignesCa = r.ca?.lignes || (r.vehicules || []).map((v) => ({ nom: v.nom, site: v.site, type: v.type, montant: 0, partLs: 0, sousTraitant: v.sousTraitant || "" }));
+    const vus = new Set();
+    for (const l of lignesCa) {
+      const k = cleVeh(l.nom); if (!k) continue;
+      if (!vehicules.has(k)) vehicules.set(k, { nom: l.nom, site: l.site, type: l.type || "Camion", sousTraitant: l.sousTraitant || "", jours: 0, ca: 0, caLs: 0, libelle: l.libelle || "" });
+      const v = vehicules.get(k);
+      v.ca += l.montant || 0; v.caLs += l.partLs ?? l.montant ?? 0; v.site = l.site || v.site; if (l.libelle) v.libelle = l.libelle;
+      if (!vus.has(k)) { v.jours++; vus.add(k); }
+    }
+    for (const d of r.depenses?.payees || []) depenses.push({ ...d, date: r.date });
+    lignesJours.push({
+      date: r.date, moment: r.moment, id: idRapportQuotidien(r.date, r.moment), ca: t.ca || 0, caLs: t.caLs ?? t.ca ?? 0,
+      vehicules: t.vehiculesTravail || 0, flotte: t.flotte || 0, chauffeurs: t.chauffeurs || 0, personnes: t.personnes || 0,
+      enPanne: pannesDuJour(r) ? (t.enPanne || 0) : null, depensesPayees: t.depensesPayees || 0, depensesEngagees: t.depensesEngagees || 0,
+      prevu100: prevu?.total100 || 0, taux: t.tauxRealisation ?? null, convois: t.convois || 0,
+    });
+  }
+  const n = jours.length;
+  const dernier = jours[n - 1] || null;
+  const moy = (x) => (n ? Math.round((x / n) * 10) / 10 : 0);
+  const totaux = {
+    ...T, ca: Math.round(T.ca), caLs: Math.round(T.caLs), tonnage: Math.round(T.tonnage * 10) / 10,
+    jours: n, joursDuMois: joursDuMoisRapport(mois),
+    moyVehicules: moy(T.joursVehicules), moyChauffeurs: moy(T.joursChauffeurs), moyPersonnes: moy(T.joursPersonnes), caMoyenJour: n ? Math.round(T.ca / n) : 0,
+    flotte: dernier?.totaux?.flotte || 0, enPanne: dernier?.totaux?.enPanne || 0, dernierJour: dernier?.date || null,
+  };
+  totaux.tauxFlotte = totaux.flotte ? Math.round((totaux.moyVehicules / totaux.flotte) * 1000) / 10 : null;
+  totaux.tauxRealisation = T.caPrevu100 ? Math.round((T.caBudget / T.caPrevu100) * 1000) / 10 : null;
+  totaux.projection = n ? Math.round((T.ca / n) * totaux.joursDuMois) : 0;
+  const b = BUDGET_CA[mois];
+  totaux.budgetMois100 = b ? Object.values(b).reduce((s, [p]) => s + p, 0) : 0;
+  totaux.budgetMois70 = b ? Object.values(b).reduce((s, [, p]) => s + p, 0) : 0;
+  const lignesSites = [...sites.values()].map((x) => ({ ...x, ca: Math.round(x.ca), caLs: Math.round(x.caLs), tonnage: Math.round(x.tonnage * 10) / 10,
+    moyVehicules: moy(x.joursVehicules), moyPersonnes: moy(x.joursPersonnes) }))
+    .filter((x) => x.ca || x.joursVehicules || x.joursPersonnes || x.depensesPayees || x.depensesEngagees || x.flotte)
+    .sort((a, c) => (a.site === SANS_SITE) - (c.site === SANS_SITE) || c.ca - a.ca || c.joursVehicules - a.joursVehicules || a.site.localeCompare(c.site));
+  for (const p of dernier?.pannes || []) { const x = lignesSites.find((l) => l.site === p.site); if (x) x.enPanne++; }
+  const lignesVeh = [...vehicules.values()].map((v) => ({ ...v, ca: Math.round(v.ca), caLs: Math.round(v.caLs), caJour: v.jours ? Math.round(v.ca / v.jours) : 0 }))
+    .sort((a, c) => c.ca - a.ca || c.jours - a.jours || a.nom.localeCompare(c.nom));
+  const r = {
+    mois, titre: `Rapport du mois — ${titreMois(mois)}`, aujourdhui, manquants, totaux,
+    jours: lignesJours, sites: lignesSites, vehicules: lignesVeh.slice(0, 400),
+    centres: [...centres.values()].map((c) => ({ ...c, prevu100: Math.round(c.prevu100), prevu70: Math.round(c.prevu70), estime: Math.round(c.estime) })),
+    pannes: dernier?.pannes || [], pannesLe: dernier?.date || null,
+    depenses: depenses.sort((a, c) => c.montant - a.montant).slice(0, 200),
+  };
+  r.points = pointsDuMois(r);
+  return r;
+}
+
+/** Les points à retenir du mois */
+export function pointsDuMois(r) {
+  const t = r.totaux; const p = [];
+  if (!t.jours) return ["Aucune journée calculée pour ce mois."];
+  p.push(`${t.jours} journée(s) comptée(s) sur ${t.joursDuMois} (jusqu'au ${fr(t.dernierJour)}).`);
+  const avecCa = r.sites.filter((s) => s.ca > 0);
+  p.push(`Chiffre d'affaires estimé du mois : ${formatF(t.ca)}${avecCa.length ? `, surtout ${avecCa.slice(0, 2).map((s) => `${s.site} (${formatF(s.ca)})`).join(" et ")}` : ""} ; ${formatF(t.caMoyenJour)} par jour en moyenne.`);
+  if (t.caLs < t.ca) p.push(`Part revenant à LS : ${formatF(t.caLs)}.`);
+  if (t.caPrevu100) p.push(`Budget des jours comptés : ${formatF(t.caPrevu100)} (100 %) ; réalisé ${String(t.tauxRealisation ?? 0).replace(".", ",")} %.`);
+  if (t.projection && t.jours < t.joursDuMois) p.push(`Au même rythme, le mois finirait vers ${formatF(t.projection)}${t.budgetMois100 ? ` pour un budget de ${formatF(t.budgetMois100)} (100 %)` : ""}.`);
+  if (t.flotte) p.push(`En moyenne ${String(t.moyVehicules).replace(".", ",")} camion(s) et engin(s) au travail par jour sur ${t.flotte} (${String(t.tauxFlotte ?? 0).replace(".", ",")} % de la flotte).`);
+  const sansCa = r.vehicules.filter((v) => !v.ca && v.jours);
+  if (sansCa.length) p.push(`${sansCa.length} camion(s) ou engin(s) au travail sans chiffre d'affaires estimé : activité ou quantité à saisir.`);
+  if (t.enPanne) p.push(`${t.enPanne} camion(s) ou engin(s) en panne au dernier rapport (${fr(r.pannesLe)}).`);
+  if (t.depensesPayees || t.depensesEngagees) p.push(`Dépenses du mois : ${formatF(t.depensesPayees)} payées par la caisse, ${formatF(t.depensesEngagees)} demandées.`);
+  if (r.manquants.length) p.push(`${r.manquants.length} journée(s) pas encore calculée(s).`);
+  return p;
+}
+
+/** Lignes pour l'export Excel du mois */
+export function lignesExportMensuel(r) {
+  const t = r.totaux;
+  return [
+    [r.titre], [`${t.jours} journée(s) comptée(s) sur ${t.joursDuMois}`], [],
+    ["Ensemble", "CA estimé (F)", "Part LS (F)", "CA moyen par jour (F)", "Budget des jours comptés 100 % (F)", "Réalisé (%)", "Projection fin de mois (F)", "Camions et engins par jour (moy.)", "Flotte", "Personnes au travail par jour (moy.)", "Dépenses payées (F)", "Dépenses demandées (F)"],
+    ["Tous les sites", t.ca, t.caLs, t.caMoyenJour, t.caPrevu100, t.tauxRealisation ?? "", t.projection, t.moyVehicules, t.flotte, t.moyPersonnes, t.depensesPayees, t.depensesEngagees], [],
+    ["Jour", "CA estimé (F)", "Budget du jour 100 % (F)", "Camions et engins au travail", "Flotte", "Chauffeurs", "Personnes au travail", "En panne", "Dépenses payées (F)", "Dépenses demandées (F)"],
+    ...r.jours.map((j) => [fr(j.date), j.ca, j.prevu100, j.vehicules, j.flotte, j.chauffeurs, j.personnes, j.enPanne ?? "", j.depensesPayees, j.depensesEngagees]), [],
+    ["Site", "CA estimé (F)", "Part LS (F)", "Jours-camion / engin", "Camions et engins par jour (moy.)", "Personnes par jour (moy.)", "Convois", "Tonnage (t)", "Dépenses payées (F)", "Dépenses demandées (F)"],
+    ...r.sites.map((s) => [s.site, s.ca, s.caLs, s.joursVehicules, s.moyVehicules, s.moyPersonnes, s.convois, s.tonnage, s.depensesPayees, s.depensesEngagees]), [],
+    ["Camion / engin", "Site", "Activité", "Jours au travail", "CA estimé (F)", "CA par jour (F)", "Part LS (F)", "Sous-traitant"],
+    ...r.vehicules.map((v) => [v.nom, v.site, v.libelle, v.jours, v.ca, v.caJour, v.caLs, v.sousTraitant]),
+    ...(r.centres.length ? [[], ["Centre de profit", "Prévu 100 % (F)", "Prévu 70 % (F)", "Estimé (F)"], ...r.centres.map((c) => [c.libelle, c.prevu100, c.prevu70, c.estime])] : []),
   ];
 }
