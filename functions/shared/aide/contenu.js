@@ -857,6 +857,15 @@ export const QUESTIONS = [
       { t: "Le tableau « Par site » compare chaque site à sa flotte. Touchez un site pour voir les camions qui ont travaillé, ceux restés sans travail et les salariés. « Télécharger (Excel) » donne tout le rapport.",
         img: { e: "RAPPORTS", t: "Par site", b: [["carte", "Site A", "Camions 12 / 15 · salariés 30 / 34"], ["carte", "Site B", "Camions 8 / 10 · salariés 20 / 22"], ["bouton", "Télécharger (Excel)", "bleu"]], f: 0 } },
     ] },
+  { id: "rapport-activite-jour", module: "rapports", q: "Où voir le rapport d'activité de 8 h et de 20 h (chiffre d'affaires, camions, pannes, dépenses) ?", mots: ["rapport", "activite", "8 h", "20 h", "chiffre d'affaires", "ca", "camion", "chauffeur", "personnes", "panne", "depenses", "bilan", "hier", "soir", "matin"], cible: { module: "rapport_jour", vue: "direct" },
+    etapes: [
+      { t: "Chaque jour à 8 h (bilan d'hier) et à 20 h (point du jour), une notification « rapport prêt » arrive. Touchez-la, ou à l'accueil ouvrez « Direction et indicateurs » puis « Rapport d'activité du jour ». Réservé à la Direction, au service financier, au responsable des opérations et au coordinateur.",
+        img: { e: "ACCUEIL", t: "Direction et indicateurs", b: [["carte", "Rapport d'activité du jour", "8 h et 20 h : chiffre d'affaires, camions, pannes"], ["carte", "Rapports d'activité", "Jour, semaine, mois"]], f: 0 } },
+      { t: "Le chiffre d'affaires estimé est en grand en haut. Dessous : camions et engins au travail, chauffeurs, personnes au travail, camions en panne, dépenses payées et demandées. Touchez un chiffre pour voir la liste.",
+        img: { e: "RAPPORT D'ACTIVITÉ", t: "Bilan d'hier", b: [["etat", "Chiffre d'affaires estimé : 4 500 000 F", "orange"], ["tuiles", ["Camions 42 / 60", "Chauffeurs 38", "En panne 5"]]], f: 0 } },
+      { t: "Choisissez un autre rapport dans la liste (les deux derniers mois sont gardés) ou « En direct — aujourd'hui ». La liste « Site », ou une ligne du tableau « Par site », n'affiche que les chiffres d'un site. « Télécharger (Excel) » donne tout le rapport.",
+        img: { e: "RAPPORT D'ACTIVITÉ", t: "Par site", b: [["liste", ["Site A · 2 500 000 F · 12 / 15 camions · 1 en panne", "Site B · 2 000 000 F · 8 / 10 camions"]], ["bouton", "Télécharger (Excel)", "bleu"]], f: 0 } },
+    ] },
   { id: "classement-soir", module: "general", q: "Pourquoi je reçois chaque soir un message sur ma place (prime) ?", mots: ["prime", "classement", "premier", "tete", "felicitations", "coursier", "chauffeur", "soir"],
     etapes: [
       { t: "Chaque soir à 19 h 30, le coursier qui a fait le plus de courses depuis le début du mois est félicité ; les autres coursiers sont prévenus qu'ils ne sont pas en tête.",
@@ -871,6 +880,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-19", version: 511, titre: "Rapport d'activité à 8 h et à 20 h", texte: "Chaque matin à 8 h (bilan d'hier) et chaque soir à 20 h (point du jour), un rapport fait le point : chiffre d'affaires estimé en grand, camions et engins au travail, chauffeurs, personnes au travail, camions en panne et dépenses, par site et sur l'ensemble. Une notification arrive quand il est prêt. Réservé à la Direction, au service financier, au responsable des opérations et au coordinateur.", question: "rapport-activite-jour" },
   { date: "2026-12-19", version: 510, titre: "Comportement du chauffeur à la caméra intérieure", texte: "Dans le Suivi des convois, l'agent touche « Observer le chauffeur » : ÉPI vus ou non, petits comportements qui mettent en risque la sécurité ou l'activité, appréciation de « Bon comportement » à « Danger immédiat » et mesure prise. Le HSE et les Opérations sont prévenus quand c'est à risque ; le bilan de chaque chauffeur apparaît dans la relève et le rapport de mission.", question: "observer-chauffeur" },
   { date: "2026-12-19", version: 509, titre: "Suivi des convois", texte: "Nouveau dans les Opérations : l'agent de suivi des convois voit où est chaque véhicule, la dernière information confirmée et ce qu'il reste à faire. Missions avec plusieurs véhicules et destinations, événements datés de l'heure réelle, alertes suivies jusqu'à leur résolution, relève entre agents et rapport de mission en PDF.", question: "suivi-convois" },
   { date: "2026-12-19", version: 508, titre: "Les bons comptés à l'accueil des Opérations", texte: "La tuile « Bons de livraison » compte maintenant les bons de travail nés du pointage (attendus, remis, reçus), en plus des BL saisis dans les convois. Les journées sans bon (panne, arrêt) sont listées à part.", question: "bons-travail" },

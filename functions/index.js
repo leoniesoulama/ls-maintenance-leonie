@@ -212,6 +212,8 @@ export { onPointageJourBons, alertesBons, resumeBonsFinance } from "./bons.js";
 export { pointsSuiviEchus } from "./suivi-convois.js";
 export { immobilisationsQuotidiennes, onPointageCamionEnPanne } from "./immobilisations.js";
 export { classementsDuSoir } from "./classements.js";
+// Rapport d'activité quotidien (19/12/2026) : 8 h (bilan d'hier) et 20 h (point du jour), notification « rapport prêt »
+export { rapportsActiviteQuotidiens } from "./rapports-quotidiens.js";
 export { zonesPointage } from "./pointage-zones.js";
 // Mode d'emploi (16/12/2026) : synthèse quotidienne des recherches et des consultations
 export { syntheseAideQuotidienne } from "./aide.js";

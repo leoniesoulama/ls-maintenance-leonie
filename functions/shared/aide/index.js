@@ -147,6 +147,9 @@ export const ECRANS_MODULES = {
   controle: [
     ["sites", "Contrôle des sites", "questionnaire personnel et flotte, comparatif avec l'application"],
   ],
+  rapport_jour: [
+    ["direct", "Rapport d'activité en direct", "chiffre d'affaires, camions, personnel, pannes, dépenses d'aujourd'hui"],
+  ],
   rapports: [
     ["jour", "Rapport journalier", "camions et salariés au travail ce jour-là, par site"],
     ["semaine", "Rapport hebdomadaire", "semaine du lundi au dimanche, jour par jour"],
