@@ -490,7 +490,7 @@ function EtatSoir({ etat }) {
  */
 const s0vehicule = (jour) => !!situationDe(jour?.situation)?.vehicule;
 
-function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "", onToast, onFini, onTransport = null }) {
+function FormFinDeJournee({ uid, jour, donnees, regularisation = false, assiste = false, nomPersonne = "", onToast, onFini, onTransport = null }) {
   const [v, setV] = useState({ compteurFin: "", motifEcart: "", commentaire: "", motifAssistance: "" });
   const [photo, setPhoto] = useState(null);
   const [galerie, setGalerie] = useState(false);
@@ -525,7 +525,7 @@ function FormFinDeJournee({ uid, jour, donnees, assiste = false, nomPersonne = "
     try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
   };
   // Tongon (17/12/2026) : fin de journée par la personne elle-même, photo en direct, position dans la zone du site
-  const autonomeSoir = estAutonome(jour?.site, jour?.date || horloge().date);
+  const autonomeSoir = estAutonome(jour?.site, jour?.date || horloge().date) && !(regularisation && assiste && donnees?.datePassee);
   const erreurs = [...controlerFinDeJournee({ ...v, changement, ...(s?.vehicule ? { journee: jr } : {}), photo: photo ? { url: "x" } : null }, jour, { assiste, administratif: estSuperviseurFonction(jour?.fonction) }),
     ...(autonomeSoir && assiste ? [MESSAGE_SEUL] : []), ...(autonomeSoir && !photo ? ["Prenez une photo en direct pour pointer votre fin de journée."] : [])];
   const egal = !panne && s?.vehicule && v.compteurFin !== "" && Number(v.compteurFin) === borne && (!changer || Number(ch.compteurRemise) === Number(jour.details?.compteur));
@@ -757,7 +757,7 @@ export function BoutonCorriger({ reste, onClick, libelle = "Corriger mon pointag
   );
 }
 
-export function FormSituation({ uid, donnees, assiste = false, administratif = false, superviseur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", corriger = false, onAnnuler = null, onToast, onFini }) {
+export function FormSituation({ uid, donnees, regularisation = false, assiste = false, administratif = false, superviseur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", corriger = false, onAnnuler = null, onToast, onFini }) {
   // Second service d'un porte-char (15/12/2026) : l'autre service, une situation de travail
   const second = donnees?.second === true;
   const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", superviseurCommission: "", camionPartage: "", lieu: "", commentaire: "", motifAssistance: "", service: serviceImpose || "" });
@@ -821,7 +821,8 @@ export function FormSituation({ uid, donnees, assiste = false, administratif = f
   const siege = estSiege(v.site);
   // Pointage autonome à Tongon (Mme SOULAMA, 17/12/2026) : seul, photo de soi en direct, immatriculation pour 5 000 F,
   // position dans la zone du site ; journée confirmée d'office
-  const autonome = estAutonome(v.site, datePassee || horloge().date);
+  // Régularisation d'un jour passé à Tongon (19/12/2026) : Direction, support, gestionnaires des pointages
+  const autonome = estAutonome(v.site, datePassee || horloge().date) && !(regularisation && assiste && datePassee);
   useEffect(() => { if (siege && v.situation && !SITUATIONS_SIEGE.includes(v.situation)) set("situation", ""); }, [siege]);
   // Superviseur (Mme SOULAMA, 16/12/2026) : il travaille sans camion ; ni motif ni photo, la localisation fait foi
   const sup = superviseur && !second;
@@ -1195,6 +1196,8 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
   const [zoom, setZoom] = useState(null);
   // Correction d'un pointage erroné (demande de David du 22/11/2026) : RAF, Direction, support
   const peutCorr = peutCorrigerPointage({ uid: session.uid, role: session.roleCaisse, support: !!session.support }, config || {});
+  // Régularisation d'un jour passé à Tongon (19/12/2026)
+  const peutRegulariser = !!session.support || session.roleCaisse === "DG" || estGestionnairePointage({ uid: session.uid }, config || {});
   // Suppression d'un pointage erroné, même confirmé : aussi les personnes désignées (M. SEKA, 15/12/2026)
   const peutSuppr = peutSupprimerPointage({ uid: session.uid, role: session.roleCaisse, support: !!session.support }, config);
   const vms = monSite && jours ? vueMonSite({ site: siteMS, date, participants: tousLesParticipants, jours, index: planning.index, cases: casesPlanning,
@@ -1522,12 +1525,12 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
       {assiste && (
         <Fenetre titre={`${assiste.corriger ? "Corriger le pointage" : "Pointage assisté"} — ${assiste.nom}`} onClose={() => setAssiste(null)}>
           <FormSituation uid={session.uid} donnees={{ cle: assiste.cle, ...(assiste.second ? { second: true } : {}), ...(assiste.corriger ? { corriger: true } : {}) }} corriger={!!assiste.corriger} serviceImpose={assiste.serviceImpose || ""} assiste administratif={estAdministratif(assiste)} superviseur={!assiste.second && estSuperviseurFonction(assiste.fonction)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : filtreSite && filtreSite !== "__aucun" ? filtreSite : "")}
-            datePassee={passe ? date : ""} onToast={onToast} onFini={() => { setAssiste(null); setPointesIci((n) => n + 1); }} />
+            datePassee={passe ? date : ""} regularisation={peutRegulariser} onToast={onToast} onFini={() => { setAssiste(null); setPointesIci((n) => n + 1); }} />
         </Fenetre>
       )}
       {assisteSoir && (
         <Fenetre titre={`Fin de ${assisteSoir.veille ? `service du ${dateFr(assisteSoir.j.date)}` : assisteSoir.datePassee ? `journée du ${dateFr(assisteSoir.datePassee)}` : "journée"} — ${assisteSoir.m.nom}`} onClose={() => setAssisteSoir(null)}>
-          <FormFinDeJournee jour={assisteSoir.j} donnees={{ cle: assisteSoir.m.cle, ...(assisteSoir.second ? { second: true } : {}), ...(assisteSoir.veille ? { veille: true } : {}), ...(assisteSoir.datePassee ? { datePassee: assisteSoir.datePassee } : {}) }} assiste nomPersonne={assisteSoir.m.nom} onToast={onToast} onFini={() => setAssisteSoir(null)} />
+          <FormFinDeJournee jour={assisteSoir.j} donnees={{ cle: assisteSoir.m.cle, ...(assisteSoir.second ? { second: true } : {}), ...(assisteSoir.veille ? { veille: true } : {}), ...(assisteSoir.datePassee ? { datePassee: assisteSoir.datePassee } : {}) }} assiste regularisation={peutRegulariser} nomPersonne={assisteSoir.m.nom} onToast={onToast} onFini={() => setAssisteSoir(null)} />
         </Fenetre>
       )}
       {questionRation && (

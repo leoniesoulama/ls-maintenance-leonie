@@ -9,6 +9,7 @@ import {
   trajetsPayes, indexRotations, candidatsRemontee, enRepos, clePersonne, messageEnRepos, SITUATIONS_PERMISES_EN_REPOS,
   reposMinimum, messageReposMinimum, SITES_REPOS_MIN, DEBUT_ROTATIONS,
   prolongeLe, controlerProlongation, texteProlongation, finsDeRotation, JOURS_MAX_PROLONGATION,
+  trajetsApresProlongations,
 } from "./shared/pointage/rotation.js";
 import { estResponsableNomme } from "./shared/pointage/index.js";
 import { fusionnerConfigRH } from "./shared/rh/index.js";
@@ -55,11 +56,13 @@ export async function lireProlongations({ depuis = "" } = {}) {
 export async function bloquerSiEnRepos({ nom, situation, u, site = "", date = "" }) {
   if (!nom || SITUATIONS_PERMISES_EN_REPOS.includes(situation) || u?.support || u?.c === "DG") return;
   const cle = clePersonne(nom);
-  const trajets = (await lireTrajets()).filter((t) => t.cle === cle);
-  const r = enRepos({ trajets });
-  // Rotation prolongée par la RH (18/12/2026) : la personne reste et pointe jusqu'à la date fixée
   const jour = date || jourIso(Date.now());
-  const prolongee = (await lireProlongations({ depuis: jour })).some((p) => p.cle === cle && (!p.debut || jour >= p.debut));
+  // Rotation prolongée par la RH (18/12/2026) : la personne reste et pointe jusqu'à la date fixée ; le départ en repos payé
+  // juste avant la prolongation ne compte plus (19/12/2026), ni pour le repos ni pour le repos minimum de Tongon
+  const prolongations = (await lireProlongations()).filter((p) => p.cle === cle);
+  const trajets = trajetsApresProlongations((await lireTrajets()).filter((t) => t.cle === cle), prolongations);
+  const r = enRepos({ trajets });
+  const prolongee = prolongations.some((p) => p.jusquau >= jour);
   if (r && !prolongee) throw new HttpsError("failed-precondition", messageEnRepos(nom, r));
   // Tongon (17/12/2026) : pas de reprise du travail avant 7 jours de repos, même si la remontée est déjà payée
   if (SITES_REPOS_MIN.includes(site) && date >= DEBUT_ROTATIONS) {

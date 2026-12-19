@@ -733,6 +733,20 @@ describe("Tongon : pointage autonome à partir du 18/12/2026 (17/12/2026)", () =
     base.set("demandes/t2", t("remontee", Date.UTC(2026, 11, 17, 8)));
     await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", camion()))).rejects.toThrow(/pas de reprise du travail avant 7 jours.*20\/12\/2026/);
   });
+  it("prolongation après un départ en repos payé : le chauffeur pointe de nouveau (19/12/2026, cas de OUATTARA Oula)", async () => {
+    base.set("demandes/t1", { type: "transport", statut: "paye", num: "LS-repos", paiement: { at: Date.UTC(2026, 11, 16, 10) }, groupe: [{ nom: "KOUASSI JEAN", sens: "repos", montant: 15000 }] });
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", camion()))).rejects.toThrow(/en repos/);
+    base.set("pointage_prolongations/KOUASSI_JEAN", { cle: "JEAN KOUASSI", nom: "KOUASSI JEAN", jusquau: "2026-12-23", debut: "2026-12-17", motif: "Reste jusqu'au 23", at: Date.UTC(2026, 11, 17, 19), annule: false });
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", camion()));
+    expect(base.get("pointage_jours/2026-12-18_u:ch1")).toMatchObject({ etat: "validee" });
+  });
+  it("jour passé : la Direction régularise à Tongon pour la personne (journée à confirmer)", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 19, 7, 0)));
+    await COMMANDES_POINTAGE.declarerSituation(req("dg1", { ...camion({ photoImmat: null }), cle: "u:ch1", datePassee: "2026-12-18", motifAssistance: "Pointage bloqué le 18" }, "DG"));
+    expect(base.get("pointage_jours/2026-12-18_u:ch1")).toMatchObject({ etat: "declaree", declaration: { assiste: true, apresCoup: true } });
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("sup1", { ...camion(), cle: "u:ch2", datePassee: "2026-12-18", motifAssistance: "Pointage bloqué" })))
+      .rejects.toThrow(/chacun se pointe lui-même/);
+  });
 });
 
 describe("photo de l'agent sur tous les sites (18/12/2026)", () => {

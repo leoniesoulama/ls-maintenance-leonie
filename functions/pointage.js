@@ -321,7 +321,10 @@ async function declarerSituation(request) {
   if (site && !tousLesSites(ajouts).includes(site)) refus("Site inconnu.", "invalid-argument");
   // Pointage autonome à Tongon (Mme SOULAMA, 17/12/2026) : chacun se pointe seul, photo de lui prise en direct (et de
   // l'immatriculation pour la ration de 5 000 F), position dans la zone du site ; dans la zone, journée confirmée d'office
-  const autonome = estAutonome(siteActuel(site) || site, date) && !!situationDe(v.situation);
+  // Régularisation d'un jour passé (19/12/2026, cas de OUATTARA Oula) : la Direction, le support et les gestionnaires des
+  // pointages peuvent pointer un jour passé à Tongon pour la personne, avec un motif (journée à confirmer)
+  const regulTongon = passe && assiste && (u.admin || estGestionnairePointage(u, config));
+  const autonome = estAutonome(siteActuel(site) || site, date) && !!situationDe(v.situation) && !regulTongon;
   let controleAuto = null;
   if (autonome) {
     const zonesA = (await db().doc(`pointage_zones/${cleSite(siteControle(site) || site)}`).get()).data()?.zones || [];
@@ -343,7 +346,7 @@ async function declarerSituation(request) {
   // à la RH et au coordinateur
   const sansEntree = await verifierEntree({ nom: membre.nom, site, situation: texte(v.situation, 40), u, origine: assiste ? "pointage assisté" : "pointage" });
   if (sansEntree) refus(sansEntree);
-  if (assiste && !estResponsable(u, config)) {
+  if (assiste && !estResponsable(u, config) && !regulTongon) {
     refus("Seul un responsable peut pointer pour une autre personne.", "permission-denied");
   }
   if (assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
@@ -560,7 +563,9 @@ async function declarerFinDeJournee(request) {
   }
   const idHorsLigne = texte(v.horsLigneId, 60);
   if (tropAncienne && !v.datePassee) refus("Déclaration trop ancienne : à régulariser avec les RH.");
-  if (assiste && !estResponsable(u, config)) refus("Seul un responsable peut pointer pour une autre personne.", "permission-denied");
+  // Régularisation d'un jour passé à Tongon (19/12/2026) : Direction, support, gestionnaires des pointages
+  const regulTongonSoir = !!v.datePassee && !veille && assiste && (u.admin || estGestionnairePointage(u, config));
+  if (assiste && !estResponsable(u, config) && !regulTongonSoir) refus("Seul un responsable peut pointer pour une autre personne.", "permission-denied");
   if (assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const photo = photoPropre(v.photo, v.photoGalerie === true);
   const ref = db().doc(`pointage_jours/${idJour(date, cle)}`);
@@ -579,7 +584,7 @@ async function declarerFinDeJournee(request) {
   // dans la zone du site
   const avantSoir = (await ref.get()).data();
   const jSoir = v.second === true ? (avantSoir?.second ? { ...avantSoir.second, date: avantSoir.date, fonction: avantSoir.fonction, nom: avantSoir.nom } : null) : avantSoir;
-  const autonome = !!jSoir && estAutonome(siteActuel(jSoir.site) || jSoir.site, date);
+  const autonome = !!jSoir && estAutonome(siteActuel(jSoir.site) || jSoir.site, date) && !regulTongonSoir;
   if (autonome) {
     const zonesA = (await db().doc(`pointage_zones/${cleSite(siteControle(jSoir.site) || jSoir.site)}`).get()).data()?.zones || [];
     const c = controlerAutonome({ site: jSoir.site, assiste, photo, galerie: v.photoGalerie === true, gps: gpsPropre(v.gps), zones: zonesA, soir: true,

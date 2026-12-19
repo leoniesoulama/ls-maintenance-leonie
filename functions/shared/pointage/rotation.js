@@ -78,8 +78,34 @@ export function indexRotations(journees = [], trajets = [], prolongations = []) 
   for (const t of trajets) de(t.cle, t.nom).trajets.push(t);
   // Prolongations de la rotation accordées par la RH (18/12/2026)
   for (const p of prolongations) if (p?.cle && p.jusquau && !p.annule) de(p.cle, p.nom).prolongations.push(p);
-  for (const x of m.values()) { x.trajets.sort((a, b) => a.at - b.at); x.conges.sort(); }
+  for (const x of m.values()) {
+    x.conges.sort();
+    // Une prolongation annule le départ en repos payé juste avant (19/12/2026) : la personne reste sur le site
+    x.trajetsAnnules = [];
+    x.trajets = trajetsApresProlongations(x.trajets, x.prolongations, x.trajetsAnnules);
+    // Début réel de la rotation prolongée : calculé sans le départ annulé, au jour de la prolongation
+    x.prolongations = x.prolongations.map((p) => ({ ...p, debutEffectif: debutRotation(x, jourIso(Number(p.at) || Date.now())) }));
+  }
   return m;
+}
+
+/**
+ * Départs en repos annulés par une prolongation (Mme SOULAMA, 19/12/2026 : cas de OUATTARA Oula, transport de repos payé
+ * puis revenu dans la caisse, prolongé par la RH) : un départ en repos payé après la dernière remontée et avant la
+ * prolongation ne compte plus (ni repos, ni nouvelle rotation, ni repos minimum de 7 jours). `annules` reçoit les trajets retirés.
+ */
+export function trajetsApresProlongations(trajets = [], prolongations = [], annules = []) {
+  const l = [...trajets].sort((a, b) => a.at - b.at);
+  const actives = (prolongations || []).filter((p) => p && !p.annule && Number(p.at));
+  if (!actives.length) return l;
+  const retirer = new Set();
+  for (const p of actives) {
+    const avant = l.filter((t) => t.at <= Number(p.at));
+    const derniereRemontee = [...avant].reverse().find((t) => t.sens === "remontee");
+    for (const t of avant) if (t.sens === "repos" && (!derniereRemontee || t.at > derniereRemontee.at)) retirer.add(t);
+  }
+  for (const t of retirer) annules.push(t);
+  return l.filter((t) => !retirer.has(t));
 }
 
 /** Début de la rotation en cours au jour `date` (AAAA-MM-JJ) */
@@ -113,7 +139,11 @@ export const auDelaDeLaRotation = (x, date) => !!x?.presences?.has(date) && !pro
  * de la Caisse, et ni l'alerte de fin de rotation ni la proposition du transport ne sont envoyées.
  */
 export const JOURS_MAX_PROLONGATION = 21;
-export const prolongationLe = (x, date) => (x?.prolongations || []).find((p) => !p.annule && p.jusquau >= date && (!p.debut || date >= p.debut)) || null;
+export const prolongationLe = (x, date) => (x?.prolongations || []).find((p) => {
+  if (p.annule || p.jusquau < date) return false;
+  const debut = p.debutEffectif && (!p.debut || p.debutEffectif < p.debut) ? p.debutEffectif : p.debut;
+  return !debut || date >= debut;
+}) || null;
 export const prolongeLe = (x, date) => !!prolongationLe(x, date);
 export function controlerProlongation({ nom, jusquau, motif, aujourdhui }) {
   if (!String(nom || "").trim()) return "Choisissez la personne.";

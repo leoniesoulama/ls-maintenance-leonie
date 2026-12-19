@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  indexRotations, auDelaDeLaRotation, alertesFinRotation, clePersonne, prolongeLe, controlerProlongation, finsDeRotation, texteProlongation,
+  indexRotations, auDelaDeLaRotation, enRepos, reposMinimum, trajetsApresProlongations, alertesFinRotation, clePersonne, prolongeLe, controlerProlongation, finsDeRotation, texteProlongation,
 } from "./rotation.js";
 
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -42,5 +42,34 @@ describe("prolongation de la rotation par la RH (18/12/2026)", () => {
     expect(controlerProlongation({ nom: "A", jusquau: "2027-01-20", motif: "Transport annulé", aujourdhui: a })).toMatch(/21 jours/);
     expect(controlerProlongation({ nom: "A", jusquau: "2026-12-23", motif: "", aujourdhui: a })).toMatch(/motif/);
     expect(texteProlongation(prolong("A B", "2026-12-23")).corps).toMatch(/23\/12\/2026/);
+  });
+});
+
+describe("départ en repos annulé par la prolongation (19/12/2026, cas de OUATTARA Oula)", () => {
+  const N = "OUATTARA OULA IDRISSA";
+  const at = (d, h = 10) => Date.parse(`${d}T${String(h).padStart(2, "0")}:00:00Z`);
+  const repos = { cle: clePersonne(N), nom: N, sens: "repos", at: at("2026-12-16"), date: "2026-12-16", num: "LS-2612-100" };
+  const jours = serie(N, "2026-12-05", 14, { site: "Tongon" });
+  it("sans prolongation : en repos, nouvelle rotation le 17", () => {
+    const x = indexRotations(jours, [repos]).get(clePersonne(N));
+    expect(enRepos(x, at("2026-12-18"))).toBeTruthy();
+    expect(reposMinimum(x, "2026-12-18", at("2026-12-18")).bloque).toBe(true);
+  });
+  it("avec la prolongation : le départ ne compte plus, le 17 et le 18 sont couverts", () => {
+    const p = prolong(N, "2026-12-23", { debut: "2026-12-17", at: at("2026-12-18", 19) });
+    const x = indexRotations(jours, [repos], [p]).get(clePersonne(N));
+    expect(enRepos(x, at("2026-12-19"))).toBe(null);
+    expect(reposMinimum(x, "2026-12-19", at("2026-12-19")).bloque).toBe(false);
+    expect(x.prolongations[0].debutEffectif).toBe("2026-12-16");
+    expect(prolongeLe(x, "2026-12-17")).toBe(true);
+    expect(prolongeLe(x, "2026-12-18")).toBe(true);
+    expect(auDelaDeLaRotation({ ...x, presences: new Set([...x.presences, "2026-12-17", "2026-12-18"]) }, "2026-12-18")).toBe(false);
+  });
+  it("une remontée payée après coup n'est pas touchée, un ancien repos d'avant la dernière remontée non plus", () => {
+    const ancien = { ...repos, at: at("2026-11-20"), date: "2026-11-20" };
+    const remontee = { ...repos, sens: "remontee", at: at("2026-11-30"), date: "2026-11-30" };
+    const p = prolong(N, "2026-12-23", { at: at("2026-12-18", 19) });
+    const l = trajetsApresProlongations([ancien, remontee, repos], [p]);
+    expect(l.map((t) => t.date)).toEqual(["2026-11-20", "2026-11-30"]);
   });
 });
