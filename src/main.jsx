@@ -5,6 +5,7 @@ import { HoteDialogues } from "./Dialogues";
 import HoteAide from "./aide/HoteAide";
 import { HoteMessagePointage } from "./pointage/MessagePointage";
 import MiseAJour, { MessageMiseAJourFaite } from "./MiseAJour";
+import SonNotifications from "./SonNotifications";
 import "@fontsource-variable/montserrat";
 import "./index.css";
 import { ENVIRONNEMENT } from "./firebase";
@@ -53,5 +54,6 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     <HoteMessagePointage />
     <MiseAJour />
     <MessageMiseAJourFaite />
+    <SonNotifications />
   </React.StrictMode>
 );

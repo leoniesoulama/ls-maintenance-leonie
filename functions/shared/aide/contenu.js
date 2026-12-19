@@ -749,6 +749,13 @@ export const QUESTIONS = [
       { t: "Dès que toutes les validations sont faites, la caisse reçoit un avis urgent « À payer » : l'exécutant désigné, sinon toutes les personnes habilitées à payer. L'avis reste affiché sur le téléphone jusqu'à ce qu'on le touche.",
         img: { e: "CAISSE", t: "Avis urgent", b: [["etat", "🚨 URGENT — À payer", "rouge"], ["carte", "Carburant 50 000 F", "Toutes les validations sont faites"], ["bouton", "Ouvrir la demande", "orange"]], f: 2 } },
     ] },
+  { id: "son-notifications", module: "general", q: "Comment faire sonner les notifications ?", mots: ["son", "sonnerie", "sonner", "notification", "alerte", "bruit", "vibrer", "silencieux"],
+    etapes: [
+      { t: "Application ouverte : une sonnerie retentit à chaque nouvelle notification, plus longue et plus forte pour un avis urgent. Dans « Mes notifications », l'interrupteur « Son des notifications » l'active ou la coupe ; « Tester le son » la fait entendre.",
+        img: { e: "NOTIFICATIONS", t: "Mes notifications", b: [["carte", "Son des notifications", "Une sonnerie quand une notification arrive"], ["bouton", "Tester le son", "bleu"], ["bouton", "Tester le son urgent", "rouge"]], f: 0 } },
+      { t: "Application fermée : c'est le téléphone qui décide. Android : Paramètres > Applications > Chrome > Notifications > le site de l'application > « Alerte » avec le son. iPhone : Réglages > Notifications > l'application LS > Sons. Vérifiez aussi que le téléphone n'est pas en mode silencieux ou « Ne pas déranger ».",
+        img: { e: "RÉGLAGES", t: "Notifications", b: [["choix", "Alerte", "Silencieux"], ["case", "Son activé"]], f: 0 } },
+    ] },
   { id: "message-apres-pointage", module: "pointage", q: "Que s'affiche-t-il après mon pointage ?", mots: ["message", "confirmation", "pensee", "citation", "pointage", "bonne soiree", "arrivee", "fin de service"], cible: { module: "pointage", vue: "jour" },
     etapes: [
       { t: "Le matin, après votre pointage, un message « Arrivée pointée ! » rappelle le site, la situation et le camion, puis vous donne la pensée du jour. Touchez « Merci, bonne journée ! » pour fermer.",
@@ -824,6 +831,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-19", version: 504, titre: "Les notifications sonnent", texte: "Quand l'application est ouverte, une sonnerie retentit à chaque nouvelle notification (plus forte pour un avis urgent). Réglage et essai du son dans « Mes notifications ».", question: "son-notifications" },
   { date: "2026-12-19", version: 503, titre: "Suivi des demandes de paiement", texte: "Le demandeur est prévenu à chaque étape de sa demande de paiement (étape validée, demande validée, refusée, payée, annulée). Quand toutes les validations sont faites, la caisse reçoit un avis urgent « À payer ».", question: "suivi-demande-paiement" },
   { date: "2026-12-19", version: 502, titre: "Prolongation et jours oubliés", texte: "Quand la RH prolonge la rotation d'un chauffeur dont le transport de repos était déjà payé, il pointe de nouveau et touche ses rations. À Tongon, la Direction et les gestionnaires des pointages peuvent pointer un jour passé (7 jours au plus) pour la personne, avec un motif." },
   { date: "2026-12-18", version: 501, titre: "Rayon de pointage élargi", texte: "La Direction peut donner à une personne qui se déplace entre les sites un rayon de pointage plus grand (jusqu'à 300 km) : Pointage > Réglages > « Rayon de pointage élargi ». M. Badji a 200 km." },

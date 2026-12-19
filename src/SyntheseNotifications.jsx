@@ -6,12 +6,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { collection, onSnapshot, orderBy, query, where, limit } from "firebase/firestore";
-import { X, Loader2, Check, CheckCheck, Bell, Wrench, Wallet, Truck, Users, Landmark, CalendarCheck, Clock, ExternalLink, ChevronDown, ChevronUp, Inbox, SlidersHorizontal } from "lucide-react";
+import { X, Loader2, Check, CheckCheck, Bell, Volume2, VolumeX, Wrench, Wallet, Truck, Users, Landmark, CalendarCheck, Clock, ExternalLink, ChevronDown, ChevronUp, Inbox, SlidersHorizontal } from "lucide-react";
 import { db } from "./firebase";
 import { appeler, messageErreur, suivreUtilisateurs } from "./session";
 import Select from "./Select";
 
 import { ChargementZone, EnTetePage, BoutonRetour } from "./habillage";
+import { sonActive, changerSon, jouerSon } from "./SonNotifications";
 
 const MODULES = { maintenance: "Maintenance", caisse: "Caisse", operations: "Opérations", rh: "RH", financier: "Financier", pointage: "Pointage" };
 const COULEURS = { maintenance: "bg-ls-blue-100 text-ls-blue-800", caisse: "bg-orange-100 text-orange-800", operations: "bg-slate-200 text-slate-800",
@@ -78,6 +79,7 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
           {liste && <span className="px-3 py-1.5 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white text-xs font-black whitespace-nowrap shadow font-chiffres">{aMoi.length} à lire</span>}
         </div>
         <EnTetePage Icone={Bell} titre={toutes ? "Synthèse des notifications" : "Mes notifications"} sousTitre={toutes ? "Toute l'entreprise (Direction)" : "Ce qui vous a été envoyé"} />
+        <ReglageSon />
         {direction && (
           <div className="grid grid-cols-2 gap-1 bg-white border border-slate-200 shadow-sm p-1 rounded-full">
             {[[true, "Toute l'entreprise"], [false, "Les miennes"]].map(([k, l]) => (
@@ -175,5 +177,33 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
       </div>
     </div>,
     document.body
+  );
+}
+
+/** Sonnerie quand l'application est ouverte (v504) : activer / couper, et essayer le son */
+function ReglageSon() {
+  const [oui, setOui] = useState(sonActive());
+  const basculer = () => { const v = !oui; changerSon(v); setOui(v); if (v) jouerSon(false); };
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 space-y-2">
+      <div className="flex items-center gap-3">
+        <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${oui ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-400"}`}>
+          {oui ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
+        </span>
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-black text-[#0B1E45]">Son des notifications</div>
+          <div className="text-xs text-slate-500">{oui ? "Une sonnerie quand une notification arrive, application ouverte." : "Pas de sonnerie quand l'application est ouverte."}</div>
+        </div>
+        <button onClick={basculer} aria-label={oui ? "Couper le son" : "Activer le son"}
+          className={`relative w-14 h-8 rounded-full transition-colors shrink-0 ${oui ? "bg-emerald-500" : "bg-slate-300"}`}>
+          <span className={`absolute top-1 w-6 h-6 rounded-full bg-white shadow transition-all ${oui ? "left-7" : "left-1"}`} />
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={() => jouerSon(false)} className="py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-ls-blue-700">Tester le son</button>
+        <button onClick={() => jouerSon(true)} className="py-2 rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700">Tester le son urgent</button>
+      </div>
+      <p className="text-[11px] text-slate-500">Application fermée : le son dépend du réglage des notifications du téléphone.</p>
+    </div>
   );
 }
