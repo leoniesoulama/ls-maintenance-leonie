@@ -12,7 +12,7 @@ import {
 import Logo from "../Logo";
 import Select from "../Select";
 import { Cloche } from "../accueils/Accueils";
-import { ChargementZone, FlecheRetour, BoutonAccueil } from "../habillage";
+import { ChargementZone, FlecheRetour, BoutonAccueilTexte } from "../habillage";
 import { FriseCompacte } from "../caisse/ui";
 import { appeler, messageErreur } from "../session";
 import { filtrerSite, STATUTS_POINTAGE } from "../../functions/shared/rh/aujourdhui.js";
@@ -123,7 +123,7 @@ export default function RhAujourdhui({ session, onMenu, onCloche, onAller, ouvri
           </div>
           <span aria-hidden className="hidden md:block absolute inset-y-0 right-24 w-[44%] max-w-[560px] pointer-events-none"
             style={{ clipPath: "polygon(10% 0,12% 0,2% 100%,0 100%)", background: "#F57F17" }} />
-          <span className="relative z-10 text-white"><BoutonAccueil /></span>
+          <span className="relative z-10"><BoutonAccueilTexte /></span>
           {onMenu && (
             <button onClick={onMenu} title="Mon compte" aria-label="Mon compte"
               className="relative z-10 w-9 h-9 rounded-full bg-white/10 border border-white/30 text-white text-xs font-black flex items-center justify-center shrink-0 hover:bg-white/20">

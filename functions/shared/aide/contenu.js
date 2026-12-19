@@ -831,6 +831,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-19", version: 505, titre: "Bouton « Accueil » bien visible", texte: "Un bouton orange « Accueil » est à côté de la recherche, en haut de chaque module : un toucher ramène à votre accueil. Il est aussi dans les fiches ouvertes, le mode d'emploi et « Mes notifications »." },
   { date: "2026-12-19", version: 504, titre: "Les notifications sonnent", texte: "Quand l'application est ouverte, une sonnerie retentit à chaque nouvelle notification (plus forte pour un avis urgent). Réglage et essai du son dans « Mes notifications ».", question: "son-notifications" },
   { date: "2026-12-19", version: 503, titre: "Suivi des demandes de paiement", texte: "Le demandeur est prévenu à chaque étape de sa demande de paiement (étape validée, demande validée, refusée, payée, annulée). Quand toutes les validations sont faites, la caisse reçoit un avis urgent « À payer ».", question: "suivi-demande-paiement" },
   { date: "2026-12-19", version: 502, titre: "Prolongation et jours oubliés", texte: "Quand la RH prolonge la rotation d'un chauffeur dont le transport de repos était déjà payé, il pointe de nouveau et touche ses rations. À Tongon, la Direction et les gestionnaires des pointages peuvent pointer un jour passé (7 jours au plus) pour la personne, avec un motif." },

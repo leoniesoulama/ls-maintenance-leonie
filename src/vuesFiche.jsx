@@ -3,7 +3,7 @@
 // une fois ouverts) : en-tête de fiche, frise des étapes, grille d'informations, historique en ligne de temps, fenêtre
 // de fiche. Uniquement l'apparence : aucune donnée ni règle ici.
 // =============================================================
-import { ValeurAjustee, nomAffiche } from "./habillage";
+import { ValeurAjustee, nomAffiche, BoutonAccueil } from "./habillage";
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, X, Users, ChevronRight } from "lucide-react";
@@ -224,6 +224,7 @@ export function PanneauFiche({ titre, sousTitre, Icone, onClose, actions, childr
             {sousTitre && <p className="text-[11px] text-white/80 truncate">{sousTitre}</p>}
           </div>
           {actions}
+          <BoutonAccueil className="p-2 rounded-xl bg-white/10 hover:bg-white/20 shrink-0" avant={onClose} />
           <button onClick={onClose} className="p-2 rounded-xl bg-white/10 hover:bg-white/20" aria-label="Fermer"><X className="w-5 h-5" /></button>
         </div>
         <div className="p-4 space-y-4">{children}</div>

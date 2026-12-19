@@ -26,10 +26,28 @@ export function FlecheRetour({ className = BOUTON_NAV }) {
     </button>
   );
 }
-export function BoutonAccueil({ className = BOUTON_NAV }) {
+export function BoutonAccueil({ className = BOUTON_NAV, avant = null }) {
+  const aller = () => { try { avant?.(); } catch { /* rien */ } allerAccueil(); };
   return (
-    <button type="button" onClick={allerAccueil} title="Accueil" aria-label="Accueil" className={className}>
+    <button type="button" onClick={aller} title="Accueil" aria-label="Accueil" className={className}>
       <Home className="w-[18px] h-[18px]" strokeWidth={2.4} />
+    </button>
+  );
+}
+/**
+ * Bouton « Accueil » avec son nom écrit (demande de Mme SOULAMA du 19/12/2026 : « ajouter un bouton accueil ») :
+ * la maison seule passait inaperçue. `clair` = sur fond blanc (pages sans en-tête bleu).
+ */
+export function BoutonAccueilTexte({ clair = false, avant = null, className = "" }) {
+  const aller = () => { try { avant?.(); } catch { /* rien */ } allerAccueil(); };
+  const style = clair
+    ? "bg-white border border-ls-blue-100 text-[#0B1E45] shadow-[0_4px_14px_rgba(15,40,90,0.12)] hover:border-ls-blue-200"
+    : "bg-ls-orange-500 hover:bg-ls-orange-600 border border-ls-orange-300 text-white shadow";
+  return (
+    <button type="button" onClick={aller} title="Retour à l'accueil" aria-label="Accueil"
+      className={`inline-flex items-center gap-1.5 pl-2.5 pr-3 py-2 rounded-full text-[12px] font-black shrink-0 active:scale-[0.97] transition ${style} ${className}`}>
+      <Home className="w-[17px] h-[17px] shrink-0" strokeWidth={2.5} />
+      <span className="leading-none">Accueil</span>
     </button>
   );
 }
@@ -49,6 +67,7 @@ export function EnTeteModule({ module, session, onMenu, children = null, largeur
         <Search className="w-4 h-4 text-ls-blue-600 shrink-0" />
         <span className="truncate">Rechercher dans {moduleAide(cleModule)?.titre || String(module || "").toLowerCase()}…</span>
       </button>
+      <BoutonAccueilTexte />
       <button type="button" onClick={() => ouvrirAide({ chapitre: moduleAide(cleModule) ? cleModule : "" })} title="Mode d'emploi"
         className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-full bg-ls-orange-500 hover:bg-ls-orange-600 text-white text-[12.5px] font-black shadow">
         <BookOpen className="w-4 h-4" /><span className="hidden min-[400px]:inline">Mode d'emploi</span>
@@ -69,7 +88,7 @@ export function EnTeteModule({ module, session, onMenu, children = null, largeur
         </div>
         <div className="flex items-center gap-1.5 min-w-0">
           {children}
-          <BoutonAccueil />
+          {!barre && <BoutonAccueil className={`${BOUTON_NAV} !bg-ls-orange-500 hover:!bg-ls-orange-600 !border-ls-orange-300`} />}
           <button onClick={onMenu} title={titreCompte}
             className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-sm border border-white/25 min-w-0 max-w-[40vw] sm:max-w-[45vw]">
             {session.support ? <Headphones className="w-4 h-4 shrink-0" /> : <User className="w-4 h-4 shrink-0" />}

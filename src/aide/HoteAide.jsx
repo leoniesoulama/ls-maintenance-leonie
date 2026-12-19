@@ -9,8 +9,10 @@ export default function HoteAide() {
   const [ouvert, setOuvert] = useState(null);
   useEffect(() => {
     const ecoute = (e) => setOuvert({ ...(e.detail || {}), n: Date.now() });
+    const accueil = () => setOuvert(null); // bouton « Accueil » : on referme le mode d'emploi et la recherche
     window.addEventListener("ls-aide", ecoute);
-    return () => window.removeEventListener("ls-aide", ecoute);
+    window.addEventListener("ls-accueil", accueil);
+    return () => { window.removeEventListener("ls-aide", ecoute); window.removeEventListener("ls-accueil", accueil); };
   }, []);
   if (!ouvert) return null;
   const fermer = () => setOuvert(null);

@@ -1,6 +1,7 @@
 // Étiquettes QR à imprimer (rapport d'évolution du 15/10/2026) : une par article du stock et une par
 // localisation de la pièce (magasin + étagère / travée). Planche A4 de 3 colonnes, à découper et coller.
 import { useVuePersistante } from "../vuePersistante";
+import { BoutonAccueilTexte } from "../habillage";
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Printer, Loader2, QrCode } from "lucide-react";
@@ -104,6 +105,7 @@ function Planche({ etiquettes, onRetour }) {
     <div className="ot-portal fixed inset-0 z-[70] bg-slate-100 overflow-y-auto">
       <div className="no-print sticky top-0 bg-white border-b-2 border-slate-200 p-3 flex gap-2">
         <button onClick={onRetour} className="flex-1 py-2.5 rounded-xl bg-slate-100 font-bold text-slate-700">Retour</button>
+        <BoutonAccueilTexte clair avant={onRetour} className="!h-auto py-2.5" />
         <button onClick={() => window.print()} className="flex-[2] py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-bold flex items-center justify-center gap-2">
           <Printer className="w-5 h-5" /> Imprimer ({etiquettes.length})
         </button>

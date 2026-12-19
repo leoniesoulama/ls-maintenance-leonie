@@ -11,7 +11,7 @@ import { db } from "./firebase";
 import { appeler, messageErreur, suivreUtilisateurs } from "./session";
 import Select from "./Select";
 
-import { ChargementZone, EnTetePage, BoutonRetour } from "./habillage";
+import { ChargementZone, EnTetePage, BoutonRetour, BoutonAccueilTexte } from "./habillage";
 import { sonActive, changerSon, jouerSon } from "./SonNotifications";
 
 const MODULES = { maintenance: "Maintenance", caisse: "Caisse", operations: "Opérations", rh: "RH", financier: "Financier", pointage: "Pointage" };
@@ -75,7 +75,10 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
       {/* v363 : charte des pages (retour ovale, en-tête au camion), comme les autres écrans */}
       <div className="max-w-3xl mx-auto p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <BoutonRetour onClick={onClose} />
+          <div className="flex items-center gap-2 min-w-0">
+            <BoutonRetour onClick={onClose} />
+            <BoutonAccueilTexte clair avant={onClose} />
+          </div>
           {liste && <span className="px-3 py-1.5 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white text-xs font-black whitespace-nowrap shadow font-chiffres">{aMoi.length} à lire</span>}
         </div>
         <EnTetePage Icone={Bell} titre={toutes ? "Synthèse des notifications" : "Mes notifications"} sousTitre={toutes ? "Toute l'entreprise (Direction)" : "Ce qui vous a été envoyé"} />

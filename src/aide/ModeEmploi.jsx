@@ -20,7 +20,7 @@ import {
 import { appeler } from "../session";
 import Select from "../Select";
 import { Fenetre } from "../caisse/ui";
-import { BoutonRetour } from "../habillage";
+import { BoutonRetour, BoutonAccueilTexte } from "../habillage";
 import { confirmer } from "../Dialogues";
 
 const ICONES = { Compass, CalendarCheck, Truck, Wallet, Wrench, MapPin, Users, CalendarDays, HardHat, Send, Landmark, Settings, FolderOpen };
@@ -85,7 +85,10 @@ export default function ModeEmploi({ onClose, chapitre: chapitreDepart = "", que
                 <div className="text-[11px] text-white/75 leading-tight">Toutes les questions sur l'application, avec des images</div>
               </div>
             </div>
-            <button onClick={onClose} className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0" aria-label="Fermer"><X className="w-5 h-5" /></button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <BoutonAccueilTexte avant={onClose} />
+              <button onClick={onClose} className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0" aria-label="Fermer"><X className="w-5 h-5" /></button>
+            </div>
           </div>
           <div className="relative">
             <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
