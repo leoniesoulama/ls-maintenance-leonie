@@ -290,6 +290,19 @@ export function syntheseComportement(evenements = [], missions = []) {
   })).sort((a, b) => (APPRECIATIONS[b.pire].rang - APPRECIATIONS[a.pire].rang) || (b.risque + b.danger) - (a.risque + a.danger) || a.conducteur.localeCompare(b.conducteur));
 }
 
+/** Clé d'un nom, mots dans n'importe quel ordre (« KONATE OUMAR » = « OUMAR KONATE ») */
+export const cleConducteur = (nom) => sansAccents(nom).replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean).sort().join(" ");
+/**
+ * Bilan du comportement au volant d'une personne (dossier RH, 19/12/2026) : observations non annulées dont le chauffeur
+ * observé porte un des noms donnés (mots dans n'importe quel ordre), les plus récentes d'abord ; null s'il n'y en a pas.
+ */
+export function comportementPersonne(evenements = [], missions = [], noms = []) {
+  const cles = new Set(noms.map(cleConducteur).filter(Boolean));
+  const siens = (evenements || []).filter((e) => e?.type === "comportement" && e.comportement && cles.has(cleConducteur(e.comportement.conducteur)));
+  const bilans = syntheseComportement(siens.map((e) => ({ ...e, comportement: { ...e.comportement, conducteur: noms[0] || e.comportement.conducteur } })), missions);
+  return bilans[0] || null;
+}
+
 // ---------------------------------------------------------------- Événements
 const actifs = (evts) => (evts || []).filter((e) => !e.annule);
 const ordre = (a, b) => (a.at - b.at) || ((a.saisiLe || 0) - (b.saisiLe || 0));

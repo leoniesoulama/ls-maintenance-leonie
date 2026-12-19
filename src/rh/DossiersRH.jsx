@@ -29,6 +29,7 @@ import {
 import { TracabiliteSalarie, SignauxRouges, PointagesARegulariser } from "./TracabiliteRH";
 import { HistoriqueSalarie } from "./HistoriqueRH";
 import { MaterielRemis } from "./MaterielRemis";
+import { ComportementRH } from "./ComportementRH";
 import { JoursTravaillesPersonne } from "../JoursTravailles";
 import { nettoyerLigneContrat, controlerContrat, etatContrat, joursAvantFin, ETATS_CONTRAT, TYPES_CONTRAT, fichesProches } from "../../functions/shared/rh/contrats.js";
 import { lireXlsx, lireCsv } from "./lireXlsx";
@@ -641,6 +642,7 @@ function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, 
       <PiecesParRubrique siennes={siennes} referentiel={referentiel} gestion onToast={onToast} onNouvelleVersion={(p) => setDepot(p)} />
       <JoursTravaillesPersonne key={`j-${s.matricule}`} matricule={s.matricule} />
       <MaterielRemis matricule={s.matricule} nom={s.nom} />
+      <ComportementRH key={`c-${s.matricule}`} matricule={s.matricule} />
       <HistoriqueSalarie key={s.matricule} matricule={s.matricule} nom={s.nom} onToast={onToast} />
       <TracabiliteSalarie matricule={s.matricule} onToast={onToast} />
       <Carte titre="Historique de la fiche" Icone={History} classe={TEINTE.ardoise}>

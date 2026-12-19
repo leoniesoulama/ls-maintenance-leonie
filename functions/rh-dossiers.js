@@ -36,6 +36,7 @@ import { lireSitesConfig } from "./parametres.js";
 import { clePersonneOps } from "./shared/operations/index.js";
 import { validerPersonnel } from "./shared/caisse/personnel.js";
 import { telephonesConnus, telValide } from "./shared/rh/telephones.js";
+import { comportementPersonne } from "./shared/suivi-convois/index.js";
 
 const db = () => getFirestore();
 class ErreurRH extends Error {
@@ -788,8 +789,38 @@ async function joursTravaillesPeriodeRH(request) {
   return { ok: true, debut, fin, aujourdhui: jour, lignes: r.lignes };
 }
 
+/**
+ * Comportement au volant d'un salarié (19/12/2026, réponse « Oui » de Mme SOULAMA) : observations de l'agent de suivi des
+ * convois aux caméras intérieures (Suivi des convois), retrouvées par le nom (mots dans n'importe quel ordre, autres noms
+ * de la fiche et nom du compte compris). Lecture : la personne elle-même, la RH, le planning, la Direction, la RAF.
+ */
+async function comportementSalarieRH(request) {
+  const u = utilisateur(request);
+  const matricule = texte(request.data?.matricule, 20);
+  let nom = u.nom; let uid = u.uid; let autres = [];
+  if (matricule) {
+    const f = await db().doc(`rh_salaries/${matricule}`).get();
+    if (!f.exists) refus("Salarié introuvable.", "not-found");
+    const s = f.data();
+    nom = s.nom; uid = s.uid || null; autres = s.autresNoms || [];
+    if (uid) { const c = (await db().doc(`utilisateurs/${uid}`).get()).data(); if (c?.nom) autres.push(c.nom); }
+  }
+  const soi = uid === u.uid || cleSansOrdre(nom) === cleSansOrdre(u.nom);
+  if (!soi) {
+    const [cfgRh, cfgPlanning] = await Promise.all([lireConfig(), db().doc("planning_config/config").get().then((d) => d.data())]);
+    const ok = u.support || ["DG", "RAF"].includes(u.roleCaisse) || gereDossiers(u, cfgRh) || estGestionnairePlanning(u, cfgPlanning);
+    if (!ok) refus("Le comportement au volant d'une autre personne est réservé à la RH, au planning et à la Direction.", "permission-denied");
+  }
+  const evts = (await db().collection("suivi_evenements").where("type", "==", "comportement").get()).docs.map((d) => d.data());
+  const noms = [...new Set([nom, ...autres].filter(Boolean))];
+  const ids = [...new Set(evts.map((e) => e.mission).filter(Boolean))].slice(0, 100);
+  const missions = (await Promise.all(ids.map((id) => db().doc(`suivi_missions/${id}`).get().catch(() => null))))
+    .filter((d) => d?.exists).map((d) => ({ ...d.data(), id: d.id }));
+  return { nom, bilan: comportementPersonne(evts, missions, noms) };
+}
+
 export const COMMANDES_RH_DOSSIERS = {
-  historiqueSalarieRH, joursTravaillesPersonne, joursTravaillesPeriodeRH, alignerRhSurPlanning, completerTelephonesRH,
+  historiqueSalarieRH, joursTravaillesPersonne, comportementSalarieRH, joursTravaillesPeriodeRH, alignerRhSurPlanning, completerTelephonesRH,
   initialiserSalariesRH, creerSalarieRH, modifierSalarieRH, deposerPieceRH, verifierPieceRH, archiverPieceRH, ouvrirPieceRH, voirNumeroRH,
   enregistrerReferentielRH, tracerExportRH, acquitterAlerteRH, importerContratsRH, enregistrerContratRH, marquerCommunautairesRH,
 };

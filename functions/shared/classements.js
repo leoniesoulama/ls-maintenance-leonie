@@ -59,12 +59,17 @@ export function kilometrageJuste(j) {
  * Siège LS et Hors site ne sont pas classés. @param journees pointage_jours du mois ; @param pannes saisies `entries`.
  * @returns { [site]: classement }
  */
-export function classementChauffeurs({ journees = [], pannes = [], estChauffeur = () => true, jour }) {
+// Comportement au volant observé aux caméras intérieures par l'agent de suivi des convois (19/12/2026, réponse « Oui »
+// de Mme SOULAMA) : chaque observation du mois retire des points ; « Bon comportement » ne retire rien.
+export const POINTS_COMPORTEMENT = { bon: 0, ameliorer: -1, risque: -2, danger: -3 };
+const dateDe = (at) => (typeof at === "number" ? new Date(at).toISOString().slice(0, 10) : String(at || "").slice(0, 10));
+
+export function classementChauffeurs({ journees = [], pannes = [], observations = [], estChauffeur = () => true, jour }) {
   const parCle = new Map();
   const fiche = (nom) => {
     const k = cleSansOrdre(nom);
     if (!k) return null;
-    if (!parCle.has(k)) parCle.set(k, { cle: k, nom, uid: null, jours: 0, km: 0, pannes: 0, site: "", dernier: "" });
+    if (!parCle.has(k)) parCle.set(k, { cle: k, nom, uid: null, jours: 0, km: 0, pannes: 0, comportement: 0, observations: 0, site: "", dernier: "" });
     return parCle.get(k);
   };
   for (const j of journees) {
@@ -87,17 +92,25 @@ export function classementChauffeurs({ journees = [], pannes = [], estChauffeur 
       if (f) f.pannes += 1; // seulement les chauffeurs pointés ce mois-ci
     }
   }
+  for (const e of observations) {
+    if (e?.type !== "comportement" || e.annule || !e.comportement) continue;
+    if (!dansLeMois(dateDe(e.at), jour)) continue;
+    const f = parCle.get(cleSansOrdre(e.comportement.conducteur));
+    if (!f) continue; // seulement les chauffeurs pointés ce mois-ci
+    f.observations += 1;
+    f.comportement += POINTS_COMPORTEMENT[e.comportement.appreciation] || 0;
+  }
   const parSite = {};
   for (const f of parCle.values()) {
     if (SANS_SITE.includes(f.site)) continue;
-    f.score = Math.round((f.jours + f.km + f.pannes) * 10) / 10;
+    f.score = Math.round((f.jours + f.km + f.pannes + f.comportement) * 10) / 10;
     (parSite[f.site] ||= []).push(f);
   }
   return Object.fromEntries(Object.entries(parSite).map(([site, l]) => [site, classer(l)]));
 }
 
 const virgule = (n) => String(n).replace(".", ",");
-const detail = (l) => `${s(virgule(l.jours), "jour")} de travail, ${s(l.km, "kilométrage")} juste${l.km > 1 ? "s" : ""}, ${s(l.pannes, "panne")} déclarée${l.pannes > 1 ? "s" : ""}`;
+const detail = (l) => `${s(virgule(l.jours), "jour")} de travail, ${s(l.km, "kilométrage")} juste${l.km > 1 ? "s" : ""}, ${s(l.pannes, "panne")} déclarée${l.pannes > 1 ? "s" : ""}${l.comportement < 0 ? `, ${l.comportement} point${l.comportement < -1 ? "s" : ""} pour le comportement au volant (caméra)` : ""}`;
 /** Messages du soir pour les chauffeurs d'un site (seulement ceux qui ont un compte) */
 export function messagesChauffeurs(site, classement = [], jour) {
   const tete = classement.filter((l) => l.rang === 1);
@@ -105,5 +118,5 @@ export function messagesChauffeurs(site, classement = [], jour) {
   const max = tete[0].score; const reste = joursRestants(jour);
   return classement.filter((l) => l.uid).map((l) => l.rang === 1
     ? { uid: l.uid, titre: "🏆 Bravo, vous êtes le premier chauffeur de votre site !", corps: `${tete.length > 1 ? "À égalité en tête" : "En tête"} des chauffeurs de ${site} ce mois-ci : ${detail(l)}. Si vous continuez comme ça, il y aura une prime pour vous à la fin du mois.` }
-    : { uid: l.uid, titre: "Vous n'êtes pas en tête de votre site", corps: `Malheureusement, vous n'êtes pas en tête des chauffeurs de ${site} ce mois-ci (${detail(l)} ; ${virgule(l.score)} point${l.score > 1 ? "s" : ""}, le premier en a ${virgule(max)}). Vous risquez de ne pas avoir de prime ce mois-ci${reste > 0 ? ` ; il reste ${s(reste, "jour")} pour remonter` : ""} : pointez chaque jour, donnez votre vrai kilométrage matin et soir, et déclarez chaque panne.` });
+    : { uid: l.uid, titre: "Vous n'êtes pas en tête de votre site", corps: `Malheureusement, vous n'êtes pas en tête des chauffeurs de ${site} ce mois-ci (${detail(l)} ; ${virgule(l.score)} point${l.score > 1 ? "s" : ""}, le premier en a ${virgule(max)}). Vous risquez de ne pas avoir de prime ce mois-ci${reste > 0 ? ` ; il reste ${s(reste, "jour")} pour remonter` : ""} : pointez chaque jour, donnez votre vrai kilométrage matin et soir, déclarez chaque panne${l.comportement < 0 ? ", et conduisez prudemment avec vos ÉPI (ceinture, gilet), sans téléphone" : ""}.` });
 }

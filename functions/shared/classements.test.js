@@ -52,3 +52,19 @@ describe("classement des chauffeurs par site", () => {
     expect(m.find((x) => x.uid === "B").corps).toMatch(/Malheureusement.*1 points?, le premier en a 2/);
   });
 });
+
+describe("comportement au volant dans le classement (19/12/2026)", () => {
+  const j = (nom, date) => ({ nom, uid: nom[0], date, site: "Tongon", situation: "en_fonction_camion", etat: "validee", fonction: "CHAUFFEUR", details: { compteur: 1000 }, soir: { compteurFin: 1100 } });
+  const obs = (nom, appreciation, at, extra = {}) => ({ type: "comportement", at: Date.parse(at), comportement: { conducteur: nom, appreciation }, ...extra });
+  it("à améliorer −1, à risque −2, danger −3, bon 0 ; annulées et autres mois ignorées ; noms dans le désordre", () => {
+    const journees = [j("ALPHA X", "2026-12-01"), j("ALPHA X", "2026-12-02"), j("BETA Y", "2026-12-01"), j("BETA Y", "2026-12-02")];
+    const observations = [obs("X ALPHA", "risque", "2026-12-03T10:00:00Z"), obs("ALPHA X", "bon", "2026-12-04T10:00:00Z"),
+      obs("ALPHA X", "danger", "2026-12-05T10:00:00Z", { annule: { motif: "erreur" } }), obs("ALPHA X", "danger", "2026-11-28T10:00:00Z"),
+      obs("BETA Y", "ameliorer", "2026-12-06T10:00:00Z")];
+    const cl = classementChauffeurs({ journees, observations, jour: J });
+    expect(cl.Tongon.map((l) => [l.nom, l.score, l.comportement, l.rang])).toEqual([["BETA Y", 3, -1, 1], ["ALPHA X", 2, -2, 2]]);
+    const m = messagesChauffeurs("Tongon", cl.Tongon, J);
+    expect(m.find((x) => x.uid === "A").corps).toMatch(/-2 points pour le comportement au volant.*sans téléphone/);
+    expect(m.find((x) => x.uid === "B").corps).toMatch(/-1 point pour le comportement/);
+  });
+});

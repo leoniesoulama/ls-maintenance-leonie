@@ -74,3 +74,16 @@ describe("Observation du chauffeur (caméras intérieures)", () => {
     expect(s[1].risques).toEqual({ "Cigarette dans la cabine": 1 });
   });
 });
+
+describe("bilan d'une personne pour son dossier RH", () => {
+  it("rassemble les observations sous ses différents noms, sans les annulées", async () => {
+    const { comportementPersonne } = await import("./index.js");
+    const e = (id, nom, appreciation, at, extra = {}) => ({ id, type: "comportement", mission: "m1", plaque: "AA-1", at, comportement: { conducteur: nom, appreciation, epi: { ceinture: "non" }, risques: [] }, ...extra });
+    const b = comportementPersonne([e("1", "KONATE OUMAR", "risque", 2), e("2", "Oumar Konaté", "bon", 3), e("3", "KONATE OUMAR", "danger", 4, { annule: {} }), e("4", "AUTRE", "danger", 5)],
+      [{ id: "m1", ref: "SC-2612-001" }], ["OUMAR KONATE"]);
+    expect(b).toMatchObject({ total: 2, risque: 1, bon: 1, danger: 0, pire: "risque" });
+    expect(b.observations.map((o) => o.id)).toEqual(["2", "1"]);
+    expect(b.observations[0].ref).toBe("SC-2612-001");
+    expect(comportementPersonne([], [], ["X"])).toBeNull();
+  });
+});

@@ -34,14 +34,16 @@ export async function tournerClassements(maintenant = Date.now(), { forcer = fal
   for (const m of msgCoursiers) await prevenir([m.uid], { titre: m.titre, corps: m.corps, tag: `classement-coursiers-${jour}` }, "coursiers");
 
   // Chauffeurs : le premier de chaque site
-  const [jours, pannes, annuaire] = await Promise.all([
+  const [jours, pannes, annuaire, observations] = await Promise.all([
     db().collection("pointage_jours").where("date", ">=", debutDuMois(jour)).get(),
     db().collection("entries").where("type", "==", "panne").get(),
     db().collection("annuaire").get(),
+    // Comportement au volant (caméras intérieures, Suivi des convois) : retire des points
+    db().collection("suivi_evenements").where("type", "==", "comportement").get().then((q) => q.docs.map((d) => d.data())).catch(() => []),
   ]);
   const uidParNom = new Map();
   annuaire.docs.forEach((d) => { const k = cleSansOrdre(d.data().nom); if (k && !uidParNom.has(k)) uidParNom.set(k, d.id); else if (k) uidParNom.set(k, null); });
-  const parSite = classementChauffeurs({ journees: jours.docs.map((d) => d.data()), pannes: pannes.docs.map((d) => d.data()), estChauffeur: estChauffeurJour, jour });
+  const parSite = classementChauffeurs({ journees: jours.docs.map((d) => d.data()), pannes: pannes.docs.map((d) => d.data()), observations, estChauffeur: estChauffeurJour, jour });
   let nChauffeurs = 0;
   const resume = {};
   for (const [site, cl] of Object.entries(parSite)) {
@@ -50,7 +52,7 @@ export async function tournerClassements(maintenant = Date.now(), { forcer = fal
       await prevenir([m.uid], { titre: m.titre, corps: m.corps, tag: `classement-chauffeurs-${jour}` }, "pointage");
       nChauffeurs += 1;
     }
-    resume[site] = cl.map(({ nom, uid, jours: j, km, pannes: p, score, rang }) => ({ nom, uid, jours: j, km, pannes: p, score, rang }));
+    resume[site] = cl.map(({ nom, uid, jours: j, km, pannes: p, comportement, score, rang }) => ({ nom, uid, jours: j, km, pannes: p, comportement, score, rang }));
   }
   await db().doc(`classements/${jour}`).set({ jour, at: maintenant, coursiers: clCoursiers, chauffeurs: resume });
   await ref.set({ dernier: jour, at: maintenant }, { merge: true });

@@ -195,3 +195,18 @@ describe("Fichier RH aligné sur le planning (12/12/2026)", () => {
     expect(h.sites[0]).toMatchObject({ site: "Gabiadji", jours: 1, sources: ["Planning du Drive"] });
   });
 });
+
+describe("comportement au volant dans le dossier (19/12/2026)", () => {
+  it("observations du Suivi des convois retrouvées par le nom ; réservé à la personne, la RH et la Direction", async () => {
+    await C.initialiserSalariesRH(req("oumou", {}));
+    ecrire("suivi_missions/m1", { ref: "SC-2612-001" });
+    ecrire("suivi_evenements/e1", { id: "e1", type: "comportement", mission: "m1", plaque: "AA-1", at: 5, comportement: { conducteur: "JEAN KOUASSI", appreciation: "risque", epi: { ceinture: "non" }, risques: ["telephone"] } });
+    ecrire("suivi_evenements/e2", { id: "e2", type: "comportement", mission: "m1", at: 6, comportement: { conducteur: "YAO PAUL", appreciation: "bon", epi: {}, risques: [] } });
+    const r = await C.comportementSalarieRH(req("oumou", { matricule: "LS-0001" }));
+    expect(r.bilan).toMatchObject({ total: 1, risque: 1, pire: "risque" });
+    expect(r.bilan.observations[0]).toMatchObject({ ref: "SC-2612-001", plaque: "AA-1" });
+    await expect(C.comportementSalarieRH(req("paul", { matricule: "LS-0001" }))).rejects.toMatchObject({ code: "permission-denied" });
+    const soi = await C.comportementSalarieRH(req("jean", { matricule: "LS-0001" }));
+    expect(soi.bilan.total).toBe(1);
+  });
+});

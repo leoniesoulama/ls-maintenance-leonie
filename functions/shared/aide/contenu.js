@@ -554,6 +554,15 @@ export const QUESTIONS = [
       { t: "« Voir le rapport » sur la mission : il se remplit tout seul. Écrivez seulement la conclusion, puis téléchargez le PDF. La clôture est possible quand chaque livraison est réceptionnée.",
         img: { e: "OPÉRATIONS", t: "Rapport de mission", b: [["alerte", "Rapport intermédiaire – mission ouverte", "orange"], ["champ", "Conclusion", "Six engins livrés"], ["bouton", "Télécharger le PDF", "bleu"]], f: 2 } },
     ] },
+  { id: "comportement-dossier-classement", module: "rh", q: "Où voir le comportement au volant d'un chauffeur, et compte-t-il dans le classement ?", mots: ["comportement", "camera", "dossier", "classement", "points", "chauffeur", "epi", "ceinture", "telephone", "prime"], cible: { module: "rh", vue: "dossiers" },
+    etapes: [
+      { t: "Module RH, onglet « Dossiers » : ouvrez la fiche du chauffeur. La carte « Comportement au volant (caméras) » reprend toutes les observations de l'agent de suivi des convois.",
+        img: { e: "RH", t: "Fiche salarié", b: [["carte", "Comportement au volant (caméras)", "4 observations"], ["tuiles", ["1 Bon", "2 À améliorer", "1 À risque", "0 Danger"], 2]], f: 1 } },
+      { t: "Touchez un chiffre pour voir les observations : date, véhicule, mission, ÉPI manquants, comportements relevés et mesures prises.",
+        img: { e: "RH", t: "À améliorer", b: [["liste", ["19/12 · AA-000-XX01 · Ceinture non attachée", "17/12 · AA-000-XX01 · Téléphone en main"]]], f: 0 } },
+      { t: "Dans le classement du soir des chauffeurs, chaque observation du mois retire des points : à améliorer −1, à risque −2, danger immédiat −3 (un bon comportement ne retire rien). Le message du soir le dit au chauffeur.",
+        img: { e: "POINTAGE", t: "Classement du soir", b: [["alerte", "−2 points pour le comportement au volant (caméra)"]], f: 0 } },
+    ] },
   { id: "observer-chauffeur", module: "operations", q: "Comment juger le comportement d'un chauffeur à la caméra intérieure ?", mots: ["comportement", "chauffeur", "camera interieure", "cabine", "epi", "ceinture", "gilet", "telephone", "fatigue", "risque", "danger", "observer"], cible: { module: "operations", vue: "suivi_convois" },
     etapes: [
       { t: "Suivi des convois : sur la fiche du véhicule, touchez « Observer le chauffeur ».",
@@ -880,6 +889,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-19", version: 512, titre: "Comportement au volant dans le dossier et le classement", texte: "Les observations de l'agent de suivi des convois aux caméras intérieures apparaissent dans le dossier RH de chaque chauffeur. Elles comptent aussi dans le classement du soir : à améliorer −1 point, à risque −2, danger immédiat −3.", question: "comportement-dossier-classement" },
   { date: "2026-12-19", version: 511, titre: "Rapport d'activité à 8 h et à 20 h", texte: "Chaque matin à 8 h (bilan d'hier) et chaque soir à 20 h (point du jour), un rapport fait le point : chiffre d'affaires estimé en grand, camions et engins au travail, chauffeurs, personnes au travail, camions en panne et dépenses, par site et sur l'ensemble. Une notification arrive quand il est prêt. Réservé à la Direction, au service financier, au responsable des opérations et au coordinateur.", question: "rapport-activite-jour" },
   { date: "2026-12-19", version: 510, titre: "Comportement du chauffeur à la caméra intérieure", texte: "Dans le Suivi des convois, l'agent touche « Observer le chauffeur » : ÉPI vus ou non, petits comportements qui mettent en risque la sécurité ou l'activité, appréciation de « Bon comportement » à « Danger immédiat » et mesure prise. Le HSE et les Opérations sont prévenus quand c'est à risque ; le bilan de chaque chauffeur apparaît dans la relève et le rapport de mission.", question: "observer-chauffeur" },
   { date: "2026-12-19", version: 509, titre: "Suivi des convois", texte: "Nouveau dans les Opérations : l'agent de suivi des convois voit où est chaque véhicule, la dernière information confirmée et ce qu'il reste à faire. Missions avec plusieurs véhicules et destinations, événements datés de l'heure réelle, alertes suivies jusqu'à leur résolution, relève entre agents et rapport de mission en PDF.", question: "suivi-convois" },
