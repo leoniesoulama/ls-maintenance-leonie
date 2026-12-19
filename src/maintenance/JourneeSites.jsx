@@ -8,6 +8,7 @@ import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, CircleCheck, Plus, Settings, MapPinned, CalendarCheck, Clock, Wrench, SlidersHorizontal, Inbox } from "lucide-react";
 import { EnTetePage, Bandeau, ChiffreBandeau, BoutonRetour } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import Tableau from "../Tableau";
 import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "../firebase";
@@ -101,6 +102,7 @@ export function ControleSites({ session, sites, entries, onBack, onToast }) {
   const [demandes, setDemandes] = useState([]);
   const [lots, setLots] = useState([]);
   const [parc, setParc] = useState([]);
+  const dt = useDetail();
   useEffect(() => onSnapshot(query(collection(db, "mnt_sites_jour"), where("date", "==", date)), (s) => setFiges(s.docs.map((d) => d.data())), () => setFiges([])), [date]);
   useEffect(() => onSnapshot(collection(db, "mnt_demandes"), (s) => setDemandes(s.docs.map((d) => d.data())), () => setDemandes([])), []);
   useEffect(() => onSnapshot(collection(db, "lots_pneus"), (s) => setLots(s.docs.map((d) => d.data())), () => setLots([])), []);
@@ -117,16 +119,20 @@ export function ControleSites({ session, sites, entries, onBack, onToast }) {
     && (!filtre.criticite || (e.gravite || e.diag_gravite) === filtre.criticite) && (!filtre.categorie || categorieDe.get(cleImmat(e.camion)) === filtre.categorie));
   const intervenants = [...new Set(activite.filter((a) => jourDe(a.at) === date).map((a) => a.par?.nom).filter(Boolean))].sort();
   const direction = session.support || session.roleCaisse === "DG";
+  const voirSites = (titre, st) => dt.ouvrir({ titre, sous: date, vide: "Aucun site.", lignes: lignes.filter((l) => l.statut === st).map((l) => ({ cle: l.site, titre: l.site,
+    sous: [`${l.pannes} panne(s) ouverte(s)`, `${l.ot} OT`, l.derniereSaisie ? `dernière saisie ${new Date(l.derniereSaisie).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}` : "aucune saisie", l.attendus?.length ? `${l.attendus.length} attendu(s)` : ""].filter(Boolean).join(" · "),
+    alerte: st === "aucune", onClick: () => setFiltre((f) => ({ ...f, site: l.site })) })) });
   return (
     <div className="p-4 space-y-3 max-w-5xl mx-auto">
+      {dt.fenetre}
       <BoutonRetour onClick={onBack}>Accueil</BoutonRetour>
       <EnTetePage Icone={MapPinned} titre="Contrôle des sites" sousTitre={`Rappels à ${cfg.heures.join(" et ")}, contrôle à ${cfg.limite} · lecture seule`}
         action={direction ? <button onClick={() => setReglages(true)} className="px-3 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-slate-700 text-xs font-bold flex items-center gap-1 shrink-0"><Settings className="w-4 h-4" /> Heures</button> : null} />
       <Bandeau>
         <div className="grid grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="Sites silencieux" valeur={compte("aucune")} alerte={compte("aucune") > 0} />
-          <ChiffreBandeau libelle="RAS confirmé" valeur={compte("ras")} />
-          <ChiffreBandeau libelle="Activité renseignée" valeur={compte("activite")} />
+          <ChiffreBandeau libelle="Sites silencieux" valeur={compte("aucune")} alerte={compte("aucune") > 0} onClick={() => voirSites("Sites silencieux", "aucune")} />
+          <ChiffreBandeau libelle="RAS confirmé" valeur={compte("ras")} onClick={() => voirSites("Sites avec RAS confirmé", "ras")} />
+          <ChiffreBandeau libelle="Activité renseignée" valeur={compte("activite")} onClick={() => voirSites("Sites avec activité renseignée", "activite")} />
         </div>
         <p className="text-[11px] text-white/80">« Aucune donnée » ≠ absence de travail : le RAS est la preuve minimale.</p>
       </Bandeau>

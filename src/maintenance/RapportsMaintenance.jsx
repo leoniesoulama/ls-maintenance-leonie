@@ -23,6 +23,16 @@ import {
 } from "../../functions/shared/maintenance/rapports.js";
 import { HORS_SITE } from "../../functions/shared/operations/index.js";
 import { commandeMnt } from "./maintenance-service";
+import { useDetail } from "../DetailChiffre";
+import { statutPhotos } from "../../functions/shared/maintenance/etats.js";
+import { totalDemande } from "../../functions/shared/maintenance/pieces.js";
+import { categorieAchat } from "../../functions/shared/maintenance/tickets.js";
+
+// v506 : tout chiffre se touche
+const msDe = (t) => (typeof t === "number" ? t : t?.toMillis ? t.toMillis() : t?.seconds ? t.seconds * 1000 : Date.parse(t) || null);
+const LIBELLES_TYPE = { panne: "Panne", reparation: "Réparation", maintenance_journaliere: "Maintenance journalière", vidange: "Vidange", lavage: "Lavage", accident: "Accident / incident", incident_pneu: "Incident pneu" };
+const ligneEntree = (e, onDetail) => ({ cle: e.id, titre: `${LIBELLES_TYPE[e.type] || e.type}${e.camion ? ` · ${e.camion}` : ""}`,
+  sous: [formatDateHeure(msDe(e.ts)), e.site, String(e.maintenancier || "").split(" (")[0], e.description].filter(Boolean).join(" · "), onClick: onDetail ? () => onDetail(e) : undefined });
 
 const aujourdhui = () => jourDe(Date.now());
 const jourFr = (iso) => (iso ? iso.split("-").reverse().join("/") : "");
@@ -34,7 +44,7 @@ const ICONES_ONGLETS = { indicateurs: Gauge, delais: Timer, qualite: ListChecks,
 const h = (x) => (x == null ? "—" : `${String(x).replace(".", ",")} h`);
 
 // ---------------------------------------------------------------- Rapports
-export function RapportsMaintenance({ session, sites, entries, journalPneus = [], onBack, onToast }) {
+export function RapportsMaintenance({ session, sites, entries, journalPneus = [], onBack, onToast, onDetail }) {
   const [donnees, setDonnees] = useState(null);
   const [onglet, setOnglet] = useVuePersistante("mnt-rapports", "indicateurs");
   const [site, setSite] = useState("");
@@ -42,6 +52,7 @@ export function RapportsMaintenance({ session, sites, entries, journalPneus = []
   const [au, setAu] = useState(aujourdhui());
   const [critere, setCritere] = useState("fournisseur");
   const [materiel, setMateriel] = useState("");
+  const dt = useDetail();
   useEffect(() => {
     Promise.all(["mnt_parc", "mnt_episodes", "mnt_historique", "mnt_journaux", "mnt_demandes", "ops_anomalies_materiel", "mnt_photos"].map(lire))
       .then(([parc, episodes, historique, journaux, demandes, anomalies, photos]) => setDonnees({ parc, episodes, historique, journaux, demandes, anomalies, suivis: Object.fromEntries(photos.map((p) => [p.id, p])) }));
@@ -57,6 +68,37 @@ export function RapportsMaintenance({ session, sites, entries, journalPneus = []
   const anom = statsAnomalies(donnees.anomalies, filtre);
   const chrono = materiel ? chronologieMateriel(materiel, { historique: donnees.historique, entries, demandes: donnees.demandes, journalPneus }) : [];
   const sousTitre = `${site || "Tous les sites"} · du ${jourFr(du)} au ${jourFr(au)}`;
+  // Listes derrière les chiffres (mêmes règles que indicateursSite / disciplinePhotos / statsAnomalies)
+  const dP = Date.parse(`${du}T00:00:00Z`), fP = Date.parse(`${au}T00:00:00Z`) + 86400000;
+  const saisiesP = entries.filter((e) => { const t = msDe(e.ts); return t >= dP && t < fP && (!site || e.site === site); });
+  const deTypes = (...t) => saisiesP.filter((e) => t.includes(e.type));
+  const voirSaisies = (titre, liste) => dt.ouvrir({ titre, sous: sousTitre, vide: "Aucune saisie sur la période.", lignes: [...liste].sort((a, b) => msDe(b.ts) - msDe(a.ts)).map((e) => ligneEntree(e, onDetail)) });
+  const materielsP = donnees.parc.filter((m) => (!site || m.site === site) && m.categorie !== "attelage");
+  const clesP = new Set(materielsP.map((m) => m.cle));
+  const maintenant = Date.now();
+  const episodesP = [...donnees.episodes.filter((e) => clesP.has(e.cle)), ...materielsP.filter((m) => m.episode?.debut).map((m) => ({ cle: m.cle, debut: m.episode.debut, fin: null, motifs: m.episode.motifs }))]
+    .filter((e) => e.debut < Math.min(fP, maintenant) && (e.fin ?? maintenant) > dP);
+  const nomMateriel = (cle) => materielsP.find((m) => m.cle === cle)?.immat || donnees.parc.find((m) => m.cle === cle)?.immat || cle;
+  const ligneEpisode = (e) => { const duree = Math.min(e.fin ?? maintenant, maintenant) - e.debut; return { cle: `${e.cle}-${e.debut}`, titre: nomMateriel(e.cle),
+    sous: [`depuis le ${formatDateHeure(e.debut)}`, e.fin ? `jusqu'au ${formatDateHeure(e.fin)}` : "en cours", (e.motifs || []).filter(Boolean).join(", ")].filter(Boolean).join(" · "),
+    valeur: h(Math.round((duree / 3600000) * 10) / 10), alerte: duree > 48 * 3600000 }; };
+  const voirEpisodes = (titre, liste) => dt.ouvrir({ titre, sous: sousTitre, vide: "Aucune immobilisation sur la période.", lignes: [...liste].sort((a, b) => (Math.min(b.fin ?? maintenant, maintenant) - b.debut) - (Math.min(a.fin ?? maintenant, maintenant) - a.debut)).map(ligneEpisode) });
+  const voirDispo = () => dt.ouvrir({ titre: "Disponibilité par matériel", sous: sousTitre, vide: "Aucun matériel.", lignes: materielsP.map((m) => {
+    const eps = episodesP.filter((e) => e.cle === m.cle);
+    const hIndispo = eps.reduce((s, e) => s + Math.max(0, Math.min(e.fin ?? maintenant, maintenant, fP) - Math.max(e.debut, dP)), 0);
+    const periode = Math.max(1, Math.min(fP, maintenant) - dP);
+    const dispo = Math.round((1 - hIndispo / periode) * 1000) / 10;
+    return { cle: m.cle, titre: m.immat || m.cle, sous: `${m.site || "Sans site"} · ${eps.length} immobilisation(s)`, valeur: `${String(dispo).replace(".", ",")} %`, alerte: dispo < 50, _d: dispo };
+  }).sort((a, b) => a._d - b._d) });
+  const demP = donnees.demandes.filter((x) => (!site || x.site === site) && x.soumiseLe >= dP && x.soumiseLe < fP && !["refusee", "annulee", "brouillon"].includes(x.statut));
+  const voirDemandes = (titre, liste) => dt.ouvrir({ titre, sous: sousTitre, vide: "Aucune demande de pièces.", lignes: [...liste].sort((a, b) => totalDemande(b) - totalDemande(a)).map((x) => ({ cle: x.id, titre: `${x.num || "Demande"}${x.immat ? ` · ${x.immat}` : ""}`,
+    sous: [formatDateHeure(x.soumiseLe), x.site, (x.lignes || []).map((l) => l.designation).filter(Boolean).slice(0, 3).join(", ")].filter(Boolean).join(" · "), valeur: formatF(totalDemande(x)) })) });
+  const photosP = entries.filter((e) => ["panne", "accident", "incident_pneu"].includes(e.type) && (!site || e.site === site) && (e.t0 ?? msDe(e.ts)) >= dP && (e.t0 ?? msDe(e.ts)) < fP);
+  const voirPhotos = (titre, filtre) => voirSaisies(titre, photosP.filter((e) => !filtre || filtre(statutPhotos(e, maintenant))));
+  const anomP = donnees.anomalies.filter((a) => a.at >= dP && a.at < fP && (!site || a.site === site));
+  const voirAnomalies = (titre, liste) => dt.ouvrir({ titre, sous: sousTitre, vide: "Aucune anomalie.", lignes: [...liste].sort((a, b) => b.at - a.at).map((a) => ({ cle: a.id, titre: `${a.immat || "Matériel"} · ${NATURES_ANOMALIE[a.nature] || a.nature || ""}`,
+    sous: [formatDateHeure(a.at), a.site, a.par?.nom, a.resoluLe ? `résolue le ${formatDateHeure(a.resoluLe)}` : "ouverte"].filter(Boolean).join(" · "), alerte: !!(a.comparaison?.divergence || a.comparaison?.siteDivergent),
+    valeur: a.resoluLe ? h(Math.round(((a.resoluLe - a.at) / 3600000) * 10) / 10) : undefined })) });
 
   // Tables d'export (mêmes données que l'écran)
   const tables = {
@@ -91,6 +133,7 @@ export function RapportsMaintenance({ session, sites, entries, journalPneus = []
     <div className="p-4 space-y-3 max-w-4xl mx-auto">
       <BoutonRetour onClick={onBack}>Accueil</BoutonRetour>
       <EnTetePage Icone={BarChart3} titre="Historique & rapports" sousTitre={sousTitre} />
+      {dt.fenetre}
       <Carte titre="Filtres">
         <Select value={site} onChange={(e) => setSite(e.target.value)} className={`${classeChamp} mb-2`} aria-label="Site"><option value="">Tous les sites</option>{[...sites, HORS_SITE].map((s) => <option key={s} value={s}>{s}</option>)}</Select>
         <div className="grid grid-cols-2 gap-2">
@@ -105,22 +148,24 @@ export function RapportsMaintenance({ session, sites, entries, journalPneus = []
       {onglet === "indicateurs" && (<>
         <Bandeau>
           <div className="grid grid-cols-3 gap-2">
-            <ChiffreBandeau libelle="Disponibilité moyenne" valeur={ind.disponibilite == null ? "—" : `${String(ind.disponibilite).replace(".", ",")} %`} accent />
-            <ChiffreBandeau libelle="Immobilisations" valeur={ind.immobilisations} />
-            <ChiffreBandeau libelle="Durée moyenne d'arrêt" valeur={h(ind.dureeMoyenneH)} />
-            <ChiffreBandeau libelle="Pannes" valeur={ind.pannes} />
-            <ChiffreBandeau libelle="Immobilisés > 48 h" valeur={ind.plus48} alerte={ind.plus48 > 0} />
-            <ChiffreBandeau libelle="Accidents / pneus" valeur={`${ind.accidents} / ${ind.incidentsPneus}`} />
+            <ChiffreBandeau libelle="Disponibilité moyenne" valeur={ind.disponibilite == null ? "—" : `${String(ind.disponibilite).replace(".", ",")} %`} accent onClick={voirDispo} />
+            <ChiffreBandeau libelle="Immobilisations" valeur={ind.immobilisations} onClick={() => voirEpisodes("Immobilisations", episodesP)} />
+            <ChiffreBandeau libelle="Durée moyenne d'arrêt" valeur={h(ind.dureeMoyenneH)} onClick={() => voirEpisodes("Durée de chaque arrêt", episodesP)} />
+            <ChiffreBandeau libelle="Pannes" valeur={ind.pannes} onClick={() => voirSaisies("Pannes", deTypes("panne"))} />
+            <ChiffreBandeau libelle="Immobilisés > 48 h" valeur={ind.plus48} alerte={ind.plus48 > 0} onClick={() => voirEpisodes("Immobilisés plus de 48 h", episodesP.filter((e) => Math.min(e.fin ?? maintenant, maintenant) - e.debut > 48 * 3600000))} />
+            <ChiffreBandeau libelle="Accidents / pneus" valeur={`${ind.accidents} / ${ind.incidentsPneus}`} onClick={() => voirSaisies("Accidents et incidents de pneus", deTypes("accident", "incident_pneu"))} />
           </div>
         </Bandeau>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          {[["Coût des pièces", formatF(ind.coutTotal)], ["Coût pannes / réparations", formatF(ind.coutPannes)], ["Coût entretien préventif", formatF(ind.coutEntretiens)], ["Entretiens", ind.entretiens], ["Lavages", ind.lavages]].map(([l, v], i) => (
-            <div key={l} className={`rounded-2xl bg-white border border-slate-200 border-l-[5px] shadow-sm p-2.5 ${i < 3 ? "border-l-ls-orange-500" : "border-l-ls-blue-500"}`}><div className="text-[10.5px] font-bold text-slate-500 leading-tight">{l}</div><div className="text-base font-black text-slate-900 whitespace-nowrap">{v}</div></div>
+          {[["Coût des pièces", formatF(ind.coutTotal), () => voirDemandes("Demandes de pièces", demP)], ["Coût pannes / réparations", formatF(ind.coutPannes), () => voirDemandes("Pièces pour pannes / réparations", demP.filter((x) => categorieAchat(x) === "panne"))],
+            ["Coût entretien préventif", formatF(ind.coutEntretiens), () => voirDemandes("Pièces pour entretien préventif", demP.filter((x) => categorieAchat(x) === "entretien"))],
+            ["Entretiens", ind.entretiens, () => voirSaisies("Entretiens et vidanges", deTypes("maintenance_journaliere", "vidange"))], ["Lavages", ind.lavages, () => voirSaisies("Lavages", deTypes("lavage"))]].map(([l, v, f], i) => (
+            <button type="button" onClick={f} key={l} className={`text-left rounded-2xl bg-white border border-slate-200 border-l-[5px] shadow-sm p-2.5 hover:shadow-md ${i < 3 ? "border-l-ls-orange-500" : "border-l-ls-blue-500"}`}><div className="text-[10.5px] font-bold text-slate-500 leading-tight">{l}</div><div className="text-base font-black text-slate-900 whitespace-nowrap">{v}</div></button>
           ))}
         </div>
-        <Carte titre="Types de panne récurrents">{ind.systemes.length ? ind.systemes.map(([k, n]) => <div key={k} className="text-sm py-1"><div className="flex justify-between gap-2"><span>{NOMS_SYSTEMES[k] || "Diagnostic à compléter"}</span><b>{n}</b></div><Barre v={n} max={Math.max(...ind.systemes.map((x) => x[1]))} couleur="bg-red-400" /></div>) : <Vide texte="Aucune panne." />}</Carte>
-        <Carte titre="Coûts des pièces par matériel">{ind.coutsMateriel.length ? ind.coutsMateriel.slice(0, 20).map(([k, v]) => <div key={k} className="text-sm py-1"><div className="flex justify-between gap-2"><span className="font-mono text-xs font-bold">{k}</span><b>{formatF(v)}</b></div><Barre v={v} max={Math.max(...ind.coutsMateriel.map((x) => x[1]))} couleur="bg-ls-orange-500" /></div>) : <Vide texte="Aucune demande de pièces." />}</Carte>
-        <Carte titre="Coûts des pièces par système">{ind.coutsFamille.length ? ind.coutsFamille.map(([k, v]) => <div key={k} className="text-sm py-1"><div className="flex justify-between gap-2"><span>{FAMILLES_PIECES[k] || k}</span><b>{formatF(v)}</b></div><Barre v={v} max={Math.max(...ind.coutsFamille.map((x) => x[1]))} /></div>) : <Vide texte="Aucun coût." />}</Carte>
+        <Carte titre="Types de panne récurrents">{ind.systemes.length ? ind.systemes.map(([k, n]) => <div key={k} role="button" onClick={() => voirSaisies(`Pannes : ${NOMS_SYSTEMES[k] || "diagnostic à compléter"}`, deTypes("panne").filter((p) => (p.diag_systeme || "non_diagnostique") === k))} className="text-sm py-1 cursor-pointer hover:bg-slate-50 rounded-lg"><div className="flex justify-between gap-2"><span>{NOMS_SYSTEMES[k] || "Diagnostic à compléter"}</span><b>{n}</b></div><Barre v={n} max={Math.max(...ind.systemes.map((x) => x[1]))} couleur="bg-red-400" /></div>) : <Vide texte="Aucune panne." />}</Carte>
+        <Carte titre="Coûts des pièces par matériel">{ind.coutsMateriel.length ? ind.coutsMateriel.slice(0, 20).map(([k, v]) => <div key={k} role="button" onClick={() => voirDemandes(`Pièces de ${k}`, demP.filter((x) => x.immat === k))} className="text-sm py-1 cursor-pointer hover:bg-slate-50 rounded-lg"><div className="flex justify-between gap-2"><span className="font-mono text-xs font-bold">{k}</span><b>{formatF(v)}</b></div><Barre v={v} max={Math.max(...ind.coutsMateriel.map((x) => x[1]))} couleur="bg-ls-orange-500" /></div>) : <Vide texte="Aucune demande de pièces." />}</Carte>
+        <Carte titre="Coûts des pièces par système">{ind.coutsFamille.length ? ind.coutsFamille.map(([k, v]) => <div key={k} role="button" onClick={() => voirDemandes(`Pièces : ${FAMILLES_PIECES[k] || k}`, demP.filter((x) => (x.lignes || []).some((l) => l.famille === k)))} className="text-sm py-1 cursor-pointer hover:bg-slate-50 rounded-lg"><div className="flex justify-between gap-2"><span>{FAMILLES_PIECES[k] || k}</span><b>{formatF(v)}</b></div><Barre v={v} max={Math.max(...ind.coutsFamille.map((x) => x[1]))} /></div>) : <Vide texte="Aucun coût." />}</Carte>
       </>)}
 
       {onglet === "delais" && (<>
@@ -154,12 +199,12 @@ export function RapportsMaintenance({ session, sites, entries, journalPneus = []
       {onglet === "photos" && (
         <Bandeau>
           <div className="grid grid-cols-3 gap-2">
-            <ChiffreBandeau libelle="Dossiers" valeur={photos.dossiers} />
-            <ChiffreBandeau libelle="Complets" valeur={photos.complets} />
-            <ChiffreBandeau libelle="Régularisés" valeur={photos.regularises} />
-            <ChiffreBandeau libelle="À compléter" valeur={photos.orange} accent={photos.orange > 0} />
-            <ChiffreBandeau libelle="Rouges (> 168 h)" valeur={photos.rouges} alerte={photos.rouges > 0} />
-            <ChiffreBandeau libelle="Retard moyen" valeur={h(photos.retardMoyenH)} />
+            <ChiffreBandeau libelle="Dossiers" valeur={photos.dossiers} onClick={() => voirPhotos("Dossiers à photo")} />
+            <ChiffreBandeau libelle="Complets" valeur={photos.complets} onClick={() => voirPhotos("Dossiers complets", (st) => st === "complet")} />
+            <ChiffreBandeau libelle="Régularisés" valeur={photos.regularises} onClick={() => voirPhotos("Dossiers régularisés", (st) => st === "regularise")} />
+            <ChiffreBandeau libelle="À compléter" valeur={photos.orange} accent={photos.orange > 0} onClick={() => voirPhotos("Photos à compléter", (st) => st === "orange")} />
+            <ChiffreBandeau libelle="Rouges (> 168 h)" valeur={photos.rouges} alerte={photos.rouges > 0} onClick={() => voirPhotos("Photos manquantes depuis plus de 168 h", (st) => st === "rouge")} />
+            <ChiffreBandeau libelle="Retard moyen" valeur={h(photos.retardMoyenH)} onClick={() => voirPhotos("Dossiers régularisés en retard", (st) => st === "regularise")} />
           </div>
         </Bandeau>
       )}
@@ -167,10 +212,10 @@ export function RapportsMaintenance({ session, sites, entries, journalPneus = []
       {onglet === "anomalies" && (<>
         <Bandeau>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <ChiffreBandeau libelle="Signalées" valeur={anom.total} />
-            <ChiffreBandeau libelle="Divergentes" valeur={anom.divergentes} alerte={anom.divergentes > 0} />
-            <ChiffreBandeau libelle="Ouvertes" valeur={anom.ouvertes} accent={anom.ouvertes > 0} />
-            <ChiffreBandeau libelle="Délai de résolution" valeur={h(anom.delaiMoyenH)} />
+            <ChiffreBandeau libelle="Signalées" valeur={anom.total} onClick={() => voirAnomalies("Anomalies signalées", anomP)} />
+            <ChiffreBandeau libelle="Divergentes" valeur={anom.divergentes} alerte={anom.divergentes > 0} onClick={() => voirAnomalies("Anomalies divergentes", anomP.filter((a) => a.comparaison?.divergence || a.comparaison?.siteDivergent))} />
+            <ChiffreBandeau libelle="Ouvertes" valeur={anom.ouvertes} accent={anom.ouvertes > 0} onClick={() => voirAnomalies("Anomalies ouvertes", anomP.filter((a) => !a.resoluLe))} />
+            <ChiffreBandeau libelle="Délai de résolution" valeur={h(anom.delaiMoyenH)} onClick={() => voirAnomalies("Anomalies résolues et leur délai", anomP.filter((a) => a.resoluLe))} />
           </div>
         </Bandeau>
         <Carte titre="Anomalies de la période">

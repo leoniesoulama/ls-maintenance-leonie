@@ -13,6 +13,7 @@ import {
   Clock, MessageSquare, Stethoscope, RefreshCw, BadgeCheck, LogOut, Hourglass, UserCheck, Wrench,
   Filter, Layers, Building2, Activity, BarChart3 as BarChart3Icone, Users, ListChecks, PenLine, History as Releve, CalendarDays, MapPin, Siren, Inbox, CalendarCheck } from "lucide-react";
 import { EnTetePage, Bandeau, ChiffreBandeau, BoutonRetour, ChargementZone } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import { Champ as ChampI, Banniere, Bloc, ChoixBoutons, CaseConfirmation, initiales } from "../hse/habillageHse";
 import { messageErreur } from "../session";
 import { Carte, Fenetre, classeChamp, formatDateHeure } from "../caisse/ui";
@@ -255,6 +256,7 @@ export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast,
   const parJour = !!jour.vehicules;
   const presences = useMemo(() => (parJour ? presencesDe(jour.vehicules) : null), [parJour, jour.vehicules]);
   const parc = useMemo(() => (parcBrut && parJour ? parcDuJour({ parc: parcBrut, vehicules: jour.vehicules, maintenant }) : parcBrut), [parcBrut, parJour, jour.vehicules]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dtDispo = useDetail();
   if (parc === null) return <ChargementZone />;
   const SANS = parJour ? PAS_VU : "Non affecté";
   const cartes = tableauDisponibilite(parc.filter((m) => m.categorie !== "attelage"), { site, categorie, maintenant })
@@ -266,6 +268,10 @@ export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast,
   const comptes = parJour && !site ? cartes : declares;
   const total = comptes.reduce((s, c) => s + c.total, 0); const ops = comptes.reduce((s, c) => s + c.etats.operationnel, 0);
   const sousTraitants = declares.reduce((s, c) => s + (c.sousTraitants || 0), 0);
+  const voirMateriels = (titre, filtre) => dtDispo.ouvrir({ titre, sous: site || "Tous les sites", vide: "Aucun matériel.",
+    lignes: comptes.flatMap((c) => c.materiels.filter(filtre).map((m) => ({ cle: `${c.site}-${m.cle || m.immat}`, groupe: c.site, titre: m.immat || m.cle,
+      sous: [ETATS[m.etatAffiche]?.nom || m.etatAffiche, m.marque, m.sousTraitant ? `Sous-traitant ${m.sousTraitant}` : "", m.motif].filter(Boolean).join(" · "),
+      alerte: m.etatAffiche !== "operationnel", onClick: () => setDetail(c.site) }))) });
   const photosRouges = (s) => entries.filter((e) => (e.site || "") === s && statutPhotos(e, maintenant) === "rouge").length;
   const peutInit = session && (session.support || session.roleCaisse === "DG" || estResponsableMnt(session, cfgOps));
   const initialiser = async () => {
@@ -279,6 +285,7 @@ export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast,
     <div className="p-4 space-y-3 max-w-5xl mx-auto">
       <BoutonRetour onClick={onBack}>Accueil</BoutonRetour>
       <EnTetePage Icone={LayoutDashboard} titre="Disponibilité du parc" sousTitre="État des matériels par site, pannes et saisies des dernières 24 h" />
+      {dtDispo.fenetre}
       <Bloc Icone={Filter} titre="Filtres" teinte="ardoise">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <ChampI label="Site">
@@ -310,9 +317,10 @@ export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast,
           </div>
           <div className="h-2.5 rounded-full bg-white/20 overflow-hidden"><div className="h-full rounded-full bg-white" style={{ width: `${total ? (ops / total) * 100 : 0}%` }} /></div>
           <div className="grid grid-cols-3 gap-2">
-            <ChiffreBandeau libelle="Opérationnels" valeur={ops} />
-            <ChiffreBandeau libelle="Autres états" valeur={total - ops} alerte={total - ops > 0 && ops / (total || 1) < 0.5} />
-            <ChiffreBandeau libelle="Sites" valeur={declares.length} sous={sousTraitants ? `${sousTraitants} sous-traitant(s)` : undefined} />
+            <ChiffreBandeau libelle="Opérationnels" valeur={ops} onClick={() => voirMateriels("Matériels opérationnels", (m) => m.etatAffiche === "operationnel")} />
+            <ChiffreBandeau libelle="Autres états" valeur={total - ops} alerte={total - ops > 0 && ops / (total || 1) < 0.5} onClick={() => voirMateriels("Matériels dans un autre état", (m) => m.etatAffiche !== "operationnel")} />
+            <ChiffreBandeau libelle="Sites" valeur={declares.length} sous={sousTraitants ? `${sousTraitants} sous-traitant(s)` : undefined}
+              onClick={() => dtDispo.ouvrir({ titre: "Sites", vide: "Aucun site.", lignes: declares.map((c) => ({ cle: c.site, titre: c.site, sous: `${c.etats.operationnel} opérationnel(s) sur ${c.total}${c.sousTraitants ? ` · ${c.sousTraitants} sous-traitant(s)` : ""}`, valeur: `${String(c.taux).replace(".", ",")} %`, onClick: () => setDetail(c.site) })) })} />
           </div>
           {nonDeclares > 0 && !site && <div className="text-[11px] text-white/85 leading-snug">{parJour ? `Tout le parc. ${nonDeclares} matériel(s) sans preuve aujourd'hui (ni pointé, ni en convoi, ni annoncé par un superviseur, ni immobilisé) : sur aucun site.` : `${nonDeclares} matériel(s) non déclaré(s) sur un site par les Opérations (non comptés)`}</div>}
           {site && parJour && <div className="text-[11px] text-white/85 leading-snug">Sur le site aujourd'hui = pointé par un chauffeur, parti en convoi, annoncé ou confirmé par le superviseur, ou immobilisé sur ce site. Une affectation seule ne compte pas.</div>}

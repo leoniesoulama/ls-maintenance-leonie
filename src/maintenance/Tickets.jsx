@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { EnTetePage, Bandeau, ChiffreBandeau, BoutonRetour } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import { PanneauFiche, BoutonEnTete, CarteFiche, GrilleInfos, TableauFiche } from "../vuesFiche";
 import Select from "../Select";
 import Tableau from "../Tableau";
@@ -266,16 +267,20 @@ export function ListeTickets({ session, entries = [], sites = [], onBack }) {
   const [ouvert, setOuvert] = useState(null);
   const res = rechercherTickets(entries, f);
   const ticket = ouvert && entries.find((e) => e.id === ouvert);
+  const dt = useDetail();
+  const voir = (titre, liste) => dt.ouvrir({ titre, vide: "Aucun ticket.", lignes: liste.map((e) => ({ cle: e.id, titre: `${numeroTicket(e)} · ${TYPES_TICKET[e.type]?.nom || e.type}`,
+    sous: [dh(resumeTicket(e).at), e.site, e.camion, String(e.description || "").slice(0, 80)].filter(Boolean).join(" · "), alerte: e.statut !== "termine", onClick: () => setOuvert(e.id) })) });
   return (
     <div className="p-4 space-y-3 max-w-3xl mx-auto">
+      {dt.fenetre}
       <BoutonRetour onClick={onBack}>Accueil</BoutonRetour>
       <EnTetePage Icone={Ticket} titre="Tickets" sousTitre="Pannes, incidents pneu et accidents" />
       <Bandeau className="!p-3">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <ChiffreBandeau libelle="Tickets affichés" valeur={res.length} />
-          <ChiffreBandeau libelle="Ouverts" valeur={res.filter((e) => e.statut !== "termine").length} accent={res.some((e) => e.statut !== "termine")} />
-          <ChiffreBandeau libelle="Pannes" valeur={res.filter((e) => e.type === "panne").length} />
-          <ChiffreBandeau libelle="Incidents · accidents" valeur={`${res.filter((e) => e.type === "incident_pneu").length} · ${res.filter((e) => e.type === "accident").length}`} />
+          <ChiffreBandeau libelle="Tickets affichés" valeur={res.length} onClick={() => voir("Tickets affichés", res)} />
+          <ChiffreBandeau libelle="Ouverts" valeur={res.filter((e) => e.statut !== "termine").length} accent={res.some((e) => e.statut !== "termine")} onClick={() => voir("Tickets ouverts", res.filter((e) => e.statut !== "termine"))} />
+          <ChiffreBandeau libelle="Pannes" valeur={res.filter((e) => e.type === "panne").length} onClick={() => voir("Pannes", res.filter((e) => e.type === "panne"))} />
+          <ChiffreBandeau libelle="Incidents · accidents" valeur={`${res.filter((e) => e.type === "incident_pneu").length} · ${res.filter((e) => e.type === "accident").length}`} onClick={() => voir("Incidents pneu et accidents", res.filter((e) => e.type === "incident_pneu" || e.type === "accident"))} />
         </div>
       </Bandeau>
       <p className="text-xs text-slate-500">Une panne, un incident pneu ou un accident = un ticket unique (PAN, INC, ACC-AAAA-MM-NNNN), quel que soit le module où il a été déclaré. Les anciens tickets gardent leur n° d'OT.</p>

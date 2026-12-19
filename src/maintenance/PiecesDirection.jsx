@@ -22,6 +22,7 @@ import { coutsPieces, changementsPrecoces } from "../../functions/shared/mainten
 import { estTicket, numeroTicket, resumeTicket, dureeTicketHeures, piecesEtCoutsTicket, categorieAchat, ressembleEntretien, ORIGINES_ENTRETIEN } from "../../functions/shared/maintenance/tickets.js";
 import { useDemandesPieces } from "./DemandesPieces";
 import { commandeMnt } from "./maintenance-service";
+import { useDetail } from "../DetailChiffre";
 
 const J = 86400000;
 const jour = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : "");
@@ -74,6 +75,7 @@ export function PiecesDirection({ session, entries = [], stock = [], sites = [],
   const [reclasser, setReclasser] = useState(null);
   const [vue, setVue] = useState(null); // fiche ouverte : { fiche } ou { ticket }
   const direction = session?.support || session?.roleCaisse === "DG";
+  const dt = useDetail();
   if (demandes === null) return <ChargementZone />;
   const now = Date.now();
   const du = now - periode * J;
@@ -90,8 +92,20 @@ export function PiecesDirection({ session, entries = [], stock = [], sites = [],
   const aReclasser = ds.filter((d) => (d.ticket?.id || d.lien) && !String(d.id).startsWith("pdr-") && !["annulee", "refusee"].includes(d.statut)
     && (ORIGINES_ENTRETIEN.includes(d.origine) || ressembleEntretien(d)) && (d.paiement?.at || d.soumiseLe || d.creeLe || 0) >= now - 365 * J)
     .sort((a, b) => (b.soumiseLe || b.creeLe || 0) - (a.soumiseLe || a.creeLe || 0));
+  // v506 : chaque chiffre ouvre sa liste (mêmes règles que coutsPieces : demandes payées dans la période)
+  const payees = ds.filter((d) => d.paiement?.at && d.paiement.at >= du && d.paiement.at <= now && !["refusee", "annulee"].includes(d.statut));
+  const voirDemandes = (titre, liste) => dt.ouvrir({ titre, vide: "Aucune demande payée sur la période.", lignes: [...liste].sort((a, b) => totalDemande(b) - totalDemande(a)).map((d) => ({
+    cle: d.id, titre: `${d.num || "Demande"}${d.immat ? ` · ${d.immat}` : ""}`, sous: [jourFiche(d.paiement?.at), d.site, (d.lignes || []).map((l) => l.designation).filter(Boolean).slice(0, 3).join(", ")].filter(Boolean).join(" · "),
+    valeur: formatF(totalDemande(d)), onClick: () => setVue({ fiche: ficheDemandeAchat(d) }) })) });
+  const sortiesStock = es.filter((e) => e.type === "piece_changee" && e.validation !== "rejetee" && !["demande_pieces", "achat_direct"].includes(e.provenance) && (Number(e.prix_unitaire) || 0) > 0);
+  const voirAlertes = () => dt.ouvrir({ titre: "Alertes non traitées", vide: "Aucune alerte.", lignes: [
+    ...aTraiter.map((a) => ({ cle: `a${a.id}`, groupe: "3e achat", titre: a.designation, sous: `${a.rang}e achat · ${[a.immat, a.site].filter(Boolean).join(" · ")}`, alerte: true, onClick: () => setVue({ fiche: ficheAlerte(a) }) })),
+    ...ecarts.map(({ d, x }, i) => ({ cle: `e${d.id}${i}`, groupe: "Écarts de réception", titre: `${d.num || d.id}${d.immat ? ` · ${d.immat}` : ""}`, sous: x?.texte || x?.motif || x?.designation || "Écart à traiter", onClick: () => setVue({ fiche: ficheDemandeAchat(d) }) })),
+    ...incompletes.map((d) => ({ cle: `i${d.id}`, groupe: "Urgences incomplètes", titre: `${d.num || d.id}${d.immat ? ` · ${d.immat}` : ""}`, sous: "Référence ou photo à régulariser", onClick: () => setVue({ fiche: ficheDemandeAchat(d) }) })),
+  ] });
   return (
     <div className="p-4 space-y-4 max-w-4xl mx-auto">
+      {dt.fenetre}
       <BoutonRetour onClick={onBack}>Accueil</BoutonRetour>
       <EnTetePage Icone={PackageSearch} titre="Pièces — vue Direction" sousTitre="Coûts, achats répétés, changements précoces et alertes"
         action={direction ? <button onClick={() => setReglages(true)} className="px-3 py-2 rounded-full bg-white border border-slate-200 shadow-sm text-slate-700 text-xs font-bold flex items-center gap-1 shrink-0"><Settings className="w-4 h-4" /> 3e achat</button> : null} />
@@ -104,16 +118,19 @@ export function PiecesDirection({ session, entries = [], stock = [], sites = [],
       </div>
       </div>
       <Bandeau>
-        <ChiffreBandeau libelle="Coût des pièces" valeur={formatF(couts.total)} accent />
+        <ChiffreBandeau libelle="Coût des pièces" valeur={formatF(couts.total)} accent onClick={() => dt.ouvrir({ titre: "Coût des pièces", vide: "Aucun coût sur la période.", lignes: [
+          ...payees.map((d) => ({ cle: d.id, groupe: "Demandes d'achat payées", titre: `${d.num || "Demande"}${d.immat ? ` · ${d.immat}` : ""}`, sous: [jourFiche(d.paiement?.at), d.site].filter(Boolean).join(" · "), valeur: formatF(totalDemande(d)), onClick: () => setVue({ fiche: ficheDemandeAchat(d) }) })),
+          ...sortiesStock.map((e) => ({ cle: e.id, groupe: "Sorties du stock", titre: `${e.piece || "Pièce"}${e.camion ? ` · ${e.camion}` : ""}`, sous: [jourFiche(Date.parse(e.ts)), e.site].filter(Boolean).join(" · "), valeur: formatF((Number(e.quantite) || 1) * (Number(e.prix_unitaire) || 0)) })),
+        ] })} />
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="dont pannes / réparations" valeur={formatF(couts.parCategorie.panne)} />
-          <ChiffreBandeau libelle="dont entretien préventif" valeur={formatF(couts.parCategorie.entretien)} />
-          <ChiffreBandeau libelle="dont stock, consommables, autres" valeur={formatF(couts.parCategorie.autre)} />
+          <ChiffreBandeau libelle="dont pannes / réparations" valeur={formatF(couts.parCategorie.panne)} onClick={() => voirDemandes("Pièces pour pannes / réparations", payees.filter((d) => categorieAchat(d) === "panne"))} />
+          <ChiffreBandeau libelle="dont entretien préventif" valeur={formatF(couts.parCategorie.entretien)} onClick={() => voirDemandes("Pièces pour entretien préventif", payees.filter((d) => categorieAchat(d) === "entretien"))} />
+          <ChiffreBandeau libelle="dont stock, consommables, autres" valeur={formatF(couts.parCategorie.autre)} onClick={() => voirDemandes("Stock, consommables et autres achats", payees.filter((d) => categorieAchat(d) === "autre"))} />
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="3e achats à traiter" valeur={aTraiter.length} alerte={aTraiter.length > 0} />
-          <ChiffreBandeau libelle="Changements précoces" valeur={precoces.length} alerte={precoces.length > 0} />
-          <ChiffreBandeau libelle="Alertes non traitées" valeur={aTraiter.length + ecarts.length + incompletes.length} alerte={aTraiter.length + ecarts.length + incompletes.length > 0} />
+          <ChiffreBandeau libelle="3e achats à traiter" valeur={aTraiter.length} alerte={aTraiter.length > 0} onClick={() => dt.ouvrir({ titre: "3e achats à traiter", vide: "Aucun achat répété à traiter.", lignes: aTraiter.map((a) => ({ cle: a.id, titre: a.designation, sous: `${a.rang}e achat · ${[a.immat, a.site, jourFiche(a.at)].filter(Boolean).join(" · ")}`, alerte: true, onClick: () => setVue({ fiche: ficheAlerte(a) }) })) })} />
+          <ChiffreBandeau libelle="Changements précoces" valeur={precoces.length} alerte={precoces.length > 0} onClick={() => dt.ouvrir({ titre: "Changements précoces", vide: "Aucun changement précoce.", lignes: precoces.map((x, i) => ({ cle: `${x.demande}-${x.ligne}-${i}`, titre: `${x.designation} · ${x.immat}`, sous: x.defaillanceSeule ? `Défaillance le ${x.defaillance?.date || ""}` : `Reposée après ${x.jours} jour(s)${x.sousGarantie ? " · sous garantie" : ""}`, alerte: true, onClick: () => setVue({ fiche: fichePrecoce(x) }) })) })} />
+          <ChiffreBandeau libelle="Alertes non traitées" valeur={aTraiter.length + ecarts.length + incompletes.length} alerte={aTraiter.length + ecarts.length + incompletes.length > 0} onClick={voirAlertes} />
         </div>
       </Bandeau>
 

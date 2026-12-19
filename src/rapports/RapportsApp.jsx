@@ -14,6 +14,16 @@ import { useVuePersistante } from "../vuePersistante";
 import { appeler, messageErreur } from "../session";
 import { horloge } from "../../functions/shared/pointage/index.js";
 import { datePeriodeVoisine, lignesExportRapport, SANS_SITE } from "../../functions/shared/rapports/index.js";
+import { useDetail } from "../DetailChiffre";
+
+// Lignes du détail d'un chiffre (v506 : tout chiffre se touche)
+const ligneCamion = (l, site, plusieurs) => ({ cle: `${site || ""}${l.cle}`, titre: l.nom, groupe: site, Icone: Truck,
+  sous: [l.type, l.deLaFlotte === false ? (l.sousTraitant ? `Sous-traitant ${l.sousTraitant}` : l.siteFlotte && l.siteFlotte !== SANS_SITE ? `Flotte de ${l.siteFlotte}` : "Hors registre") : "", l.travailleAilleurs ? `A travaillé à ${l.travailleAilleurs}` : ""].filter(Boolean).join(" · "),
+  valeur: plusieurs && l.jours ? `${l.jours} j` : undefined });
+const ligneSalarie = (l, site, plusieurs) => ({ cle: `${site || ""}${l.cle}`, titre: l.nom, groupe: site, sous: l.fonction || "",
+  valeur: plusieurs ? `${l.joursTravail} / ${l.joursSurSite} j` : l.joursTravail ? "Au travail" : "Sur site" });
+/** Tout le détail, tous sites */
+function toutDetail(r, cle) { return Object.entries(r?.details || {}).flatMap(([site, d]) => (d[cle] || []).map((l) => ({ ...l, _site: site }))); }
 
 const dateFr = (d) => String(d || "").split("-").reverse().join("/");
 const taux = (t) => (t == null ? "—" : `${String(t).replace(".", ",")} %`);
@@ -33,16 +43,21 @@ function Barre({ a, b, couleur = "bg-ls-blue-600" }) {
 function DetailSite({ site, ligne, detail, nbJours, onRetour }) {
   const [onglet, setOnglet] = useState("camions");
   const plusieurs = nbJours > 1;
+  const dt = useDetail();
   return (
     <div className="space-y-3">
       <BoutonRetour onClick={onRetour}>Tous les sites</BoutonRetour>
       <EnTetePage Icone={MapPin} titre={site} sousTitre={`${ligne.deLaFlotte} camion(s) / engin(s) de sa flotte au travail sur ${ligne.flotte}${ligne.venusAilleurs ? `, + ${ligne.venusAilleurs} d'une autre flotte` : ""} · ${ligne.salariesTravail} salarié(s) au travail sur ${ligne.salariesSurSite} présent(s)`} />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <Tuile libelle="Flotte du site" valeur={ligne.flotte} Icone={Truck} teinte="bleu" />
-        <Tuile libelle="De sa flotte au travail" valeur={`${ligne.deLaFlotte} / ${ligne.flotte}`} sous={`${taux(ligne.tauxCamions)}${ligne.venusAilleurs ? ` · + ${ligne.venusAilleurs} d'une autre flotte` : ""}`} Icone={Truck} teinte="vert" />
-        <Tuile libelle="Salariés sur site" valeur={ligne.salariesSurSite} Icone={Users} teinte="violet" />
-        <Tuile libelle="Salariés au travail" valeur={ligne.salariesTravail} sous={taux(ligne.tauxSalaries)} Icone={Users} teinte="orange" />
+        <Tuile libelle="Flotte du site" valeur={ligne.flotte} Icone={Truck} teinte="bleu"
+          onClick={() => dt.ouvrir({ titre: `Flotte de ${site}`, lignes: [...detail.camions.filter((l) => l.deLaFlotte), ...detail.inactifs].map((l) => ligneCamion(l, "", plusieurs)) })} />
+        <Tuile libelle="De sa flotte au travail" valeur={`${ligne.deLaFlotte} / ${ligne.flotte}`} sous={`${taux(ligne.tauxCamions)}${ligne.venusAilleurs ? ` · + ${ligne.venusAilleurs} d'une autre flotte` : ""}`} Icone={Truck} teinte="vert"
+          onClick={() => setOnglet("camions")} actif={onglet === "camions"} />
+        <Tuile libelle="Salariés sur site" valeur={ligne.salariesSurSite} Icone={Users} teinte="violet" onClick={() => setOnglet("salaries")} actif={onglet === "salaries"} />
+        <Tuile libelle="Salariés au travail" valeur={ligne.salariesTravail} sous={taux(ligne.tauxSalaries)} Icone={Users} teinte="orange"
+          onClick={() => dt.ouvrir({ titre: `Salariés au travail — ${site}`, lignes: detail.salaries.filter((l) => l.joursTravail > 0).map((l) => ligneSalarie(l, "", plusieurs)) })} />
       </div>
+      {dt.fenetre}
       <GrilleOnglets colonnes={3} actif={onglet} onChange={setOnglet} onglets={[
         { id: "camions", libelle: `Au travail (${detail.camions.length})`, Icone: Truck, teinte: "vert" },
         { id: "inactifs", libelle: `Sans travail (${detail.inactifs.length})`, Icone: Truck, teinte: "rose" },
@@ -106,6 +121,13 @@ export default function RapportsApp({ session, onMenu, onToast }) {
     onToast?.("Rapport téléchargé");
   };
   const e = r?.ensemble;
+  const dt = useDetail();
+  const plus = (r?.nbJours || 1) > 1;
+  const camionsTous = (filtre) => toutDetail(r, "camions").filter(filtre || (() => true)).map((l) => ligneCamion(l, l._site, plus));
+  const flotteTous = (filtre) => [...toutDetail(r, "camions").filter((l) => l.deLaFlotte), ...toutDetail(r, "inactifs")].filter(filtre || (() => true)).map((l) => ligneCamion(l, l._site, plus));
+  const salariesTous = (filtre) => toutDetail(r, "salaries").filter(filtre || (() => true)).map((l) => ligneSalarie(l, l._site, plus));
+  const estEngin = (l) => /engin/i.test(l.type || "");
+  const voir = (titre, lignes, vide) => dt.ouvrir({ titre, sous: r?.bornes?.libelle, lignes, vide });
   const suivantPossible = r && r.bornes.fin < aujourdhui;
 
   return (
@@ -146,27 +168,29 @@ export default function RapportsApp({ session, onMenu, onToast }) {
                 <Bandeau>
                   <div className="text-xs font-bold text-white/80">Toute la flotte et tout le personnel</div>
                   <div className="grid grid-cols-2 gap-2">
-                    <ChiffreBandeau accent libelle="Camions et engins ayant travaillé" valeur={`${e.camionsTravail} / ${e.flotte}`}
+                    <ChiffreBandeau accent libelle="Camions et engins ayant travaillé" valeur={`${e.camionsTravail} / ${e.flotte}`} onClick={() => voir("Camions et engins ayant travaillé", camionsTous())}
                       sous={`${taux(e.tauxCamions)} de la flotte intégrale${e.horsFlotte ? ` · + ${e.horsFlotte} hors registre` : ""}`} />
-                    <ChiffreBandeau libelle="Salariés au travail" valeur={`${e.salariesTravail} / ${e.salariesSurSite}`}
+                    <ChiffreBandeau libelle="Salariés au travail" valeur={`${e.salariesTravail} / ${e.salariesSurSite}`} onClick={() => voir("Salariés au travail", salariesTous((l) => l.joursTravail > 0))}
                       sous={`${taux(e.tauxSalaries)} des salariés sur site · effectif ${e.effectif}`} />
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <ChiffreBandeau libelle="Camions" valeur={`${e.camionsTravailCamions} / ${e.flotteCamions}`} />
-                    <ChiffreBandeau libelle="Engins" valeur={`${e.camionsTravailEngins} / ${e.flotteEngins}`} />
+                    <ChiffreBandeau libelle="Camions" valeur={`${e.camionsTravailCamions} / ${e.flotteCamions}`} onClick={() => voir("Camions ayant travaillé", camionsTous((l) => !estEngin(l)))} />
+                    <ChiffreBandeau libelle="Engins" valeur={`${e.camionsTravailEngins} / ${e.flotteEngins}`} onClick={() => voir("Engins ayant travaillé", camionsTous(estEngin))} />
                     {r.nbJours > 1 ? (
                       <>
-                        <ChiffreBandeau libelle="Utilisation de la flotte" valeur={taux(e.tauxUtilisation)} sous={`${e.joursCamion} jours-camion sur ${e.joursPossibles}`} />
-                        <ChiffreBandeau libelle="Moyenne par jour" valeur={`${String(e.moyenneCamionsJour).replace(".", ",")} cam.`} sous={`${String(e.moyenneSalariesJour).replace(".", ",")} salariés au travail`} />
+                        <ChiffreBandeau libelle="Utilisation de la flotte" valeur={taux(e.tauxUtilisation)} sous={`${e.joursCamion} jours-camion sur ${e.joursPossibles}`} onClick={() => voir("Flotte : jours de travail", flotteTous())} />
+                        <ChiffreBandeau libelle="Moyenne par jour" valeur={`${String(e.moyenneCamionsJour).replace(".", ",")} cam.`} sous={`${String(e.moyenneSalariesJour).replace(".", ",")} salariés au travail`}
+                          onClick={() => voir("Jour par jour", [...(r.serie || [])].reverse().map((j) => ({ cle: j.date, titre: dateFr(j.date), sous: `${j.salariesTravail ?? 0} salarié(s) au travail`, valeur: `${j.camions ?? 0} cam.` })))} />
                       </>
                     ) : (
                       <>
-                        <ChiffreBandeau libelle="Salariés sur site" valeur={e.salariesSurSite} sous="Pointés sur un site" />
-                        <ChiffreBandeau libelle="Effectif total" valeur={e.effectif} sous="Liste du personnel" />
+                        <ChiffreBandeau libelle="Salariés sur site" valeur={e.salariesSurSite} sous="Pointés sur un site" onClick={() => voir("Salariés sur site", salariesTous())} />
+                        <ChiffreBandeau libelle="Effectif total" valeur={e.effectif} sous="Liste du personnel" onClick={() => voir("Salariés présents sur un site", salariesTous(), "Le détail de l'effectif complet est dans Paramètres > Personnel.")} />
                       </>
                     )}
                   </div>
                 </Bandeau>
+                {dt.fenetre}
 
                 <Carte titre="Par site" Icone={MapPin}>
                   <div className="space-y-2">

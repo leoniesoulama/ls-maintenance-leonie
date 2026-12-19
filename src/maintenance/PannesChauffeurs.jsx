@@ -41,9 +41,9 @@ export function PannesChauffeurs({ entries, sites, onBack, onDetail, onOuvrirDem
       <Bandeau className="!p-3">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <ChiffreBandeau libelle="Pannes" valeur={total} onClick={() => { setVue("pannes"); setOuvert(null); }} />
-          <ChiffreBandeau libelle="Chauffeurs" valeur={groupes.filter((g) => g.chauffeur !== SANS_CHAUFFEUR).length} />
+          <ChiffreBandeau libelle="Chauffeurs" valeur={groupes.filter((g) => g.chauffeur !== SANS_CHAUFFEUR).length} onClick={() => { setVue("pannes"); setOuvert(null); }} />
           <ChiffreBandeau libelle="Demandes d'achat" valeur={nbAchats} onClick={() => { setVue("achats"); setOuvert(null); }} />
-          <ChiffreBandeau libelle="Montant des demandes" valeur={formatF(achats.reduce((s, g) => s + g.montant, 0))} accent />
+          <ChiffreBandeau libelle="Montant des demandes" valeur={formatF(achats.reduce((s, g) => s + g.montant, 0))} accent onClick={() => { setVue("achats"); setOuvert(null); }} />
         </div>
       </Bandeau>
       <Carte titre="Période">

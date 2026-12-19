@@ -19,6 +19,7 @@ import Scanner, { lireQr } from "./qr/Scanner";
 import Etiquettes from "./qr/Etiquettes";
 import { tousLesSites } from "../functions/shared/sites.js";
 import Logo from "./Logo";
+import { useDetail } from "./DetailChiffre";
 import { Bandeau, ChiffreBandeau, BarreBas, EnTetePage, ValeurAjustee, EnTeteModule, PASTILLE_ENTETE, PASTILLE_CLAIRE, Chargement, BoutonRetour, Toast } from "./habillage";
 import Connexion from "./Connexion";
 import AccueilProfils from "./AccueilProfils";
@@ -328,6 +329,15 @@ const OT_TYPES = ["panne", "reparation", "vidange"];
 
 const TachesContexte = createContext({ peutAgir: () => true, onModifier: null, onDetail: null });
 /** Toucher une carte ouvre sa fiche détaillée, sauf sur un bouton, un lien ou un champ de la carte */
+/** v506 : lignes du détail d'un chiffre (une saisie de la Maintenance → sa fiche) */
+const ligneSaisieDetail = (e, onDetail) => ({
+  cle: e.id,
+  titre: `${EVENT_TYPES.find((t) => t.id === e.type)?.label || e.type || "Saisie"}${e.camion ? ` · ${e.camion}` : ""}${e.piece ? ` · ${e.piece}` : ""}`,
+  sous: [typeof e.ts === "string" ? e.ts.slice(0, 16).replace("T", " ").split(" ").map((x, k) => (k ? x : x.split("-").reverse().join("/"))).join(" ") : "", e.site, String(e.maintenancier || "").split(" (")[0], e.description].filter(Boolean).join(" · "),
+  valeur: e.montant ? `${Math.round(Number(e.montant) || 0).toLocaleString("fr-FR")} F` : undefined,
+  onClick: onDetail ? () => onDetail(e) : undefined,
+});
+const lignesSaisiesDetail = (liste, onDetail) => [...liste].sort((a, b) => String(b.ts || "").localeCompare(String(a.ts || ""))).map((e) => ligneSaisieDetail(e, onDetail));
 const ouvrirSiCarte = (onDetail, entry) => (e) => { if (!onDetail || e.target.closest("button, a, input, select, textarea, label")) return; onDetail(entry); };
 
 // Sorties de stock : doivent être validées par l'admin avant de décrémenter le stock
@@ -1736,7 +1746,7 @@ export default function App() {
           onOuvrirEntree={(e) => setFicheDiagId(e.id)} />}
         {view === "journal" && <JournalJour session={session} cfgOps={configOps} sites={SITES} personnes={(annuaire || []).filter((p) => p.actif !== false)}
           onBack={() => setView("home")} onToast={showToast} onPanneCreee={(id) => { setView("home"); setFicheDiagId(id); }} />}
-        {view === "rapports" && <RapportsMaintenance session={session} sites={SITES} entries={entries} journalPneus={journalPneus} onBack={() => setView("home")} onToast={showToast} />}
+        {view === "rapports" && <RapportsMaintenance session={session} sites={SITES} entries={entries} journalPneus={journalPneus} onBack={() => setView("home")} onToast={showToast} onDetail={(e) => setFicheId(e.id)} />}
         {view === "chauffeurs_pannes" && <PannesChauffeurs entries={entries} sites={SITES} onBack={() => setView("home")} onDetail={(e) => setFicheId(e.id)} onOuvrirDemande={(id) => { setPiecesOuvrir(id); setView("pieces"); }} />}
         {view === "direction_pieces" && <PiecesDirection session={session || {}} entries={entries} stock={stock} sites={SITES} onBack={() => setView("home")} onToast={showToast} />}
         {view === "flotte" && <FlotteParc session={session || {}} cfgOps={configOps} onBack={() => setView("home")} onToast={showToast}
@@ -2072,6 +2082,8 @@ function Home({ entries, me, tuiles, onNew, onSeeAll, onOpenTasks, onCloseTask, 
   const todayCount = entries.filter((e) => typeof e.ts === "string" && e.ts.slice(0, 10) === today).length;
   const week = new Date(Date.now() - 7 * 86400000).toISOString();
   const weekCount = entries.filter((e) => e.ts && e.ts >= week).length;
+  const dtHome = useDetail();
+  const ctxHome = useContext(TachesContexte);
 
   // Sort open tasks by oldest first (most urgent)
   const openSorted = [...openTasks].sort((a, b) => (a.ts || "").localeCompare(b.ts || ""));
@@ -2082,6 +2094,7 @@ function Home({ entries, me, tuiles, onNew, onSeeAll, onOpenTasks, onCloseTask, 
   if (tuiles) return <div className="p-4">{tuiles}</div>;
   return (
     <div className="p-4 space-y-4">
+      {dtHome.fenetre}
       <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Maintenance de la flotte" sousTitre="Pannes, entretiens, pièces et état des engins, jour après jour" />
       {/* Bandeau du jour (habillage du 09/11/2026) : mêmes chiffres que les anciennes cartes */}
       <Bandeau>
@@ -2094,8 +2107,10 @@ function Home({ entries, me, tuiles, onNew, onSeeAll, onOpenTasks, onCloseTask, 
           <span className="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center shrink-0"><Wrench className="w-5 h-5" /></span>
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="Aujourd'hui" valeur={todayCount} sous={todayCount > 1 ? "saisies" : "saisie"} />
-          <ChiffreBandeau libelle="Cette semaine" valeur={weekCount} sous={weekCount > 1 ? "saisies" : "saisie"} />
+          <ChiffreBandeau libelle="Aujourd'hui" valeur={todayCount} sous={todayCount > 1 ? "saisies" : "saisie"}
+            onClick={() => dtHome.ouvrir({ titre: "Saisies d'aujourd'hui", lignes: lignesSaisiesDetail(entries.filter((e) => typeof e.ts === "string" && e.ts.slice(0, 10) === today), ctxHome.onDetail) })} />
+          <ChiffreBandeau libelle="Cette semaine" valeur={weekCount} sous={weekCount > 1 ? "saisies" : "saisie"}
+            onClick={() => dtHome.ouvrir({ titre: "Saisies des 7 derniers jours", lignes: lignesSaisiesDetail(entries.filter((e) => e.ts && e.ts >= week), ctxHome.onDetail) })} />
           <ChiffreBandeau libelle="À fermer" valeur={openTasks.length} alerte={openTasks.length > 0}
             sous={openTasks.length > 0 ? "Toucher pour voir" : "Rien à fermer"} onClick={openTasks.length > 0 ? onOpenTasks : undefined} />
         </div>
@@ -4669,6 +4684,9 @@ function Stats({ entries }) {
     (!acc || Number(e.duration_ms) > Number(acc.duration_ms)) ? e : acc, null);
 
   const openTasksCount = entries.filter(isOpen).length;
+  const dtSt = useDetail();
+  const ctxSt = useContext(TachesContexte);
+  const voir = (titre, liste) => dtSt.ouvrir({ titre, vide: "Aucune saisie.", lignes: lignesSaisiesDetail(liste, ctxSt.onDetail) });
 
   const byMaint = useMemo(() => {
     const m = {};
@@ -4692,6 +4710,7 @@ function Stats({ entries }) {
   return (
     <div className="p-4 space-y-4">
       <EnTetePage Icone={BarChart3} titre="Statistiques" sousTitre="Durées de fermeture, activité et pièces les plus utilisées" />
+      {dtSt.fenetre}
 
       {/* Key metrics on closure */}
       <section className="bg-gradient-to-br from-ls-blue-700 to-ls-blue-800 rounded-xl p-4 text-white shadow-lg">
@@ -4700,31 +4719,35 @@ function Stats({ entries }) {
         </h3>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <div className="text-3xl font-black font-chiffres tabular-nums">{fmtDuration(avgDurationMs)}</div>
-            <div className="text-xs opacity-80 mt-1">Durée moyenne (sur {closedTasks.length} tâches fermées)</div>
+            <button type="button" onClick={() => dtSt.ouvrir({ titre: "Tâches fermées et leur durée", lignes: [...closedTasks].sort((a, b) => b.duration_ms - a.duration_ms).map((e) => ({ ...ligneSaisieDetail(e, ctxSt.onDetail), valeur: fmtDuration(e.duration_ms) })) })} className="text-left">
+              <div className="text-3xl font-black font-chiffres tabular-nums">{fmtDuration(avgDurationMs)}</div>
+              <div className="text-xs opacity-80 mt-1">Durée moyenne (sur {closedTasks.length} tâches fermées)</div>
+            </button>
           </div>
           <div>
-            <div className="text-3xl font-black font-chiffres tabular-nums">{openTasksCount}</div>
-            <div className="text-xs opacity-80 mt-1">Tâches encore ouvertes</div>
+            <button type="button" onClick={() => voir("Tâches encore ouvertes", entries.filter(isOpen))} className="text-left">
+              <div className="text-3xl font-black font-chiffres tabular-nums">{openTasksCount}</div>
+              <div className="text-xs opacity-80 mt-1">Tâches encore ouvertes</div>
+            </button>
           </div>
         </div>
         {longestTask && (
           <div className="mt-3 pt-3 border-t border-ls-blue-500">
             <div className="text-xs opacity-80">Plus longue tâche fermée :</div>
-            <div className="text-sm font-bold mt-1">
+            <button type="button" onClick={() => ctxSt.onDetail?.(longestTask)} className="text-sm font-bold mt-1 text-left underline decoration-white/40">
               {longestTask.camion} · {fmtDuration(longestTask.duration_ms)}
-            </div>
+            </button>
           </div>
         )}
       </section>
 
       <div className="grid grid-cols-2 gap-2">
-        <BigStat label="Total entrées" value={entries.length} color="bg-ls-blue-700" />
-        <BigStat label="Total achats" value={fmtFCFA(totalMontant)} color="bg-purple-700" small />
-        <BigStat label="Dépenses OT" value={fmtFCFA(totalDepenses)} color="bg-ls-orange-500" small />
-        <BigStat label="Ordres de travail" value={entries.filter((e) => e.ot_numero && OT_TYPES.includes(e.type)).length} color="bg-ls-blue-600" />
-        <BigStat label="Tâches fermées" value={closedTasks.length} color="bg-emerald-600" />
-        <BigStat label="En cours" value={openTasksCount} color="bg-red-600" />
+        <BigStat label="Total entrées" value={entries.length} color="bg-ls-blue-700" onClick={() => voir("Toutes les saisies", entries)} />
+        <BigStat label="Total achats" value={fmtFCFA(totalMontant)} color="bg-purple-700" small onClick={() => voir("Achats", entries.filter((e) => achatMontant(e) > 0))} />
+        <BigStat label="Dépenses OT" value={fmtFCFA(totalDepenses)} color="bg-ls-orange-500" small onClick={() => voir("Dépenses d'OT", entries.filter((e) => sumDepenses(e) > 0))} />
+        <BigStat label="Ordres de travail" value={entries.filter((e) => e.ot_numero && OT_TYPES.includes(e.type)).length} color="bg-ls-blue-600" onClick={() => voir("Ordres de travail", entries.filter((e) => e.ot_numero && OT_TYPES.includes(e.type)))} />
+        <BigStat label="Tâches fermées" value={closedTasks.length} color="bg-emerald-600" onClick={() => voir("Tâches fermées", closedTasks)} />
+        <BigStat label="En cours" value={openTasksCount} color="bg-red-600" onClick={() => voir("Tâches en cours", entries.filter(isOpen))} />
       </div>
 
       <section className="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
@@ -4736,7 +4759,7 @@ function Stats({ entries }) {
             const max = Math.max(...Object.values(byType), 1);
             const pct = (count / max) * 100;
             return (
-              <div key={t.id} className="flex items-center gap-3">
+              <button type="button" key={t.id} onClick={() => voir(t.label, entries.filter((e) => e.type === t.id))} className="w-full text-left flex items-center gap-3 rounded-lg hover:bg-slate-50">
                 <div className={`w-8 h-8 rounded-lg ${t.bg} flex items-center justify-center shrink-0`}>
                   <Icon className="w-4 h-4 text-white" strokeWidth={2.5} />
                 </div>
@@ -4749,7 +4772,7 @@ function Stats({ entries }) {
                     <div className={`h-full ${t.bg} transition-all`} style={{ width: `${pct}%` }} />
                   </div>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -4760,12 +4783,12 @@ function Stats({ entries }) {
           <h3 className="font-bold text-ls-blue-700 mb-3 text-sm ">Activité par maintenancier</h3>
           <div className="space-y-2">
             {byMaint.slice(0, 8).map(([m, c]) => (
-              <div key={m} className="flex justify-between items-center py-2 border-b border-slate-100 last:border-0">
-                <span className="text-sm font-medium text-slate-700 truncate pr-2">
+              <button type="button" key={m} onClick={() => voir(`Saisies de ${m.split(" (")[0]}`, entries.filter((e) => e.maintenancier === m))} className="w-full text-left flex justify-between items-center py-2 border-b border-slate-100 last:border-0 hover:bg-slate-50">
+                <span className="text-sm font-medium text-slate-700 mot-entier pr-2">
                   {m.split(" (")[0]}
                 </span>
                 <span className="bg-ls-blue-700 text-ls-orange-400 px-2 py-0.5 rounded font-mono text-xs font-bold">{c}</span>
-              </div>
+              </button>
             ))}
           </div>
         </section>
@@ -4776,10 +4799,10 @@ function Stats({ entries }) {
           <h3 className="font-bold text-ls-blue-700 mb-3 text-sm ">Top camions</h3>
           <div className="space-y-2">
             {byCamion.map(([p, c]) => (
-              <div key={p} className="flex justify-between items-center py-2 border-b border-slate-100 last:border-0">
+              <button type="button" key={p} onClick={() => voir(`Saisies du ${p}`, entries.filter((e) => e.camion && enginId(e.camion) === p))} className="w-full text-left flex justify-between items-center py-2 border-b border-slate-100 last:border-0 hover:bg-slate-50">
                 <span className="font-mono font-bold text-slate-900">{p}</span>
                 <span className="bg-ls-orange-100 text-ls-orange-900 px-2 py-0.5 rounded font-mono text-xs font-bold">{c}</span>
-              </div>
+              </button>
             ))}
           </div>
         </section>
@@ -4788,12 +4811,13 @@ function Stats({ entries }) {
   );
 }
 
-function BigStat({ label, value, color, small }) {
+function BigStat({ label, value, color, small, onClick }) {
+  const Balise = onClick ? "button" : "div";
   return (
-    <div className={`${color} rounded-xl p-4 text-white shadow-lg`}>
+    <Balise type={onClick ? "button" : undefined} onClick={onClick} className={`${color} rounded-xl p-4 text-white shadow-lg text-left ${onClick ? "hover:brightness-110 active:scale-[0.99]" : ""}`}>
       <div className={`font-black ${small ? "text-lg" : "text-3xl"} leading-tight`}>{value}</div>
       <div className="text-xs opacity-80 mt-1 font-medium">{label}</div>
-    </div>
+    </Balise>
   );
 }
 
@@ -6296,6 +6320,8 @@ function AlertesView({ alertes, onAction, notifStatut, onActiverNotif, pushActif
   const rouges = alertes.filter((x) => x.niveau === "rouge").length;
   const visibles = groupe ? alertes.filter((x) => x.groupe === groupe) : alertes;
   const parGroupe = (g) => alertes.filter((x) => x.groupe === g).length;
+  const dtAl = useDetail();
+  const voirAlertes = (titre, liste) => dtAl.ouvrir({ titre, vide: "Aucune alerte.", lignes: liste.map((x) => ({ cle: x.id, titre: x.titre, sous: x.detail, groupe: x.groupe, alerte: x.niveau === "rouge", onClick: () => onAction(x.action) })) });
 
   return (
     <div className="p-4 space-y-4 max-w-3xl mx-auto">
@@ -6303,11 +6329,12 @@ function AlertesView({ alertes, onAction, notifStatut, onActiverNotif, pushActif
 
       <Bandeau>
         <div className="grid grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="À traiter" valeur={rouges} sous="urgent" alerte={rouges > 0} />
-          <ChiffreBandeau libelle="À surveiller" valeur={alertes.length - rouges} accent={alertes.length - rouges > 0} />
-          <ChiffreBandeau libelle="Total" valeur={alertes.length} sous={`${ALERTE_GROUPES.filter(parGroupe).length} groupe(s)`} />
+          <ChiffreBandeau libelle="À traiter" valeur={rouges} sous="urgent" alerte={rouges > 0} onClick={() => voirAlertes("Alertes à traiter", alertes.filter((x) => x.niveau === "rouge"))} />
+          <ChiffreBandeau libelle="À surveiller" valeur={alertes.length - rouges} accent={alertes.length - rouges > 0} onClick={() => voirAlertes("Alertes à surveiller", alertes.filter((x) => x.niveau !== "rouge"))} />
+          <ChiffreBandeau libelle="Total" valeur={alertes.length} sous={`${ALERTE_GROUPES.filter(parGroupe).length} groupe(s)`} onClick={() => voirAlertes("Toutes les alertes", alertes)} />
         </div>
       </Bandeau>
+      {dtAl.fenetre}
 
       {pushDispo ? (
         pushActif ? (
@@ -6522,6 +6549,10 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
   const totalArticles = siteStock.length;
   const totalUnites = siteStock.reduce((s, it) => s + (Number(it.quantity) || 0), 0);
   const ruptures = siteStock.filter((it) => (Number(it.quantity) || 0) === 0).length;
+  const dtStock = useDetail();
+  const voirArticles = (titre, liste) => dtStock.ouvrir({ titre, vide: "Aucun article.", lignes: [...liste].sort((a, b) => String(a.part || "").localeCompare(String(b.part || ""), "fr")).map((it) => ({
+    cle: it.id, titre: it.part || "Article", sous: [it.site, it.category, it.emplacement].filter(Boolean).join(" · "), valeur: `${Number(it.quantity) || 0}`, alerte: (Number(it.quantity) || 0) === 0,
+    onClick: () => { setSite(it.site || site); setTab("articles"); setSearch(it.part || ""); } })) });
 
   const finalPart = form.part === "Autre pièce" ? form.partCustom.trim() : form.part;
   // Un pneu (enveloppe) ne s'enregistre pas comme pièce : registre Pneumatiques (un numéro de série par pneu)
@@ -6675,14 +6706,15 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
         </div>
       )}
 
+      {dtStock.fenetre}
       {tab === "articles" && (<>
 
       {/* Résumé du site */}
       <Bandeau>
         <div className="grid grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="Articles" valeur={totalArticles} />
-          <ChiffreBandeau libelle="Unités totales" valeur={totalUnites} accent />
-          <ChiffreBandeau libelle="En rupture" valeur={ruptures} alerte={ruptures > 0} />
+          <ChiffreBandeau libelle="Articles" valeur={totalArticles} onClick={() => voirArticles("Articles du stock", siteStock)} />
+          <ChiffreBandeau libelle="Unités totales" valeur={totalUnites} accent onClick={() => voirArticles("Unités en stock", siteStock.filter((it) => (Number(it.quantity) || 0) > 0))} />
+          <ChiffreBandeau libelle="En rupture" valeur={ruptures} alerte={ruptures > 0} onClick={() => voirArticles("Articles en rupture", siteStock.filter((it) => (Number(it.quantity) || 0) === 0))} />
         </div>
       </Bandeau>
 
@@ -7399,6 +7431,12 @@ function SyntheseView({ entries, stock, journalPneus = [], me, isAdmin, onUnlock
   };
 
   const cur = useMemo(() => metrics(periodList), [periodList]);
+  const dtSyn = useDetail();
+  const ctxSyn = useContext(TachesContexte);
+  const voirSaisies = (titre, liste) => dtSyn.ouvrir({ titre, sous: `${siteFilter === "__all__" ? "Tous les sites" : siteFilter}`, vide: "Aucune saisie sur cette période.", lignes: lignesSaisiesDetail(liste, ctxSyn.onDetail) });
+  const deType = (t, liste = periodList) => liste.filter((e) => e.type === t);
+  const duSite = (site) => entries.filter((e) => inRange(e, from, to) && e.site === site);
+  const voirStock = (titre, liste) => dtSyn.ouvrir({ titre, vide: "Aucun article.", lignes: [...liste].sort((a, b) => String(a.part || "").localeCompare(String(b.part || ""), "fr")).map((it) => ({ cle: it.id, titre: it.part || "Article", sous: [it.category, it.emplacement].filter(Boolean).join(" · "), valeur: `${Number(it.quantity) || 0}`, alerte: (Number(it.quantity) || 0) === 0 })) });
   const prev = useMemo(() => metrics(prevList), [prevList]);
 
   const pct = (c, p) => {
@@ -7450,11 +7488,11 @@ function SyntheseView({ entries, stock, journalPneus = [], me, isAdmin, onUnlock
     );
   }
 
-  const CompCard = ({ label, value, prevValue, fcfa }) => {
+  const CompCard = ({ label, value, prevValue, fcfa, liste }) => {
     const p = pct(value, prevValue);
     const up = p > 0, flat = p === 0;
     return (
-      <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm min-w-0">
+      <button type="button" onClick={() => voirSaisies(label, liste || [])} className="text-left bg-white rounded-2xl p-3 border border-slate-200 shadow-sm min-w-0 hover:border-ls-blue-200 hover:shadow-md transition">
         <div className="text-xs text-slate-500 font-medium">{label}</div>
         <ValeurAjustee className="text-xl font-black text-slate-900 mt-1">
           {fcfa ? fmtFCFA(value) : value}
@@ -7465,7 +7503,7 @@ function SyntheseView({ entries, stock, journalPneus = [], me, isAdmin, onUnlock
           {flat ? <Minus className="w-3 h-3" /> : up ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
           {p > 0 ? "+" : ""}{p}% <span className="text-slate-400 font-normal">vs préc.</span>
         </div>
-      </div>
+      </button>
     );
   };
 
@@ -7545,29 +7583,31 @@ function SyntheseView({ entries, stock, journalPneus = [], me, isAdmin, onUnlock
           <span className="text-xs font-normal text-slate-400">(vs période précédente)</span>
         </h3>
         <div className="grid grid-cols-2 gap-2">
-          <CompCard label="Total entrées" value={cur.total} prevValue={prev.total} />
-          <CompCard label="Achats (FCFA)" value={cur.achatsFCFA} prevValue={prev.achatsFCFA} fcfa />
-          <CompCard label="Dépenses OT (FCFA)" value={cur.depensesFCFA} prevValue={prev.depensesFCFA} fcfa />
-          <CompCard label="Achats non validés (FCFA)" value={cur.achatsAttenteFCFA} prevValue={prev.achatsAttenteFCFA} fcfa />
-          <CompCard label="Pannes" value={cur.panne} prevValue={prev.panne} />
-          <CompCard label="Réparations" value={cur.reparation} prevValue={prev.reparation} />
-          <CompCard label="Maintenance journ." value={cur.maintenance_journaliere} prevValue={prev.maintenance_journaliere} />
-          <CompCard label="Vidanges" value={cur.vidange} prevValue={prev.vidange} />
-          <CompCard label="En attente pièces" value={cur.attente_piece} prevValue={prev.attente_piece} />
-          <CompCard label="Pièces changées" value={cur.piece_changee} prevValue={prev.piece_changee} />
-          <CompCard label="Pièces reçues" value={cur.piece_recue} prevValue={prev.piece_recue} />
-          <CompCard label="Mises au rebut" value={cur.rebut} prevValue={prev.rebut} />
+          <CompCard label="Total entrées" value={cur.total} prevValue={prev.total} liste={periodList} />
+          <CompCard label="Achats (FCFA)" value={cur.achatsFCFA} prevValue={prev.achatsFCFA} fcfa liste={periodList.filter((e) => achatMontant(e) > 0)} />
+          <CompCard label="Dépenses OT (FCFA)" value={cur.depensesFCFA} prevValue={prev.depensesFCFA} fcfa liste={periodList.filter((e) => sumDepenses(e) > 0)} />
+          <CompCard label="Achats non validés (FCFA)" value={cur.achatsAttenteFCFA} prevValue={prev.achatsAttenteFCFA} fcfa liste={periodList.filter(isAchatEnAttente)} />
+          <CompCard label="Pannes" value={cur.panne} prevValue={prev.panne} liste={deType("panne")} />
+          <CompCard label="Réparations" value={cur.reparation} prevValue={prev.reparation} liste={deType("reparation")} />
+          <CompCard label="Maintenance journ." value={cur.maintenance_journaliere} prevValue={prev.maintenance_journaliere} liste={deType("maintenance_journaliere")} />
+          <CompCard label="Vidanges" value={cur.vidange} prevValue={prev.vidange} liste={deType("vidange")} />
+          <CompCard label="En attente pièces" value={cur.attente_piece} prevValue={prev.attente_piece} liste={deType("attente_piece")} />
+          <CompCard label="Pièces changées" value={cur.piece_changee} prevValue={prev.piece_changee} liste={deType("piece_changee")} />
+          <CompCard label="Pièces reçues" value={cur.piece_recue} prevValue={prev.piece_recue} liste={deType("piece_recue")} />
+          <CompCard label="Mises au rebut" value={cur.rebut} prevValue={prev.rebut} liste={deType("rebut")} />
         </div>
       </div>
 
       {/* Indicateurs complémentaires */}
       <Bandeau>
         <div className="grid grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="Tâches ouvertes" valeur={cur.open} />
-          <ChiffreBandeau libelle="Sorties à valider" valeur={cur.pending} accent={cur.pending > 0} />
-          <ChiffreBandeau libelle="Durée moy. interv." valeur={cur.avgDur ? fmtDuration(cur.avgDur) : "—"} />
+          <ChiffreBandeau libelle="Tâches ouvertes" valeur={cur.open} onClick={() => voirSaisies("Tâches ouvertes", periodList.filter(isOpen))} />
+          <ChiffreBandeau libelle="Sorties à valider" valeur={cur.pending} accent={cur.pending > 0} onClick={() => voirSaisies("Sorties à valider", periodList.filter(isPendingValidation))} />
+          <ChiffreBandeau libelle="Durée moy. interv." valeur={cur.avgDur ? fmtDuration(cur.avgDur) : "—"}
+            onClick={() => dtSyn.ouvrir({ titre: "Durée des interventions", vide: "Aucune intervention fermée.", lignes: periodList.filter((e) => (e.type === "panne" || e.type === "reparation" || e.type === "attente_piece") && e.duration_ms).sort((a, b) => b.duration_ms - a.duration_ms).map((e) => ({ ...ligneSaisieDetail(e, ctxSyn.onDetail), valeur: fmtDuration(e.duration_ms) })) })} />
         </div>
       </Bandeau>
+      {dtSyn.fenetre}
 
       {/* Détail par site (uniquement si "tous les sites") — v379 : maquette de David du 11/12/2026 */}
       {siteFilter === "__all__" && (
@@ -7595,12 +7635,12 @@ function SyntheseView({ entries, stock, journalPneus = [], me, isAdmin, onUnlock
                       <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
                     </button>
                     <div className="grid grid-cols-3 gap-2 p-3 pt-2">
-                      <TuileSite Icone={Package} teinte="bleu" label="Entrées" value={r.total} />
-                      <TuileSite Icone={AlertTriangle} teinte="orange" label="Pannes" value={r.panne} />
-                      <TuileSite Icone={Wrench} teinte="vert" label="Réparations" value={r.reparation} />
-                      <TuileSite Icone={IconeRouage} teinte="violet" label="Pièces chg." value={r.piece_changee} />
-                      <TuileSite Icone={IconePieces} teinte="gris" label="Achats FCFA" value={fmtFCFA(r.achatsFCFA)} />
-                      <TuileSite Icone={Boxes} teinte="bleu" label="Stock (u.)" value={r.stockUnites} />
+                      <TuileSite Icone={Package} teinte="bleu" label="Entrées" value={r.total} onClick={() => voirSaisies(`Entrées — ${r.site}`, duSite(r.site))} />
+                      <TuileSite Icone={AlertTriangle} teinte="orange" label="Pannes" value={r.panne} onClick={() => voirSaisies(`Pannes — ${r.site}`, deType("panne", duSite(r.site)))} />
+                      <TuileSite Icone={Wrench} teinte="vert" label="Réparations" value={r.reparation} onClick={() => voirSaisies(`Réparations — ${r.site}`, deType("reparation", duSite(r.site)))} />
+                      <TuileSite Icone={IconeRouage} teinte="violet" label="Pièces chg." value={r.piece_changee} onClick={() => voirSaisies(`Pièces changées — ${r.site}`, deType("piece_changee", duSite(r.site)))} />
+                      <TuileSite Icone={IconePieces} teinte="gris" label="Achats FCFA" value={fmtFCFA(r.achatsFCFA)} onClick={() => voirSaisies(`Achats — ${r.site}`, duSite(r.site).filter((e) => achatMontant(e) > 0))} />
+                      <TuileSite Icone={Boxes} teinte="bleu" label="Stock (u.)" value={r.stockUnites} onClick={() => voirStock(`Stock — ${r.site}`, stock.filter((x) => x.site === r.site))} />
                     </div>
                   </div>
                 );
@@ -7622,9 +7662,9 @@ function SyntheseView({ entries, stock, journalPneus = [], me, isAdmin, onUnlock
             const rupt = st.filter((x) => (Number(x.quantity) || 0) === 0).length;
             return (
               <div className="grid grid-cols-3 gap-2">
-                <SyntheseCell label="Articles" value={st.length} box />
-                <SyntheseCell label="Unités" value={units} box />
-                <SyntheseCell label="Ruptures" value={rupt} box />
+                <SyntheseCell label="Articles" value={st.length} box onClick={() => voirStock(`Articles — ${siteFilter}`, st)} />
+                <SyntheseCell label="Unités" value={units} box onClick={() => voirStock(`Unités en stock — ${siteFilter}`, st.filter((x) => (Number(x.quantity) || 0) > 0))} />
+                <SyntheseCell label="Ruptures" value={rupt} box onClick={() => voirStock(`Ruptures — ${siteFilter}`, st.filter((x) => (Number(x.quantity) || 0) === 0))} />
               </div>
             );
           })()}
@@ -7645,24 +7685,26 @@ const TEINTES_TUILE_SITE = {
   bleu: "bg-ls-blue-50 text-ls-blue-700", orange: "bg-orange-50 text-orange-500", vert: "bg-emerald-50 text-emerald-600", violet: "bg-violet-50 text-violet-600", gris: "bg-slate-100 text-slate-700",
 };
 /** Tuile d'un chiffre de site (Stats > Comparaison par site, v379) : icône teintée, valeur, libellé */
-function TuileSite({ Icone, teinte, label, value }) {
+function TuileSite({ Icone, teinte, label, value, onClick }) {
   const t = TEINTES_TUILE_SITE[teinte] || TEINTES_TUILE_SITE.bleu;
   const fond = t.split(" ")[0];
+  const Balise = onClick ? "button" : "div";
   return (
-    <div className={`rounded-xl px-1 py-1.5 flex flex-col items-center text-center min-w-0 ${fond}`}>
+    <Balise type={onClick ? "button" : undefined} onClick={onClick} className={`rounded-xl px-1 py-1.5 flex flex-col items-center text-center min-w-0 ${fond} ${onClick ? "hover:ring-2 hover:ring-ls-blue-200 active:scale-[0.98]" : ""}`}>
       <Icone className={`w-4 h-4 shrink-0 ${t.split(" ")[1]}`} />
       <span className={`block font-black text-slate-900 leading-tight font-chiffres whitespace-nowrap ${String(value).length > 9 ? "text-xs" : "text-lg"}`}>{value}</span>
       <span className="block text-[11px] text-slate-500 leading-tight mot-entier">{label}</span>
-    </div>
+    </Balise>
   );
 }
 
-function SyntheseCell({ label, value, small, box }) {
+function SyntheseCell({ label, value, small, box, onClick }) {
+  const Balise = onClick ? "button" : "div";
   return (
-    <div className={box ? "bg-white rounded-2xl p-3 border border-slate-200 shadow-sm" : ""}>
+    <Balise type={onClick ? "button" : undefined} onClick={onClick} className={`${box ? "bg-white rounded-2xl p-3 border border-slate-200 shadow-sm" : ""} ${onClick ? "text-left hover:border-ls-blue-200" : ""}`}>
       <div className={`font-black text-slate-900 ${small ? "text-sm" : "text-lg"}`}>{value}</div>
       <div className="text-[11px] text-slate-500">{label}</div>
-    </div>
+    </Balise>
   );
 }
 

@@ -75,7 +75,7 @@ export function FlotteParc({ session, cfgOps, onBack, onToast, onDossier = null,
         <div className="grid grid-cols-3 gap-2">
           <ChiffreBandeau libelle="En service" valeur={enService} accent onClick={() => setVoir("service")} />
           <ChiffreBandeau libelle="Retirés" valeur={retires} onClick={() => setVoir("retires")} />
-          <ChiffreBandeau libelle="Affichés" valeur={lignes.length} />
+          <ChiffreBandeau libelle="Affichés" valeur={lignes.length} onClick={() => document.getElementById("liste-flotte-parc")?.scrollIntoView({ behavior: "smooth", block: "start" })} />
         </div>
       </Bandeau>
       <Carte titre={`Flotte : camions et engins (${enService} en service)`}>
@@ -104,6 +104,7 @@ export function FlotteParc({ session, cfgOps, onBack, onToast, onDossier = null,
             <option value="retires">Retirés ({retires})</option>
           </Select>
         </div>
+        <div id="liste-flotte-parc" className="scroll-mt-4" />
         <Tableau lignes={lignes} cle={(e) => e.cle} onLigne={(e) => setFiche(e.cle)} largeurMin={560} vide="Aucun matériel ne correspond."
           colonnes={[
             { titre: "Immatriculation", rendu: (e) => <span className="font-mono text-xs font-bold">{e.id}</span> },

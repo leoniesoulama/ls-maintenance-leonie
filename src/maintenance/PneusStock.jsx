@@ -8,6 +8,7 @@ import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
 import { CircleDot, Plus, Loader2, Search, AlertTriangle, MapPin, Truck, ClipboardPaste, Scissors } from "lucide-react";
 import { Bandeau, ChiffreBandeau } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { messageErreur } from "../session";
@@ -130,6 +131,7 @@ export function OngletPneumatiques({ session, cfgOps, sites, pneus, site, onToas
   const [reception, setReception] = useState(false);
   const [completer, setCompleter] = useState(null);
   const [lotOuvert, setLotOuvert] = useState(null); // fiche du lot (v300)
+  const dt = useDetail();
   const liste = useMemo(() => Object.values(pneus || {}), [pneus]);
   const duSite = (s) => !site || s === site;
   const parSite = useMemo(() => {
@@ -147,13 +149,15 @@ export function OngletPneumatiques({ session, cfgOps, sites, pneus, site, onToas
   const recents = (lots || []).filter((l) => etatLot(l).statut === "complet" && duSite(l.site)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 10);
   const reste = aCompleter.reduce((s, l) => s + etatLot(l).reste, 0);
   const peutQuelquePart = [...sites, HORS_SITE].some((s) => peutReceptionnerLot(session, cfgOps, s));
+  const ligneP = (p) => ({ cle: p.serial, titre: p.serial, sous: [p.dimension, p.marque, p.location === "CAMION" ? `${p.immat || ""} ${p.position || ""}`.trim() : p.lieu].filter(Boolean).join(" · "), groupe: p.location === "CAMION" ? p.immat || "Camion" : p.lieu || "Sans lieu" });
   return (
     <div className="space-y-3">
+      {dt.fenetre}
       <Bandeau>
         <div className="grid grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="En stock" valeur={Object.values(parSite).reduce((s, x) => s + x.stock, 0)} />
-          <ChiffreBandeau libelle="Montés" valeur={montes} />
-          <ChiffreBandeau libelle="Sans n° de série" valeur={reste} alerte={reste > 0} />
+          <ChiffreBandeau libelle="En stock" valeur={Object.values(parSite).reduce((s, x) => s + x.stock, 0)} onClick={() => dt.ouvrir({ titre: "Pneus en stock", vide: "Aucun pneu en stock.", lignes: liste.filter((p) => p.location === "STOCK" && duSite(p.lieu || "?")).map(ligneP) })} />
+          <ChiffreBandeau libelle="Montés" valeur={montes} onClick={() => dt.ouvrir({ titre: "Pneus montés", vide: "Aucun pneu monté.", lignes: liste.filter((p) => p.location === "CAMION").map(ligneP) })} />
+          <ChiffreBandeau libelle="Sans n° de série" valeur={reste} alerte={reste > 0} onClick={() => dt.ouvrir({ titre: "Lots avec des pneus sans n° de série", vide: "Tous les pneus reçus ont leur numéro.", unite: "pneu(s)", lignes: aCompleter.map((l) => ({ cle: l.num, titre: l.num, sous: [l.site, `${l.dim || ""} ${l.marque || ""}`.trim()].filter(Boolean).join(" · "), valeur: `${etatLot(l).reste}`, alerte: true, onClick: () => setLotOuvert(l) })) })} />
         </div>
       </Bandeau>
       {reste > 0 && (
