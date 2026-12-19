@@ -6,7 +6,9 @@
 //                            de remorque, de chauffeur ou de destination exige un motif et reste tracé
 //   lancerMissionSuivi       brouillon complet → en cours
 //   ajouterEvenementSuivi    départ, passage, arrêt, reprise, entrée sur site, attente, stationnement, panne, perte de signal,
-//                            incident, fin de déchargement, réception ; une seule fois par identifiant (réseau instable)
+//                            incident, fin de déchargement, réception, observation du chauffeur (caméras intérieures, v510 :
+//                            « à améliorer » prévient le HSE, « à risque » et « danger immédiat » aussi les Opérations) ;
+//                            une seule fois par identifiant (réseau instable)
 //   corrigerEvenementSuivi   correction ou annulation motivée (ancienne valeur, auteur, date, motif conservés)
 //   signalerAlerteSuivi, suivreAlerteSuivi  alerte rattachée à la mission et à la plaque, suivie jusqu'à sa résolution
 //   annulerEtapeSuivi, annulerMissionSuivi  profils habilités, motif obligatoire
@@ -21,8 +23,9 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import {
   nettoyerMission, controlerMission, differencesMission, nettoyerEvenement, controlerEvenement, nettoyerAlerte, controlerAlerte,
   tableauSuivi, contenuReleve, etapesOuvertes, peutSaisirSuivi, peutValiderSuivi, peutConsulterSuivi, TYPES_EVENEMENT, alerteOuverte,
-  dateHeure, heureCourte,
+  dateHeure, heureCourte, APPRECIATIONS, resumeComportement,
 } from "./shared/suivi-convois/index.js";
+import { VALIDEUR_HSE } from "./shared/caisse/circuit.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { couperAuMot } from "./shared/texte.js";
 import { journaliser } from "./journal-notifications.js";
@@ -90,6 +93,29 @@ async function concernes(mission, cfg, { alerte = false } = {}) {
   const uids = [mission?.agent?.uid, await agentEnPoste(), ...(cfg.agentsSuivi || []).map((x) => x.uid)];
   if (alerte) uids.push(...(cfg.coordinateurs || []).map((x) => x.uid), ...(cfg.responsables || []).map((x) => x.uid));
   return [...new Set(uids.filter(Boolean))];
+}
+
+/** Comptes HSE : profil HSE, responsables HSE des Opérations, responsable HSE nommé */
+async function uidsHse(cfg) {
+  const [profil, nomme] = await Promise.all([
+    db().collection("utilisateurs").where("roleCaisse", "==", "HSE").get(),
+    db().collection("utilisateurs").where("nom", "==", VALIDEUR_HSE).get(),
+  ]);
+  return [...new Set([...profil.docs, ...nomme.docs].filter((d) => d.data().actif !== false).map((d) => d.id).concat((cfg.hse || []).map((x) => x.uid)))];
+}
+/** Observation du chauffeur : « à améliorer » → HSE ; « à risque » ou « danger immédiat » → HSE, coordinateur, responsable
+ *  des opérations, agents de suivi (urgent pour un danger) ; « bon comportement » → personne n'est dérangé */
+async function prevenirComportement(e, mission, plaque, cfg) {
+  const c = e.comportement || {};
+  if (!c.appreciation || c.appreciation === "bon") return 0;
+  const uids = await uidsHse(cfg);
+  if (["risque", "danger"].includes(c.appreciation)) uids.push(...await concernes(mission, cfg, { alerte: true }));
+  const danger = c.appreciation === "danger";
+  return prevenir(uids, {
+    titre: `${danger ? "🚨 Danger immédiat" : APPRECIATIONS[c.appreciation].libelle} — chauffeur ${c.conducteur} (${plaque})`,
+    corps: `${mission.ref} · ${heureCourte(e.at)} : ${resumeComportement(c)}.${e.faits ? ` ${e.faits}` : ""} Mesure : ${(c.mesures || []).join(", ") || "—"}${c.consigne ? ` (${c.consigne})` : ""}.`,
+    tag: `suivi-comportement-${e.id || ""}`,
+  }, { mission: mission.id, urgent: danger });
 }
 
 // ---------------------------------------------------------------- Lectures
@@ -248,6 +274,7 @@ async function ajouterEvenementSuivi(request) {
     return { id, deja: true };
   }
   await db().doc(`suivi_missions/${mission.id}`).update({ majLe: at });
+  if (e.type === "comportement") await prevenirComportement({ ...e, id }, mission, v.plaque, cfg).catch(() => 0);
   let alerte = null;
   if (TYPES_EVENEMENT[e.type]?.alerte && request.data?.alerte) {
     const a = nettoyerAlerte({ ...request.data.alerte, mission: mission.id, vehicule: e.vehicule, evenement: id });
@@ -257,7 +284,7 @@ async function ajouterEvenementSuivi(request) {
   return { id, ok: true, alerte };
 }
 
-const CHAMPS_CORRIGEABLES = ["at", "lieu", "faits", "source", "contact", "prochainPoint", "motif", "consignePar", "consigne", "aDestination", "livres", "receptionnaire", "bonNumero", "etape"];
+const CHAMPS_CORRIGEABLES = ["at", "lieu", "faits", "source", "contact", "prochainPoint", "motif", "consignePar", "consigne", "aDestination", "livres", "receptionnaire", "bonNumero", "etape", "comportement"];
 async function corrigerEvenementSuivi(request) {
   const { u } = await contexte(request, "saisir");
   const motif = texte(request.data?.motif, 300);

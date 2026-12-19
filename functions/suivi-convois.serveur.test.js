@@ -183,4 +183,32 @@ describe("Suivi des convois — commandes", () => {
     await C.annulerEtapeSuivi(req("coord", { mission: "mission01", vehicule: "v2", etape: "e2", motif: "Client annule" }));
     expect(base.get("suivi_missions/mission01").data.vehicules[1].etapes[0].annulee.motif).toBe("Client annule");
   });
+  it("observation du chauffeur : « bon » ne dérange personne, « à risque » prévient le HSE et les Opérations, « danger » est urgent", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(ms("2026-12-19T08:00"));
+    ecrire("utilisateurs/hse1", { nom: "HSE UN", roleCaisse: "HSE", actif: true });
+    ecrire("push_tokens/t2", { uid: "hse1", token: "jeton-hse1" });
+    ecrire("push_tokens/t3", { uid: "coord", token: "jeton-coord" });
+    await C.enregistrerMissionSuivi(req("agent1", { id: "mission01", mission }));
+    await C.lancerMissionSuivi(req("agent1", { id: "mission01" }));
+    const oui = { ceinture: "oui", gilet: "oui", chaussures: "oui", casque: "oui" };
+    const obs = (id, comportement) => evenement(id, { vehicule: "v1", type: "comportement", at: "2026-12-19T07:50", source: "camera_int", comportement: { conducteur: "CHAUFFEUR UN", epi: oui, ...comportement } });
+    // « Bon comportement » alors que la ceinture n'est pas attachée : refusé
+    await expect(obs("observation-0", { appreciation: "bon", epi: { ...oui, ceinture: "non" } })).rejects.toThrow(/ne peut pas être meilleure/);
+    envoyes.length = 0;
+    await obs("observation-1", { appreciation: "bon" });
+    expect(envoyes).toHaveLength(0);
+    await obs("observation-2", { appreciation: "risque", risques: ["telephone"], mesures: ["Chauffeur appelé"] });
+    const jetons = envoyes.flatMap((m) => m.tokens);
+    expect(jetons).toEqual(expect.arrayContaining(["jeton-hse1", "jeton-coord", "jeton-agent2"]));
+    expect(envoyes[0].data.titre).toMatch(/Comportement à risque — chauffeur CHAUFFEUR UN \(AA-111-PC01\)/);
+    expect(envoyes[0].data.urgent).toBeUndefined();
+    envoyes.length = 0;
+    await obs("observation-3", { appreciation: "danger", risques: ["fatigue"], mesures: ["Arrêt demandé"] });
+    expect(envoyes[0].data.urgent).toBe("1");
+    // La position et le statut du véhicule ne bougent pas ; l'observation reste dans la chronologie
+    const e = base.get("suivi_evenements/observation-2").data;
+    expect(e.comportement).toMatchObject({ conducteur: "CHAUFFEUR UN", appreciation: "risque", risques: ["telephone"] });
+    vi.useRealTimers();
+  });
 });

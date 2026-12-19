@@ -1,7 +1,7 @@
 // Rapport de mission du suivi des convois (v509) : PDF portrait lisible sur téléphone et imprimable, dans l'ordre demandé :
 // identification, bilan par destination, détail par immatriculation, incidents et suites, conclusion et relève.
 import { nouveauDocument, t } from "../caisse/pdf";
-import { dateHeure, LIBELLES_ETAPE, STATUTS_VEHICULE } from "../../functions/shared/suivi-convois/index.js";
+import { dateHeure, LIBELLES_ETAPE, STATUTS_VEHICULE, APPRECIATIONS } from "../../functions/shared/suivi-convois/index.js";
 
 const h = (ms) => (Number.isFinite(ms) ? dateHeure(ms) : "—");
 
@@ -46,6 +46,13 @@ export async function exporterRapportMission(r, { auteur }) {
     h(x.at), x.plaque, `${x.titre}${x.faits ? ` : ${x.faits}` : ""}`, `${x.prevenu || "—"}${x.transmisLe ? `\n(transmis ${h(x.transmisLe)})` : ""}`,
     x.decisions.join("\n") || "—", `${x.statut}${x.responsable ? `\nResponsable : ${x.responsable}` : ""}${x.resolution ? `\n${x.resolution}` : ""}`,
   ]) : [["—", "—", "Aucun incident", "", "", ""]], styles: { fontSize: 7.5 } });
+  section("Comportement des chauffeurs (caméras intérieures)");
+  tableau({ head: [["Chauffeur", "Bilan", "Comportements relevés et ÉPI non portés", "Observations à risque"]], body: r.comportement?.length ? r.comportement.map((b) => [
+    `${b.conducteur}\n${b.plaques.join(", ")}`,
+    `${APPRECIATIONS[b.pire]?.libelle || ""}\n${b.total} obs. : ${b.bon} bon, ${b.ameliorer} à améliorer, ${b.risque} à risque, ${b.danger} danger`,
+    [...Object.entries(b.risques).map(([k, n]) => `${k} (x${n})`), ...Object.entries(b.epi).map(([k, n]) => `${k} : non (x${n})`)].join("\n") || "—",
+    b.observations.filter((o) => o.appreciation !== "bon").map((o) => `${h(o.at)} : ${o.resume}${o.mesures?.length ? ` (mesure : ${o.mesures.join(", ")})` : ""}`).join("\n") || "—",
+  ]) : [["—", "Aucune observation", "", ""]], styles: { fontSize: 7.5 } });
   section("5. Conclusion et relève");
   const c = r.conclusion || {};
   tableau({ body: [

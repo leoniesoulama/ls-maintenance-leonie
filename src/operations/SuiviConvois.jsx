@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Cctv, Truck, Route, Bell, Timer, Plus, ArrowRightLeft, Send, MapPinned, Flag, Clock, Moon, Wrench, WifiOff, AlertTriangle, PackageOpen,
   PackageCheck, Paperclip, History, FileText, Save, Ban, CircleAlert, Check, PenLine, MapPin, User, Users, ClipboardList, Download, RefreshCw, CloudOff, Trash2,
+  Eye, HardHat, ShieldAlert, Briefcase, PhoneCall,
 } from "lucide-react";
 import Select from "../Select";
 import ListeCoches from "../ListeCoches";
@@ -22,19 +23,22 @@ import {
   TYPES_EVENEMENT, SOURCES, STATUTS_VEHICULE, STATUTS_MISSION, MOTIFS_ALERTE, LIBELLES_ETAPE, versChamp, versMs, dateHeure, heureCourte,
   nettoyerMission, controlerMission, nettoyerEvenement, controlerEvenement, nettoyerAlerte, controlerAlerte, etatVehicule, tableauSuivi,
   correspondMission, contenuReleve, rapportMission, etapesOuvertes, alerteOuverte,
+  APPRECIATIONS, EPI_CHAUFFEUR, ETATS_EPI, RISQUES_CONDUITE, GROUPES_RISQUE, MESURES_COMPORTEMENT, nettoyerComportement, appreciationMinimale,
+  resumeComportement, syntheseComportement,
 } from "../../functions/shared/suivi-convois/index.js";
 import { envoyerSuivi, viderFileSuivi, lireFile, nouvelId, deposerPieceSuivi, ouvrirPieceSuivi } from "./suivi-service";
 import { exporterRapportMission } from "./pdf-suivi";
 
 const ICONES_TYPE = {
   depart: Send, passage: MapPinned, arret: Timer, reprise: Route, entree_site: Flag, attente: Clock, stationnement: Moon, panne: Wrench,
-  perte_signal: WifiOff, incident: AlertTriangle, dechargement: PackageOpen, reception: PackageCheck,
+  perte_signal: WifiOff, incident: AlertTriangle, dechargement: PackageOpen, reception: PackageCheck, comportement: Eye,
 };
 const BOUTON = "inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold shadow-sm transition active:scale-[0.98] disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none";
 const BLEU = `${BOUTON} bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white`;
 const ORANGE = `${BOUTON} bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 hover:from-ls-orange-600 text-white`;
 const ROUGE = `${BOUTON} bg-gradient-to-r from-red-600 to-red-500 hover:from-red-700 text-white`;
 const VERT = `${BOUTON} bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 text-white`;
+const VIOLET = `${BOUTON} bg-gradient-to-r from-purple-700 to-purple-500 hover:from-purple-800 text-white`;
 const CLAIR = `${BOUTON} bg-white border border-slate-200 text-slate-700 hover:border-ls-blue-200`;
 
 function Pastille({ couleur, children }) {
@@ -114,6 +118,7 @@ export default function SuiviConvois({ session, onToast, onRetour, missionInitia
   const fenetres = fen && (
     <>
       {fen.sorte === "evenement" && <FenetreEvenement m={fen.m} vehicule={fen.vehicule} typeInitial={fen.type} evenements={donnees.evenements} uid={uid} onClose={() => setFen(null)} onFait={fait} onToast={onToast} />}
+      {fen.sorte === "observation" && <FenetreObservation m={fen.m} vehicule={fen.vehicule} evenements={donnees.evenements} uid={uid} onClose={() => setFen(null)} onFait={fait} onToast={onToast} />}
       {fen.sorte === "alerte" && <FenetreAlerte m={fen.m} vehicule={fen.vehicule} uid={uid} onClose={() => setFen(null)} onFait={fait} onToast={onToast} />}
       {fen.sorte === "suite" && <FenetreSuite alerte={fen.alerte} onClose={() => setFen(null)} onFait={fait} onToast={onToast} />}
       {fen.sorte === "correction" && <FenetreCorrection evt={fen.evt} m={fen.m} onClose={() => setFen(null)} onFait={fait} onToast={onToast} />}
@@ -229,6 +234,7 @@ function TableauDeBord({ d, maintenant, droits, filtre, setFiltre, q, setQ, onAc
           ))}
         </section>
       )}
+      {(!filtre || filtre === "encours") && <BilanComportement evenements={d.evenements.filter((e) => t.enCours.some((m) => m.id === e.mission))} missions={t.enCours} maintenant={maintenant} onOuvrir={onOuvrir} />}
       {!filtre && brouillons.length > 0 && (
         <Bloc Icone={PenLine} titre={`Brouillons (${brouillons.length})`} teinte="ardoise">
           {brouillons.map((m) => <LigneMission key={m.id} m={m} onOuvrir={() => onOuvrir(m.id)} />)}
@@ -241,6 +247,34 @@ function TableauDeBord({ d, maintenant, droits, filtre, setFiltre, q, setQ, onAc
         </details>
       )}
     </div>
+  );
+}
+/** Bilan du comportement des chauffeurs observés (missions en cours) : le plus à risque d'abord */
+function BilanComportement({ evenements, missions, maintenant, onOuvrir, titre = "Comportement des chauffeurs (missions en cours)" }) {
+  const bilan = useMemo(() => syntheseComportement(evenements, missions), [evenements, missions]);
+  if (!bilan.length) return null;
+  return (
+    <Bloc Icone={Eye} titre={`${titre} · ${bilan.length}`} teinte="violet">
+      {bilan.map((b) => {
+        const A = APPRECIATIONS[b.pire];
+        return (
+          <details key={b.conducteur} className="rounded-xl border-2 bg-white px-3 py-2" style={{ borderColor: `${A.couleur}55` }}>
+            <summary className="cursor-pointer list-none">
+              <div className="flex flex-wrap items-center gap-2"><User className="w-4 h-4 text-purple-600 shrink-0" /><b className="text-sm mot-entier">{b.conducteur}</b><span className="flex-1" /><Pastille couleur={A.couleur}>{A.court}</Pastille></div>
+              <div className="text-[11px] text-slate-600 mt-0.5">{b.total} observation(s) · {b.bon} bon · {b.ameliorer} à améliorer · <span className={b.risque + b.danger ? "text-red-700 font-black" : ""}>{b.risque + b.danger} à risque</span> · {b.plaques.join(", ")}</div>
+              {Object.keys(b.epi).length > 0 && <div className="text-[11px] text-orange-800 mot-entier"><HardHat className="inline w-3 h-3" /> {Object.entries(b.epi).map(([k, n]) => `${k} : non ×${n}`).join(" · ")}</div>}
+            </summary>
+            <div className="mt-2 space-y-1">
+              {b.observations.map((o) => (
+                <button key={o.id} onClick={() => { const m = missions.find((x) => x.ref === o.ref); if (m && onOuvrir) onOuvrir(m.id); }} className="w-full text-left text-[11.5px] text-slate-700 rounded-lg bg-slate-50 px-2 py-1.5 mot-entier">
+                  <b>{heureCourte(o.at, maintenant)}</b> · <span className="font-mono">{o.plaque}</span> · {o.resume}{o.mesures?.length ? ` · mesure : ${o.mesures.join(", ")}` : ""}{o.faits ? ` — ${o.faits}` : ""}
+                </button>
+              ))}
+            </div>
+          </details>
+        );
+      })}
+    </Bloc>
   );
 }
 const Vide = ({ texte }) => <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white px-3 py-4 text-center text-sm text-slate-500 flex flex-col items-center gap-1.5"><Truck className="w-6 h-6 text-slate-300" />{texte}</div>;
@@ -280,7 +314,9 @@ function CarteVehicule({ m, ev, maintenant, droits, onAction, onOuvrir, avecMiss
   const s = STATUTS_VEHICULE[ev.statut] || STATUTS_VEHICULE.a_partir;
   const v = (m.vehicules || []).find((x) => x.id === ev.id);
   const pos = ev.position;
-  const attente = ev.dernier?._attente;
+  const attente = ev.dernier?._attente || ev.derniereObservation?._attente;
+  const obs = ev.derniereObservation?.comportement;
+  const A = obs ? APPRECIATIONS[obs.appreciation] : null;
   return (
     <div className="rounded-2xl border-2 bg-white px-3 py-2.5 space-y-1.5" style={{ borderColor: `${s.couleur}55` }}>
       <button onClick={onOuvrir} className="w-full text-left space-y-1">
@@ -305,14 +341,22 @@ function CarteVehicule({ m, ev, maintenant, droits, onAction, onOuvrir, avecMiss
           <Timer className="w-3.5 h-3.5 shrink-0" />
           {ev.prochainPoint ? <>Prochain point : {heureCourte(ev.prochainPoint, maintenant)}{ev.pointEchu ? " — ÉCHU" : ""}</> : <>Prochain point : {!ev.enCours ? "—" : ev.enCours.statut === "dechargee" ? `réception à confirmer à ${ev.destination}` : ["arrivee", "partielle"].includes(ev.enCours.statut) ? `déchargement à ${ev.destination}` : `arrivée à ${ev.destination}`}</>}
         </div>
+        <div className="text-xs text-slate-700 flex items-start gap-1">
+          <Eye className="w-3.5 h-3.5 mt-0.5 shrink-0 text-purple-600" />
+          {obs ? (
+            <span className="mot-entier"><b>Chauffeur {obs.conducteur}</b> <Pastille couleur={A?.couleur || "#64748B"}>{A?.court}</Pastille> <span className="text-[11px] text-slate-500 whitespace-nowrap">observé {heureCourte(ev.derniereObservation.at, maintenant)}</span>
+              {resumeComportement(obs).includes(" — ") && <span className="block text-[11px] text-slate-600">{resumeComportement(obs).split(" — ")[1]}</span>}</span>
+          ) : <span className="text-slate-500">Chauffeur pas encore observé à la caméra intérieure</span>}
+        </div>
         {attente && <div className="text-[11px] font-bold text-amber-700 flex items-center gap-1"><CloudOff className="w-3.5 h-3.5" />Enregistrement en attente</div>}
       </button>
       {droits.saisie && m.statut === "en_cours" && v && (
-        <div className="grid grid-cols-3 gap-1.5 pt-1">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
           <button onClick={() => onAction("evenement", m, v)} className={BLEU}><Plus className="w-3.5 h-3.5 shrink-0" /><span className="leading-tight">Ajouter un événement</span></button>
           <button onClick={() => onAction("alerte", m, v)} className={ROUGE}><Bell className="w-3.5 h-3.5 shrink-0" /><span className="leading-tight">Signaler une alerte</span></button>
           <button onClick={() => onAction("evenement", m, v, { type: ev.enCours && ["dechargee"].includes(ev.enCours.statut) ? "reception" : "dechargement" })} disabled={!ev.enCours} className={VERT}>
             <PackageCheck className="w-3.5 h-3.5 shrink-0" /><span className="leading-tight">{ev.enCours?.statut === "dechargee" ? "Confirmer la réception" : "Confirmer un déchargement"}</span></button>
+          <button onClick={() => onAction("observation", m, v)} className={VIOLET}><Eye className="w-3.5 h-3.5 shrink-0" /><span className="leading-tight">Observer le chauffeur</span></button>
         </div>
       )}
     </div>
@@ -442,10 +486,13 @@ function LigneEvenement({ e, m, peutCorriger, onCorriger, onToast }) {
   const v = (m.vehicules || []).find((x) => x.id === e.vehicule);
   const etape = v?.etapes.find((x) => x.id === e.etape);
   const ouvrir = async (p) => { try { await ouvrirPieceSuivi(p); } catch (err) { onToast(messageErreur(err), "err"); } };
+  const c = e.type === "comportement" ? e.comportement : null;
+  const A = c ? APPRECIATIONS[c.appreciation] : null;
+  const rouge = T.alerte || ["risque", "danger"].includes(c?.appreciation);
   return (
-    <div className={`rounded-xl border px-3 py-2 text-sm space-y-0.5 ${e.annule ? "border-slate-200 bg-slate-50 opacity-70" : T.alerte ? "border-red-200 bg-red-50/40" : "border-slate-200 bg-white"}`}>
+    <div className={`rounded-xl border px-3 py-2 text-sm space-y-0.5 ${e.annule ? "border-slate-200 bg-slate-50 opacity-70" : rouge ? "border-red-200 bg-red-50/40" : c ? "border-purple-200 bg-purple-50/30" : "border-slate-200 bg-white"}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <I className={`w-4 h-4 shrink-0 ${T.alerte ? "text-red-600" : "text-ls-blue-600"}`} />
+        <I className={`w-4 h-4 shrink-0 ${rouge ? "text-red-600" : c ? "text-purple-600" : "text-ls-blue-600"}`} />
         <b className={e.annule ? "line-through" : ""}>{T.libelle}</b>
         <b className="font-mono text-xs">{v?.plaque || e.plaque}</b>
         {etape && <span className="text-[11px] text-slate-500">→ {etape.destination}</span>}
@@ -455,6 +502,7 @@ function LigneEvenement({ e, m, peutCorriger, onCorriger, onToast }) {
       <div className="text-[11.5px] text-slate-700"><b>Fait : {dateHeure(e.at)}</b> · saisi {dateHeure(e.saisiLe)}{e.par?.nom ? ` par ${e.par.nom}` : ""}{e._attente ? "" : " · Enregistré"}</div>
       {e.lieu && <div className="text-[11.5px] text-slate-700 mot-entier"><MapPin className="inline w-3 h-3" /> {e.lieu} <span className="text-slate-500">(Position déclarée · {SOURCES[e.source] || e.source}{e.contact ? ` : ${e.contact}` : ""})</span></div>}
       {!e.lieu && e.source && <div className="text-[11.5px] text-slate-500">Source : {SOURCES[e.source]}{e.contact ? ` : ${e.contact}` : ""}</div>}
+      {c && <ResumeObservation c={c} A={A} />}
       {e.faits && <div className="text-[12px] text-slate-800 mot-entier whitespace-pre-line">{e.faits}</div>}
       {(e.motif || e.consigne || e.consignePar) && <div className="text-[11.5px] text-indigo-900 mot-entier">{[e.motif && `Motif : ${e.motif}`, e.consigne && `Consigne : ${e.consigne}`, e.consignePar && `donnée par ${e.consignePar}`].filter(Boolean).join(" · ")}</div>}
       {e.type === "dechargement" && <div className="text-[11.5px] text-emerald-800">Déchargé : {(e.livres || []).map((l) => `${l.quantite} ${etape?.items.find((x) => x.id === l.item)?.designation || ""}`).join(", ")}</div>}
@@ -469,6 +517,18 @@ function LigneEvenement({ e, m, peutCorriger, onCorriger, onToast }) {
         <div key={i} className="text-[10.5px] text-slate-500 mot-entier">{c.annulation ? "Annulé" : "Corrigé"} le {dateHeure(c.at)} par {c.par?.nom} — motif : {c.motif}
           {c.avant && ` · avant : ${Object.entries(c.avant).map(([k, val]) => `${LIBELLES_CHAMPS[k] || k} = ${["at", "prochainPoint"].includes(k) ? dateHeure(val) : Array.isArray(val) ? val.map((x) => x.quantite).join("+") : val ?? "—"}`).join(", ")}`}</div>
       ))}
+    </div>
+  );
+}
+/** Détail d'une observation : chauffeur, appréciation, comportements, ÉPI, mesures */
+function ResumeObservation({ c, A }) {
+  const risques = (c.risques || []).map((k) => (k === "autre" ? c.autre : RISQUES_CONDUITE.find((x) => x.cle === k)?.libelle)).filter(Boolean);
+  return (
+    <div className="space-y-0.5 text-[11.5px]">
+      <div className="flex flex-wrap items-center gap-1.5"><b className="text-slate-800">Chauffeur : {c.conducteur}</b><Pastille couleur={A?.couleur || "#64748B"}>{A?.libelle}</Pastille></div>
+      {risques.length > 0 && <div className="text-red-800 mot-entier"><ShieldAlert className="inline w-3 h-3" /> {risques.join(" · ")}</div>}
+      <div className="text-slate-600 mot-entier"><HardHat className="inline w-3 h-3" /> {EPI_CHAUFFEUR.map((x) => `${x.libelle} : ${ETATS_EPI[c.epi?.[x.cle]] || "—"}`).join(" · ")}</div>
+      {(c.mesures || []).length > 0 && <div className="text-indigo-900 mot-entier"><PhoneCall className="inline w-3 h-3" /> Mesure : {c.mesures.join(", ")}{c.consigne ? ` — ${c.consigne}` : ""}</div>}
     </div>
   );
 }
@@ -521,7 +581,7 @@ function FenetreEvenement({ m, vehicule, typeInitial, evenements, uid, onClose, 
       onFait(); onClose();
     } catch (err) { setEtat(""); onToast(messageErreur(err), "err"); }
   };
-  const typesProposes = Object.entries(TYPES_EVENEMENT).map(([k, t]) => [k, t.court, ICONES_TYPE[k]]);
+  const typesProposes = Object.entries(TYPES_EVENEMENT).filter(([, t]) => !t.observation).map(([k, t]) => [k, t.court, ICONES_TYPE[k]]);
   return (
     <Fenetre titre={`Événement — ${vehicule.plaque}`} sous={`${m.ref} · ${m.client}`} Icone={Plus} onClose={onClose}>
       <div className="space-y-3">
@@ -583,6 +643,124 @@ function FenetreEvenement({ m, vehicule, typeInitial, evenements, uid, onClose, 
         {ko.length > 0 && <ListeKo ko={ko} />}
         <button onClick={envoyer} disabled={etat === "envoi"} className={`${BLEU} w-full !py-3 !text-sm`}><Save className="w-4 h-4" />{etat === "envoi" ? "Enregistrement…" : "Enregistrer l'événement"}</button>
         <p className="text-[11px] text-slate-500 text-center">L'auteur et l'heure de saisie sont enregistrés automatiquement. Sans réseau, la saisie est gardée sur ce téléphone (« Enregistrement en attente »).</p>
+      </div>
+    </Fenetre>
+  );
+}
+// ================================================================ Observation du chauffeur (caméras intérieures, v510)
+const SOURCES_OBSERVATION = ["camera_int", "chef_convoi", "superviseur", "hse"];
+function FenetreObservation({ m, vehicule, evenements, uid, onClose, onFait, onToast }) {
+  const ev = etatVehicule(vehicule, evenements.filter((e) => e.mission === m.id));
+  const personnes = [...new Set([vehicule.chauffeur, ...(vehicule.equipage || [])].filter(Boolean))];
+  const [f, setF, effacer] = useBrouillon(`ls-suivi-obs-${m.id}-${vehicule.id}`, () => ({
+    id: nouvelId("o"), at: versChamp(Date.now()), conducteur: vehicule.chauffeur || "", source: "camera_int", epi: {}, risques: [], autre: "",
+    appreciation: "", mesures: [], consigne: "", faits: "", lieu: "",
+  }));
+  const [piece, setPiece] = useState(null);
+  const [ko, setKo] = useState([]);
+  const [etat, setEtat] = useState("");
+  const maj = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
+  const comportement = nettoyerComportement(f);
+  const minimum = appreciationMinimale(comportement);
+  // L'appréciation suit ce qui est coché : elle ne peut pas être meilleure que le minimum
+  useEffect(() => {
+    if (f.appreciation && APPRECIATIONS[f.appreciation].rang < APPRECIATIONS[minimum].rang) setF((x) => ({ ...x, appreciation: minimum }));
+  }, [minimum]); // eslint-disable-line react-hooks/exhaustive-deps
+  const basculer = (k, val) => setF((x) => ({ ...x, [k]: x[k].includes(val) ? x[k].filter((y) => y !== val) : [...x[k], val] }));
+  const donnees = () => ({
+    mission: m.id, vehicule: vehicule.id, etape: ev.enCours?.id || "", type: "comportement", at: f.at, lieu: f.lieu, faits: f.faits, source: f.source,
+    comportement: { conducteur: f.conducteur, epi: f.epi, risques: f.risques, autre: f.autre, appreciation: f.appreciation, mesures: f.appreciation === "bon" ? [] : f.mesures, consigne: f.consigne },
+  });
+  const envoyer = async () => {
+    const e = nettoyerEvenement(donnees());
+    const points = controlerEvenement(e, { mission: m, evenements: evenements.filter((x) => x.mission === m.id) });
+    setKo(points);
+    if (points.length) return;
+    setEtat("envoi");
+    try {
+      const p = piece ? await deposerPieceSuivi(m.id, piece) : null;
+      const r = await envoyerSuivi(uid, "ajouterEvenementSuivi", { id: f.id, evenement: { ...donnees(), piece: p } }, `Observation du chauffeur — ${vehicule.plaque}`);
+      effacer();
+      if (r.attente) onToast("Enregistrement en attente : la saisie part dès le retour du réseau", "info");
+      else onToast(["risque", "danger"].includes(f.appreciation) ? "Enregistré : le HSE, le coordinateur et le responsable des opérations sont prévenus" : f.appreciation === "ameliorer" ? "Enregistré : le HSE est prévenu" : "Enregistré");
+      onFait(); onClose();
+    } catch (err) { setEtat(""); onToast(messageErreur(err), "err"); }
+  };
+  const segment = (actif, couleur) => `flex-1 min-h-[34px] px-1.5 rounded-lg border-2 text-[11px] font-bold transition ${actif ? `${couleur} text-white` : "bg-white border-slate-200 text-slate-600"}`;
+  return (
+    <Fenetre titre={`Observer le chauffeur — ${vehicule.plaque}`} sous={`${m.ref} · caméra intérieure`} Icone={Eye} onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-[11.5px] text-slate-600 rounded-xl bg-purple-50 border border-purple-100 px-3 py-2">Ce que vous voyez dans la cabine : ÉPI, petits comportements qui mettent en risque la sécurité ou l'activité. <b>Un bon comportement s'enregistre aussi</b> : il compte dans le bilan du chauffeur.</p>
+        <Champ label="Chauffeur observé" requis>
+          {personnes.length > 1
+            ? <ChoixBoutons options={personnes.map((n) => [n, n, User])} value={f.conducteur} onChange={(v) => setF((x) => ({ ...x, conducteur: v }))} colonnes={personnes.length > 2 ? 2 : personnes.length} />
+            : <input value={f.conducteur} onChange={maj("conducteur")} className={classeChamp} />}
+        </Champ>
+        <Champ label="Date et heure de l'observation (heure d'Abidjan)" requis><input type="datetime-local" value={f.at} onChange={maj("at")} className={classeChamp} /></Champ>
+        <Bloc Icone={HardHat} titre="ÉPI et ceinture" teinte="orange">
+          {EPI_CHAUFFEUR.map((x) => (
+            <div key={x.cle} className="space-y-1">
+              <div className="text-xs font-bold text-slate-700">{x.libelle}{x.grave ? <span className="text-[10.5px] font-normal text-red-700"> (non attachée = à risque)</span> : null}</div>
+              <div className="flex gap-1.5">
+                {[["oui", "bg-emerald-600 border-emerald-600"], ["non", "bg-red-600 border-red-600"], ["nv", "bg-slate-500 border-slate-500"]].map(([k, coul]) => (
+                  <button key={k} type="button" onClick={() => setF((y) => ({ ...y, epi: { ...y.epi, [x.cle]: k } }))} className={segment(f.epi[x.cle] === k, coul)}>{ETATS_EPI[k]}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <button type="button" onClick={() => setF((y) => ({ ...y, epi: Object.fromEntries(EPI_CHAUFFEUR.map((x) => [x.cle, "oui"])) }))} className={CLAIR}><Check className="w-3.5 h-3.5" />Tout est porté</button>
+        </Bloc>
+        <Bloc Icone={ShieldAlert} titre="Petits comportements à risque (s'il y en a)" teinte="rose">
+          {Object.entries(GROUPES_RISQUE).map(([g, titre]) => (
+            <div key={g} className="space-y-1">
+              <div className="text-[11px] font-black text-slate-500 flex items-center gap-1">{g === "activite" ? <Briefcase className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}{titre}{g === "activite" ? " de l'entreprise" : ""}</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {RISQUES_CONDUITE.filter((x) => x.groupe === g).map((x) => {
+                  const on = f.risques.includes(x.cle);
+                  return (
+                    <button key={x.cle} type="button" onClick={() => basculer("risques", x.cle)} className={`text-left px-2.5 py-2 rounded-xl border-2 text-xs font-bold flex items-start gap-2 ${on ? "border-red-500 bg-red-50 text-red-900" : "border-slate-200 bg-white text-slate-700"}`}>
+                      <span className={`mt-0.5 w-4 h-4 rounded border-2 shrink-0 flex items-center justify-center ${on ? "bg-red-600 border-red-600" : "border-slate-300"}`}>{on && <Check className="w-3 h-3 text-white" />}</span>
+                      <span className="mot-entier">{x.libelle}{x.grave ? <span className="block text-[10px] font-normal text-red-700">Grave : au moins « à risque »</span> : null}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {f.risques.includes("autre") && <Champ label="Préciser l'autre comportement" requis><input value={f.autre} onChange={maj("autre")} className={classeChamp} /></Champ>}
+        </Bloc>
+        <Champ label="Appréciation du comportement" requis>
+          <div className="grid grid-cols-2 gap-1.5">
+            {Object.entries(APPRECIATIONS).map(([k, a]) => {
+              const interdit = a.rang < APPRECIATIONS[minimum].rang;
+              const on = f.appreciation === k;
+              return (
+                <button key={k} type="button" disabled={interdit} onClick={() => setF((x) => ({ ...x, appreciation: k }))}
+                  className={`min-h-[42px] px-2 rounded-xl border-2 text-xs font-black transition ${interdit ? "opacity-35 border-slate-200 bg-slate-50 text-slate-400" : on ? "text-white shadow-sm" : "bg-white text-slate-700"}`}
+                  style={on && !interdit ? { backgroundColor: a.couleur, borderColor: a.couleur } : !interdit ? { borderColor: `${a.couleur}66` } : undefined}>{a.libelle}</button>
+              );
+            })}
+          </div>
+          {minimum !== "bon" && <p className="text-[11px] text-slate-500 mt-1">D'après ce qui est coché : au mieux « {APPRECIATIONS[minimum].libelle} ».</p>}
+        </Champ>
+        {f.appreciation && f.appreciation !== "bon" && (
+          <Bloc Icone={PhoneCall} titre="Mesure prise" teinte="indigo">
+            <div className="grid grid-cols-2 gap-1.5">
+              {MESURES_COMPORTEMENT.map((x) => {
+                const on = f.mesures.includes(x);
+                return <button key={x} type="button" onClick={() => basculer("mesures", x)} className={`min-h-[38px] px-2 rounded-xl border-2 text-[11.5px] font-bold ${on ? "bg-indigo-600 border-indigo-600 text-white" : "bg-white border-slate-200 text-slate-700"}`}>{x}</button>;
+              })}
+            </div>
+            <Champ label="Consigne donnée (facultatif)"><input value={f.consigne} onChange={maj("consigne")} placeholder="Ex. : se garer au prochain parking et se reposer 30 min" className={classeChamp} /></Champ>
+          </Bloc>
+        )}
+        <Champ label="Ce que vous avez vu"><textarea value={f.faits} onChange={maj("faits")} rows={3} placeholder="Décrivez la scène en quelques mots" className={classeChamp} /></Champ>
+        <Champ label="Source"><ChoixBoutons options={SOURCES_OBSERVATION.map((k) => [k, SOURCES[k]])} value={f.source} onChange={(v) => setF((x) => ({ ...x, source: v }))} colonnes={2} /></Champ>
+        <Champ label="Lieu au moment de l'observation (facultatif)"><input value={f.lieu} onChange={maj("lieu")} className={classeChamp} /></Champ>
+        <Champ label="Capture de la caméra (photo, facultatif)"><input type="file" accept="image/*,application/pdf" onChange={(e) => setPiece(e.target.files?.[0] || null)} className={classeChamp} /></Champ>
+        {ko.length > 0 && <ListeKo ko={ko} />}
+        <button onClick={envoyer} disabled={etat === "envoi"} className={`${VIOLET} w-full !py-3 !text-sm`}><Save className="w-4 h-4" />{etat === "envoi" ? "Enregistrement…" : "Enregistrer l'observation"}</button>
+        <p className="text-[11px] text-slate-500 text-center">« À améliorer » prévient le HSE ; « à risque » et « danger immédiat » préviennent aussi le coordinateur et le responsable des opérations.</p>
       </div>
     </Fenetre>
   );
@@ -843,6 +1021,7 @@ function Releve({ d, maintenant, session, droits, onToast, onFait, onRetour }) {
             <div className="text-slate-600">{v.ref} · destination {v.destination || "—"}{v.reste ? ` · reste ${v.reste} à décharger` : ""}</div>
             <div className="text-slate-700 mot-entier"><MapPin className="inline w-3 h-3" /> {v.lieu || "Aucune position"}{v.lieuAt ? ` · ${dateHeure(v.lieuAt)}` : ""}{v.source ? ` (Position déclarée · ${SOURCES[v.source]})` : ""}</div>
             {v.consigne && <div className="text-indigo-900 mot-entier">Consigne : {v.consigne}</div>}
+            <div className={`mot-entier ${["risque", "danger"].includes(v.comportement?.appreciation) ? "text-red-800 font-bold" : "text-slate-600"}`}><Eye className="inline w-3 h-3" /> {v.comportement ? `Chauffeur ${v.comportement.conducteur} · ${dateHeure(v.comportement.at)} · ${v.comportement.resume}` : "Chauffeur pas encore observé"}</div>
             <div className="font-bold text-slate-800">Prochain point : {v.prochainPoint ? dateHeure(v.prochainPoint) : "—"}</div>
           </div>
         ))}
@@ -958,6 +1137,17 @@ function RapportMission({ m, d, maintenant, droits, session, onToast, recharger,
             <div className="text-slate-600">Prévenu : {x.prevenu || "—"}{x.transmisLe ? ` (${h(x.transmisLe)})` : ""}{x.responsable ? ` · responsable : ${x.responsable}` : ""}</div>
             {x.decisions.map((t2, k) => <div key={k} className="text-slate-600 mot-entier">↳ {t2}</div>)}
             {x.resolution && <div className="text-emerald-800 mot-entier">Résolution : {x.resolution}</div>}
+          </div>
+        ))}
+      </Bloc>
+      <Bloc Icone={Eye} titre="Comportement des chauffeurs (caméras intérieures)" teinte="ambre">
+        {!r.comportement.length ? <Vide texte="Aucune observation du chauffeur pour cette mission." /> : r.comportement.map((b) => (
+          <div key={b.conducteur} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2"><b className="text-sm">{b.conducteur}</b><Pastille couleur={APPRECIATIONS[b.pire].couleur}>{APPRECIATIONS[b.pire].court}</Pastille><span className="text-slate-500">{b.plaques.join(", ")}</span></div>
+            <div className="text-slate-600">{b.total} observation(s) : {b.bon} bon, {b.ameliorer} à améliorer, {b.risque} à risque, {b.danger} danger immédiat</div>
+            {Object.keys(b.risques).length > 0 && <div className="text-red-800 mot-entier">Comportements relevés : {Object.entries(b.risques).map(([k, n]) => `${k} (×${n})`).join(" · ")}</div>}
+            {Object.keys(b.epi).length > 0 && <div className="text-orange-800 mot-entier">ÉPI non portés : {Object.entries(b.epi).map(([k, n]) => `${k} (×${n})`).join(" · ")}</div>}
+            {b.observations.filter((o) => o.appreciation !== "bon").map((o) => <div key={o.id} className="text-slate-600 mot-entier">↳ {h(o.at)} · {o.resume}{o.mesures?.length ? ` · mesure : ${o.mesures.join(", ")}` : ""}</div>)}
           </div>
         ))}
       </Bloc>

@@ -56,9 +56,10 @@ export const TYPES_EVENEMENT = {
   incident: { libelle: "Incident", court: "Incident", statut: null, alerte: true },
   dechargement: { libelle: "Fin de déchargement", court: "Déchargement", statut: "decharge" },
   reception: { libelle: "Réception confirmée", court: "Réception", statut: "receptionne" },
+  comportement: { libelle: "Observation du chauffeur", court: "Comportement", statut: null, sansPosition: true, observation: true },
 };
 export const SOURCES = {
-  camera: "Caméra", gps: "GPS", chef_convoi: "Chef de convoi", chauffeur: "Chauffeur", superviseur: "Superviseur", hse: "HSE", autre: "Autre contact identifié",
+  camera: "Caméra", camera_int: "Caméra intérieure", gps: "GPS", chef_convoi: "Chef de convoi", chauffeur: "Chauffeur", superviseur: "Superviseur", hse: "HSE", autre: "Autre contact identifié",
 };
 export const STATUTS_VEHICULE = {
   a_partir: { libelle: "Pas encore parti", couleur: "#64748B" },
@@ -177,6 +178,118 @@ export function differencesMission(avant, apres) {
   return diff;
 }
 
+// ---------------------------------------------------------------- Comportement du chauffeur (caméras intérieures, v510)
+// L'agent de suivi voit aussi l'intérieur de la cabine : il juge le comportement du chauffeur (bon comportement, ÉPI, petits
+// comportements qui mettent en risque la sécurité ou l'activité). Une observation est un événement « comportement » du véhicule.
+export const APPRECIATIONS = {
+  bon: { libelle: "Bon comportement", court: "Bon", couleur: "#059669", rang: 0 },
+  ameliorer: { libelle: "À améliorer", court: "À améliorer", couleur: "#D97706", rang: 1 },
+  risque: { libelle: "Comportement à risque", court: "À risque", couleur: "#EA580C", rang: 2 },
+  danger: { libelle: "Danger immédiat", court: "Danger", couleur: "#DC2626", rang: 3 },
+};
+/** ÉPI et équipements visibles à la caméra intérieure ; « ceinture » non attachée = comportement à risque */
+export const EPI_CHAUFFEUR = [
+  { cle: "ceinture", libelle: "Ceinture de sécurité attachée", grave: true },
+  { cle: "gilet", libelle: "Gilet haute visibilité" },
+  { cle: "chaussures", libelle: "Chaussures de sécurité" },
+  { cle: "casque", libelle: "Casque à bord" },
+];
+export const ETATS_EPI = { oui: "Oui", non: "Non", nv: "Pas visible" };
+/** Petits comportements qui peuvent mettre en risque la sécurité ou l'activité ; « grave » = au moins « à risque » */
+export const RISQUES_CONDUITE = [
+  { cle: "telephone", libelle: "Téléphone en main en roulant", groupe: "securite", grave: true },
+  { cle: "fatigue", libelle: "Somnolence, fatigue (yeux qui se ferment, bâillements)", groupe: "securite", grave: true },
+  { cle: "mains", libelle: "Une seule main ou aucune main sur le volant", groupe: "securite" },
+  { cle: "regard", libelle: "Regard détourné de la route", groupe: "securite" },
+  { cle: "brusque", libelle: "Conduite brusque ou vitesse excessive", groupe: "securite", grave: true },
+  { cle: "alcool", libelle: "Signe d'alcool ou de produit (à vérifier)", groupe: "securite", grave: true },
+  { cle: "cigarette", libelle: "Cigarette dans la cabine", groupe: "securite" },
+  { cle: "manger", libelle: "Mange ou boit en roulant", groupe: "securite" },
+  { cle: "ecouteurs", libelle: "Écouteurs ou musique trop forte", groupe: "securite" },
+  { cle: "agressif", libelle: "Énervement, gestes agressifs", groupe: "securite" },
+  { cle: "cabine", libelle: "Objets mal rangés, vue gênée", groupe: "securite" },
+  { cle: "passager", libelle: "Passager ou marchandise non prévus à bord", groupe: "activite", grave: true },
+  { cle: "detour", libelle: "Arrêt ou détour non autorisé", groupe: "activite" },
+  { cle: "manipulation", libelle: "Manipulation suspecte (carburant, chargement)", groupe: "activite", grave: true },
+  { cle: "camera", libelle: "Caméra masquée, déplacée ou débranchée", groupe: "activite", grave: true },
+  { cle: "autre", libelle: "Autre comportement (à préciser)", groupe: "activite" },
+];
+export const GROUPES_RISQUE = { securite: "Sécurité", activite: "Activité" };
+export const MESURES_COMPORTEMENT = [
+  "Chauffeur appelé", "Chef de convoi prévenu", "Arrêt demandé", "Superviseur prévenu", "HSE prévenu", "Rappel au prochain arrêt",
+];
+export function nettoyerComportement(c) {
+  const epi = {};
+  for (const x of EPI_CHAUFFEUR) if (ETATS_EPI[c?.epi?.[x.cle]]) epi[x.cle] = c.epi[x.cle];
+  const cles = new Set(RISQUES_CONDUITE.map((x) => x.cle));
+  return {
+    conducteur: texte(c?.conducteur, 80),
+    appreciation: APPRECIATIONS[c?.appreciation] ? c.appreciation : "",
+    epi,
+    risques: [...new Set((Array.isArray(c?.risques) ? c.risques : []).filter((k) => cles.has(k)))],
+    autre: texte(c?.autre, 200),
+    mesures: [...new Set((Array.isArray(c?.mesures) ? c.mesures : []).filter((m) => MESURES_COMPORTEMENT.includes(m)))],
+    consigne: texte(c?.consigne, 300),
+  };
+}
+/** ÉPI vus non portés */
+export const epiManquants = (c) => EPI_CHAUFFEUR.filter((x) => c?.epi?.[x.cle] === "non");
+/** Appréciation la plus favorable possible d'après ce qui est coché : on ne peut pas dire « bon » avec un ÉPI manquant
+ *  ou un comportement à risque */
+export function appreciationMinimale(c) {
+  const graves = (c?.risques || []).some((k) => RISQUES_CONDUITE.find((x) => x.cle === k)?.grave) || epiManquants(c).some((x) => x.grave);
+  if (graves) return "risque";
+  if ((c?.risques || []).length || epiManquants(c).length) return "ameliorer";
+  return "bon";
+}
+export function controlerComportement(c) {
+  const ko = [];
+  if (!c.conducteur) ko.push("Le chauffeur observé");
+  const manque = EPI_CHAUFFEUR.filter((x) => !c.epi?.[x.cle]);
+  if (manque.length) ko.push(`ÉPI : répondre Oui, Non ou Pas visible pour ${manque.map((x) => x.libelle.toLowerCase()).join(", ")}`);
+  if (c.risques?.includes("autre") && !c.autre) ko.push("Préciser l'autre comportement");
+  if (!c.appreciation) ko.push("L'appréciation du comportement");
+  else {
+    const min = appreciationMinimale(c);
+    if (APPRECIATIONS[c.appreciation].rang < APPRECIATIONS[min].rang) ko.push(`Avec ce qui est coché, l'appréciation ne peut pas être meilleure que « ${APPRECIATIONS[min].libelle} »`);
+    if (c.appreciation !== "bon" && !c.mesures?.length) ko.push("La mesure prise (chauffeur appelé, chef de convoi prévenu…)");
+    if (c.appreciation === "danger" && !c.mesures?.some((m) => m !== "Rappel au prochain arrêt")) ko.push("Danger immédiat : une mesure tout de suite (appel, arrêt demandé…)");
+  }
+  return ko;
+}
+/** Phrase courte d'une observation : « À risque — téléphone en main, gilet non porté » */
+export function resumeComportement(c) {
+  if (!c) return "";
+  const points = [
+    ...(c.risques || []).map((k) => (k === "autre" ? c.autre : RISQUES_CONDUITE.find((x) => x.cle === k)?.libelle)).filter(Boolean),
+    ...epiManquants(c).map((x) => `${x.libelle.toLowerCase()} : non`),
+  ];
+  return `${APPRECIATIONS[c.appreciation]?.libelle || ""}${points.length ? ` — ${points.join(", ")}` : ""}`;
+}
+/** Bilan par chauffeur (observations non annulées) : nombre par appréciation, ÉPI manquants, comportements relevés */
+export function syntheseComportement(evenements = [], missions = []) {
+  const par = new Map();
+  for (const e of actifs(evenements).filter((x) => x.type === "comportement" && x.comportement)) {
+    const c = e.comportement;
+    const k = sansAccents(c.conducteur).replace(/[^a-z0-9]+/g, " ").trim() || "?";
+    if (!par.has(k)) par.set(k, { conducteur: c.conducteur, total: 0, bon: 0, ameliorer: 0, risque: 0, danger: 0, epi: {}, risques: {}, plaques: new Set(), derniere: null, observations: [] });
+    const s = par.get(k);
+    s.total++;
+    if (s[c.appreciation] !== undefined) s[c.appreciation]++;
+    for (const x of epiManquants(c)) s.epi[x.libelle] = (s.epi[x.libelle] || 0) + 1;
+    for (const r of c.risques || []) { const l = r === "autre" ? (c.autre || "Autre") : RISQUES_CONDUITE.find((x) => x.cle === r)?.libelle; if (l) s.risques[l] = (s.risques[l] || 0) + 1; }
+    const m = missions.find((x) => x.id === e.mission);
+    const plaque = e.plaque || m?.vehicules?.find((v) => v.id === e.vehicule)?.plaque || "";
+    if (plaque) s.plaques.add(plaque);
+    s.observations.push({ id: e.id, at: e.at, plaque, ref: m?.ref || "", appreciation: c.appreciation, resume: resumeComportement(c), mesures: c.mesures, faits: e.faits });
+    if (!s.derniere || e.at > s.derniere.at) s.derniere = { at: e.at, appreciation: c.appreciation };
+  }
+  return [...par.values()].map((s) => ({
+    ...s, plaques: [...s.plaques], observations: s.observations.sort((a, b) => b.at - a.at),
+    pire: s.danger ? "danger" : s.risque ? "risque" : s.ameliorer ? "ameliorer" : "bon",
+  })).sort((a, b) => (APPRECIATIONS[b.pire].rang - APPRECIATIONS[a.pire].rang) || (b.risque + b.danger) - (a.risque + a.danger) || a.conducteur.localeCompare(b.conducteur));
+}
+
 // ---------------------------------------------------------------- Événements
 const actifs = (evts) => (evts || []).filter((e) => !e.annule);
 const ordre = (a, b) => (a.at - b.at) || ((a.saisiLe || 0) - (b.saisiLe || 0));
@@ -191,6 +304,7 @@ export function nettoyerEvenement(e) {
     aDestination: e?.aDestination === true, livres, receptionnaire: texte(e?.receptionnaire, 120), bonNumero: texte(e?.bonNumero, 60),
     piece: e?.piece?.path ? { path: texte(e.piece.path, 300), nom: texte(e.piece.nom, 160), pdf: e.piece.pdf === true } : null,
     pieceBon: e?.pieceBon?.path ? { path: texte(e.pieceBon.path, 300), nom: texte(e.pieceBon.nom, 160), pdf: e.pieceBon.pdf === true } : null,
+    comportement: type === "comportement" ? nettoyerComportement(e?.comportement) : null,
   };
 }
 const MARGE_FUTUR_MS = 10 * 60 * 1000;
@@ -225,6 +339,7 @@ export function controlerEvenement(e, { mission, evenements = [], maintenant = D
     }
   }
   if (e.type === "reception" && !e.receptionnaire) ko.push("Le nom du réceptionnaire");
+  if (e.type === "comportement") ko.push(...controlerComportement(e.comportement || {}));
   return ko;
 }
 
@@ -262,7 +377,10 @@ export const LIBELLES_ETAPE = {
 
 /** État d'un véhicule de la mission (tableau de bord, relève, rapport) */
 export function etatVehicule(v, evenements, maintenant = Date.now()) {
-  const evts = actifs(evenements).filter((e) => e.vehicule === v.id).sort(ordre);
+  const tous = actifs(evenements).filter((e) => e.vehicule === v.id).sort(ordre);
+  // Les observations du chauffeur (caméras intérieures) ne changent ni la position, ni le statut, ni le prochain point
+  const observations = tous.filter((e) => TYPES_EVENEMENT[e.type]?.observation);
+  const evts = tous.filter((e) => !TYPES_EVENEMENT[e.type]?.observation);
   const etapes = v.etapes.map((e) => etatEtape(e, evts));
   const enCours = etapes.find((e) => !ETAPE_FAITE(e.statut)) || null;
   const dernier = evts.length ? evts[evts.length - 1] : null;
@@ -286,6 +404,7 @@ export function etatVehicule(v, evenements, maintenant = Date.now()) {
     destination: enCours?.destination || "", dernier, position, prochainPoint, pointEchu: !!prochainPoint && prochainPoint <= maintenant,
     attenteDechargement, consigne,
     perteSignal: statut === "perte_signal",
+    observations, derniereObservation: observations.length ? observations[observations.length - 1] : null,
   };
 }
 
@@ -352,12 +471,16 @@ export function contenuReleve(donnees, maintenant = Date.now()) {
     lieu: v.position?.lieu || "", lieuAt: v.position?.at || null, source: v.position?.source || "",
     consigne: v.consigne ? [v.consigne.motif, v.consigne.consigne, v.consigne.consignePar && `consigne de ${v.consigne.consignePar}`].filter(Boolean).join(" — ") : "",
     prochainPoint: v.prochainPoint, attente: v.attenteDechargement, reste: v.enCours?.reste || 0,
+    comportement: v.derniereObservation ? { at: v.derniereObservation.at, conducteur: v.derniereObservation.comportement?.conducteur || "", appreciation: v.derniereObservation.comportement?.appreciation || "", resume: resumeComportement(v.derniereObservation.comportement) } : null,
   })).sort((a, b) => a.plaque.localeCompare(b.plaque));
   const alertes = t.alertes.map((a) => ({ id: a.id, ref: (donnees.missions || []).find((m) => m.id === a.mission)?.ref || "", plaque: a.plaque, motif: a.motif, responsable: a.responsable, consigne: a.consigne, echeance: a.echeance }));
   const actions = [
     ...t.points.map((p) => p.libelle),
     ...vehicules.filter((v) => v.attente).map((v) => `${v.plaque} : déchargement à saisir à ${v.destination} (${v.reste} restant)`),
     ...vehicules.filter((v) => v.statut === "decharge").map((v) => `${v.plaque} : réception à confirmer à ${v.destination} (réceptionnaire, bon)`),
+    // Chauffeur jugé à risque ou en danger dans les 12 dernières heures : à surveiller par l'agent entrant
+    ...vehicules.filter((v) => v.comportement && ["risque", "danger"].includes(v.comportement.appreciation) && maintenant - v.comportement.at <= 12 * 3600000)
+      .map((v) => `${v.plaque} : chauffeur ${v.comportement.conducteur} à surveiller (${heureCourte(v.comportement.at, maintenant)}, ${v.comportement.resume})`),
   ];
   return { vehicules, alertes, actions };
 }
@@ -433,6 +556,7 @@ export function rapportMission(mission, { evenements = [], alertes = [], releves
       corrections: v.corrections || [],
     })),
     incidents, suivis, derniereReleve,
+    comportement: syntheseComportement(evts, [mission]),
     conclusion: mission.rapport || {},
     derniereMaj: dates.length ? Math.max(...dates) : null,
   };

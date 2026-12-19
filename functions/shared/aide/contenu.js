@@ -554,6 +554,17 @@ export const QUESTIONS = [
       { t: "« Voir le rapport » sur la mission : il se remplit tout seul. Écrivez seulement la conclusion, puis téléchargez le PDF. La clôture est possible quand chaque livraison est réceptionnée.",
         img: { e: "OPÉRATIONS", t: "Rapport de mission", b: [["alerte", "Rapport intermédiaire – mission ouverte", "orange"], ["champ", "Conclusion", "Six engins livrés"], ["bouton", "Télécharger le PDF", "bleu"]], f: 2 } },
     ] },
+  { id: "observer-chauffeur", module: "operations", q: "Comment juger le comportement d'un chauffeur à la caméra intérieure ?", mots: ["comportement", "chauffeur", "camera interieure", "cabine", "epi", "ceinture", "gilet", "telephone", "fatigue", "risque", "danger", "observer"], cible: { module: "operations", vue: "suivi_convois" },
+    etapes: [
+      { t: "Suivi des convois : sur la fiche du véhicule, touchez « Observer le chauffeur ».",
+        img: { e: "OPÉRATIONS", t: "Suivi des convois", b: [["carte", "AA-000-XX01 · En route", "Chauffeur pas encore observé"], ["choix", ["Ajouter un événement", "Signaler une alerte", "Observer le chauffeur"], 2]], f: 1 } },
+      { t: "Pour chaque ÉPI (ceinture, gilet, chaussures, casque), répondez Oui, Non ou Pas visible, puis cochez les petits comportements vus : téléphone, fatigue, cigarette, passager non prévu, manipulation du carburant ou du chargement, caméra masquée…",
+        img: { e: "OPÉRATIONS", t: "Observer le chauffeur", b: [["choix", ["Oui", "Non", "Pas visible"], 0], ["case", "Téléphone en main en roulant", true], ["case", "Somnolence, fatigue", false]], f: 1 } },
+      { t: "Choisissez l'appréciation : Bon comportement, À améliorer, Comportement à risque ou Danger immédiat. L'application interdit « Bon » si un ÉPI manque ou si un comportement à risque est coché. Pour un comportement à risque, indiquez la mesure prise (chauffeur appelé, arrêt demandé…).",
+        img: { e: "OPÉRATIONS", t: "Observer le chauffeur", b: [["choix", ["Bon comportement", "À améliorer", "Comportement à risque", "Danger immédiat"], 2], ["choix", ["Chauffeur appelé", "Arrêt demandé"], 0], ["bouton", "Enregistrer l'observation", "orange"]], f: 2 } },
+      { t: "« À améliorer » prévient le HSE ; « à risque » et « danger immédiat » préviennent aussi le coordinateur et le responsable des opérations. Le bilan de chaque chauffeur est sur le tableau de bord, dans la relève et dans le rapport de mission.",
+        img: { e: "OPÉRATIONS", t: "Comportement des chauffeurs", b: [["liste", ["CHAUFFEUR A · À risque · 3 observations", "CHAUFFEUR B · Bon · 2 observations"]]], f: 0 } },
+    ] },
   { id: "convoi", module: "operations", q: "Comment créer un convoi ou un camion journalier ?", mots: ["convoi", "camion journalier", "depart", "arrivee", "production", "tonnage"], cible: { module: "operations", vue: "convois" },
     etapes: [
       { t: "Onglet « Convois » : « Créer un convoi » (sites à convoi) ou « Camion journalier » (autres sites).",
@@ -860,6 +871,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-19", version: 510, titre: "Comportement du chauffeur à la caméra intérieure", texte: "Dans le Suivi des convois, l'agent touche « Observer le chauffeur » : ÉPI vus ou non, petits comportements qui mettent en risque la sécurité ou l'activité, appréciation de « Bon comportement » à « Danger immédiat » et mesure prise. Le HSE et les Opérations sont prévenus quand c'est à risque ; le bilan de chaque chauffeur apparaît dans la relève et le rapport de mission.", question: "observer-chauffeur" },
   { date: "2026-12-19", version: 509, titre: "Suivi des convois", texte: "Nouveau dans les Opérations : l'agent de suivi des convois voit où est chaque véhicule, la dernière information confirmée et ce qu'il reste à faire. Missions avec plusieurs véhicules et destinations, événements datés de l'heure réelle, alertes suivies jusqu'à leur résolution, relève entre agents et rapport de mission en PDF.", question: "suivi-convois" },
   { date: "2026-12-19", version: 508, titre: "Les bons comptés à l'accueil des Opérations", texte: "La tuile « Bons de livraison » compte maintenant les bons de travail nés du pointage (attendus, remis, reçus), en plus des BL saisis dans les convois. Les journées sans bon (panne, arrêt) sont listées à part.", question: "bons-travail" },
   { date: "2026-12-19", version: 507, titre: "Directement sur la page de votre service", texte: "Le site n'est plus demandé à l'entrée : après la connexion, chacun arrive sur la première page de son service (Opérations, Caisse, HSE, RH, Maintenance). Le site se change dans la liste « Site » de chaque tableau de bord.", question: "premiere-page-service" },
