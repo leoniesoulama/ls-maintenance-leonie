@@ -1,0 +1,194 @@
+{
+ "source": "src/data/fiches-engins-initial.json (fiche parc du 05/10/2026), échéances seulement",
+ "fiches": {
+  "1745KE01": {
+   "vt_expiration": "2026-11-13",
+   "assurance_echeance": "2027-01-06",
+   "carte_transport_echeance": "2027-01-29"
+  },
+  "1746KE01": {
+   "vt_expiration": "2026-11-13",
+   "assurance_echeance": "2027-01-06",
+   "carte_transport_echeance": "2025-01-20"
+  },
+  "5494KV01": {
+   "vt_expiration": "2026-11-22",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-696-EH01": {
+   "vt_expiration": "2026-11-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "20LB01": {
+   "vt_expiration": "2026-04-23",
+   "assurance_echeance": "2027-01-06"
+  },
+  "1112LC01": {
+   "vt_expiration": "2026-04-23",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-025-BJ01": {
+   "vt_expiration": "2026-04-23",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-631-BJ01": {
+   "vt_expiration": "2026-04-24",
+   "assurance_echeance": "2027-01-06"
+  },
+  "1793LR01": {
+   "vt_expiration": "2025-03-12",
+   "assurance_echeance": "2027-01-06"
+  },
+  "1794LR01": {
+   "vt_expiration": "2025-01-18",
+   "assurance_echeance": "2027-01-06"
+  },
+  "1792LR01": {
+   "vt_expiration": "2025-03-12",
+   "assurance_echeance": "2027-01-06"
+  },
+  "1791LR01": {
+   "vt_expiration": "2026-04-12",
+   "assurance_echeance": "2027-01-06",
+   "carte_transport_echeance": "2027-02-26"
+  },
+  "1795LR01": {
+   "vt_expiration": "2026-03-27",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-033-CK": {
+   "vt_expiration": "2026-02-24",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-034-CK": {
+   "vt_expiration": "2025-02-01",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-107-FY01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-619-FZ01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-721-FZ01": {
+   "vt_expiration": "2025-05-28",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-094-FY01": {
+   "vt_expiration": "2026-06-28",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-570-FY01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-098-FY01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "441WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "442WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "443WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "444WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "0492WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "0494WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "3990WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "6390WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "6391WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "6392WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "6393WWCI01": {
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-395-JT01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-618-JV01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-615-JR01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-052-JV01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-078-JV01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-410-JT01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-609-JV01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-412-JT01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-617-JR01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-603-JR01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-075-JV01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-635-JV01": {
+   "vt_expiration": "2025-08-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "853KG01": {
+   "vt_expiration": "2026-11-13",
+   "assurance_echeance": "2027-01-06",
+   "carte_transport_echeance": "2027-01-29"
+  },
+  "854KG01": {
+   "vt_expiration": "2026-11-13",
+   "assurance_echeance": "2027-01-06"
+  },
+  "4391KV01": {
+   "vt_expiration": "2026-11-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "4393KV01": {
+   "vt_expiration": "2026-11-22",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-986-CF01": {
+   "vt_expiration": "2026-02-14",
+   "assurance_echeance": "2027-01-06"
+  },
+  "AA-820-AM01": {
+   "vt_expiration": "2026-10-12",
+   "assurance_echeance": "2027-01-06"
+  }
+ }
+}

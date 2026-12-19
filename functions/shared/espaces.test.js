@@ -123,6 +123,13 @@ describe("premierePageService (19/12/2026)", () => {
     expect(premierePageService({ uid: "a", roleCaisse: "DG", nom: "SOULAMA ADAMA" }, {}, { cfgOps }, tous)).toBeNull();
     expect(premierePageService({ uid: "l", roleCaisse: "DG", nom: "SOULAMA LEONIE" }, {}, { cfgOps }, avec)).toBeNull();
   });
+  it("M. Boris et Loïc → toujours le rapport de la Maintenance (v515)", () => {
+    const avec = [...tous, "rapport_maintenance"];
+    expect(premierePageService({ uid: "b", roleCaisse: "TECH", nom: "ANOMAN ASSEMIEN BORIS DIDIER" }, {}, { cfgOps }, avec)).toEqual({ module: "rapport_maintenance", toujours: true });
+    expect(premierePageService({ uid: "lo", roleCaisse: "SUP", nom: "Loic Kevane Isaac Bouandzi" }, { categorie: "MAINTENANCE" }, { cfgOps }, avec)).toEqual({ module: "rapport_maintenance", toujours: true });
+    expect(premierePageService({ uid: "b", roleCaisse: "TECH", nom: "ANOMAN ASSEMIEN BORIS DIDIER" }, {}, { cfgOps }, tous)).toEqual({ module: "maintenance" });
+    expect(premierePageService({ uid: "d", roleCaisse: "DG", nom: "SOULAMA LEONIE" }, {}, { cfgOps }, avec)).toBeNull();
+  });
   it("service financier → Caisse", () => {
     expect(premierePageService({ uid: "r", roleCaisse: "RAF" }, {}, { cfgOps }, tous)).toEqual({ module: "caisse" });
     expect(premierePageService({ uid: "k", roleCaisse: "CAISSE" }, {}, { cfgOps }, tous)).toEqual({ module: "caisse" });

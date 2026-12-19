@@ -31,6 +31,7 @@ import { AccueilGeneral, EspaceAtelier, EspaceCoursier } from "./accueils/Accuei
 import DossierAdministratif from "./accueils/DossierAdministratif";
 import { espaceDe, estEncadrement, premierePageService } from "../functions/shared/espaces.js";
 import { voitRapportQuotidien } from "../functions/shared/rapports/quotidien.js";
+import { voitRapportMaintenance } from "../functions/shared/rapports/acces-maintenance.js";
 const MaJourneeAtelier = lazy(() => import("./pointage/PointageApp").then((m) => ({ default: m.MaJournee })));
 const CaisseApp = lazy(() => import("./caisse/CaisseApp"));
 const PointageApp = lazy(() => import("./pointage/PointageApp"));
@@ -92,6 +93,7 @@ const CoursiersApp = lazy(() => import("./coursiers/CoursiersApp"));
 const RepertoireApp = lazy(() => import("./repertoire/RepertoireApp"));
 const RapportsApp = lazy(() => import("./rapports/RapportsApp"));
 const RapportJour = lazy(() => import("./rapports/RapportJour"));
+const RapportMaintenance = lazy(() => import("./rapports/RapportMaintenance"));
 const ControlePersonnelFlotte = lazy(() => import("./controles/ControleSites"));
 const ConfirmationPointage = lazy(() => import("./pointage/ConfirmationPointage"));
 const QuestionInspections = lazy(() => import("./hse/QuestionInspections"));
@@ -663,6 +665,7 @@ export default function App() {
   // Demande de pièce lancée depuis l'espace atelier : la fermeture ramène à l'espace atelier
   const [retourAtelier, setRetourAtelier] = useState(false);
   const [piecesOuvrir, setPiecesOuvrir] = useState(null);
+  const [ficheRapport, setFicheRapport] = useState(null);
   const [piecesReferentiel, setPiecesReferentiel] = useState(false);
   // Stock général (v394) : rayon et magasin choisis, gardés au rafraîchissement
   const lireStock = () => { try { return JSON.parse(sessionStorage.getItem("ls-vue-mnt-rayon") || "null") || {}; } catch { return {}; } };
@@ -1350,7 +1353,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 514 — 19/12/2026`;
+  const VERSION = `VERSION 515 — 19/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1420,7 +1423,9 @@ export default function App() {
       // Contrôle des sites (17/12/2026) : questionnaire urgent personnel et flotte, comparatif ; encadrement
       estEncadrement(session, { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage }) && "controle",
       // Rapport d'activité quotidien (19/12/2026) : 8 h et 20 h ; Direction, service financier, responsable des opérations, coordinateur
-      voitRapportQuotidien(session, configOps || {}) && "rapport_jour"].filter(Boolean)
+      voitRapportQuotidien(session, configOps || {}) && "rapport_jour",
+      // Rapport de la Maintenance (v515) : 7 h et 19 h ; M. Boris, Loïc, responsable Maintenance, Direction
+      voitRapportMaintenance(session) && "rapport_maintenance"].filter(Boolean)
     : ["maintenance"];
   // Les coursiers n'ont besoin que de la Caisse et de leur module (Mme SOULAMA, 14/12/2026)
   const modules = modeComptes && session && estCoursier({ ...session, poste: monCompte?.poste }) && !terrainSeul ? modulesDuCoursier(modulesCalcules) : modulesCalcules;
@@ -1454,6 +1459,21 @@ export default function App() {
     setOuverture((n) => n + 1);
     choisirModule(c.module);
     window.scrollTo(0, 0);
+  };
+  /** Rapport de la Maintenance (v515) : une ligne ouvre son ticket, son camion, sa demande d'achat, le stock ou le site */
+  const ouvrirDepuisRapport = (lien) => {
+    if (!lien?.id) return;
+    const versMaintenance = (v) => { choisirModule("maintenance"); setView(v); window.scrollTo(0, 0); };
+    if (lien.sorte === "ticket") {
+      const e = entries.find((x) => x.id === lien.id);
+      if (e) setFicheRapport(e); else if (modules.includes("maintenance")) versMaintenance("tickets");
+    } else if (lien.sorte === "engin") {
+      if (modules.includes("flotte")) ouvrirCible({ module: "flotte", engin: getEngin(lien.id)?.id || lien.id });
+      else if (modules.includes("maintenance")) versMaintenance("dispo");
+    } else if (lien.sorte === "demande" && modules.includes("maintenance")) {
+      setPiecesPreset(null); setPiecesReferentiel(false); setPiecesOuvrir(lien.id); versMaintenance("pieces");
+    } else if ((lien.sorte === "stock" || lien.sorte === "lot") && modules.includes("maintenance")) versMaintenance("stock_general");
+    else if (lien.sorte === "site" && modules.includes("maintenance")) versMaintenance("sites");
   };
   definirContexteAide({ modules, engins: ENGINS, personnes: (annuaire || []).filter((p) => p.actif !== false), sites: SITES, espace, ouvrir: ouvrirCible, session });
   const ficheSaisie = (e, fermer, pied = null) => (
@@ -1532,7 +1552,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "controle") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "rapport_maintenance" || moduleActif === "controle") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1557,6 +1577,10 @@ export default function App() {
               onOuvrirDemande={modules.includes("caisse") ? (id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } choisirModule("caisse"); } : null} />
           : moduleActif === "rapports" ? <RapportsApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "rapport_jour" ? <RapportJour session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "rapport_maintenance" ? <>
+            <RapportMaintenance session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onOuvrir={ouvrirDepuisRapport} />
+            {ficheRapport && ficheSaisie(ficheRapport, () => setFicheRapport(null))}
+          </>
           : moduleActif === "controle" ? <ControlePersonnelFlotte session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "parametres" ? <ParametresApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "flotte" ? <FlotteApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} entries={entries} pneus={pneus} journalPneus={journalPneus}
@@ -1900,7 +1924,7 @@ function Onboarding({ onSelect, onActiverComptes }) {
 
 /** Nom court de chaque module (liens « Mes autres services » de l'espace atelier) */
 const TITRES_MODULES = { caisse: "Caisse", coursiers: "Courses", planning: "Planning", flotte: "Flotte", operations: "Opérations", rh: "RH",
-  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", controle: "Contrôle des sites" };
+  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", rapport_maintenance: "Rapport Maintenance", controle: "Contrôle des sites" };
 
 /** Menu du compte : rôles, changement de module, comptes (Direction), code, déconnexion */
 /** Icône d'une ligne du menu du compte (habillage du 09/11/2026) */

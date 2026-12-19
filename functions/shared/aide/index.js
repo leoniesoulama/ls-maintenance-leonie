@@ -151,6 +151,10 @@ export const ECRANS_MODULES = {
     ["direct", "Rapport d'activité en direct", "chiffre d'affaires, camions, personnel, pannes, dépenses d'aujourd'hui"],
     ["mois", "Rapport d'activité du mois", "cumul du mois : chiffre d'affaires, budget, jour par jour, camions qui ont le plus rapporté"],
   ],
+  rapport_maintenance: [
+    ["direct", "Rapport de la Maintenance en direct", "urgences, disponibilité, pièces et achats, préventif, équipe, coûts"],
+    ["mois", "Rapport de la Maintenance du mois", "pannes déclarées et clôturées, disponibilité moyenne, pièces payées, jour par jour"],
+  ],
   rapports: [
     ["jour", "Rapport journalier", "camions et salariés au travail ce jour-là, par site"],
     ["semaine", "Rapport hebdomadaire", "semaine du lundi au dimanche, jour par jour"],

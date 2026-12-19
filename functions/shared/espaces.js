@@ -10,6 +10,7 @@
 import { cleMotsTries } from "./caisse/personnel.js";
 import { estCategorieTerrain } from "./terrain.js";
 import { estCoursier } from "./coursiers/index.js";
+import { SUPPLEANTS_VALIDATION } from "./maintenance/pieces.js";
 
 const majuscules = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
 
@@ -84,6 +85,7 @@ export const CARTES_GENERAL = [
   ] },
   { k: "maintenance", titre: "Maintenance et atelier", sous: "Pannes, interventions, pneus", rubriques: [
     { k: "maintenance", titre: "Accueil Maintenance", sous: "Déclarer, suivre, pièces, parc", module: "maintenance", vue: "home", acces: a("maintenance") },
+    { k: "rapport_maintenance", titre: "Rapport de la Maintenance", sous: "7 h et 19 h : urgences, pannes, pièces, préventif, coûts", module: "rapport_maintenance", acces: a("rapport_maintenance") },
     { k: "tickets", titre: "Tickets de panne", sous: "Pannes, incidents, accidents", module: "maintenance", vue: "tickets", acces: a("maintenance") },
     { k: "pneus", titre: "Pneus", sous: "Position de chaque pneu, journal", module: "maintenance", vue: "pneus", acces: a("maintenance") },
   ] },
@@ -135,6 +137,7 @@ export const CARTES_GENERAL = [
   ] },
   { k: "direction", titre: "Direction et indicateurs", sous: "Synthèses et tableaux de bord", rubriques: [
     { k: "rapport_jour", titre: "Rapport d'activité du jour", sous: "8 h et 20 h : chiffre d'affaires, camions, personnel, pannes, dépenses", module: "rapport_jour", acces: a("rapport_jour") },
+    { k: "rapport_maintenance", titre: "Rapport de la Maintenance", sous: "7 h et 19 h : urgences, pannes, pièces, préventif, coûts", module: "rapport_maintenance", acces: a("rapport_maintenance") },
     { k: "controle_sites", titre: "Contrôle personnel et flotte", sous: "Questionnaire urgent par site, comparatif avec l'application", module: "controle", acces: a("controle") },
     { k: "activite", titre: "Rapports d'activité", sous: "Camions vs flotte, salariés sur site : jour, semaine, mois", module: "rapports", acces: a("rapports") },
     { k: "rapports", titre: "Rapports et coûts", sous: "Indicateurs de la Maintenance", module: "maintenance", vue: "rapports", acces: (ctx) => a("maintenance")(ctx) && direction(ctx) },
@@ -260,8 +263,13 @@ const dans = (liste, uid) => (Array.isArray(liste) ? liste : []).some((x) => x?.
 export const ARRIVEE_RAPPORT_JOUR = ["SOULAMA ADAMA"];
 const motsTries = (s) => majuscules(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Z0-9]+/g, " ").trim().split(" ").filter(Boolean).sort().join(" ");
 export const arriveSurRapportJour = (u) => !!u?.nom && u.support !== true && ARRIVEE_RAPPORT_JOUR.some((n) => motsTries(n) === motsTries(u.nom));
+// M. Boris (chef du service Maintenance, rôle TECH) et Loïc (Mme SOULAMA, 19/12/2026 : « pareil pour Boris et Loïc ») :
+// à chaque ouverture, le rapport d'activité de la Maintenance (v515).
+export const arriveSurRapportMaintenance = (u) => !!u?.nom && u.support !== true && u.roleCaisse !== "DG"
+  && (u.roleCaisse === "TECH" || SUPPLEANTS_VALIDATION.some((n) => motsTries(n) === motsTries(u.nom)));
 export function premierePageService(u, compte = {}, cfgs = {}, modules = [], { ouvreRh = false } = {}) {
   if (arriveSurRapportJour(u) && modules.includes("rapport_jour")) return { module: "rapport_jour", toujours: true };
+  if (arriveSurRapportMaintenance(u) && modules.includes("rapport_maintenance")) return { module: "rapport_maintenance", toujours: true };
   if (!u?.uid || u.support === true || u.roleCaisse === "DG") return null;
   const espace = espaceDe(u, compte, cfgs);
   if (espace && espace !== "general") return null;

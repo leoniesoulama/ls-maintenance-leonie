@@ -77,6 +77,7 @@ import { COMMANDES_BENNAGES } from "./bennages.js";
 import { COMMANDES_REPERTOIRE } from "./repertoire.js";
 import { COMMANDES_RAPPORTS } from "./rapports.js";
 import { COMMANDES_RAPPORTS_QUOTIDIENS } from "./rapports-quotidiens.js";
+import { COMMANDES_RAPPORTS_MAINTENANCE } from "./rapports-maintenance.js";
 import { COMMANDES_CONTROLES } from "./controles-sites.js";
 import { estBenneur } from "./shared/bennages/index.js";
 import { COMMANDES_CLOTURES } from "./clotures.js";
@@ -526,6 +527,7 @@ const COMMANDES = {
   ...COMMANDES_REPERTOIRE,
   ...COMMANDES_RAPPORTS,
   ...COMMANDES_RAPPORTS_QUOTIDIENS,
+  ...COMMANDES_RAPPORTS_MAINTENANCE,
   ...COMMANDES_CONTROLES,
   ...COMMANDES_CLOTURES,
   ...COMMANDES_IMMOBILISATIONS,
