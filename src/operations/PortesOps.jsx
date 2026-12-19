@@ -26,7 +26,7 @@ import { indicateursAccueilOps } from "../../functions/shared/operations/indicat
 import { cleMateriel } from "../../functions/shared/maintenance/etats.js";
 import { useVuePersistante } from "../vuePersistante";
 import FicheActivite from "../FicheActivite";
-import { ficheConvoi, ficheEntree } from "../fiches";
+import { ficheConvoi, ficheEntree, ficheBonTravail } from "../fiches";
 import { habillageConvoi } from "./HabillageConvoi";
 
 export const PORTES_OPS = {
@@ -154,9 +154,19 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
     const t = setInterval(lire, 5 * 60 * 1000);
     return () => { vivant = false; clearInterval(t); };
   }, [date]);
+  // Bons de travail du jour (19/12/2026) : comptés avec les BL des convois (undefined = en lecture, null = illisibles)
+  const [bonsTravail, setBonsTravail] = useState(undefined);
+  useEffect(() => {
+    let vivant = true;
+    setBonsTravail(undefined);
+    const lire = () => commandeOps("bonsDuJour", { date }).then((r) => vivant && setBonsTravail(r.bons || [])).catch(() => vivant && setBonsTravail(null));
+    lire();
+    const t = setInterval(lire, 5 * 60 * 1000);
+    return () => { vivant = false; clearInterval(t); };
+  }, [date]);
   const ind = useMemo(() => indicateursAccueilOps({ site: filtre.site, date, aujourdhui, actives: ctx.actives, personnes: ctx.personnes, jours: ctx.joursPointage,
-    parc: donnees.parc || [], convois: ctx.convois, alertes: ctx.alertes, immobilisations: immo === undefined ? null : immo, camionsJour }),
-  [filtre.site, date, aujourdhui, ctx.actives, ctx.personnes, ctx.joursPointage, donnees.parc, ctx.convois, ctx.alertes, immo, camionsJour]);
+    parc: donnees.parc || [], convois: ctx.convois, alertes: ctx.alertes, immobilisations: immo === undefined ? null : immo, camionsJour, bonsTravail }),
+  [filtre.site, date, aujourdhui, ctx.actives, ctx.personnes, ctx.joursPointage, donnees.parc, ctx.convois, ctx.alertes, immo, camionsJour, bonsTravail]);
   const [fiche, setFiche] = useState(null);
   const [envoi, setEnvoi] = useState(false);
   const ouvrirVehicule = (l) => {
@@ -169,7 +179,7 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
   const onLigne = (k, l) => {
     if (["vehicules", "immobilises", "disponibles"].includes(k)) ouvrirVehicule(l);
     else if (k === "convois") setFiche({ f: ficheConvoi(l.convoi), h: habillageConvoi(l.convoi) });
-    else if (k === "bons") setFiche({ f: ficheConvoi(l.convoiObj), h: habillageConvoi(l.convoiObj) });
+    else if (k === "bons") setFiche(l.convoiObj ? { f: ficheConvoi(l.convoiObj), h: habillageConvoi(l.convoiObj) } : { f: ficheBonTravail(l.bon) });
     else if (k === "alertes" || k === "prioritaires") onVue("alertes");
   };
   const aVerifierSite = aVerifier.filter((x) => !filtre.site || x.site === filtre.site);
@@ -204,7 +214,25 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
         <button onClick={() => onVue("sites")} className="w-full text-xs font-bold text-ls-blue-700 py-1.5">Ouvrir la rotation du site ›</button>
       </div>
     );
-    if (k === "bons") return <button onClick={() => onVue("bl")} className="mt-3 w-full text-xs font-bold text-ls-blue-700 py-1.5">BL et documents : bons manquants, photos ›</button>;
+    if (k === "bons") return (
+      <div className="mt-3 space-y-1.5">
+        {ind.bons.sansBon?.length > 0 && (
+          <details className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+            <summary className="text-[12px] font-bold text-slate-700 cursor-pointer">{ind.bons.sansBon.length} journée{ind.bons.sansBon.length > 1 ? "s" : ""} sans bon (non complète{ind.bons.sansBon.length > 1 ? "s" : ""})</summary>
+            <div className="mt-1.5 space-y-1">
+              {ind.bons.sansBon.map((b) => (
+                <button key={b.cle} onClick={() => setFiche({ f: ficheBonTravail(b.bon) })} className="w-full text-left rounded-lg bg-white border border-slate-100 px-2 py-1.5 text-[12px]">
+                  <b className="font-mono text-slate-900">{b.immat}</b>{!filtre.site && b.site ? <span className="text-slate-500"> · {b.site}</span> : null}
+                  <span className="block text-slate-600 mot-entier">{b.motif || "Journée non complète"}{b.chauffeurs?.length ? ` · ${b.chauffeurs.join(", ")}` : ""}</span>
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
+        <p className="text-[11.5px] text-slate-500">Un bon de travail naît de chaque journée complète d'un camion (confirmée par le chauffeur le soir ou par le superviseur). Le BL saisi dans un convoi complète le bon du même camion.</p>
+        <button onClick={() => onVue("bl")} className="w-full text-xs font-bold text-ls-blue-700 py-1.5">BL et documents : bons manquants, photos ›</button>
+      </div>
+    );
     return null;
   };
   const aFaire = [

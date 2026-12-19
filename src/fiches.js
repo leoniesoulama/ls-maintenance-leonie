@@ -7,6 +7,7 @@ import { chronologie, ETAPES_CYCLE, etatTicket, intervenantsDe } from "../functi
 import { TYPES_ACCIDENT, GRAVITES, SYSTEMES } from "../functions/shared/maintenance/etats.js";
 import { STATUTS as STATUTS_PDR, ORIGINES, NATURES, URGENCES, ETAPES, visasValables, totalLigne, totalDemande, FAMILLES_PIECES, libelleMateriel, materielsDe } from "../functions/shared/maintenance/pieces.js";
 import { STATUTS_CONVOI, conducteurDe, libelleFacturation, formatDuree } from "../functions/shared/operations/index.js";
+import { STATUTS_BON } from "../functions/shared/bons/index.js";
 import { situationDe } from "../functions/shared/pointage/index.js";
 
 /** Date lisible quel que soit le format enregistré (texte ISO, millisecondes, horodatage Firestore) */
@@ -125,6 +126,21 @@ export function ficheConvoi(c) {
     ],
     photos: (c.vehicules || []).filter((l) => l.blPhoto?.url).map((l) => ({ url: l.blPhoto.url, libelle: `BL ${l.bl || ""} — ${l.immat}` })),
     nomFichier: `LS_convoi_${c.id}`,
+  };
+}
+
+/** Fiche d'un bon de travail (accueil des Opérations, 19/12/2026) : camion, jour, état, n° remis, chauffeurs */
+export function ficheBonTravail(b = {}) {
+  const jour = String(b.date || "").split("-").reverse().join("/");
+  return {
+    titre: `Bon ${b.plaque || ""} · ${jour} · ${b.service === "nuit" ? "Nuit" : "Jour"}`, sousTitre: [b.site, STATUTS_BON[b.statut]?.libelle].filter(Boolean).join(" · "), rubrique: "OPÉRATIONS · BON DE TRAVAIL",
+    sections: [
+      { titre: "Bon", lignes: [["État", STATUTS_BON[b.statut]?.libelle || b.statut], ["Camion", b.plaque], ["Site", b.site], ["Jour", jour], ["Service", b.service === "nuit" ? "Nuit" : "Jour"],
+        ["N° du bon remis", b.numero], ["Chauffeurs", (b.chauffeurs || []).join(", ")], ["Confirmé par", (b.superviseurs || []).join(", ")],
+        ["Attendu depuis", b.confirmeLe ? dateLisible(b.confirmeLe) : ""], ["Reçu par la finance le", b.recuLe ? dateLisible(b.recuLe) : ""], ["Motif (pas de bon)", b.statut === "non_produit" ? b.motif : ""]] },
+    ],
+    photos: b.photo ? [{ url: b.photo, libelle: `Bon ${b.numero || ""} — ${b.plaque || ""}` }] : [],
+    nomFichier: `LS_bon_${String(b.cle || "").replace(/[^\w-]/g, "_")}`,
   };
 }
 

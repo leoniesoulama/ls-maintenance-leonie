@@ -845,6 +845,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-19", version: 508, titre: "Les bons comptés à l'accueil des Opérations", texte: "La tuile « Bons de livraison » compte maintenant les bons de travail nés du pointage (attendus, remis, reçus), en plus des BL saisis dans les convois. Les journées sans bon (panne, arrêt) sont listées à part.", question: "bons-travail" },
   { date: "2026-12-19", version: 507, titre: "Directement sur la page de votre service", texte: "Le site n'est plus demandé à l'entrée : après la connexion, chacun arrive sur la première page de son service (Opérations, Caisse, HSE, RH, Maintenance). Le site se change dans la liste « Site » de chaque tableau de bord.", question: "premiere-page-service" },
   { date: "2026-12-19", version: 506, titre: "Chaque chiffre se touche", texte: "Dans tous les tableaux de bord (Maintenance, Rapports, Caisse, Financier, HSE, RH, Pointage, Opérations, Contrôle des sites…), toucher un chiffre ouvre la liste de ce qu'il compte ; une ligne ouvre sa fiche.", question: "toucher-un-chiffre" },
   { date: "2026-12-19", version: 505, titre: "Bouton « Accueil » bien visible", texte: "Un bouton orange « Accueil » est à côté de la recherche, en haut de chaque module : un toucher ramène à votre accueil. Il est aussi dans les fiches ouvertes, le mode d'emploi et « Mes notifications »." },

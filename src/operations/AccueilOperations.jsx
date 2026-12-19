@@ -125,6 +125,8 @@ function CarteIndicateurs({ carte, ind, choix, onChoix }) {
 }
 
 const Pastille = ({ c, children }) => <span className={`inline-flex items-center px-2.5 sm:px-3 py-0.5 rounded-lg text-[12.5px] sm:text-[15px] font-bold whitespace-nowrap ${c}`}>{children}</span>;
+/** États d'un bon (accueil des Opérations, 19/12/2026) : bon de travail du pointage, ou BL d'un convoi seul */
+const ETATS_BON = { attendu: ["Attendu", "bg-red-100 text-red-800"], remis: ["Remis", "bg-sky-100 text-sky-800"], recu: ["Reçu", "bg-emerald-100 text-emerald-800"], bl: ["BL du convoi", "bg-slate-100 text-slate-700"] };
 const COUL_POINTAGE = { confirme: "bg-emerald-100 text-emerald-800", attente: "bg-amber-100 text-amber-900", retourne: "bg-red-100 text-red-800", aucun: "bg-slate-100 text-slate-700" };
 const ETATS_VEH = { immobilise: ["Immobilisé", "bg-[#fbd3b6] text-[#b2470c]"], travail: ["Au travail", "bg-emerald-100 text-emerald-800"], disponible: ["Disponible", "bg-ls-blue-100 text-ls-blue-800"] };
 
@@ -158,8 +160,15 @@ function colonnes(k, tousSites) {
     disponibles: [vehicule, { titre: "Type", rendu: (l) => l.type }, ...site, etatVeh],
     convois: [{ titre: "Référence", rendu: (l) => <b className="font-mono text-[#0B1E45]">{l.id}</b> }, ...site, { titre: "Trajet", rendu: (l) => <span className="mot-entier">{l.trajet}</span> },
       { titre: "Véhicule", rendu: (l) => <span className="font-mono text-[12px] mot-entier">{l.vehicules.join(", ") || "—"}</span> }],
-    bons: [{ titre: "N° du bon", rendu: (l) => <b className="font-mono text-[#0B1E45]">{l.bl}</b> }, { titre: "Convoi", rendu: (l) => <span className="font-mono text-[12px]">{l.convoi}</span> },
-      { titre: "Quantité", rendu: (l) => (l.quantite ? <b className="font-chiffres">{l.quantite}</b> : <span className="text-slate-400">à saisir</span>) }],
+    bons: [{ titre: "N° du bon", rendu: (l) => (l.bl ? <b className="font-mono text-[#0B1E45]">{l.bl}</b> : <span className="text-slate-400 text-[12px] sm:text-[14px]">Pas encore remis</span>) },
+      { titre: "Véhicule", rendu: (l) => (
+        <span className="block"><b className="font-mono text-[#0B1E45]">{l.immat}</b>{l.service === "nuit" ? <span className="text-slate-500"> · nuit</span> : null}
+          {tousSites && l.site ? <span className="block text-[11.5px] sm:text-[12.5px] text-slate-500 mot-entier">{l.site}</span> : null}
+          {l.chauffeurs?.length ? <span className="block text-[11.5px] sm:text-[12.5px] text-slate-500 mot-entier">{l.chauffeurs.slice(0, 2).join(", ")}</span> : null}
+          {l.convoi ? <span className="block text-[11px] sm:text-[12px] font-mono text-slate-500">{l.convoi}</span> : null}
+          {l.quantite ? <b className="block text-[12px] sm:text-[13px] font-chiffres text-slate-700">{l.quantite}</b> : null}
+        </span>) },
+      { titre: "État", rendu: (l) => <Pastille c={ETATS_BON[l.statut]?.[1] || "bg-slate-100 text-slate-700"}>{ETATS_BON[l.statut]?.[0] || l.statut}</Pastille> }],
     alertes: [objet, prio, statut],
     prioritaires: [objet, prio, statut],
   }[k];

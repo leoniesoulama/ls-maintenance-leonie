@@ -63,6 +63,27 @@ describe("Accueil des Opérations : 10 indicateurs (16/12/2026)", () => {
     expect(indicateursAccueilOps({ ...base, date: "2026-12-15" }).convois.nombre).toBe(0);
     expect(quantiteBon({ facturation: "voyage", duree: 2 })).toBe("2 voyage(s)");
   });
+  it("bons de travail du pointage comptés avec les BL des convois (19/12/2026)", () => {
+    const bonsTravail = [
+      { cle: "AA002AA01_2026-12-16_jour", plaque: "AA-002-AA01", date: "2026-12-16", service: "jour", site: "Tongon", statut: "attendu", chauffeurs: ["KONE ALI"] },
+      { cle: "AA005AA01_2026-12-16_nuit", plaque: "AA-005-AA01", date: "2026-12-16", service: "nuit", site: "Tongon", statut: "recu", numero: "B-77" },
+      { cle: "AA006AA01_2026-12-16_jour", plaque: "AA-006-AA01", date: "2026-12-16", site: "Tongon", statut: "non_produit", motif: "Panne" },
+      { cle: "AA007AA01_2026-12-16_jour", plaque: "AA-007-AA01", date: "2026-12-16", site: "Tongon", statut: "annule" },
+      { cle: "AA008AA01_2026-12-16_jour", plaque: "AA-008-AA01", date: "2026-12-16", site: "PFO Soubré", statut: "attendu" },
+    ];
+    const r = indicateursAccueilOps({ ...base, bonsTravail });
+    // Le BL du convoi CV-1 complète le bon de travail du même camion : un seul bon pour AA-002
+    expect(r.bons.lignes.map((b) => [b.immat, b.statut, b.bl, b.convoi])).toEqual([["AA-002-AA01", "attendu", "BL 12", "CV-1"], ["AA-005-AA01", "recu", "B-77", ""]]);
+    expect(r.bons.nombre).toBe(2);
+    expect(r.bons.sansBon.map((b) => b.immat)).toEqual(["AA-006-AA01"]);
+    expect(r.bons.attendus).toBe(1);
+    // Tous les sites : le bon de PFO Soubré compte aussi
+    expect(indicateursAccueilOps({ ...base, site: "", bonsTravail }).bons.lignes.map((b) => b.immat)).toContain("AA-008-AA01");
+    // Bons illisibles : les BL des convois seuls, avec une note
+    const n = indicateursAccueilOps({ ...base, bonsTravail: null });
+    expect(n.bons.nombre).toBe(1);
+    expect(n.bons.note).toMatch(/illisibles/);
+  });
   it("alertes en cours et prioritaires du site ; un jour passé : ouvertes à la fin de ce jour", () => {
     const r = indicateursAccueilOps(base);
     expect(r.alertes.lignes.map((a) => a.id)).toEqual(["a1", "a2"]);

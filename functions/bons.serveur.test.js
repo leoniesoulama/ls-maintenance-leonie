@@ -114,6 +114,17 @@ describe("Bons de travail (serveur)", () => {
     await appliquerJourneeAuxBons("c", journee(), { ...journee(), etat: "retournee" });
     expect(base.get("bons/AA721FZ01_2026-12-13_jour").data.statut).toBe("annule");
   });
+  it("accueil des Opérations : bons d'un jour, sans les annulés ; comptes des Opérations : tous les sites (19/12/2026)", async () => {
+    await appliquerJourneeAuxBons("c", null, journee());
+    await appliquerJourneeAuxBons("d", null, journee({ site: "PFO Soubré", details: { vehicule: "6390WWCI01" }, decision: { valide: true, at: confirme, par: { uid: "sup2" } } }));
+    await appliquerJourneeAuxBons("e", null, journee({ nom: "BAMBA", service: "nuit", details: { vehicule: "AB-111-CD01" } }));
+    await appliquerJourneeAuxBons("e", journee({ nom: "BAMBA", service: "nuit", details: { vehicule: "AB-111-CD01" } }), null);
+    const r = await C.bonsDuJour(req("sup", { date: "2026-12-13" }, "SUP"));
+    expect(r.bons.map((b) => [b.plaque, b.statut, b.site]).sort()).toEqual([["6390WWCI01", "attendu", "PFO Soubré"], ["AA-721-FZ01", "attendu", "Tongon"]]);
+    expect((await C.bonsDuJour(req("sup", { date: "2026-12-14" }, "SUP"))).bons).toHaveLength(0);
+    // Compte sans rôle aux Opérations ni à la finance : rien
+    expect((await C.bonsDuJour(req("autre", { date: "2026-12-13" }, "SUP"))).bons).toHaveLength(0);
+  });
   it("superviseur : voit les bons de son site ; remet le bon (n° + photo) ; la finance refuse puis reçoit", async () => {
     await appliquerJourneeAuxBons("c", null, journee());
     await appliquerJourneeAuxBons("d", null, journee({ site: "PFO Soubré", details: { vehicule: "6390WWCI01" }, decision: { valide: true, at: confirme, par: { uid: "sup2" } } }));

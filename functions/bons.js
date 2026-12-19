@@ -19,7 +19,7 @@ import {
   uidsSuperviseursBon, syntheseEtats, avecCloture, libelleCloture, cleBon, regleDuSoir as regleSoir, messageUrgent, messageResponsable, messageDirection, messageResumeFinance, ROLES_FINANCE_BONS,
   messageRetenueFinance, messageRetenueChauffeur, JOURS_RETENUE, MONTANT_RETENUE,
 } from "./shared/bons/index.js";
-import { fusionnerConfigOps } from "./shared/operations/index.js";
+import { fusionnerConfigOps, accesOps } from "./shared/operations/index.js";
 import { siteActuel } from "./shared/sites.js";
 import { couperAuMot } from "./shared/texte.js";
 import { lireSitesConfig } from "./parametres.js";
@@ -251,6 +251,28 @@ async function deciderBon(request) {
   return { ok: true };
 }
 
+/**
+ * Accueil des Opérations (19/12/2026, Mme SOULAMA : « les bons ne sont pas comptabilisés ») : bons de travail d'un jour, tous
+ * statuts sauf annulé, allégés. Comptes des Opérations : tous les sites (ils voient déjà convois et pointages) ; sinon les sites
+ * du superviseur, comme la liste des bons.
+ */
+async function bonsDuJour(request) {
+  const u = await utilisateur(request);
+  const cfg = await lireConfigOps();
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(request.data?.date || "")) ? request.data.date : new Date().toISOString().slice(0, 10);
+  const sites = accesOps(u, cfg) ? null : sitesBons(u, cfg);
+  const s = await db().collection("bons").where("date", "==", date).get();
+  const bons = s.docs.map((d) => ({ cle: d.id, ...d.data() }))
+    .filter((b) => b.statut !== "annule" && voitBon(u, b, sites))
+    .map((b) => ({
+      cle: b.cle, plaque: b.plaque || "", date: b.date, service: b.service === "nuit" ? "nuit" : "jour", site: siteActuel(b.site || "") || b.site || "",
+      statut: b.statut || "attendu", numero: b.remise?.numero || "", photo: b.remise?.photo?.url || "", chauffeurs: (b.chauffeurs || []).slice(0, 6),
+      motif: b.motif || "", superviseurs: (b.superviseurs || []).slice(0, 4), confirmeLe: Number(b.confirmeLe) || null, recuLe: Number(b.recuLe) || null,
+      duree: b.duree || b.cloture?.duree || null,
+    }));
+  return { date, bons };
+}
+
 /** Direction : bons des journées déjà confirmées depuis une date (mise en service, rien d'avant n'est repris par défaut) */
 async function rattraperBonsPointage(request) {
   const u = await utilisateur(request);
@@ -262,7 +284,7 @@ async function rattraperBonsPointage(request) {
   return { depuis, journees: s.size, bons: ajoutes };
 }
 
-export const COMMANDES_BONS = { listerBons, remettreBon, deciderBon, rattraperBonsPointage };
+export const COMMANDES_BONS = { listerBons, remettreBon, deciderBon, rattraperBonsPointage, bonsDuJour };
 
 // ---------------------------------------------------------------- Planificateurs
 /** 7 jours : urgent au superviseur ; 8 jours : Direction, et au superviseur « vous êtes responsable » (exportée pour les tests) */

@@ -23,7 +23,7 @@ export const INDICATEURS_OPS = {
   immobilises: { carte: "camions", libelle: "Immobilisés", titre: "Camions immobilisés", vide: "Aucun camion immobilisé sur ce site." },
   disponibles: { carte: "camions", libelle: "Disponibles", titre: "Camions et engins disponibles", vide: "Aucun camion ni engin disponible sur ce site." },
   convois: { carte: "convois", libelle: "Convois réalisés", titre: "Convois réalisés", vide: "Aucun convoi réalisé pour ce site à cette date." },
-  bons: { carte: "convois", libelle: "Bons de livraison", titre: "Bons de livraison", vide: "Aucun bon de livraison pour ce site à cette date." },
+  bons: { carte: "convois", libelle: "Bons de livraison", titre: "Bons de livraison", vide: "Aucun bon pour ce site à cette date (ni bon de travail du pointage, ni BL de convoi)." },
   alertes: { carte: "alertes", libelle: "En cours", titre: "Alertes en cours", vide: "Aucune alerte en cours pour ce site." },
   prioritaires: { carte: "alertes", libelle: "Prioritaires", titre: "Alertes prioritaires", vide: "Aucune alerte prioritaire pour ce site." },
 };
@@ -40,7 +40,7 @@ export const STATUTS_POINTAGE_OPS = { confirme: "Confirmé", attente: "En attent
  * @param jours       journées du Pointage de ce jour (null = illisible, undefined = en cours de lecture)
  * @param immobilisations liste du serveur (listerImmobilisations) ; null = indisponible (repli sur l'état de la Maintenance)
  */
-export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [], personnes = [], jours, parc = [], convois = [], alertes = [], immobilisations = null, camionsJour = null }) {
+export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [], personnes = [], jours, parc = [], convois = [], alertes = [], immobilisations = null, camionsJour = null, bonsTravail = null }) {
   const surSite = memeSite(site);
   const passe = date < aujourdhui;
   const fin = finDuJour(date);
@@ -143,8 +143,22 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
     .map((c) => ({ id: c.id, convoi: c, journee: c.mode === "journee", trajet: c.mode === "journee" ? `Camion journalier · ${c.contexte}` : `${c.depart || c.contexte || "?"} → ${c.destination || "?"}`,
       vehicules: (c.vehicules || []).map((l) => l.immat).filter(Boolean), statut: c.statut, site: c.contexte, at: c.departAt || 0 }))
     .sort((x, y) => (x.at || 0) - (y.at || 0) || String(x.id).localeCompare(String(y.id)));
+  // Bons (19/12/2026) : les bons de travail nés du pointage (un par camion, jour ou nuit : attendu, remis, reçu) + les BL
+  // saisis dans un convoi. Le BL d'un convoi complète le bon de travail du même camion ; sinon il compte à part.
   const vusB = new Set();
   const bons = [];
+  const nonProduits = [];
+  const parPlaque = new Map();
+  const bonsLisibles = Array.isArray(bonsTravail);
+  for (const b of bonsLisibles ? bonsTravail : []) {
+    if (!b || b.statut === "annule" || (b.date && b.date !== date) || !surSite(b.site)) continue;
+    const ligne = { cle: `bt|${b.cle}`, bl: b.numero || "", convoi: "", convoiObj: null, immat: b.plaque, site: siteActuel(b.site || "") || b.site || "", photo: b.photo || "",
+      quantite: "", source: "pointage", statut: b.statut, service: b.service, chauffeurs: b.chauffeurs || [], motif: b.motif || "", bon: b };
+    if (b.statut === "non_produit") { nonProduits.push(ligne); continue; }
+    bons.push(ligne);
+    const k = cleVehiculeOps(b.plaque);
+    if (!parPlaque.has(k)) parPlaque.set(k, ligne);
+  }
   for (const r of realises) {
     for (const l of r.convoi.vehicules || []) {
       const bl = String(l.bl || "").trim();
@@ -152,9 +166,22 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
       const k = `${r.id}|${bl}|${cleVehiculeOps(l.immat)}`;
       if (vusB.has(k)) continue;
       vusB.add(k);
-      bons.push({ cle: k, bl, convoi: r.id, convoiObj: r.convoi, immat: l.immat, site: r.site, photo: l.blPhoto?.url || "", quantite: quantiteBon(l) });
+      const bt = parPlaque.get(cleVehiculeOps(l.immat));
+      if (bt && !bt.convoi) {
+        Object.assign(bt, { bl: bt.bl || bl, convoi: r.id, convoiObj: r.convoi, photo: bt.photo || l.blPhoto?.url || "", quantite: quantiteBon(l) });
+        continue;
+      }
+      bons.push({ cle: k, bl, convoi: r.id, convoiObj: r.convoi, immat: l.immat, site: r.site, photo: l.blPhoto?.url || "", quantite: quantiteBon(l), source: "convoi", statut: "bl" });
     }
   }
+  const ordreBon = { attendu: 0, remis: 1, bl: 2, recu: 3 };
+  bons.sort((x, y) => (ordreBon[x.statut] ?? 9) - (ordreBon[y.statut] ?? 9) || String(x.site).localeCompare(String(y.site)) || String(x.immat).localeCompare(String(y.immat)));
+  const compteBonsJour = (st) => bons.filter((b) => b.statut === st).length;
+  const noteBons = [
+    !bonsLisibles ? (bonsTravail === undefined ? "Lecture des bons de travail…" : "Bons de travail du pointage illisibles : seuls les BL des convois sont comptés.") : "",
+    bons.length ? `${compteBonsJour("recu")} reçu(s) par la finance, ${compteBonsJour("remis")} remis à confirmer, ${compteBonsJour("attendu")} attendu(s)${compteBonsJour("bl") ? `, ${compteBonsJour("bl")} BL de convoi seul(s)` : ""}.` : "",
+    nonProduits.length ? `${nonProduits.length} journée(s) non complète(s) sans bon (panne, arrêt), non comptée(s).` : "",
+  ].filter(Boolean).join(" ");
 
   // ---- Alertes ouvertes ce jour-là (aujourd'hui : actives ; jour passé : créées avant la fin du jour et pas encore résolues)
   const ouvertes = alertes.filter((a) => {
@@ -178,7 +205,7 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
       !immo ? "Liste du serveur indisponible : état de la Maintenance seul." : ""].filter(Boolean).join(" ") }),
     disponibles: lot(disponibles, { note: "Sur le site et non immobilisés ; « au travail » d'après le superviseur, sinon les convois et le pointage de ce jour." }),
     convois: lot(realises),
-    bons: lot(bons),
+    bons: lot(bons, { note: noteBons, sansBon: nonProduits, recus: compteBonsJour("recu"), attendus: compteBonsJour("attendu"), remis: compteBonsJour("remis") }),
     alertes: lot(uniques, { note: passe ? "Alertes ouvertes à la fin de ce jour." : "" }),
     prioritaires: lot(uniques.filter((a) => a.prioritaire), { note: "Prioritaire = alerte rouge (règles des Opérations)." }),
     horsSite: site === HORS_SITE,
