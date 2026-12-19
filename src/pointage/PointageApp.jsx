@@ -28,6 +28,7 @@ import { peutValiderSite, sitesValidesPar, SITE_MOBILE, LIBELLE_SITE_MOBILE, sup
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
 import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase, Send as IconeEnvoi } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
+import { defiler } from "../DetailChiffre";
 import { CaseConfirmation, ChoixBoutons } from "../hse/habillageHse";
 import MesActivites from "./MesActivites";
 import Rations from "./Rations";
@@ -1980,9 +1981,9 @@ function Reglages({ config, participants, attendus, onToast }) {
           </div>
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <ChiffreBandeau libelle="Attendus" valeur={attendus} sous={config.sitesPilotes.length ? config.sitesPilotes.join(", ") : "tous sites"} />
-          <ChiffreBandeau libelle="Responsables" valeur={config.superviseurs.length} alerte={!config.superviseurs.length} />
-          <ChiffreBandeau libelle="Suivi RH" valeur={(config.rhUids || []).length} />
+          <ChiffreBandeau libelle="Attendus" valeur={attendus} sous={config.sitesPilotes.length ? config.sitesPilotes.join(", ") : "tous sites"} onClick={() => defiler("pt-reg-attendus")} />
+          <ChiffreBandeau libelle="Responsables" valeur={config.superviseurs.length} alerte={!config.superviseurs.length} onClick={() => defiler("pt-reg-responsables")} />
+          <ChiffreBandeau libelle="Suivi RH" valeur={(config.rhUids || []).length} onClick={() => defiler("pt-reg-rh")} />
         </div>
         <p className="text-[11px] text-white/80">La validation des pointages se fait dans l’onglet <b className="text-white">Équipe du jour</b>.</p>
       </Bandeau>
@@ -2020,7 +2021,7 @@ function Reglages({ config, participants, attendus, onToast }) {
         <p className="text-xs text-slate-500">Alerte aux responsables après le 2e rappel ; à la fin, « non renseignée » (jamais une absence).</p>
       </Carte>
 
-      <Carte titre="Responsables de tous les sites">
+      <Carte titre="Responsables de tous les sites" id="pt-reg-responsables">
         <p className="text-xs text-slate-500 -mt-1">Ils confirment les pointages, pointent pour ceux sans téléphone et reçoivent les alertes.</p>
         <div className="flex gap-2">
           <div className="flex-1 min-w-0">
@@ -2050,7 +2051,7 @@ function Reglages({ config, participants, attendus, onToast }) {
       <SuppresseursPointage c={c} setC={setC} utilisateurs={utilisateurs} />
       <MargesZonePointage c={c} setC={setC} utilisateurs={utilisateurs} />
 
-      <Carte titre="RH : situations non renseignées">
+      <Carte titre="RH : situations non renseignées" id="pt-reg-rh">
         <p className="text-xs text-slate-500 -mt-1">Ces personnes reçoivent le point des situations non renseignées en fin de journée.</p>
         <Select value="" onChange={(e) => e.target.value && setC({ ...c, rhUids: basculer(c.rhUids, e.target.value) })} className={classeChamp}>
           <option value="">Ajouter une personne…</option>
@@ -2072,7 +2073,7 @@ function Reglages({ config, participants, attendus, onToast }) {
         </button>
       </div>
 
-      <Carte titre="Personnes attendues au pointage (tous sites)">
+      <Carte titre="Personnes attendues au pointage (tous sites)" id="pt-reg-attendus">
         <p className="text-xs text-slate-500">Les chauffeurs ne sont pas fixes sur un site : chacun indique chaque matin le site où il se trouve.</p>
         <EditeurEquipe participants={participants} utilisateurs={utilisateurs} personnel={personnel?.personnel || []} onToast={onToast} />
       </Carte>

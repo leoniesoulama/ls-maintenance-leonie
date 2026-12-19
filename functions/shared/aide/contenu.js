@@ -749,6 +749,13 @@ export const QUESTIONS = [
       { t: "Dès que toutes les validations sont faites, la caisse reçoit un avis urgent « À payer » : l'exécutant désigné, sinon toutes les personnes habilitées à payer. L'avis reste affiché sur le téléphone jusqu'à ce qu'on le touche.",
         img: { e: "CAISSE", t: "Avis urgent", b: [["etat", "🚨 URGENT — À payer", "rouge"], ["carte", "Carburant 50 000 F", "Toutes les validations sont faites"], ["bouton", "Ouvrir la demande", "orange"]], f: 2 } },
     ] },
+  { id: "toucher-un-chiffre", module: "general", q: "Comment voir le détail d'un chiffre d'un tableau de bord ?", mots: ["chiffre", "tableau de bord", "detail", "liste", "toucher", "consulter", "nombre", "total", "tuile"],
+    etapes: [
+      { t: "Dans tous les tableaux de bord, chaque chiffre se touche : une fenêtre s'ouvre avec la liste de ce qui est compté (camions, pannes, demandes, personnes…), rangée par site ou par jour.",
+        img: { e: "TABLEAU DE BORD", t: "Tableau de bord", b: [["tuiles", ["Pannes : 12", "Coût", "Sites : 5"], 0], ["carte", "Touchez un chiffre", "La liste de ce qu'il compte s'ouvre"]], f: 0 } },
+      { t: "Au-delà de 8 lignes, une recherche permet de trouver un nom ou une immatriculation. Toucher une ligne ouvre sa fiche (panne, demande, ticket…). La croix ferme la fenêtre.",
+        img: { e: "TABLEAU DE BORD", t: "Pannes ouvertes (12)", b: [["recherche", "Rechercher dans la liste…"], ["carte", "Site A · 6", "AA-000-AA · Panne mécanique"], ["carte", "Site B · 6", "BB-111-BB · Panne électrique"]], f: 1 } },
+    ] },
   { id: "son-notifications", module: "general", q: "Comment faire sonner les notifications ?", mots: ["son", "sonnerie", "sonner", "notification", "alerte", "bruit", "vibrer", "silencieux"],
     etapes: [
       { t: "Application ouverte : une sonnerie retentit à chaque nouvelle notification, plus longue et plus forte pour un avis urgent. Dans « Mes notifications », l'interrupteur « Son des notifications » l'active ou la coupe ; « Tester le son » la fait entendre.",
@@ -831,6 +838,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-19", version: 506, titre: "Chaque chiffre se touche", texte: "Dans tous les tableaux de bord (Maintenance, Rapports, Caisse, Financier, HSE, RH, Pointage, Opérations, Contrôle des sites…), toucher un chiffre ouvre la liste de ce qu'il compte ; une ligne ouvre sa fiche.", question: "toucher-un-chiffre" },
   { date: "2026-12-19", version: 505, titre: "Bouton « Accueil » bien visible", texte: "Un bouton orange « Accueil » est à côté de la recherche, en haut de chaque module : un toucher ramène à votre accueil. Il est aussi dans les fiches ouvertes, le mode d'emploi et « Mes notifications »." },
   { date: "2026-12-19", version: 504, titre: "Les notifications sonnent", texte: "Quand l'application est ouverte, une sonnerie retentit à chaque nouvelle notification (plus forte pour un avis urgent). Réglage et essai du son dans « Mes notifications ».", question: "son-notifications" },
   { date: "2026-12-19", version: 503, titre: "Suivi des demandes de paiement", texte: "Le demandeur est prévenu à chaque étape de sa demande de paiement (étape validée, demande validée, refusée, payée, annulée). Quand toutes les validations sont faites, la caisse reçoit un avis urgent « À payer ».", question: "suivi-demande-paiement" },

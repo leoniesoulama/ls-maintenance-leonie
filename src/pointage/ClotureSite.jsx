@@ -8,6 +8,7 @@ import { appeler } from "../session";
 import Select from "../Select";
 import { classeChamp } from "../caisse/ui";
 import { ChargementZone } from "../habillage";
+import { useDetail } from "../DetailChiffre";
 import { Tuile } from "../hse/habillageHse";
 import { MOTIFS_NON_TRAVAIL, AUTRE_MOTIF_CLOTURE, resumeCloture, appliquerDecisions, personnesApresCloture, jourFrCloture, decisionsDepuisAnnonce } from "../../functions/shared/pointage/cloture.js";
 import { Megaphone, ListChecks } from "lucide-react";
@@ -92,8 +93,10 @@ export default function ClotureSite({ site, date, onToast, onFini, compact = fal
   const calcul = useMemo(() => {
     if (!a) return null;
     const { vehicules } = appliquerDecisions(a.vehicules.map((v) => ({ ...v, decision: null })), dec);
-    return { vehicules, resume: resumeCloture(vehicules, personnesApresCloture(a.personnes, vehicules)) };
+    const personnes = personnesApresCloture(a.personnes, vehicules);
+    return { vehicules, personnes, resume: resumeCloture(vehicules, personnes) };
   }, [a, dec]);
+  const dt = useDetail();
   if (!site) return null;
   if (erreur) return <div className="rounded-2xl border-2 border-red-200 bg-red-50 p-3 text-sm text-red-800">{erreur} <button onClick={charger} className="underline font-bold">Réessayer</button></div>;
   if (!a || !calcul) return <ChargementZone texte="Camions du site…" />;
@@ -109,8 +112,11 @@ export default function ClotureSite({ site, date, onToast, onFini, compact = fal
   };
   const groupes = [["jour", "Service de jour", Sun], ["nuit", "Service de nuit", Moon]].map(([s, l, I]) => [s, l, I, a.vehicules.filter((v) => v.service === s)]).filter((g) => g[3].length);
   const r = calcul.resume;
+  const voirVeh = (titre, type) => dt.ouvrir({ titre, vide: "Aucun véhicule confirmé au travail.", lignes: calcul.vehicules.filter((v) => v.type === type && v.decision?.travaille).map((v) => ({
+    cle: v.cle, groupe: v.service === "nuit" ? "Nuit" : "Jour", titre: v.plaque, sous: [(v.chauffeurs || []).map((x) => x.nom).join(", "), v.decision?.duree === "demi" ? "Demi-journée" : "Journée complète"].filter(Boolean).join(" · ") })) });
   return (
     <div className="space-y-3">
+      {dt.fenetre}
       {!compact && <p className="text-xs text-slate-600">Confirmez chaque camion et engin de <b>{site}</b> pour le <b>{jourFrCloture(date)}</b>. Les bons attendus suivent votre choix ; la Direction, le service financier et la RH sont prévenus.</p>}
       {!lecture && a.vehicules.some((v) => v.annonce) && (
         <div className="rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50/60 p-3 space-y-2">
@@ -122,9 +128,9 @@ export default function ClotureSite({ site, date, onToast, onFini, compact = fal
       )}
       {a.cloture && <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-900 flex items-center gap-1.5"><Check className="w-4 h-4 shrink-0" />Déjà clôturée par <b>{a.cloture.par?.nom || "?"}</b> à {heure(a.cloture.at)}{a.cloture.version > 1 ? ` (version ${a.cloture.version})` : ""} : vous pouvez corriger.</div>}
       <div className="grid grid-cols-3 gap-2">
-        <Tuile libelle="Camions" valeur={r.camions} Icone={Truck} teinte="bleu" sous={r.camionsNuit ? `dont ${r.camionsNuit} de nuit` : ""} />
-        <Tuile libelle="Engins" valeur={r.engins} Icone={Construction} teinte="orange" sous={r.enginsNuit ? `dont ${r.enginsNuit} de nuit` : ""} />
-        <Tuile libelle="Personnes" valeur={r.personnes} Icone={Users} teinte="vert" sous={r.personnesDemi ? `${r.personnesDemi} en demi-journée` : ""} />
+        <Tuile libelle="Camions" valeur={r.camions} Icone={Truck} teinte="bleu" sous={r.camionsNuit ? `dont ${r.camionsNuit} de nuit` : ""} onClick={() => voirVeh("Camions au travail", "camion")} />
+        <Tuile libelle="Engins" valeur={r.engins} Icone={Construction} teinte="orange" sous={r.enginsNuit ? `dont ${r.enginsNuit} de nuit` : ""} onClick={() => voirVeh("Engins au travail", "engin")} />
+        <Tuile libelle="Personnes" valeur={r.personnes} Icone={Users} teinte="vert" sous={r.personnesDemi ? `${r.personnesDemi} en demi-journée` : ""} onClick={() => dt.ouvrir({ titre: "Personnes au travail", vide: "Personne.", lignes: calcul.personnes.map((x, i) => ({ cle: `${x.cle || x.nom}-${i}`, titre: x.nom, sous: [x.fonction, x.service === "nuit" ? "Nuit" : "Jour", x.duree === "demi" ? "Demi-journée" : ""].filter(Boolean).join(" · ") })) })} />
       </div>
       {!a.vehicules.length && <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><CircleHelp className="w-4 h-4 text-slate-400" />Aucun camion ni engin pointé sur {site} ce jour-là.</p>}
       {groupes.map(([s, l, I, liste]) => (

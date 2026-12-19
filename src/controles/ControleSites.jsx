@@ -10,6 +10,7 @@ import {
   MessageSquareText, Scale,
 } from "lucide-react";
 import { EnTeteModule, EnTetePage, Bandeau, ChiffreBandeau, ChargementZone, BoutonRetour, nomAffiche } from "../habillage";
+import { defiler, useDetail } from "../DetailChiffre";
 import { Carte, telechargerCsv, classeChamp } from "../caisse/ui";
 import { GrilleOnglets } from "../hse/habillageHse";
 import { confirmer } from "../Dialogues";
@@ -173,6 +174,7 @@ function Comparatif({ id, onToast }) {
   const [onglet, setOnglet] = useState("personnes");
   const [filtre, setFiltre] = useState("ecart");
   const [tour, setTour] = useState(0);
+  const dt = useDetail();
   useEffect(() => { let v = true; setC(null); appeler("comparatifControleSites", { id }).then((x) => v && setC(x)).catch((e) => onToast?.(messageErreur(e), "err")); return () => { v = false; }; }, [id, tour, onToast]);
   useEffect(() => {
     if (!site) { setDetail(null); return; }
@@ -231,13 +233,16 @@ function Comparatif({ id, onToast }) {
       </div>
     );
   }
+  const voirSites = (titre, n) => dt.ouvrir({ titre, vide: "Aucun site.", lignes: c.sites.filter((x) => n(x) > 0).sort((a, b) => n(b) - n(a)).map((x) => ({ cle: x.site, titre: x.site,
+    sous: `Personnel ${x.personnes.total} · camions ${x.vehicules.total}`, valeur: `${n(x)}`, onClick: () => setSite(x.site) })) });
   const tot = c.sites.reduce((a, s) => ({ e: a.e + s.personnes.ecarts + s.vehicules.ecarts, sr: a.sr + s.personnes.sansReponse + s.vehicules.sansReponse, ac: a.ac + s.personnes.accord + s.vehicules.accord }), { e: 0, sr: 0, ac: 0 });
   return (
     <div className="space-y-3">
+      {dt.fenetre}
       <Bandeau>
-        <ChiffreBandeau libelle="Écarts" valeur={tot.e} alerte={tot.e > 0} />
-        <ChiffreBandeau libelle="Sans réponse" valeur={tot.sr} />
-        <ChiffreBandeau libelle="D'accord" valeur={tot.ac} />
+        <ChiffreBandeau libelle="Écarts" valeur={tot.e} alerte={tot.e > 0} onClick={() => voirSites("Écarts par site", (x) => x.personnes.ecarts + x.vehicules.ecarts)} />
+        <ChiffreBandeau libelle="Sans réponse" valeur={tot.sr} onClick={() => voirSites("Lignes sans réponse par site", (x) => x.personnes.sansReponse + x.vehicules.sansReponse)} />
+        <ChiffreBandeau libelle="D'accord" valeur={tot.ac} onClick={() => voirSites("Lignes d'accord par site", (x) => x.personnes.accord + x.vehicules.accord)} />
       </Bandeau>
       <div className="grid grid-cols-2 gap-2">
         <button onClick={() => setTour((t) => t + 1)} className={`${BOUTON} bg-gradient-to-r from-ls-blue-700 to-ls-blue-500`}><RefreshCw className="w-4 h-4" /> Actualiser</button>
@@ -321,9 +326,9 @@ export default function ControleSites({ session, onMenu, onToast }) {
             ) : (
               <>
                 <Bandeau>
-                  <ChiffreBandeau libelle="Contrôle du" valeur={dateFr(c.date)} sous={`à rendre avant ${String(c.echeance).replace(":", " h ")}`} />
-                  <ChiffreBandeau libelle="Ont répondu" valeur={`${c.repondu} / ${c.invites}`} accent />
-                  <ChiffreBandeau libelle="Sites" valeur={d.sites.length} />
+                  <ChiffreBandeau libelle="Contrôle du" valeur={dateFr(c.date)} sous={`à rendre avant ${String(c.echeance).replace(":", " h ")}`} onClick={() => { setVue("repondre"); defiler("ctl-sites"); }} />
+                  <ChiffreBandeau libelle="Ont répondu" valeur={`${c.repondu} / ${c.invites}`} accent onClick={() => { if (d.peutComparer) setVue("comparatif"); else defiler("ctl-sites"); }} />
+                  <ChiffreBandeau libelle="Sites" valeur={d.sites.length} onClick={() => { setVue("repondre"); defiler("ctl-sites"); }} />
                 </Bandeau>
                 {d.peutLancer && (
                   <div className="grid grid-cols-2 gap-2">
@@ -338,7 +343,7 @@ export default function ControleSites({ session, onMenu, onToast }) {
                   ]} />
                 )}
                 {vue === "comparatif" && d.peutComparer ? <Comparatif id={c.id} onToast={onToast} /> : (
-                  <div className="space-y-2">
+                  <div className="space-y-2 scroll-mt-4" id="ctl-sites">
                     {d.moi?.sites?.length > 0 && <div className="text-xs text-slate-500">Vos sites d'abord ; vous pouvez aussi répondre pour un autre site où vous êtes aujourd'hui.</div>}
                     {sitesTries.map((s) => (
                       <button key={s.site} onClick={() => setSite(s.site)} className={`w-full text-left rounded-3xl bg-white border-2 shadow-sm p-3 flex items-center gap-3 ${s.moi ? "border-emerald-200" : s.propose ? "border-ls-orange-300" : "border-slate-200"}`}>

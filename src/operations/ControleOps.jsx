@@ -13,6 +13,7 @@ import {
 import { aujourdhuiLocal, fmt, lancer, Bouton, FenetreMotif, ChoixContexte, CarteOps as Carte, useSiteOps } from "./ui-ops";
 import { ConducteursIncidents } from "./ConducteursIncidents";
 import { corrigerTexte } from "../correction.js";
+import { defiler } from "../DetailChiffre";
 
 const COULEUR_LECTURE = { lu: "bg-emerald-100 text-emerald-800", a_lire: "bg-amber-100 text-amber-900", a_relire: "bg-orange-200 text-orange-900", non_soumis: "bg-slate-200 text-slate-700" };
 const Etiquette = ({ classe, children }) => <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold whitespace-nowrap ${classe}`}>{children}</span>;
@@ -48,9 +49,10 @@ export function Rapports({ u, cfg, contextes, ecriture, actives, convois, equipe
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2">
-        <Tuile libelle="À lire" valeur={aLire.length} sous="rapports soumis" Icone={Eye} teinte="violet" alerte={aLire.length > 0 && responsable} />
-        <Tuile libelle="Non soumis" valeur={nonSoumis.length} sous="hier et aujourd'hui" Icone={Clock} teinte="ambre" />
+        <Tuile libelle="À lire" valeur={aLire.length} sous="rapports soumis" Icone={Eye} teinte="violet" alerte={aLire.length > 0 && responsable} onClick={() => defiler("ops-lectures")} />
+        <Tuile libelle="Non soumis" valeur={nonSoumis.length} sous="hier et aujourd'hui" Icone={Clock} teinte="ambre" onClick={() => defiler("ops-lectures")} />
       </div>
+      <div id="ops-lectures" className="scroll-mt-4" />
       <Carte titre={`Lectures à effectuer (${aLire.length})`} Icone={ListChecks} teinte="violet">
         <div className="space-y-1.5">
         {aLire.map(({ r, e }) => (
@@ -165,8 +167,8 @@ export function Alertes({ u, cfg, alertes, tickets, onToast }) {
     <div className="space-y-4">
       <ConducteursIncidents u={u} cfg={cfg} onToast={onToast} />
       <div className="grid grid-cols-2 gap-2">
-        <Tuile libelle="Actives" valeur={alertes.filter((a) => a.statut === "active").length} Icone={Bell} teinte="rose" />
-        <Tuile libelle="Non lues" valeur={alertes.filter((a) => a.statut === "active" && !a.lus?.[u.uid]).length} Icone={BellOff} teinte="ambre" alerte={alertes.some((a) => a.statut === "active" && !a.lus?.[u.uid])} />
+        <Tuile libelle="Actives" valeur={alertes.filter((a) => a.statut === "active").length} Icone={Bell} teinte="rose" actif={filtre === "actives"} onClick={() => setFiltre("actives")} />
+        <Tuile libelle="Non lues" valeur={alertes.filter((a) => a.statut === "active" && !a.lus?.[u.uid]).length} Icone={BellOff} teinte="ambre" alerte={alertes.some((a) => a.statut === "active" && !a.lus?.[u.uid])} onClick={() => setFiltre("actives")} />
       </div>
       <ChoixBoutons options={[["actives", "Actives", Bell], ["toutes", "Toutes (résolues comprises)", ListChecks]]} value={filtre} onChange={setFiltre} colonnes={2} />
       {liste.map((a) => {

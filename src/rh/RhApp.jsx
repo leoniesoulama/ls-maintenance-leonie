@@ -20,6 +20,7 @@ import RotationRH from "./RotationRH";
 import ProlongationsRotation from "./ProlongationsRotation";
 import JoursPeriodeRH from "./JoursPeriodeRH";
 import { EnTeteModule, BarreBas, EnTetePage, Chargement, BoutonRetour } from "../habillage";
+import { defiler, useDetail } from "../DetailChiffre";
 import { EnTeteFiche } from "../vuesFiche";
 import VerrouModule from "../VerrouModule";
 import { suivreUtilisateurs, messageErreur } from "../session";
@@ -371,11 +372,11 @@ function Pointage({ u, config, agents, absences, conges, lignes, onToast, ouvrir
         <Filtres f={f} setF={setF} agents={agents} />
       </Bloc>
       <div className="grid grid-cols-3 gap-2">
-        <Tuile libelle="Lignes" valeur={liste.length} Icone={ListChecks} teinte="bleu" />
-        <Tuile libelle="Jours" valeur={formatJours(total)} Icone={CalendarDays} teinte="orange" />
-        <Tuile libelle="Non justifiées" valeur={liste.filter((l) => l.type === "non_justifiee").length} Icone={AlertTriangle} teinte="rose" alerte={liste.some((l) => l.type === "non_justifiee")} />
+        <Tuile libelle="Lignes" valeur={liste.length} Icone={ListChecks} teinte="bleu" onClick={() => defiler("rh-liste-absences")} />
+        <Tuile libelle="Jours" valeur={formatJours(total)} Icone={CalendarDays} teinte="orange" onClick={() => defiler("rh-liste-absences")} />
+        <Tuile libelle="Non justifiées" valeur={liste.filter((l) => l.type === "non_justifiee").length} Icone={AlertTriangle} teinte="rose" alerte={liste.some((l) => l.type === "non_justifiee")} onClick={() => { setF((x) => ({ ...x, type: "non_justifiee" })); defiler("rh-liste-absences"); }} />
       </div>
-      <Carte titre="Absences et congés" Icone={CalendarX} classe={TEINTE.bleu}>
+      <Carte titre="Absences et congés" Icone={CalendarX} classe={TEINTE.bleu} id="rh-liste-absences">
         <p className="text-[11px] text-slate-500">{resume(f, agents)}</p>
         <div className="space-y-2">
           {liste.length ? liste.map((l) => <LigneAbsence key={l.id} l={l} onAgent={ouvrirAgent} onSupprimer={saisie ? setASupprimer : null} />)
@@ -484,12 +485,16 @@ function Conges({ u, config, agents, absences, conges, onToast }) {
     .filter((c) => filtre === "tous" || !["annule", "refuse"].includes(c.statut))
     .sort((a, b) => b.debut.localeCompare(a.debut));
   const nb = (test) => conges.filter(test).length;
+  const dt = useDetail();
+  const voirConges = (titre, test) => dt.ouvrir({ titre, vide: "Aucun congé.", lignes: conges.filter(test).sort((a, b) => String(b.debut).localeCompare(String(a.debut))).map((c) => ({
+    cle: c.id, titre: c.agent || "—", sous: [`du ${formatJour(c.debut)} au ${formatJour(c.fin)}`, c.motif === "autre" ? c.motifAutre : c.motif, c.statut].filter(Boolean).join(" · "), valeur: c.nb != null ? `${c.nb} j` : "" })) });
   return (
     <div className="space-y-4">
+      {dt.fenetre}
       <div className="grid grid-cols-3 gap-2">
-        <Tuile libelle="En attente" valeur={nb((c) => c.statut === "attente")} sous="accord Direction" Icone={Hourglass} teinte="ambre" />
-        <Tuile libelle="Accordés" valeur={nb((c) => c.statut === "accorde")} Icone={CheckCircle2} teinte="vert" />
-        <Tuile libelle="Maladie" valeur={nb((c) => c.nature === "maladie" && !["annule", "refuse"].includes(c.statut))} Icone={Stethoscope} teinte="ciel" />
+        <Tuile libelle="En attente" valeur={nb((c) => c.statut === "attente")} sous="accord Direction" Icone={Hourglass} teinte="ambre" onClick={() => voirConges("Congés en attente d’accord", (c) => c.statut === "attente")} />
+        <Tuile libelle="Accordés" valeur={nb((c) => c.statut === "accorde")} Icone={CheckCircle2} teinte="vert" onClick={() => voirConges("Congés accordés", (c) => c.statut === "accorde")} />
+        <Tuile libelle="Maladie" valeur={nb((c) => c.nature === "maladie" && !["annule", "refuse"].includes(c.statut))} Icone={Stethoscope} teinte="ciel" onClick={() => voirConges("Congés maladie", (c) => c.nature === "maladie" && !["annule", "refuse"].includes(c.statut))} />
       </div>
       {peutSaisirRH(u, config) && !form && (
         <div className="grid grid-cols-2 gap-2">

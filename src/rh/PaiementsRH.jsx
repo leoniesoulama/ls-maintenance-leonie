@@ -109,10 +109,10 @@ export default function PaiementsRH({ session, onToast, serviceImpose = "Adminis
         <Tuile libelle="En attente" valeur={compte("attente")} sous="de validation" Icone={Hourglass} teinte="ambre" actif={filtre === "attente"} onClick={() => setFiltre(filtre === "attente" ? "" : "attente")} />
         <Tuile libelle="À payer" valeur={compte("a_payer")} sous="validées" Icone={Wallet} teinte="bleu" actif={filtre === "a_payer"} onClick={() => setFiltre(filtre === "a_payer" ? "" : "a_payer")} />
         <Tuile libelle="Payées" valeur={compte("payees")} sous="justifiées ou non" Icone={CheckCircle2} teinte="vert" actif={filtre === "payees"} onClick={() => setFiltre(filtre === "payees" ? "" : "payees")} />
-        <Tuile libelle="Montant engagé" valeur={fcfa(engage)} sous="hors rejets et annulations" Icone={Banknote} teinte="orange" />
+        <Tuile libelle="Montant engagé" valeur={fcfa(engage)} sous="hors rejets et annulations" Icone={Banknote} teinte="orange" actif={!filtre} onClick={() => { setFiltre(""); document.getElementById("rh-paiements-liste")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
       </div>
       {avant?.(mes)}
-      <Carte titre={`${titreListe} (${liste.length})`} Icone={ListChecks} classe={TEINTE.bleu}>
+      <Carte titre={`${titreListe} (${liste.length})`} Icone={ListChecks} classe={TEINTE.bleu} id="rh-paiements-liste">
         <p className="text-xs text-slate-500">Elles arrivent directement dans la Caisse au service « {libelleService} » (même numéro, même circuit de validation) : rien à ressaisir.</p>
         {mes.length > 0 && <Recherche value={q} onChange={setQ} placeholder="Rechercher (n°, objet, bénéficiaire, site…)" />}
         {filtre && <button onClick={() => setFiltre("")} className="text-xs font-bold text-ls-blue-700 underline">Afficher toutes les demandes</button>}

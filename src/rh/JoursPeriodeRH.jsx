@@ -9,6 +9,7 @@ import Select from "../Select";
 import Tableau from "../Tableau";
 import { Fenetre, classeChamp, telechargerCsv } from "../caisse/ui";
 import { ChargementZone } from "../habillage";
+import { defiler } from "../DetailChiffre";
 import { Tuile, ChoixBoutons, Recherche, GrilleOnglets } from "../hse/habillageHse";
 import JourneesSites from "../clotures/JourneesSites";
 import { correspondRecherche } from "../../functions/shared/caisse/outils.js";
@@ -111,16 +112,17 @@ export default function JoursPeriodeRH({ onToast }) {
         <Recherche value={recherche} onChange={setRecherche} placeholder="Rechercher un nom ou une fonction…" />
         {!donnees ? <ChargementZone texte="Calcul des jours de chaque personne…" /> : (<>
           <div className="grid grid-cols-2 min-[460px]:grid-cols-4 gap-2">
-            <Tuile libelle="Personnes" valeur={lignes.length} Icone={Users} teinte="bleu" />
-            <Tuile libelle="Jours travaillés" valeur={nombre(Math.round(total.travailles * 10) / 10)} Icone={CalendarCheck} teinte="vert" />
-            <Tuile libelle="Jours dus" valeur={total.dus} Icone={CalendarClock} teinte="orange" />
-            <Tuile libelle="Taux" valeur={taux === null ? "—" : `${taux} %`} Icone={Percent} teinte="violet" sous={total.nonPointes ? `${total.nonPointes} jour(s) sans pointage` : ""} alerte={taux !== null && taux < 70} />
+            <Tuile libelle="Personnes" valeur={lignes.length} Icone={Users} teinte="bleu" onClick={() => { setTri("nom"); defiler("rh-jours-liste"); }} />
+            <Tuile libelle="Jours travaillés" valeur={nombre(Math.round(total.travailles * 10) / 10)} Icone={CalendarCheck} teinte="vert" onClick={() => { setTri("travailles"); defiler("rh-jours-liste"); }} />
+            <Tuile libelle="Jours dus" valeur={total.dus} Icone={CalendarClock} teinte="orange" onClick={() => { setTri("taux"); defiler("rh-jours-liste"); }} />
+            <Tuile libelle="Taux" valeur={taux === null ? "—" : `${taux} %`} Icone={Percent} teinte="violet" sous={total.nonPointes ? `${total.nonPointes} jour(s) sans pointage` : ""} alerte={taux !== null && taux < 70} onClick={() => { setTri("taux"); defiler("rh-jours-liste"); }} />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button onClick={exporterJours} disabled={!lignes.length} className="py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Download className="w-4 h-4" />Extraire tous les jours travaillés</button>
             <button onClick={exporterResume} disabled={!lignes.length} className="py-2.5 rounded-xl border-2 border-ls-blue-200 bg-white text-ls-blue-800 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"><Download className="w-4 h-4" />Récapitulatif (Excel)</button>
           </div>
           <ChoixBoutons options={[["nom", "Par nom"], ["taux", "Taux le plus bas"], ["travailles", "Plus de jours"]]} value={tri} onChange={setTri} colonnes={3} />
+          <div id="rh-jours-liste" className="scroll-mt-4" />
           <Tableau largeurMin={520} cle={(l) => l.nom} onLigne={setOuvert} lignes={lignes} vide="Personne sur cette période." colonnes={[
             { titre: "Nom", rendu: (l) => <span className="block mot-entier"><b>{l.nom}</b><span className="block text-[11px] text-slate-500">{l.fonction || "—"}</span></span> },
             { titre: "Site", rendu: (l) => <span className="text-xs mot-entier">{l.site || "—"}</span> },

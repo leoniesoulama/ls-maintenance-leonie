@@ -8,6 +8,7 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, RefreshCw, Download, Truck, Wrench, CircleDot, CalendarX, Siren, Inbox, Info, Route, CalendarRange } from "lucide-react";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { Bandeau, ChiffreBandeau } from "../habillage";
+import { defiler } from "../DetailChiffre";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { messageErreur } from "../session";
@@ -60,10 +61,10 @@ export function VueTracabilite({ p, matricule }) {
         </Select>
         <Bandeau className="!p-3">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <ChiffreBandeau libelle="Camions" valeur={q.compteurs.camions} />
-            <ChiffreBandeau libelle="Pannes" valeur={q.compteurs.pannes} alerte={q.signaux.some((s) => s.indicateur === "pannes")} />
-            <ChiffreBandeau libelle="Pneus" valeur={q.compteurs.pneus} alerte={q.signaux.some((s) => s.indicateur === "pneus")} />
-            <ChiffreBandeau libelle="Absences" valeur={q.compteurs.absences} alerte={q.signaux.some((s) => s.indicateur === "absences")} />
+            <ChiffreBandeau libelle="Camions" valeur={q.compteurs.camions} onClick={() => defiler("rh-trace-parcours")} />
+            <ChiffreBandeau libelle="Pannes" valeur={q.compteurs.pannes} alerte={q.signaux.some((s) => s.indicateur === "pannes")} onClick={() => defiler("rh-trace-panne")} />
+            <ChiffreBandeau libelle="Pneus" valeur={q.compteurs.pneus} alerte={q.signaux.some((s) => s.indicateur === "pneus")} onClick={() => defiler("rh-trace-pneu")} />
+            <ChiffreBandeau libelle="Absences" valeur={q.compteurs.absences} alerte={q.signaux.some((s) => s.indicateur === "absences")} onClick={() => defiler("rh-trace-absences")} />
           </div>
         </Bandeau>
         {q.signaux.length > 0 && (
@@ -74,7 +75,7 @@ export function VueTracabilite({ p, matricule }) {
         <p className="text-[11px] text-slate-500 mt-2 flex items-start gap-1"><Info className="w-3.5 h-3.5 shrink-0 text-ls-blue-500" />Un signal rouge signifie « dossier à examiner », jamais une sanction. Courriers et demandes d'explication : lot RH3.</p>
       </Carte>
 
-      <Carte titre="Parcours véhicules" Icone={Truck} classe={TEINTE.bleu}>
+      <Carte titre="Parcours véhicules" Icone={Truck} classe={TEINTE.bleu} id="rh-trace-parcours">
         <div className="text-xs text-slate-600 mb-2 rounded-xl bg-ls-blue-50/60 border border-ls-blue-100 px-2.5 py-1.5 flex items-center gap-1.5"><Truck className="w-4 h-4 text-ls-blue-600 shrink-0" /><span>{camions.length} véhicule(s) distinct(s) · {new Set(sessions.filter((s) => s.statut === "valide").map((s) => s.date)).size} jour(s) de conduite attestés{p.sessions.length ? ` · dernier : ${[...p.sessions].sort((a, b) => b.debut - a.debut)[0].immatAffichee}` : ""}</span></div>
         <div className="flex gap-2 mb-1">
           <Select value={camion} onChange={(e) => setCamion(e.target.value)} className={classeChamp} aria-label="Camion">
@@ -100,7 +101,7 @@ export function VueTracabilite({ p, matricule }) {
       {["panne", "pneu"].map((type) => {
         const l = incidents.filter((i) => i.type === type);
         return (
-          <Carte key={type} titre={type === "panne" ? `Pannes pendant ses périodes de conduite (${l.length})` : `Incidents pneumatiques (${l.length})`}>
+          <Carte key={type} id={`rh-trace-${type}`} titre={type === "panne" ? `Pannes pendant ses périodes de conduite (${l.length})` : `Incidents pneumatiques (${l.length})`}>
             <div className="flex items-center gap-1.5 mb-1"><span className={`w-7 h-7 rounded-lg flex items-center justify-center text-white ${type === "panne" ? "bg-red-500" : "bg-slate-700"}`}>{type === "panne" ? <Wrench className="w-4 h-4" /> : <CircleDot className="w-4 h-4" />}</span><span className="text-[11px] text-slate-500">{type === "panne" ? "Pannes survenues pendant qu'il conduisait" : "Incidents de pneus attribués"}</span></div>
             {l.map((i) => {
               const [lib, cls] = ATTRIBUTION[i.attribution.statut] || [i.attribution.statut, "bg-slate-100"];
@@ -156,7 +157,7 @@ export function VueTracabilite({ p, matricule }) {
         </Carte>
       )}
 
-      <Carte titre={`Épisodes d'absence (${episodes.length})`} Icone={CalendarX} classe={TEINTE.rose}>
+      <Carte titre={`Épisodes d'absence (${episodes.length})`} Icone={CalendarX} classe={TEINTE.rose} id="rh-trace-absences">
         {episodes.map((e) => (
           <div key={e.id} className="py-1.5 border-b border-slate-100 last:border-0 text-xs flex items-center gap-2">
             <span className="flex-1">{e.debut === e.fin ? jourFr(e.debut) : `Du ${jourFr(e.debut)} au ${jourFr(e.fin)}`} · {e.jours} jour(s)</span>

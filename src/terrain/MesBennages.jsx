@@ -11,6 +11,7 @@ import { appeler, messageErreur } from "../session";
 import { demanderTexte } from "../Dialogues";
 import { Carte, Champ, classeChamp } from "../caisse/ui";
 import { ChargementZone, Bandeau, ChiffreBandeau } from "../habillage";
+import { defiler, useDetail } from "../DetailChiffre";
 import Select from "../Select";
 import { ENGINS } from "../data/parc";
 
@@ -108,8 +109,10 @@ export default function MesBennages({ sites = [], siteProbable = "", vehiculePro
     try { await appeler("annulerBennage", { id: b.id, motif }); onToast?.("Bennage annulé."); setTour((t) => t + 1); } catch (e) { onToast?.(messageErreur(e), "err"); }
   };
   const liste = donnees?.bennages || [];
+  const dt = useDetail();
   return (
     <div className="space-y-3">
+      {dt.fenetre}
       <div className="flex items-center gap-2 rounded-2xl bg-white border border-slate-200 p-2 shadow-sm">
         <button onClick={() => setDate(decaler(date, -1))} className="w-10 h-10 rounded-full bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center" aria-label="Jour précédent"><ChevronLeft size={18} /></button>
         <div className="flex-1 text-center font-black text-[#0B1E45] first-letter:uppercase">{jourFr(date)}</div>
@@ -126,10 +129,11 @@ export default function MesBennages({ sites = [], siteProbable = "", vehiculePro
         <>
           <Bandeau>
             <div className="grid grid-cols-2 gap-2">
-              <ChiffreBandeau libelle="Bennages (voyages estimés)" valeur={donnees.recap.total} />
-              <ChiffreBandeau libelle="Camions bennés" valeur={donnees.recap.camions.length} />
+              <ChiffreBandeau libelle="Bennages (voyages estimés)" valeur={donnees.recap.total} onClick={() => defiler("bennages-liste")} />
+              <ChiffreBandeau libelle="Camions bennés" valeur={donnees.recap.camions.length} onClick={() => dt.ouvrir({ titre: "Camions bennés", vide: "Aucun camion.", unite: "voyage(s)", lignes: donnees.recap.camions.map((c) => ({ cle: c.immat, titre: c.immat, sous: c.dernier ? `dernier à ${hhmm(c.dernier)}` : "", valeur: `${c.voyages}` })) })} />
             </div>
           </Bandeau>
+          <div id="bennages-liste" className="scroll-mt-4" />
           {!liste.length ? (
             <div className="bg-white/60 rounded-2xl p-6 text-center border-2 border-dashed border-slate-200 text-slate-500 text-sm"><Inbox className="w-7 h-7 mx-auto text-slate-300 mb-1" />Aucun bennage ce jour-là.</div>
           ) : liste.map((b) => (
