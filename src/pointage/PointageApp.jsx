@@ -45,6 +45,8 @@ import ClotureSite from "./ClotureSite";
 import ConfirmationReparation from "./ConfirmationReparation";
 import PiecesIdentite from "./PiecesIdentite";
 import QuestionsEpi from "./QuestionsEpi";
+import QuestionsSecurite from "./QuestionsSecurite";
+import { libelleQuestion } from "../../functions/shared/pointage/securite.js";
 import AnnonceCamions from "./AnnonceCamions";
 import { SITUATIONS_SUR_SITE } from "../../functions/shared/pointage/cloture.js";
 import Remplacements, { FenetreRemplacer } from "../remplacements/Remplacements";
@@ -808,6 +810,8 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
   const [epiRep, setEpiRep] = useState({ reponses: {}, taille: "" });
   const [epiOk, setEpiOk] = useState(true);
   const avecEpi = !second && !datePassee && !corriger;
+  const [secuRep, setSecuRep] = useState({ reponses: {}, note: "" });
+  const [secuOk, setSecuOk] = useState(true);
   const avecAnnonce = !assiste && !second && !datePassee && !!v.site && v.site !== "Hors site" && SITUATIONS_SUR_SITE.includes(v.situation);
   useEffect(() => { if (!avecAnnonce) setAnnonceOk(true); }, [avecAnnonce]);
 
@@ -854,6 +858,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
         ...(avecReparation && Object.values(repReponses).some((x) => ["oui", "non"].includes(x?.reponse))
           ? { reparations: Object.fromEntries(Object.entries(repReponses).filter(([, x]) => ["oui", "non"].includes(x?.reponse))) } : {}),
         ...(avecEpi && Object.keys(epiRep.reponses || {}).length ? { epi: epiRep } : {}),
+        ...(avecEpi && Object.keys(secuRep.reponses || {}).length ? { securite: secuRep } : {}),
       };
       setEnvoi("Enregistrement…");
       const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, photoImmat: autonome && s?.vehicule ? immat : null, photoAgent: avecPhotoAgent ? agent : null, assiste, nomPersonne });
@@ -1095,14 +1100,17 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
       )}
       {avecReparation && v.situation && <ConfirmationReparation vehicule={situationDe(v.situation)?.vehicule ? v.vehicule : ""} nom={nomPersonne || nomPlanning} situation={v.situation}
         valeur={repReponses} onChange={setRepReponses} onEtat={setRepOk} />}
+      {avecEpi && v.situation && <QuestionsSecurite cle={assiste ? donnees?.cle || "" : ""} situation={v.situation} site={v.site} assiste={assiste} nomPersonne={nomPersonne}
+        valeur={secuRep} onChange={setSecuRep} onEtat={setSecuOk} />}
       {avecEpi && v.situation && <QuestionsEpi cle={assiste ? donnees?.cle || "" : ""} situation={v.situation} site={v.site} assiste={assiste} nomPersonne={nomPersonne}
         valeur={epiRep} onChange={setEpiRep} onEtat={setEpiOk} />}
       {avecAnnonce && !siege && <AnnonceCamions key={v.site} site={v.site} onEtat={setAnnonceOk} onToast={onToast} />}
       {s && erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
+      {avecEpi && !secuOk && <p className="text-xs font-bold text-red-700">Répondez d'abord aux questions de sécurité avant départ (ci-dessus) : le pointage sera ensuite possible.</p>}
       {avecEpi && !epiOk && <p className="text-xs font-bold text-red-700">Répondez d'abord aux questions sur les ÉPI (ci-dessus) : le pointage sera ensuite possible.</p>}
       {avecPieces && !piecesOk && <p className="text-xs font-bold text-red-700">Déposez d'abord la photo du recto et du verso des pièces demandées (en haut) : le pointage sera ensuite possible.</p>}
       {s && !annonceOk && <p className="text-xs font-bold text-ls-orange-700">Enregistrez d'abord les camions du site (ci-dessus) : votre pointage sera ensuite validé.</p>}
-      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && (photo || agent))) || !!sansEntree || !annonceOk || (avecReparation && !repOk) || (avecPieces && !piecesOk) || (avecEpi && !epiOk)}
+      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && (photo || agent))) || !!sansEntree || !annonceOk || (avecReparation && !repOk) || (avecPieces && !piecesOk) || (avecEpi && !epiOk) || (avecEpi && !secuOk)}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
         {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />} {envoi || "Enregistrer"}
       </button>
@@ -1259,6 +1267,9 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                       {j?.service === "nuit" && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-indigo-100 text-indigo-800"><Moon className="w-3 h-3" />Nuit</span>}
                       {j?.declaration?.apresCoup && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-violet-50 text-violet-800"><CalendarDays className="w-3 h-3" />Pointé après coup</span>}
                       {horsZoneJournee(j).length > 0 && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-red-100 text-red-800"><MapPin className="w-3 h-3" />Hors zone · {Math.round(Math.max(...horsZoneJournee(j).map((x) => x.km)))} km</span>}
+                      {j?.securite && <span title={[...(j.securite.graves || []), ...(j.securite.autres || [])].map(libelleQuestion).join(" ; ") + (j.securite.note ? ` · ${j.securite.note}` : "")}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${j.securite.graves?.length ? "bg-red-100 text-red-800" : j.securite.ok ? "bg-emerald-50 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
+                        <ShieldCheck className="w-3 h-3" />{j.securite.graves?.length ? `Sécurité : ${j.securite.graves.length} point(s) grave(s)` : j.securite.ok ? "Sécurité OK" : `Sécurité : ${(j.securite.autres || []).length} remarque(s)`}</span>}
                     </div>
                   </div>
                 </div>

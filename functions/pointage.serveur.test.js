@@ -816,3 +816,36 @@ describe("point des ÉPI (20/12/2026)", () => {
     expect(await tournerSyntheseEpi()).toEqual({ deja: true });
   });
 });
+
+describe("sécurité HSE avant départ (20/12/2026)", () => {
+  const AGENT = { id: "a", path: "photos/pointage/a.jpg", url: "https://firebasestorage.googleapis.com/a" };
+  const toutesEpi = Object.fromEntries(["Casque de chantier", "Chaussures de sécurité", "Gilet réfléchissant", "Gants", "Lunettes de protection", "Tenue de travail (haut et pantalon)", "Imperméable", "Bouchons d'oreilles"].map((e) => [e, "ok"]));
+  const oui = (o = {}) => ({ reponses: { repos: "oui", alcool: "oui", sante: "oui", epi: "oui", briefing: "oui", freins: "oui", direction: "oui", pneus: "oui", feux: "oui", recul: "oui", ceinture: "oui", extincteur: "oui", fuites: "oui", retro: "oui", chargement: "nc", ...o } });
+  const d = { site: "Gabiadji", situation: "en_fonction_camion", service: "jour", vehicule: "1791LR01", compteur: 120000, unite: "km", photo: PHOTO, photoAgent: AGENT, epi: { reponses: toutesEpi } };
+  it("chaque jour avec camion : obligatoire ; un « non » grave prévient sans bloquer", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 21, 7, 0)));
+    expect((await COMMANDES_POINTAGE.securitePointage(req("ch1", {}))).aRepondre).toBe(true);
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", d))).rejects.toThrow(/sécurité/);
+    base.set("utilisateurs/t1", { nom: "BORIS", roleCaisse: "TECH", actif: true });
+    base.set("push_tokens/t1", { uid: "t1", token: "jeton-t1" });
+    const r = await COMMANDES_POINTAGE.declarerSituation(req("ch1", { ...d, securite: { ...oui({ freins: "non", feux: "non" }), note: "frein mou" } }));
+    expect(r.securite).toMatchObject({ ok: false, graves: ["freins"], autres: ["feux"], camion: true });
+    expect(base.get("pointage_securite/2026-12-21_u:ch1")).toMatchObject({ vehicule: "1791LR01", graves: ["freins"], autres: ["feux"], note: "frein mou" });
+    expect(base.get("pointage_jours/2026-12-21_u:ch1").securite).toMatchObject({ graves: ["freins"] });
+    expect(envoyes.some((m) => /Sécurité avant départ/.test(m.data.titre) && m.data.urgent === "1")).toBe(true);
+    expect((await COMMANDES_POINTAGE.securitePointage(req("ch1", {}))).aRepondre).toBe(false);
+    const { COMMANDES_POINTAGE_SECURITE, tournerSyntheseSecurite } = await import("./pointage-securite.js");
+    await expect(COMMANDES_POINTAGE_SECURITE.controlesAvantDepart(req("ch1", {}))).rejects.toThrow(/Réservé/);
+    const c = await COMMANDES_POINTAGE_SECURITE.controlesAvantDepart(req("dg1", {}, "DG"));
+    expect(c.lignes[0]).toMatchObject({ vehicule: "1791LR01", graves: [expect.stringMatching(/freins/)] });
+    expect(c.synthese).toMatchObject({ reponses: 1, graves: 1, avecNon: 1 });
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 21, 18, 30)));
+    expect(await tournerSyntheseSecurite()).toEqual({ reponses: 1, graves: 1 });
+    expect(await tournerSyntheseSecurite()).toEqual({ deja: true });
+  });
+  it("pas sans camion, ni avant le 21/12", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 20, 7, 0)));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { ...d, epi: undefined }));
+    expect(base.get("pointage_securite/2026-12-20_u:ch1")).toBeUndefined();
+  });
+});

@@ -16,6 +16,7 @@ import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { EnTetePage, EnTeteModule, BarreBas } from "../habillage";
 import SignalementsEpi from "./SignalementsEpi";
 import PointEpi from "./PointEpi";
+import ControlesDepart from "./ControlesDepart";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import Logo from "../Logo";
@@ -113,6 +114,7 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
           : <EnTetePage Icone={ShieldCheck} decor={<IllustrationHse />} titre="Dépenses HSE" sousTitre="Demandes de paiement du service HSE, envoyées à la Caisse" />}
         {(gereStocksHse(session, configRH) || ["DG", "RAF"].includes(session.roleCaisse) || session.support) && vue === "stocks" && <PointEpi onToast={onToast} />}
         {(gereStocksHse(session, configRH) || session.roleCaisse === "DG") && vue === "stocks" && <SignalementsEpi onToast={onToast} />}
+        {(gereStocksHse(session, configRH) || ["DG", "RAF", "HSE"].includes(session.roleCaisse) || session.support) && vue === "inspections" && <ControlesDepart />}
         {accesHse(session, configRH) && vue === "inspections" ? (
           <InspectionsHse session={session} onToast={onToast} />
         ) : accesHse(session, configRH) && stocks && vue === "stocks" ? (

@@ -44,6 +44,7 @@ import comptesInitiaux from "./shared/comptes-initiaux.json" with { type: "json"
 import { COMMANDES_CAISSE } from "./caisse.js";
 import { COMMANDES_POINTAGE } from "./pointage.js";
 import { COMMANDES_POINTAGE_EPI } from "./pointage-epi.js";
+import { COMMANDES_POINTAGE_SECURITE } from "./pointage-securite.js";
 import { COMMANDES_ZONES } from "./pointage-zones.js";
 import { COMMANDES_ACTIVITES } from "./activites.js";
 import { COMMANDES_RATIONS } from "./rations.js";
@@ -494,7 +495,7 @@ const COMMANDES = {
   modifierCompte, enregistrerDroits, activerSupport, changerRoleTest,
   ...COMMANDES_CAISSE,
   ...COMMANDES_POINTAGE,
-  ...COMMANDES_POINTAGE_EPI,
+  ...COMMANDES_POINTAGE_EPI, ...COMMANDES_POINTAGE_SECURITE,
   ...COMMANDES_ZONES,
   ...COMMANDES_ACTIVITES,
   ...COMMANDES_RATIONS,

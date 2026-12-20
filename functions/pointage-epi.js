@@ -128,4 +128,8 @@ export async function tournerSyntheseEpi(maintenant = Date.now()) {
   return { reponses: docs.length, manque: manque.length };
 }
 
-export const syntheseEpiPointage = onSchedule({ schedule: "30 18 * * *", timeZone: "Africa/Abidjan", region: "europe-west1", timeoutSeconds: 120 }, () => tournerSyntheseEpi());
+// Même passage de 18 h 30 : synthèse des contrôles de sécurité avant départ (20/12/2026)
+export const syntheseEpiPointage = onSchedule({ schedule: "30 18 * * *", timeZone: "Africa/Abidjan", region: "europe-west1", timeoutSeconds: 120 }, async () => {
+  const { tournerSyntheseSecurite } = await import("./pointage-securite.js");
+  await Promise.all([tournerSyntheseEpi(), tournerSyntheseSecurite().catch((e) => console.error("Synthèse sécurité :", e.message))]);
+});
