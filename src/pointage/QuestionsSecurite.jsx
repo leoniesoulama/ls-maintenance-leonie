@@ -82,7 +82,7 @@ export default function QuestionsSecurite({ cle = "", situation, site, assiste =
       {complet && p.graves.length > 0 && (
         <p className="flex items-start gap-1.5 text-xs font-bold text-red-800 bg-red-50 border border-red-200 rounded-xl p-2">
           <AlertTriangle className="w-4 h-4 shrink-0" />Point important : le HSE, votre superviseur{p.graves.some((g) => g.groupe === "camion") ? " et la Maintenance" : ""} seront prévenus tout de suite. Attendez leur accord avant de partir.
-          {reponses.freins === "non" && " Freinage : un ticket de panne est ouvert ; la Maintenance vous demandera de confirmer la réparation à votre pointage."}
+          {["freins", "direction", "pneus"].some((k) => reponses[k] === "non") && " Un ticket de panne est ouvert ; la Maintenance vous demandera de confirmer la réparation à votre pointage."}
         </p>
       )}
       {!complet && <p className="text-xs font-bold text-red-700">Répondez à chaque question avant d'enregistrer.</p>}

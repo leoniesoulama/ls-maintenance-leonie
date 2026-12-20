@@ -12,6 +12,7 @@ import { Champ } from "../hse/habillageHse";
 import { appeler, messageErreur } from "../session";
 import { pannesDuSite, peutDeclarerRepare, etatReponse, STATUTS_REPARATION } from "../../functions/shared/maintenance/reparation.js";
 import { libelleRoulante, delaiDepasse } from "../../functions/shared/maintenance/panne-roulante.js";
+import { libellePoints, pointsDuTicket } from "../../functions/shared/pointage/securite.js";
 
 const jjh = (ms) => { if (!ms) return "—"; const d = new Date(ms); return `${d.toLocaleDateString("fr-FR")} ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`; };
 
@@ -104,7 +105,7 @@ function SuiviFreinage({ f }) {
   const dernier = (f.suivi || []).slice(-1)[0];
   return (
     <div className="mt-1.5 rounded-xl bg-red-50 border border-red-200 px-2.5 py-1.5 text-[11.5px] text-red-900 mot-entier">
-      <b>Freinage signalé le {jjf(f.depuis)}</b>{f.chauffeur ? ` par ${f.chauffeur}` : ""}. Le camion n'est pas bloqué ; la Maintenance du site, M. Boris et Loïc sont relancés chaque matin jusqu'à « Réparé ».
+      <b>{libellePoints(pointsDuTicket(f))} signalé{pointsDuTicket(f).length > 1 ? "s" : ""} le {jjf(f.depuis)}</b>{f.chauffeur ? ` par ${f.chauffeur}` : ""}. Le camion n'est pas bloqué ; la Maintenance du site, M. Boris et Loïc sont relancés chaque matin jusqu'à « Réparé ».
       {dernier && <div className="mt-0.5 text-red-800">Dernière réponse ({jjf(dernier.at)}, {dernier.par?.nom || "?"}) : {dernier.reponse === "conteste" ? "réparation contestée" : "pas encore réparé"}{dernier.note ? ` — ${dernier.note}` : ""}</div>}
     </div>
   );
@@ -121,7 +122,7 @@ function FenetrePasEncore({ ligne, onToast, onClose, onFait }) {
     } catch (e) { onToast?.(messageErreur(e), "err"); setEnvoi(false); }
   };
   return (
-    <Fenetre titre={`Freinage de ${ligne.immat} : pas encore réparé`} Icone={Clock} sous="La question sera reposée demain matin" onClose={onClose}>
+    <Fenetre titre={`${libellePoints(pointsDuTicket(ligne.freinage))} de ${ligne.immat} : pas encore réparé`} Icone={Clock} sous="La question sera reposée demain matin" onClose={onClose}>
       <div className="space-y-3">
         <Champ label="Où en êtes-vous ? (facultatif)"><textarea rows={3} value={note} maxLength={250} onChange={(e) => setNote(e.target.value)} placeholder="Ex. : pièce commandée, intervention prévue demain" className={classeChamp} /></Champ>
         <div className="flex gap-2">
@@ -248,7 +249,7 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
                     <b className="font-mono text-[#0B1E45]">{l.immat}</b>
                     {l.numero && <span className="font-mono text-[11px] font-bold text-ls-blue-700">{l.numero}</span>}
                     {l.jours != null && <span className="inline-flex items-center gap-1 rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-[10.5px] font-bold"><Clock className="w-3 h-3" />J{l.jours}</span>}
-                    {l.freinage && <span className="inline-flex items-center gap-1 rounded-full bg-red-600 text-white px-2 py-0.5 text-[10.5px] font-black"><Siren className="w-3 h-3" />Freinage</span>}
+                    {l.freinage && <span className="inline-flex items-center gap-1 rounded-full bg-red-600 text-white px-2 py-0.5 text-[10.5px] font-black"><Siren className="w-3 h-3" />{libellePoints(pointsDuTicket(l.freinage))}</span>}
                     {l.roule && l.entree && !l.freinage && <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${delaiDepasse(l.entree) ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"}`}>{libelleRoulante(l.entree)}</span>}
                     {!site && l.site && <span className="rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10.5px] font-bold">{l.site}</span>}
                   </div>

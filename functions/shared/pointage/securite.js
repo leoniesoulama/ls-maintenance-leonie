@@ -126,12 +126,25 @@ export function syntheseSecurite(docs = []) {
 // Boris et à Loïc si c'est réparé ou pas ; si oui, demander au chauffeur pour confirmation ; s'il dit non, renvoyer aux
 // personnes concernées. » Un « Non » aux freins ouvre (ou complète) un ticket de panne marqué `freinage` ; le camion n'est
 // pas bloqué (panne qui laisse travailler). Chaque matin, la question « réparé ? » est posée tant que le ticket est ouvert.
-export const estFreinage = (reponses = {}) => reponses?.freins === "non";
+// 20/12/2026 (réponse « Oui ») : même suivi pour la direction et les pneus et écrous. Le champ du ticket garde le nom
+// `freinage` ; `freinage.points` dit quels points sont en cause (anciens tickets sans `points` = freins).
+export const POINTS_SUIVIS = { freins: "Freinage", direction: "Direction", pneus: "Pneus et écrous" };
+export const pointsSuivis = (reponses = {}) => Object.keys(POINTS_SUIVIS).filter((k) => reponses?.[k] === "non");
+export const estFreinage = (reponses = {}) => pointsSuivis(reponses).length > 0;
+export const pointsDuTicket = (f) => (Array.isArray(f?.points) && f.points.length ? f.points.filter((k) => POINTS_SUIVIS[k]) : ["freins"]);
+/** « Freinage », « Freinage et direction », « Freinage, direction et pneus et écrous » */
+export function libellePoints(points = ["freins"]) {
+  const l = (points.length ? points : ["freins"]).map((k, i) => (i ? POINTS_SUIVIS[k].toLowerCase() : POINTS_SUIVIS[k]));
+  return l.length > 1 ? `${l.slice(0, -1).join(", ")} et ${l[l.length - 1]}` : l[0];
+}
+const PHRASES_POINTS = { freins: "les freins ne fonctionnent pas bien", direction: "la direction ne répond pas bien", pneus: "les pneus ou les écrous ne sont pas en bon état" };
 
-export function messageFreinage({ nom, site, vehicule, note = "", date = "" }) {
+export function messageFreinage({ nom, site, vehicule, note = "", date = "", points = ["freins"] }) {
+  const pts = points.length ? points : ["freins"];
+  const phrase = pts.map((k) => PHRASES_POINTS[k]).join(" ; ");
   return {
-    titre: `🛑 Freinage signalé : ${vehicule || nom}`,
-    corps: `${nom}${site ? ` · ${site}` : ""}${date ? ` · ${date.split("-").reverse().join("/")}` : ""} : les freins ne fonctionnent pas bien${note ? ` (« ${note} »)` : ""}. Un ticket de panne est ouvert ; le pointage n'est pas bloqué. Maintenance : vérifiez le freinage et dites s'il est réparé.`,
+    titre: `🛑 ${libellePoints(pts)} signalé${pts.length > 1 ? "s" : ""} : ${vehicule || nom}`,
+    corps: `${nom}${site ? ` · ${site}` : ""}${date ? ` · ${date.split("-").reverse().join("/")}` : ""} : ${phrase}${note ? ` (« ${note} »)` : ""}. Un ticket de panne est ouvert ; le pointage n'est pas bloqué. Maintenance : vérifiez et dites si c'est réparé.`,
   };
 }
 
@@ -148,7 +161,7 @@ export function questionFreinage(e, jour) {
   const dernier = (e.freinage?.suivi || []).slice(-1)[0];
   const immat = String(e.camion || "").toUpperCase();
   return {
-    titre: `🛑 Freinage de ${immat} : est-il réparé ?`,
+    titre: `🛑 ${libellePoints(pointsDuTicket(e.freinage))} de ${immat} : est-ce réparé ?`,
     corps: `${e.site || "Site ?"} · signalé${depuis ? ` le ${new Date(depuis).toISOString().slice(0, 10).split("-").reverse().join("/")}` : ""}${jours ? ` (jour ${jours})` : ""}${e.chauffeur_nom ? ` par ${e.chauffeur_nom}` : ""}.${dernier ? ` Dernière réponse : pas encore réparé (${dernier.par?.nom || ""}).` : ""} Répondez dans Maintenance > Tableau de bord > Pannes du site : « Réparé » (le chauffeur confirmera à son pointage) ou « Pas encore ».`,
   };
 }

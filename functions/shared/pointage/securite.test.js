@@ -35,9 +35,10 @@ describe("sécurité avant départ", () => {
 
 describe("freinage (20/12/2026)", async () => {
   const { estFreinage, freinagesARelancer, questionFreinage, messageFreinage } = await import("./securite.js");
-  it("seul un « non » aux freins ouvre le suivi", () => {
+  it("un « non » aux freins, à la direction ou aux pneus ouvre le suivi", () => {
     expect(estFreinage({ freins: "non" })).toBe(true);
-    expect(estFreinage({ freins: "oui", direction: "non" })).toBe(false);
+    expect(estFreinage({ freins: "oui", direction: "non" })).toBe(true);
+    expect(estFreinage({ freins: "oui", feux: "non" })).toBe(false);
   });
   it("question une fois par jour, tant que le ticket est ouvert", () => {
     const e = { id: "p1", type: "panne", camion: "aa-1", site: "Tongon", statut: "en_cours", chauffeur_nom: "KONE ALI", freinage: { depuis: Date.UTC(2026, 11, 21, 7), questions: ["2026-12-21"], suivi: [] } };
@@ -48,5 +49,20 @@ describe("freinage (20/12/2026)", async () => {
     expect(q.titre).toMatch(/AA-1.*réparé/);
     expect(q.corps).toMatch(/jour 2/);
     expect(messageFreinage({ nom: "KONE ALI", site: "Tongon", vehicule: "AA-1" }).corps).toMatch(/pas bloqué/);
+  });
+});
+
+describe("direction et pneus suivis comme le freinage (20/12/2026)", async () => {
+  const { pointsSuivis, libellePoints, pointsDuTicket, messageFreinage, questionFreinage } = await import("./securite.js");
+  it("points suivis et libellés", () => {
+    expect(pointsSuivis({ freins: "oui", direction: "non", pneus: "non", feux: "non" })).toEqual(["direction", "pneus"]);
+    expect(libellePoints(["freins"])).toBe("Freinage");
+    expect(libellePoints(["freins", "direction", "pneus"])).toBe("Freinage, direction et pneus et écrous");
+    expect(pointsDuTicket({})).toEqual(["freins"]);
+    expect(pointsDuTicket({ points: ["direction"] })).toEqual(["direction"]);
+    const m = messageFreinage({ nom: "KONE ALI", vehicule: "AA-1", points: ["direction", "pneus"] });
+    expect(m.titre).toMatch(/Direction et pneus et écrous signalés : AA-1/);
+    expect(m.corps).toMatch(/direction ne répond pas/);
+    expect(questionFreinage({ camion: "aa-1", freinage: { points: ["pneus"] } }, "2026-12-22").titre).toMatch(/^🛑 Pneus et écrous de AA-1/);
   });
 });

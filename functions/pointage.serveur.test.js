@@ -849,6 +849,23 @@ describe("sécurité HSE avant départ (20/12/2026)", () => {
     expect(await tournerSyntheseSecurite()).toEqual({ reponses: 1, graves: 1 });
     expect(await tournerSyntheseSecurite()).toEqual({ deja: true });
   });
+  it("direction et pneus : même ticket suivi, points ajoutés au ticket ouvert", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 21, 7, 0)));
+    base.set("utilisateurs/t1", { nom: "BORIS", roleCaisse: "TECH", actif: true });
+    base.set("push_tokens/t1", { uid: "t1", token: "jeton-t1" });
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { ...d, securite: oui({ direction: "non" }) }));
+    const id = [...base.keys()].find((k) => k.startsWith("entries/")).split("/")[1];
+    expect(base.get(`entries/${id}`).freinage.points).toEqual(["direction"]);
+    expect(envoyes.some((m) => /Direction signalé/.test(m.data.titre))).toBe(true);
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 22, 7, 0)));
+    base.set("mnt_parc/1791LR01", { cle: "1791LR01", panneActive: id });
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { ...d, securite: oui({ pneus: "non" }) }));
+    expect(base.get(`entries/${id}`).freinage.points).toEqual(["direction", "pneus"]);
+    const { tournerQuestionsFreinage } = await import("./pointage-securite.js");
+    envoyes.length = 0;
+    await tournerQuestionsFreinage(Date.UTC(2026, 11, 22, 8, 0));
+    expect(envoyes.some((m) => /Direction et pneus et écrous de 1791LR01/.test(m.data.titre))).toBe(true);
+  });
   it("freinage : question chaque jour à la Maintenance, « pas encore réparé »", async () => {
     vi.setSystemTime(new Date(Date.UTC(2026, 11, 21, 7, 0)));
     base.set("utilisateurs/t1", { nom: "BORIS", roleCaisse: "TECH", actif: true });
@@ -860,7 +877,7 @@ describe("sécurité HSE avant départ (20/12/2026)", () => {
     const { tournerQuestionsFreinage, COMMANDES_POINTAGE_SECURITE } = await import("./pointage-securite.js");
     envoyes.length = 0;
     expect(await tournerQuestionsFreinage(Date.UTC(2026, 11, 21, 8, 0))).toEqual({ posees: 1 });
-    expect(envoyes.some((m) => /est-il réparé/.test(m.data.titre) && m.tokens.includes("jeton-t1") && m.tokens.includes("jeton-l1"))).toBe(true);
+    expect(envoyes.some((m) => /est-ce réparé/.test(m.data.titre) && m.tokens.includes("jeton-t1") && m.tokens.includes("jeton-l1"))).toBe(true);
     expect(await tournerQuestionsFreinage(Date.UTC(2026, 11, 21, 9, 0))).toEqual({ posees: 0 });
     await expect(COMMANDES_POINTAGE_SECURITE.freinagePasRepare(req("ch1", { entreeId: id }))).rejects.toThrow(/Réservé/);
     await COMMANDES_POINTAGE_SECURITE.freinagePasRepare({ ...req("l1", { entreeId: id, note: "pièce commandée" }), auth: { uid: "l1", nom: "BOUANDZI ISAAC LOIC KEVANE", token: { actif: true, m: "responsable" } } });

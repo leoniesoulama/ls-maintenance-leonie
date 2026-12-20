@@ -11,7 +11,7 @@ import { getMessaging } from "firebase-admin/messaging";
 import {
   QUESTIONS_CHAUFFEUR, QUESTIONS_CAMION, REPONSES_SECURITE, MESSAGE_SECURITE, DEBUT_SECURITE, idSecurite, securiteConcernee,
   nettoyerReponsesSecurite, pointsNon, resumeSecurite, messageAlerteGrave, syntheseSecurite, libelleQuestion,
-  estFreinage, messageFreinage, freinagesARelancer, questionFreinage,
+  messageFreinage, freinagesARelancer, questionFreinage, pointsSuivis, libellePoints,
 } from "./shared/pointage/securite.js";
 import { cleMateriel } from "./shared/maintenance/etats.js";
 import { SUPPLEANTS_VALIDATION } from "./shared/maintenance/pieces.js";
@@ -97,19 +97,19 @@ async function destinatairesGrave({ config, site, camion, exclure }) {
  * « Non » aux freins : ticket de panne marqué `freinage` (le camion n'est pas bloqué : panne qui laisse travailler),
  * ou signalement ajouté au ticket déjà ouvert sur le camion. Renvoie l'identifiant du ticket.
  */
-export async function ouvrirTicketFreinage({ vehicule, site, membre, note, par, at = Date.now() }) {
+export async function ouvrirTicketFreinage({ vehicule, site, membre, note, par, at = Date.now(), points = ["freins"] }) {
   const immat = String(vehicule || "").toUpperCase();
   const cle = cleMateriel(immat);
   if (!cle) return null;
   const m = (await db().doc(`mnt_parc/${cle}`).get()).data();
-  const description = `Freinage signalé au contrôle avant départ par ${membre.nom}${note ? ` : ${note}` : ""}`;
+  const description = `${libellePoints(points)} signalé${points.length > 1 ? "s" : ""} au contrôle avant départ par ${membre.nom}${note ? ` : ${note}` : ""}`;
   const signalement = { at, par, description, gravite: "critique", origine: "securite", chauffeur: membre.nom };
   if (m?.panneActive) {
     const ref = db().doc(`entries/${m.panneActive}`);
     const e = (await ref.get()).data();
     if (e && e.statut !== "termine") {
       await ref.update({ signalements: FieldValue.arrayUnion(signalement),
-        ...(e.freinage ? { "freinage.dernier": at } : { freinage: { depuis: at, dernier: at, chauffeur: membre.nom, questions: [], suivi: [] } }) });
+        ...(e.freinage ? { "freinage.dernier": at, "freinage.points": FieldValue.arrayUnion(...points) } : { freinage: { depuis: at, dernier: at, chauffeur: membre.nom, points, questions: [], suivi: [] } }) });
       return m.panneActive;
     }
   }
@@ -117,7 +117,7 @@ export async function ouvrirTicketFreinage({ vehicule, site, membre, note, par, 
   await ref.set({ ts: Timestamp.fromMillis(at), type: "panne", maintenancier: membre.nom, camion: immat, site: m?.site || site || "Hors site", description,
     statut: "en_cours", gravite: "critique", closed_at: null, closed_by: null, resolution_note: null, duration_ms: null, origine: "pointage", declarant: par,
     chauffeur_nom: membre.nom, photoURL: null, t0: at, diagnostic_a_completer: true, roule: true, roule_depuis: at,
-    freinage: { depuis: at, dernier: at, chauffeur: membre.nom, questions: [], suivi: [] } });
+    freinage: { depuis: at, dernier: at, chauffeur: membre.nom, points, questions: [], suivi: [] } });
   return ref.id;
 }
 
@@ -163,7 +163,7 @@ async function freinagePasRepare(request) {
   const id = String(request.data?.entreeId || "").slice(0, 80);
   const ref = db().doc(`entries/${id}`);
   const e = (await ref.get()).data();
-  if (!e?.freinage) refus("Ticket de freinage introuvable.", "not-found");
+  if (!e?.freinage) refus("Ticket de suivi introuvable.", "not-found");
   if (e.statut === "termine") refus("Ce ticket est déjà fermé.");
   const note = String(request.data?.note || "").trim().slice(0, 250);
   const ligne = { at: Date.now(), par: { uid: u.uid, nom: u.nom }, reponse: "non", note };
@@ -186,11 +186,12 @@ export async function enregistrerSecuritePointage(v, { membre, site, date, vehic
     const uids = await destinatairesGrave({ config, site, camion: p.graves.some((g) => g.groupe === "camion"), exclure: par?.uid });
     const m = messageAlerteGrave({ nom: membre.nom, site, vehicule, graves: p.graves, note: v.note });
     let ticket = null;
-    if (estFreinage(v.reponses) && vehicule) {
-      ticket = await ouvrirTicketFreinage({ vehicule, site, membre, note: v.note, par, at }).catch((e) => { console.error("Ticket freinage :", e.message); return null; });
+    const points = pointsSuivis(v.reponses);
+    if (points.length && vehicule) {
+      ticket = await ouvrirTicketFreinage({ vehicule, site, membre, note: v.note, par, at, points }).catch((e) => { console.error("Ticket freinage :", e.message); return null; });
     }
-    const msg = estFreinage(v.reponses) ? messageFreinage({ nom: membre.nom, site, vehicule, note: v.note, date }) : m;
-    prevenus = await envoyer(uids, { ...msg, corps: estFreinage(v.reponses) && p.graves.length > 1 ? `${msg.corps} Autres points : ${m.corps}` : msg.corps,
+    const msg = points.length ? messageFreinage({ nom: membre.nom, site, vehicule, note: v.note, date, points }) : m;
+    prevenus = await envoyer(uids, { ...msg, corps: points.length && p.graves.length > points.length ? `${msg.corps} Autres points : ${m.corps}` : msg.corps,
       urgent: true, tag: `securite-${idSecurite(date, membre.cle)}` });
     if (ticket && idJournee) await db().doc(`pointage_jours/${idJournee}`).set({ securite: { ticketFreinage: ticket } }, { merge: true });
     return { ...resume, prevenus, ticketFreinage: ticket };
