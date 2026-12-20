@@ -218,5 +218,7 @@ export { rapportsMaintenanceQuotidiens } from "./rapports-maintenance.js";
 export { zonesPointage } from "./pointage-zones.js";
 export { syntheseEpiPointage } from "./pointage-epi.js";
 export { questionsFreinageQuotidiennes } from "./pointage-securite.js";
+// Suivi des pièces (20/12/2026) : questions du jour (à acheter, à déposer, arrivée ?, posée ?) et alerte au-delà de 3 jours
+export { relancesSuiviPieces } from "./suivi-pieces.js";
 // Mode d'emploi (16/12/2026) : synthèse quotidienne des recherches et des consultations
 export { syntheseAideQuotidienne } from "./aide.js";

@@ -298,9 +298,10 @@ export const quiPrevenir = (d) => (d?.statut === "a_valider" ? ETAPES[d.etape - 
  * Réception par une personne habilitée du site (pas le demandeur) : quantités reçues conformes par ligne, quantités
  * non conformes en anomalie, BL et photo ; reçue partiellement tant qu'une ligne n'est pas complète.
  */
-export function recevoir(d, { lignes = [], bl = "", photo = null, par, at, observation = "" }) {
+export function recevoir(d, { lignes = [], bl = "", photo = null, par, at, observation = "", autoriserDemandeur = false }) {
   if (!["approuvee", "commandee", "en_livraison", "recue_partielle"].includes(d.statut)) throw new Error("Rien à réceptionner pour cette demande.");
-  if (par?.uid && par.uid === d.demandeur?.uid) throw new Error("La réception est faite par un responsable habilité du site, pas par le demandeur.");
+  // Suivi des pièces : le superviseur qui a fait la demande confirme l'arrivée ; la personne qui reçoit la pièce confirme ensuite
+  if (!autoriserDemandeur && par?.uid && par.uid === d.demandeur?.uid) throw new Error("La réception est faite par un responsable habilité du site, pas par le demandeur.");
   if (!texte(bl)) throw new Error("Indiquer le n° du bon de livraison.");
   const nl = d.lignes.map((l, i) => {
     const r = lignes.find((x) => x.index === i) || {};

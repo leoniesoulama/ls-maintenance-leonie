@@ -436,7 +436,8 @@ export const numeroCourse = (aujourdhui, n) => `CO-${aujourdhui.slice(2, 4)}${au
  * Modules d'un coursier (Mme SOULAMA, 14/12/2026 : « ils n'ont besoin que de la Caisse et de leur module »)
  * @param modules liste calculée pour le compte ; @returns liste réduite
  */
-export const modulesDuCoursier = (modules = []) => ["coursiers", ...modules.filter((m) => m === "caisse")];
+// Suivi des pièces (20/12/2026) : le coursier achète et dépose les pièces à la gare
+export const modulesDuCoursier = (modules = []) => ["coursiers", ...modules.filter((m) => m === "caisse" || m === "suivi_pieces")];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Présence des coursiers au siège (Mme SOULAMA, 14/12/2026) : ils partent toujours du siège, y pointent, et seule

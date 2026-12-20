@@ -110,7 +110,7 @@ function PagePorte({ porte, entrees, haut, onRetour }) {
   );
 }
 
-export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, lectureSeule, estOuverte, entete, journee, onVue, onNouveau, onReferentiel, onSynthese, demo }) {
+export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, lectureSeule, estOuverte, entete, journee, onVue, onNouveau, onReferentiel, onSynthese, onSuiviPieces, demo }) {
   const { parc } = useParc(demo);
   const lues = useDemandesPieces();
   const demandes = demo?.demandes || lues || [];
@@ -152,6 +152,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   ]} />;
   if (porte === "pieces") return <PagePorte porte="pieces" onRetour={() => setPorte(null)} entrees={[
     ["pieces", "Demandes d'achat", ShoppingCart, aller("pieces"), "Commander une pièce, viser, suivre jusqu'à la pose", aApprouver],
+    onSuiviPieces && ["suivi_pieces", "Suivi des pièces", Truck, onSuiviPieces, "Achetée, déposée à la gare, arrivée sur le site, posée"],
     ["stock_general", "Stock général", PackageCheck, aller("stock_general"), "Toute la flotte : pneumatique, mécanique, électricité… ou par engin"],
     ["pneus", "Pneus", CircleDot, aller("pneus"), "Schéma de chaque camion, position de chaque pneu, historique"],
     ["referentiel", "Référentiel des pièces", FileText, onReferentiel, "Fiche de chaque pièce : référence, compatibilités"],

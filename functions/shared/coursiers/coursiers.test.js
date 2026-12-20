@@ -52,6 +52,7 @@ describe("Module Coursier (14/12/2026)", () => {
     const l = trierCourses([course({ id: 1, zone: "Abobo", date: "2026-12-15" }), course({ id: 2, statut: "en_cours" }), course({ id: 3, zone: "Marcory", urgence: "urgente", date: "2026-12-16" })]);
     expect(l.map((x) => x.id)).toEqual([2, 3, 1]);
     expect(modulesDuCoursier(["maintenance", "caisse", "pointage", "planning", "coursiers"])).toEqual(["coursiers", "caisse"]);
+    expect(modulesDuCoursier(["caisse", "suivi_pieces"])).toEqual(["coursiers", "caisse", "suivi_pieces"]);
   });
 });
 

@@ -95,6 +95,7 @@ const RapportsApp = lazy(() => import("./rapports/RapportsApp"));
 const RapportJour = lazy(() => import("./rapports/RapportJour"));
 const RapportMaintenance = lazy(() => import("./rapports/RapportMaintenance"));
 const ControlePersonnelFlotte = lazy(() => import("./controles/ControleSites"));
+const SuiviPieces = lazy(() => import("./suivi/SuiviPieces"));
 const ConfirmationPointage = lazy(() => import("./pointage/ConfirmationPointage"));
 const QuestionInspections = lazy(() => import("./hse/QuestionInspections"));
 const MonPointage = lazy(() => import("./pointage/MonPointage"));
@@ -1353,7 +1354,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 520 — 20/12/2026`;
+  const VERSION = `VERSION 521 — 20/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1416,6 +1417,8 @@ export default function App() {
       configRH && !accesRH(session, configRH) && annuaire?.find?.((p) => p.uid === session?.uid)?.motDePasse === "personnel" && "dossier",
       // Module Coursier (14/12/2026) : chaque collaborateur demande ses courses et voit celles des coursiers
       "coursiers",
+      // Suivi des pièces (20/12/2026) : achat, gare, arrivée sur site, pose ; les actions dépendent de la personne (serveur)
+      "suivi_pieces",
       // Répertoire des fournisseurs et clients (16/12/2026) : tout compte ; montants seulement pour ceux qui voient la Caisse
       "repertoire",
       // Rapports d'activité (16/12/2026) : camions et salariés au travail par rapport à la flotte et à l'effectif ; encadrement
@@ -1504,6 +1507,7 @@ export default function App() {
     return (<>
       <EspaceCoursier session={session} onMenu={() => setMenuOuvert(true)} onCloche={() => setNotifsOuvert(true)}
         onCourses={() => choisirModule("coursiers")} onCaisse={modules.includes("caisse") ? () => choisirModule("caisse") : null}
+        onPieces={modules.includes("suivi_pieces") ? () => choisirModule("suivi_pieces") : null}
         Dossier={<DossierAdministratif session={session} onToast={showToast} />} />
       {fenetresAccueil}
     </>);
@@ -1530,9 +1534,10 @@ export default function App() {
         } : null}
         onFicheVehicule={modules.includes("flotte") ? (e) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(getEngin(e.camion)?.id || e.camion)); } catch { /* rien */ } choisirModule("flotte"); } : null}
         onOuvrirMaintenance={modules.includes("maintenance") ? () => { setView("home"); choisirModule("maintenance"); } : null}
+        onPieces={modules.includes("suivi_pieces") ? () => choisirModule("suivi_pieces") : null}
         Pointage={configPointage ? <Suspense fallback={<Chargement />}><MaJourneeAtelier session={{ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }} config={configPointage} sites={SITES} onToast={showToast} /></Suspense> : <Chargement />}
         Dossier={<DossierAdministratif session={session} onToast={showToast} />}
-        autres={modules.filter((m) => !["maintenance", "pointage", "dossier"].includes(m)).map((k) => ({ k, titre: TITRES_MODULES[k] || k }))}
+        autres={modules.filter((m) => !["maintenance", "pointage", "dossier", "suivi_pieces"].includes(m)).map((k) => ({ k, titre: TITRES_MODULES[k] || k }))}
         onModule={(k) => choisirModule(k)} />
       {fenetresAccueil}
     </>);
@@ -1552,7 +1557,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "rapport_maintenance" || moduleActif === "controle") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "rapport_maintenance" || moduleActif === "controle" || moduleActif === "suivi_pieces") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1582,6 +1587,8 @@ export default function App() {
             {ficheRapport && ficheSaisie(ficheRapport, () => setFicheRapport(null))}
           </>
           : moduleActif === "controle" ? <ControlePersonnelFlotte session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "suivi_pieces" ? <SuiviPieces session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast}
+              onRetour={espace === "coursier" || espace === "atelier" ? () => choisirModule(null) : null} libelleRetour="Mon espace" />
           : moduleActif === "parametres" ? <ParametresApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "flotte" ? <FlotteApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} entries={entries} pneus={pneus} journalPneus={journalPneus}
               rendreFiche={(e, fermer) => (
@@ -1663,6 +1670,7 @@ export default function App() {
                 onNouveau={(t) => { setNewPreset({ type: t }); setView("new"); }}
 
                 onReferentiel={() => { setPiecesPreset(null); setPiecesOuvrir(null); setPiecesReferentiel(true); setView("pieces"); }}
+                onSuiviPieces={modules.includes("suivi_pieces") ? () => choisirModule("suivi_pieces") : null}
                 onSynthese={() => setView("synthese")} />
             ) : null}
             onNew={() => { setNewPreset(null); setView("new"); }}
@@ -1924,7 +1932,7 @@ function Onboarding({ onSelect, onActiverComptes }) {
 
 /** Nom court de chaque module (liens « Mes autres services » de l'espace atelier) */
 const TITRES_MODULES = { caisse: "Caisse", coursiers: "Courses", planning: "Planning", flotte: "Flotte", operations: "Opérations", rh: "RH",
-  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", rapport_maintenance: "Rapport Maintenance", controle: "Contrôle des sites" };
+  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", rapport_maintenance: "Rapport Maintenance", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces" };
 
 /** Menu du compte : rôles, changement de module, comptes (Direction), code, déconnexion */
 /** Icône d'une ligne du menu du compte (habillage du 09/11/2026) */

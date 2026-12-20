@@ -10,7 +10,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot, query, where, orderBy, limit } from "firebase/firestore";
 import {
   Bell, Search, CreditCard, ChevronRight, HardHat, Truck, Wrench, ShieldCheck, Boxes, Users, Files, Coins, Handshake, ReceiptText,
-  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet, BookOpen, HelpCircle,
+  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet, BookOpen, HelpCircle, Package,
 } from "lucide-react";
 import { ouvrirAide } from "../aide/store";
 import { db } from "../firebase";
@@ -315,7 +315,7 @@ function LigneIntervention({ e, libelleType, onClick }) {
 }
 
 export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu, onCloche, onToast,
-  rendreFiche, onDemanderPiece, onFicheVehicule, onOuvrirMaintenance, Pointage, Dossier, autres = [], onModule }) {
+  rendreFiche, onDemanderPiece, onFicheVehicule, onOuvrirMaintenance, onPieces, Pointage, Dossier, autres = [], onModule }) {
   // Lien d'une notification : « /?espace=dossier » (dossier), « /?espace=intervention&id=… » (l'intervention attribuée)
   const [depart] = useState(() => { const l = consommerLien("espace"); return { l, id: l === "intervention" ? consommerLien("id") : null }; });
   const [vue, setVue] = useState(depart.l === "dossier" ? "dossier" : depart.l === "intervention" ? "interventions" : "accueil");
@@ -365,6 +365,7 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
         <GrandBouton couleur="bleu" Icone={Clock} titre="Pointage" onClick={() => setVue("pointage")} />
         <GrandBouton couleur="vert" Icone={Wrench} titre="Mes interventions" badge={ouvertes.length} onClick={() => setVue("interventions")} />
         <GrandBouton couleur="orange" Icone={Cog} titre="Demander une pièce" onClick={() => onDemanderPiece?.(null)} />
+        {onPieces && <GrandBouton couleur="bleu" Icone={Package} titre="Suivi des pièces" sous="Pièces reçues, à poser" onClick={onPieces} />}
         <GrandBouton couleur="violet" Icone={FolderOpen} titre={<>Mon dossier<br />administratif</>} onClick={() => setVue("dossier")} />
         <CarteModeEmploi compact />
         {onOuvrirMaintenance && (
@@ -395,7 +396,7 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
  * Espace coursier (Mme SOULAMA, 16/12/2026) : comme les chauffeurs, son menu seulement : ses courses (et son pointage,
  * dans le module Coursiers), la Caisse, son dossier administratif. Le profil s'ouvre par ses initiales en haut.
  */
-export function EspaceCoursier({ session, onMenu, onCloche, onCourses, onCaisse, Dossier }) {
+export function EspaceCoursier({ session, onMenu, onCloche, onCourses, onCaisse, onPieces, Dossier }) {
   const [depart] = useState(() => consommerLien("espace"));
   const [vue, setVue] = useState(depart === "dossier" ? "dossier" : "accueil");
   if (vue === "dossier") {
@@ -415,6 +416,7 @@ export function EspaceCoursier({ session, onMenu, onCloche, onCourses, onCaisse,
       <div className="max-w-3xl mx-auto"><Banniere titre={<>Mon espace<br />coursier</>} photo="/banniere-general.jpg" coupe={36} haut="h-[170px] sm:h-[190px]" /></div>
       <main className="max-w-3xl mx-auto px-3 sm:px-4 py-5 space-y-3.5">
         <GrandBouton couleur="vert" Icone={Bike} titre="Mes courses" sous="Courses à faire · Mon pointage" grand onClick={onCourses} />
+        {onPieces && <GrandBouton couleur="bleu" Icone={Package} titre="Pièces à acheter" sous="Achat, dépôt à la gare" onClick={onPieces} />}
         {onCaisse && <GrandBouton couleur="orange" Icone={Wallet} titre="Caisse" sous="Mes demandes de paiement" onClick={onCaisse} />}
         <GrandBouton couleur="violet" Icone={FolderOpen} titre={<>Mon dossier<br />administratif</>} onClick={() => setVue("dossier")} />
         <CarteModeEmploi compact />

@@ -131,6 +131,7 @@ export const ECRANS_MODULES = {
     ["tableau", "En cours", "toutes les courses du jour, effectuées"],
     ["demander", "Demander une course", "zone, lieu, coursier"],
     ["demandes", "Mes demandes", "mes courses demandées"],
+    ["pieces", "Pièces", "pièces à acheter, déposer à la gare, colis, reçu de dépôt"],
   ],
   planning: [
     [{ onglet: "bord" }, "Tableau de bord", "au travail, repos, camions"],
@@ -172,6 +173,9 @@ export const ECRANS_MODULES = {
     ["personnel", "Personnel", "noms, téléphones, ajouter une personne"],
     ["sites", "Sites", "ajouter, renommer un site"],
     ["motsdepasse", "Mots de passe", "réinitialiser, mot de passe provisoire"],
+  ],
+  suivi_pieces: [
+    ["liste", "Suivi des pièces", "achat, gare, colis, arrivée sur site, remise, pose, photos, pièce remplacée, retard"],
   ],
   maintenance: [
     ["home", "Accueil Maintenance", "déclarer, suivre, pièces et pneus, parc"],

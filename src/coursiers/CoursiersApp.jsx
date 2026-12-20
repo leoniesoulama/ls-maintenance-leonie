@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Bike, Send, ListChecks, Inbox, Users, CalendarCheck, MapPin, Clock, AlertTriangle, Play, CheckCircle2, XCircle,
   Repeat, Ban, Phone, User, FileText, Zap, Loader2, RefreshCw, History, Check, Navigation, Car, Bus, UserCheck,
-  ArrowRightLeft, ThumbsUp, ThumbsDown, Building2, Image as ImageIcon, Pause, CornerDownLeft, Search, Moon, LogOut, CalendarClock,
+  ArrowRightLeft, ThumbsUp, ThumbsDown, Building2, Image as ImageIcon, Pause, CornerDownLeft, Search, Moon, LogOut, CalendarClock, Package,
 } from "lucide-react";
 import { ref as refStockage, uploadBytes, getDownloadURL } from "firebase/storage";
 import { storage } from "../firebase";
@@ -22,6 +22,7 @@ import { TYPE_DU_MOTIF } from "../../functions/shared/repertoire/index.js";
 import { MaJournee } from "../pointage/PointageApp";
 import { suivreConfigPointage } from "../pointage/pointage-service";
 import { useVuePersistante } from "../vuePersistante";
+import SuiviPieces from "../suivi/SuiviPieces";
 import { appeler, messageErreur, suivreSitesAjoutes } from "../session";
 import { demanderTexte } from "../Dialogues";
 import { tousLesSites } from "../../functions/shared/sites.js";
@@ -806,6 +807,7 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
     { id: "tableau", Icone: Users, libelle: "En cours" },
     { id: "demander", Icone: Send, libelle: "Demander", central: true },
     { id: "demandes", Icone: Inbox, libelle: "Mes demandes" },
+    coursier && { id: "pieces", Icone: Package, libelle: "Pièces" },
     coursier && { id: "pointage", Icone: CalendarCheck, libelle: "Pointage" },
     donnees?.moi?.presence && { id: "presence", Icone: Building2, libelle: "Présence" },
   ].filter(Boolean).map((x) => ({ ...x, actif: vue === x.id, onClick: () => setVue(x.id) }));
@@ -816,6 +818,7 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
     demander: ["Demander une course", "Le coursier est prévenu tout de suite."],
     demandes: ["Mes demandes de course", "Suivez vos courses : à faire, en route, faites."],
     pointage: ["Mon pointage", "Au siège, matin et fin de journée."],
+    pieces: ["Pièces à acheter et à envoyer", "Achetez la pièce, déposez-la à la gare (compagnie, n° du colis, photo du reçu)."],
     presence: ["Présence des coursiers", "Confirmez leur pointage au siège."],
   };
   const [titre, sous] = TITRES[vue] || TITRES.tableau;
@@ -825,8 +828,8 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
       <main className="max-w-3xl mx-auto px-4 py-4 space-y-3">
         {onRetour && <BoutonRetour onClick={onRetour}>Mon espace</BoutonRetour>}
         <EnTetePage Icone={Bike} titre={titre} sousTitre={sous}
-          action={!["pointage", "presence"].includes(vue) ? <button onClick={charger} className="py-2.5 rounded-2xl border-2 border-slate-200 bg-white font-bold text-sm text-slate-700 flex items-center justify-center gap-2"><RefreshCw className="w-4 h-4" />Actualiser</button> : null} />
-        {!donnees && !["pointage", "presence"].includes(vue) ? <ChargementZone texte="Lecture des courses…" /> : (
+          action={!["pointage", "presence", "pieces"].includes(vue) ? <button onClick={charger} className="py-2.5 rounded-2xl border-2 border-slate-200 bg-white font-bold text-sm text-slate-700 flex items-center justify-center gap-2"><RefreshCw className="w-4 h-4" />Actualiser</button> : null} />
+        {!donnees && !["pointage", "presence", "pieces"].includes(vue) ? <ChargementZone texte="Lecture des courses…" /> : (
           <>
             {vue === "miennes" && (donnees?.moi?.finService
               ? <p className="rounded-2xl border-2 border-slate-300 bg-slate-100 px-3 py-2.5 text-sm font-black text-slate-700 flex items-center gap-2"><LogOut className="w-5 h-5" />Fin de service enregistrée{donnees.moi.heureFin ? ` à ${donnees.moi.heureFin}` : ""}. Bonne soirée !</p>
@@ -839,6 +842,7 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
               ? <MaJournee session={session} config={config} sites={tousLesSites(sitesAjoutes)} onToast={onToast} />
               : <ChargementZone />)}
             {vue === "presence" && <PresenceCoursiers onToast={onToast} />}
+            {vue === "pieces" && <SuiviPieces session={session} onToast={onToast} integre />}
           </>
         )}
       </main>

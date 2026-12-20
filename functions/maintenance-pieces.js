@@ -23,6 +23,7 @@ import {
 } from "./shared/maintenance/stock-pose.js";
 import { instantaneTicket, origineDuTicket, estTicket, nettoyerMotifSansTicket, divergencesTicket, MOTIFS_SANS_TICKET, origineApresLien } from "./shared/maintenance/tickets.js";
 import { preparerLot } from "./maintenance-lots.js";
+import { syncAvecDemande } from "./shared/maintenance/suivi-pieces.js";
 import { rattacherLignes, compatibilitesAConfirmer, validerPourVisa, FICHES_BLOQUANTES } from "./maintenance-articles.js";
 import { peutDecider, libelleMateriel, materielsDe } from "./shared/maintenance/pieces.js";
 import { peutValiderArticle } from "./shared/maintenance/articles.js";
@@ -337,6 +338,7 @@ async function marquerLivraisonPieces(request) {
   if (!["approuvee", "commandee"].includes(s.data().statut)) refus("La demande n'est pas encore commandée.");
   const livraison = { at: Date.now(), par: signature(u), transporteur: texte(request.data?.transporteur, 120), reference: texte(request.data?.reference, 80), arriveePrevue: texte(request.data?.arriveePrevue, 10) };
   await ref.update({ statut: "en_livraison", livraison, majLe: Date.now(), histo: FieldValue.arrayUnion(histo(u, "En livraison", `${livraison.transporteur} ${livraison.reference}`.trim())) });
+  await import("./suivi-pieces.js").then((x) => x.livraisonVersSuivi(id, livraison, u)).catch(() => {});
   return { ok: true };
 }
 
@@ -366,33 +368,48 @@ async function receptionnerPieces(request) {
   const now = Date.now();
   const lignesRecues = (Array.isArray(request.data?.lignes) ? request.data.lignes : []).map((x) => ({ index: Number(x.index), conforme: Number(x.conforme) || 0, nonConforme: Number(x.nonConforme) || 0, motif: texte(x.motif, 200) }));
   await db().runTransaction(async (tx) => {
-    const s = await tx.get(ref);
-    const d = { id, ...s.data() };
-    const n = metier(() => recevoir(d, { lignes: lignesRecues, bl: request.data?.bl, photo, par: signature(u), at: now, observation: request.data?.observation }));
-    // Les pneus n'entrent pas dans le stock des pièces : ils s'enregistrent un par un dans le registre Pneumatiques
-    const pneus = lignesRecues.filter((x) => x.conforme > 0 && estPneu(d.lignes[x.index]?.designation, d.lignes[x.index]?.famille));
-    const articles = await Promise.all(lignesRecues.filter((x) => x.conforme > 0 && !pneus.includes(x)).map(async (x) => ({ x, a: await articleStock(tx, d.site, d.lignes[x.index]) })));
-    // Pneus reçus : un lot « séries à compléter » par ligne, sur le site de la demande (les fiches naissent avec leur n° de série)
-    const lots = [];
-    for (const x of pneus) {
-      const l = d.lignes[x.index];
-      lots.push(await preparerLot(tx, { site: d.site, qte: x.conforme, marque: (l.marque || "").toUpperCase(), dim: l.ref || l.designation, qual: "Neuf", fournisseur: l.fournisseur || "",
-        fact: texte(request.data?.bl, 60), pu: l.pu || 0, date: new Date(now).toISOString().slice(0, 10), note: `${l.designation} · demande ${id}` }, { origine: "demande", par: signature(u), extra: { pdr: id, ligne: x.index } }));
-    }
-    lots.forEach((p) => p.ecrire());
-    for (const { x, a } of articles) {
-      const l = d.lignes[x.index];
-      if (a) tx.update(a.ref, { quantity: FieldValue.increment(x.conforme), updatedBy: u.nom, updatedAt: FieldValue.serverTimestamp() });
-      else tx.set(db().collection("stock").doc(), { part: l.designation, site: d.site, quantity: x.conforme, prix_unitaire: l.pu || null, emplacement: "", ref: l.ref, updatedBy: u.nom, updatedAt: FieldValue.serverTimestamp(), origine: "demande_pieces" });
-      tx.set(db().collection("entries").doc(), { ts: Timestamp.fromMillis(now), type: "piece_recue", maintenancier: u.nom, statut: "termine", site: d.site, piece: l.designation, quantite: x.conforme,
-        camion: materielsDe(d).join(", "), montant: null, prix_unitaire: l.pu || null, fournisseur: l.fournisseur, origine: "demande_pieces", pdr: id, description: `Réception ${id} · BL ${texte(request.data?.bl, 60)}` });
-    }
-    if (pneus.length) n.receptions.at(-1).pneusAEnregistrer = pneus.map((x, k) => ({ ligne: x.index, quantite: x.conforme, lot: lots[k].lot.num }));
-    tx.update(ref, { lignes: n.lignes, receptions: n.receptions, statut: n.statut, ...(n.recueLe ? { recueLe: n.recueLe } : {}), majLe: now, ...(pneus.length ? { pneusAEnregistrer: true } : {}),
-      histo: FieldValue.arrayUnion(histo(u, n.statut === "recue" ? "Réception complète" : "Réception partielle", `BL ${texte(request.data?.bl, 60)}${n.receptions.at(-1).anomalies.length ? " · anomalie(s)" : ""}`)) });
+    const sRef = db().doc(`mnt_suivi_pieces/${id}`);
+    const suivi = await tx.get(sRef);
+    const n = await receptionTx(tx, { ref, id, u, lignesRecues, bl: request.data?.bl, photo, observation: request.data?.observation, now });
+    // Suivi des pièces (20/12/2026) : une réception faite ici fait avancer le suivi
+    const sy = suivi.exists ? syncAvecDemande(suivi.data(), n, u, now) : null;
+    if (sy) tx.set(sRef, sy);
   });
   await prevenir([d0.demandeur.uid], { titre: `📦 Pièces reçues : ${libelleMateriel(d0)}`, corps: `${id} · BL ${texte(request.data?.bl, 60)}`, tag: `pdr-${id}-rec` }).catch(() => {});
   return { ok: true };
+}
+
+/**
+ * Réception dans une transaction (aussi utilisée par le suivi des pièces) : entrée en stock du site, lots de pneus,
+ * saisie « pièce reçue » ; renvoie la demande après réception. Les lectures se font avant toute écriture.
+ */
+export async function receptionTx(tx, { ref, id, u, lignesRecues, bl, photo = null, observation = "", now, autoriserDemandeur = false }) {
+  const s = await tx.get(ref);
+  if (!s.exists) refus("Demande introuvable.", "not-found");
+  const d = { id, ...s.data() };
+  const n = metier(() => recevoir(d, { lignes: lignesRecues, bl, photo, par: signature(u), at: now, observation, autoriserDemandeur }));
+  // Les pneus n'entrent pas dans le stock des pièces : ils s'enregistrent un par un dans le registre Pneumatiques
+  const pneus = lignesRecues.filter((x) => x.conforme > 0 && estPneu(d.lignes[x.index]?.designation, d.lignes[x.index]?.famille));
+  const articles = await Promise.all(lignesRecues.filter((x) => x.conforme > 0 && !pneus.includes(x)).map(async (x) => ({ x, a: await articleStock(tx, d.site, d.lignes[x.index]) })));
+  // Pneus reçus : un lot « séries à compléter » par ligne, sur le site de la demande (les fiches naissent avec leur n° de série)
+  const lots = [];
+  for (const x of pneus) {
+    const l = d.lignes[x.index];
+    lots.push(await preparerLot(tx, { site: d.site, qte: x.conforme, marque: (l.marque || "").toUpperCase(), dim: l.ref || l.designation, qual: "Neuf", fournisseur: l.fournisseur || "",
+      fact: texte(bl, 60), pu: l.pu || 0, date: new Date(now).toISOString().slice(0, 10), note: `${l.designation} · demande ${id}` }, { origine: "demande", par: signature(u), extra: { pdr: id, ligne: x.index } }));
+  }
+  lots.forEach((p) => p.ecrire());
+  for (const { x, a } of articles) {
+    const l = d.lignes[x.index];
+    if (a) tx.update(a.ref, { quantity: FieldValue.increment(x.conforme), updatedBy: u.nom, updatedAt: FieldValue.serverTimestamp() });
+    else tx.set(db().collection("stock").doc(), { part: l.designation, site: d.site, quantity: x.conforme, prix_unitaire: l.pu || null, emplacement: "", ref: l.ref, updatedBy: u.nom, updatedAt: FieldValue.serverTimestamp(), origine: "demande_pieces" });
+    tx.set(db().collection("entries").doc(), { ts: Timestamp.fromMillis(now), type: "piece_recue", maintenancier: u.nom, statut: "termine", site: d.site, piece: l.designation, quantite: x.conforme,
+      camion: materielsDe(d).join(", "), montant: null, prix_unitaire: l.pu || null, fournisseur: l.fournisseur, origine: "demande_pieces", pdr: id, description: `Réception ${id} · BL ${texte(bl, 60)}` });
+  }
+  if (pneus.length) n.receptions.at(-1).pneusAEnregistrer = pneus.map((x, k) => ({ ligne: x.index, quantite: x.conforme, lot: lots[k].lot.num }));
+  tx.update(ref, { lignes: n.lignes, receptions: n.receptions, statut: n.statut, ...(n.recueLe ? { recueLe: n.recueLe } : {}), majLe: now, ...(pneus.length ? { pneusAEnregistrer: true } : {}),
+    histo: FieldValue.arrayUnion(histo(u, n.statut === "recue" ? "Réception complète" : "Réception partielle", `BL ${texte(bl, 60)}${n.receptions.at(-1).anomalies.length ? " · anomalie(s)" : ""}`)) });
+  return n;
 }
 
 /** Montage d'une pièce reçue (technicien, bon de travail) : sortie du stock et saisie « pièce changée » ; clôture automatique */
@@ -403,30 +420,54 @@ async function monterPiece(request) {
   const ref = db().doc(`mnt_demandes/${id}`);
   const now = Date.now();
   await db().runTransaction(async (tx) => {
-    const s = await tx.get(ref);
-    if (!s.exists) refus("Demande introuvable.", "not-found");
-    const d = { id, ...s.data() };
-    if (!(u.support || u.roleMaintenance === "responsable" || cfg.maintenance.some((x) => x.uid === u.uid) || peutEcrireSur(u, cfg, d.site || HORS_SITE) || d.demandeur.uid === u.uid)) refus("Montage déclaré par le site (superviseur, demandeur) ou le responsable Maintenance.", "permission-denied");
-    const index = Number(request.data?.index);
+    const sRef = db().doc(`mnt_suivi_pieces/${id}`);
+    const suivi = await tx.get(sRef);
     // Lot P4 (§9 « Sortie / pose ») : date, compteur, matériel (ventilation), n° de série, garantie, pièce déposée, essai
-    const pose = nettoyerPose({ ...(request.data?.pose || {}), ticket: d.ticket?.id || d.lien || null });
-    if (request.data?.pose) { const pb = controlerPose(pose); if (pb.length) refus(pb[0]); }
-    const n = metier(() => monter(d, { index, qte: request.data?.qte, technicien: request.data?.technicien, ot: request.data?.ot, at: now, par: signature(u), pose }));
-    const l = d.lignes[index]; const q = Number(request.data.qte);
-    const cible = pose.immat || d.immat;
-    const pneu = estPneu(l.designation, l.famille);
-    const a = pneu ? null : await articleStock(tx, d.site, l);
-    if (a) tx.update(a.ref, { quantity: FieldValue.increment(-q), updatedBy: u.nom, updatedAt: FieldValue.serverTimestamp() });
-    // Pneus : le montage se fait dans le registre Pneumatiques (position, n° de série) ; ici on trace seulement la demande
-    if (!pneu) tx.set(db().collection("entries").doc(), { ts: Timestamp.fromMillis(now), type: "piece_changee", maintenancier: texte(request.data?.technicien, 80) || u.nom, statut: "termine", site: d.site, camion: cible,
-      ...(pose.compteur != null ? (pose.unite === "h" ? { heures: pose.compteur } : { km: pose.compteur }) : {}), ...(pose.deposee?.etat ? { ancienne_piece: pose.deposee.etat } : {}),
-      piece: l.designation, quantite: q, provenance: "demande_pieces", validation: "validee", validatedBy: u.nom, validatedAt: new Date(now).toISOString(), ot_numero: texte(request.data?.ot, 30) || null,
-      stockId: a?.ref.id || null, pdr: id, ticket_lie: d.ticket?.id || d.lien || null, montant: null, description: `Montage ${id}` });
-    const cloture = peutCloturer(n);
-    tx.update(ref, { lignes: n.lignes, statut: cloture ? "cloturee" : n.statut, ...(n.monteeLe ? { monteeLe: n.monteeLe } : {}), ...(cloture ? { clotureeLe: now } : {}), majLe: now,
-      histo: FieldValue.arrayUnion(histo(u, `Monté : ${q} × ${l.designation}`, `${texte(request.data?.technicien, 80)}${request.data?.ot ? ` · ${texte(request.data.ot, 30)}` : ""}`)) });
+    const brute = request.data?.pose ? request.data.pose : null;
+    const n = await montageTx(tx, { ref, id, u, montages: [{ index: Number(request.data?.index), qte: request.data?.qte, technicien: request.data?.technicien, ot: request.data?.ot, pose: brute, controler: !!brute }], now,
+      verifier: (d) => {
+        if (!(u.support || u.roleMaintenance === "responsable" || cfg.maintenance.some((x) => x.uid === u.uid) || peutEcrireSur(u, cfg, d.site || HORS_SITE) || d.demandeur.uid === u.uid)) refus("Montage déclaré par le site (superviseur, demandeur) ou le responsable Maintenance.", "permission-denied");
+      } });
+    const sy = suivi.exists ? syncAvecDemande(suivi.data(), n, u, now) : null;
+    if (sy) tx.set(sRef, sy);
   });
   return { ok: true };
+}
+
+/**
+ * Montage(s) dans une transaction (aussi utilisé par le suivi des pièces, plusieurs lignes à la fois) : sortie du stock,
+ * saisie « pièce changée », clôture automatique ; renvoie la demande après montage. Toutes les lectures avant les écritures.
+ * montages = [{ index, qte, technicien, ot, pose (brute), controler, photos { ancienne, nouvelle } }]
+ */
+export async function montageTx(tx, { ref, id, u, montages = [], now, verifier = null }) {
+  const s = await tx.get(ref);
+  if (!s.exists) refus("Demande introuvable.", "not-found");
+  const d = { id, ...s.data() };
+  if (verifier) verifier(d);
+  let n = d;
+  const prepares = [];
+  for (const m of montages) {
+    const pose = nettoyerPose({ ...(m.pose || {}), ticket: d.ticket?.id || d.lien || null });
+    if (m.controler) { const pb = controlerPose(pose); if (pb.length) refus(pb[0]); }
+    n = metier(() => monter(n, { index: m.index, qte: m.qte, technicien: m.technicien, ot: m.ot, at: now, par: signature(u), pose: m.photos ? { ...pose, photos: m.photos } : pose }));
+    const l = d.lignes[m.index];
+    const pneu = estPneu(l.designation, l.famille);
+    prepares.push({ m, pose, l, q: Number(m.qte), pneu, a: pneu ? null : await articleStock(tx, d.site, l) });
+  }
+  for (const { m, pose, l, q, pneu, a } of prepares) {
+    if (a) tx.update(a.ref, { quantity: FieldValue.increment(-q), updatedBy: u.nom, updatedAt: FieldValue.serverTimestamp() });
+    // Pneus : le montage se fait dans le registre Pneumatiques (position, n° de série) ; ici on trace seulement la demande
+    if (!pneu) tx.set(db().collection("entries").doc(), { ts: Timestamp.fromMillis(now), type: "piece_changee", maintenancier: texte(m.technicien, 80) || u.nom, statut: "termine", site: d.site, camion: pose.immat || d.immat,
+      ...(pose.compteur != null ? (pose.unite === "h" ? { heures: pose.compteur } : { km: pose.compteur }) : {}), ...(pose.deposee?.etat ? { ancienne_piece: pose.deposee.etat } : {}),
+      piece: l.designation, quantite: q, provenance: "demande_pieces", validation: "validee", validatedBy: u.nom, validatedAt: new Date(now).toISOString(), ot_numero: texte(m.ot, 30) || null,
+      stockId: a?.ref.id || null, pdr: id, ticket_lie: d.ticket?.id || d.lien || null, montant: null, description: `Montage ${id}${m.note ? ` · ${texte(m.note, 200)}` : ""}`,
+      ...(m.photos?.nouvelle?.url ? { photoURL: m.photos.nouvelle.url } : {}), ...(m.photos?.ancienne?.url ? { photo_ancienne: m.photos.ancienne.url } : {}) });
+  }
+  const cloture = peutCloturer(n);
+  const fin = { ...n, statut: cloture ? "cloturee" : n.statut };
+  tx.update(ref, { lignes: n.lignes, statut: fin.statut, ...(n.monteeLe ? { monteeLe: n.monteeLe } : {}), ...(cloture ? { clotureeLe: now } : {}), majLe: now,
+    histo: FieldValue.arrayUnion(...prepares.map(({ m, l, q }, k) => ({ ...histo(u, `Monté : ${q} × ${l.designation}`, `${texte(m.technicien, 80)}${m.ot ? ` · ${texte(m.ot, 30)}` : ""}`), at: now + k }))) });
+  return fin;
 }
 
 /**
@@ -646,6 +687,9 @@ export const onDemandeMiroirEcrite = onDocumentWritten({ document: "demandes/{id
   if (m.statut === "refuse" && avant?.statut !== "refuse" && !["refusee", "annulee"].includes(d.statut)) Object.assign(maj, { statut: "refusee", refusCaisse: m.refus || null });
   if (m.statut === "annule" && avant?.statut !== "annule" && !["refusee", "annulee"].includes(d.statut)) Object.assign(maj, { statut: "annulee", annulation: m.annulation || null });
   if (!Object.keys(maj).length) return;
+  // Suivi des pièces (20/12/2026) : la pièce payée est à acheter par le coursier ; refus / annulation recopiés dans le suivi
+  if (maj.paiement && !estPrestation(d)) await import("./suivi-pieces.js").then((x) => x.creerSuiviPiece({ id: m.origine.pdr, ...d, ...maj })).catch((e) => console.error("Suivi des pièces :", e.message));
+  if (["refusee", "annulee"].includes(maj.statut)) await import("./suivi-pieces.js").then((x) => x.suivreDemande(m.origine.pdr, { ...d, ...maj })).catch(() => {});
   if (maj.paiement) await alerteTroisiemeAchat({ id: m.origine.pdr, ...d, ...maj }).catch((e) => console.error("3e achat :", e.message));
   const action = maj.statut === "commandee" || maj.paiement ? `Payé dans la Caisse (${m.num})` : maj.statut ? `Caisse : ${maj.statut}`
     : j ? (j.sansRecu ? `Sans reçu : ${j.validation === "validee" ? "validé par la Direction" : "validation de la Direction attendue"}` : `Pièce justificative jointe : ${NATURES_JUSTIFICATIF[j.nature] || "document"}`)
