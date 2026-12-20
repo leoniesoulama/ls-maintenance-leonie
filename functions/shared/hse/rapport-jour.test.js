@@ -94,3 +94,28 @@ describe("Rapport journalier HSE", () => {
     expect(Object.keys(THEMES_ACTIVITE).sort()).toEqual(Object.keys(TYPES_ACTIVITE).sort());
   });
 });
+
+import { etapesJourneeHse } from "./rapport-jour.js";
+describe("etapesJourneeHse", () => {
+  it("rien saisi : activités et envoi à faire, le reste sans objet", () => {
+    const e = etapesJourneeHse({});
+    expect(e.map((x) => x.etat)).toEqual(["rien", "rien", "afaire", "afaire"]);
+    expect(e[3].detail).toMatch(/21 h/);
+  });
+  it("camion sans fiche et chauffeur sans contrôle : à faire", () => {
+    const e = etapesJourneeHse({
+      faits: { sansFiche: [{ immat: "AA-1", pointe: true }], inspections: { total: 2 }, conducteurs: [{ nom: "KONE ALI", vehicule: "AA-1" }] },
+      rapport: { controles: [{ nom: "TRAORE ISSA", alcool: "negatif" }], activites: [{ theme: "Quart d'heure" }], statut: "brouillon" },
+      photos: [{ path: "x" }],
+    });
+    expect(e[0]).toMatchObject({ etat: "afaire", detail: "1 camion pointé sans fiche d'inspection" });
+    expect(e[1].etat).toBe("afaire");
+    expect(e[2]).toMatchObject({ etat: "fait", detail: "1 activité · 1 photo" });
+  });
+  it("tout fait et envoyé ; rapport retourné = à corriger", () => {
+    const base = { faits: { inspections: { total: 3 }, conducteurs: [{ nom: "KONE ALI", vehicule: "AA-1" }] },
+      rapport: { controles: [{ nom: "ALI KONE", alcool: "negatif" }], activites: [{}], statut: "envoye" } };
+    expect(etapesJourneeHse(base).map((x) => x.etat)).toEqual(["fait", "fait", "fait", "fait"]);
+    expect(etapesJourneeHse({ ...base, rapport: { ...base.rapport, statut: "retourne" } })[3].etat).toBe("corriger");
+  });
+});

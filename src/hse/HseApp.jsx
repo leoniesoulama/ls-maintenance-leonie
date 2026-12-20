@@ -11,7 +11,7 @@
 import { useVuePersistante } from "../vuePersistante";
 import React, { useEffect, useMemo, useState } from "react";
 import { IllustrationHse } from "../IllustrationsModules";
-import { LayoutDashboard, User, ShieldCheck, Wallet, Package, GraduationCap, PieChart, CalendarDays, ClipboardCheck, FileText } from "lucide-react";
+import { LayoutDashboard, User, ShieldCheck, Wallet, Package, GraduationCap, PieChart, CalendarDays, ClipboardCheck, FileText, ListChecks } from "lucide-react";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { EnTetePage, EnTeteModule, BarreBas } from "../habillage";
 import SignalementsEpi from "./SignalementsEpi";
@@ -28,6 +28,7 @@ import InspectionsHse from "./InspectionsHse";
 import QuestionInspections from "./QuestionInspections";
 import RapportJourHse from "./RapportJourHse";
 import TableauHse from "./TableauHse";
+import MaJourneeHse from "./MaJourneeHse";
 import { contexteAide } from "../aide/store";
 import { gereStocksHse, voitStocksHse } from "../../functions/shared/hse/stocks.js";
 import { bornesDepenses, depensesHseParPoste, fusionnerSeuils } from "../../functions/shared/financier/depenses.js";
@@ -37,7 +38,7 @@ import { VALIDEUR_HSE } from "../../functions/shared/caisse/circuit.js";
  * Qui ouvre le module : profil HSE (demandeur), comptabilité, Direction, support, et le service RH (habilitées RH du
  * module RH, demande de David du 05/11/2026) qui crée des demandes HSE et voit toutes celles du service.
  */
-import { estRhHabilite, estValideurHse, accesHse, redigeRapportHse, ouvrirMonRapportHse } from "./acces.js";
+import { estRhHabilite, estValideurHse, accesHse, redigeRapportHse, ouvrirMonRapportHse, estAgentHse } from "./acces.js";
 export { accesHse };
 const voitTout = (s, configRH) => !!(s?.support || ["RAF", "CAISSE", "DG"].includes(s?.roleCaisse) || estRhHabilite(s, configRH) || estValideurHse(s));
 
@@ -102,7 +103,10 @@ function SyntheseMois({ demandes }) {
 export default function HseApp({ session, configRH, onMenu, onToast }) {
   const tout = voitTout(session, configRH);
   // Stocks et dotations du personnel (SAF, 05/11/2026) : HSE et RH gèrent, finances et Direction consultent
-  const [vue, setVue] = useVuePersistante("hse", "tableau");
+  // Agent HSE (20/12/2026) : le module s'ouvre sur « Ma journée », ses 4 étapes du jour, dans l'ordre
+  const agent = estAgentHse(session);
+  const [vue, setVue] = useVuePersistante("hse", agent ? "journee" : "tableau");
+  const allerRapport = (section = "", site = "") => { ouvrirMonRapportHse(section, site); setVue("rapport"); window.scrollTo(0, 0); };
   // Tableau de bord (20/12/2026) : une ligne ouvre l'écran qui la concerne
   const ouvrir = (l) => {
     const c = contexteAide();
@@ -121,8 +125,10 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
       <EnTeteModule module="HSE" session={session} onMenu={onMenu} />
       <main className={`${vue === "tableau" ? "max-w-6xl" : "max-w-3xl"} mx-auto px-4 py-4 space-y-4`}>
         {vue === "tableau" && accesHse(session, configRH) ? null
+          : vue === "journee"
+          ? <EnTetePage Icone={ListChecks} decor={<IllustrationHse />} titre="Ma journée HSE" sousTitre="Vos 4 étapes du jour, dans l'ordre : touchez l'étape à faire" />
           : vue === "rapport"
-          ? <EnTetePage Icone={FileText} decor={<IllustrationHse />} titre="Rapport journalier HSE" sousTitre="Activités, contrôles des chauffeurs et inspections du jour, visés par le responsable HSE" />
+          ? <EnTetePage Icone={FileText} decor={<IllustrationHse />} titre={agent ? "Mon rapport du jour" : "Rapport journalier HSE"} sousTitre="Activités, contrôles des chauffeurs et inspections du jour, visés par le responsable HSE" />
           : vue === "inspections"
           ? <EnTetePage Icone={ClipboardCheck} decor={<IllustrationHse />} titre="Inspection des véhicules" sousTitre="Fiche quotidienne de chaque camion et engin, et accord pour travailler" />
           : vue === "stocks" && stocks
@@ -133,10 +139,15 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
         {(gereStocksHse(session, configRH) || ["DG", "RAF"].includes(session.roleCaisse) || session.support) && vue === "stocks" && <PointEpi onToast={onToast} />}
         {(gereStocksHse(session, configRH) || session.roleCaisse === "DG") && vue === "stocks" && <SignalementsEpi onToast={onToast} />}
         {(gereStocksHse(session, configRH) || ["DG", "RAF", "HSE"].includes(session.roleCaisse) || session.support) && vue === "inspections" && <ControlesDepart />}
-        {accesHse(session, configRH) && vue === "tableau" ? (
-          <TableauHse onToast={onToast} onOuvrir={ouvrir} onRapport={redigeRapportHse(session) ? () => { ouvrirMonRapportHse(); setVue("rapport"); window.scrollTo(0, 0); } : null} />
+        {accesHse(session, configRH) && vue === "journee" ? (
+          <MaJourneeHse
+            onEtape={(cle, site) => (cle === "inspections" ? (setVue("inspections"), window.scrollTo(0, 0)) : allerRapport(cle, site))}
+            onTableau={() => setVue("tableau")}
+            onPointer={contexteAide().modules?.includes("pointage") ? () => contexteAide().ouvrir?.({ module: "pointage" }) : null} />
+        ) : accesHse(session, configRH) && vue === "tableau" ? (
+          <TableauHse onToast={onToast} onOuvrir={ouvrir} onRapport={redigeRapportHse(session) ? () => allerRapport() : null} />
         ) : accesHse(session, configRH) && vue === "rapport" ? (
-          <RapportJourHse session={session} onToast={onToast} />
+          <RapportJourHse session={session} onToast={onToast} onInspections={() => { setVue("inspections"); window.scrollTo(0, 0); }} />
         ) : accesHse(session, configRH) && vue === "inspections" ? (
           <InspectionsHse session={session} onToast={onToast} />
         ) : accesHse(session, configRH) && stocks && vue === "stocks" ? (
@@ -152,17 +163,20 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
       </main>
       {accesHse(session, configRH) && (
         <BarreBas items={[
-          { id: "tableau", Icone: LayoutDashboard, libelle: "Tableau de bord", actif: vue === "tableau", onClick: () => setVue("tableau") },
-          { id: "demandes", Icone: Wallet, libelle: "Demandes de paiement", actif: !["stocks", "formations", "inspections", "rapport", "tableau"].includes(vue), onClick: () => setVue("demandes") },
+          // Agent HSE : « Ma journée » d'abord, le tableau de bord s'ouvre depuis cette page (20/12/2026)
+          agent
+            ? { id: "journee", Icone: ListChecks, libelle: "Ma journée", actif: vue === "journee", onClick: () => setVue("journee") }
+            : { id: "tableau", Icone: LayoutDashboard, libelle: "Tableau de bord", actif: vue === "tableau", onClick: () => setVue("tableau") },
           // Inspection quotidienne des véhicules (13/12/2026)
           { id: "inspections", Icone: ClipboardCheck, libelle: "Inspections", actif: vue === "inspections", onClick: () => setVue("inspections") },
-          // Rapport journalier HSE (20/12/2026) : à la place du rapport envoyé sur WhatsApp
-          { id: "rapport", Icone: FileText, libelle: "Rapport du jour", actif: vue === "rapport", onClick: () => setVue("rapport") },
+          // Rapport journalier HSE (20/12/2026) : à la place du rapport envoyé sur WhatsApp ; l'agent arrive sur son site
+          { id: "rapport", Icone: FileText, libelle: agent ? "Mon rapport" : "Rapport du jour", actif: vue === "rapport", onClick: () => (agent ? allerRapport() : setVue("rapport")) },
+          { id: "demandes", Icone: Wallet, libelle: "Demandes de paiement", actif: !["stocks", "formations", "inspections", "rapport", "tableau", "journee"].includes(vue), onClick: () => setVue("demandes") },
           stocks && { id: "stocks", Icone: Package, libelle: "Stocks et dotations", actif: vue === "stocks", onClick: () => setVue("stocks") },
           stocks && { id: "formations", Icone: GraduationCap, libelle: "Formations", actif: vue === "formations", onClick: () => setVue("formations") },
         ].filter(Boolean)} />
       )}
-      {accesHse(session, configRH) && vue !== "inspections" && <QuestionInspections session={session} onOui={() => setVue("inspections")} />}
+      {accesHse(session, configRH) && !["inspections", "journee"].includes(vue) && <QuestionInspections session={session} onOui={() => setVue("inspections")} />}
     </div>
   );
 }

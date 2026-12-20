@@ -233,6 +233,8 @@ async function enregistrerRapportHse(request) {
   if (!site) refus("Choisissez le site.", "invalid-argument");
   const v = nettoyerRapport(request.data || {});
   const envoyer = request.data?.envoyer === true;
+  // Enregistrement automatique (20/12/2026) : chaque activité ajoutée est gardée tout de suite, sans ligne d'historique
+  const auto = !envoyer && request.data?.auto === true;
   const ref = db().doc(`hse_rapports/${idRapportHse(date, site)}`);
   const { faits } = envoyer ? await lireFaits(date, site) : { faits: null };
   const now = Date.now();
@@ -249,7 +251,7 @@ async function enregistrerRapportHse(request) {
       ...(s.exists ? {} : { creeLe: now, controles: [] }),
       par: r.par || signature(u), majLe: now,
       ...(envoyer ? { envoyeLe: now, envoyePar: signature(u), faits } : {}),
-      histo: FieldValue.arrayUnion(histo),
+      ...(auto ? {} : { histo: FieldValue.arrayUnion(histo) }),
     }, { merge: true });
     return { statut: envoyer ? "envoye" : "brouillon", auteur: r.par || signature(u) };
   });

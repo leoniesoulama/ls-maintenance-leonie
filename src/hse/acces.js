@@ -8,5 +8,9 @@ export const accesHse = (s, configRH) => !!(s?.support || ["HSE", "RAF", "CAISSE
 // Rédige le rapport journalier HSE (lien rapide « Faire mon rapport du jour », 20/12/2026) : profil HSE, M. ANKRA, support
 export const redigeRapportHse = (s) => !!(s?.support || s?.roleCaisse === "HSE" || estValideurHse(s));
 export const CLE_RAPPORT_DIRECT = "ls-rapport-hse-direct";
-/** Lien rapide : le rapport s'ouvre directement sur le site où la personne est pointée */
-export const ouvrirMonRapportHse = () => { try { sessionStorage.setItem(CLE_RAPPORT_DIRECT, "1"); } catch { /* rien */ } };
+/** Lien rapide : le rapport s'ouvre directement sur le site où la personne est pointée (ou le site donné), à l'étape voulue */
+export const ouvrirMonRapportHse = (section = "", site = "") => {
+  try { sessionStorage.setItem(CLE_RAPPORT_DIRECT, JSON.stringify({ section, site })); } catch { /* rien */ }
+};
+// Agent HSE (profil HSE) : ouvre le module sur « Ma journée » (20/12/2026)
+export const estAgentHse = (s) => s?.roleCaisse === "HSE";

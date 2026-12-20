@@ -322,3 +322,47 @@ export function messageDiffusion(r) {
   return `${parts.join(" · ")}.`;
 }
 export const cleVehicule = cleVehiculeHse;
+
+// ---------------------------------------------------------------- Ma journée HSE (20/12/2026)
+/**
+ * Les 4 étapes de la journée d'un agent HSE, dans l'ordre où il les fait (demande de Mme SOULAMA : « il ne saura pas
+ * où faire le rapport, ça doit être instinctif »). Chaque étape : { cle, numero, titre, etat, detail } ;
+ * etat = "fait" | "afaire" | "corriger" | "rien" (rien à faire pour l'instant).
+ */
+export function etapesJourneeHse({ rapport = {}, faits = {}, photos = [] } = {}) {
+  const sansFiche = (faits.sansFiche || []).filter((x) => x.pointe).length;
+  const fiches = faits.inspections?.total || 0;
+  const resume = resumeControles(rapport.controles || []);
+  const sansCtl = ecartsRapport(rapport, faits).sansAlcootest.length;
+  const activites = (rapport.activites || []).length;
+  const nPhotos = (photos || rapport.photos || []).length;
+  const statut = rapport.statut || "brouillon";
+  const envoye = statut === "envoye" || statut === "vise";
+  const pl = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
+  return [
+    {
+      cle: "inspections", numero: 1, titre: "Inspecter les véhicules",
+      etat: sansFiche ? "afaire" : fiches ? "fait" : "rien",
+      detail: sansFiche ? `${pl(sansFiche, "camion pointé", "camions pointés")} sans fiche d'inspection`
+        : fiches ? `${pl(fiches, "fiche faite", "fiches faites")}` : "Aucun camion pointé pour l'instant",
+    },
+    {
+      cle: "controles", numero: 2, titre: "Contrôler les chauffeurs (alcool, fatigue)",
+      etat: sansCtl ? "afaire" : resume.total ? "fait" : "rien",
+      detail: sansCtl ? `${pl(sansCtl, "chauffeur", "chauffeurs")} au volant sans contrôle${resume.total ? ` · ${pl(resume.total, "contrôlé", "contrôlés")}` : ""}`
+        : resume.total ? `${pl(resume.total, "chauffeur contrôlé", "chauffeurs contrôlés")}` : "Aucun chauffeur au volant pour l'instant",
+    },
+    {
+      cle: "activites", numero: 3, titre: "Mes activités et photos",
+      etat: activites ? "fait" : "afaire",
+      detail: activites || nPhotos ? `${pl(activites, "activité", "activités")} · ${pl(nPhotos, "photo", "photos")}`
+        : "Quart d'heure sécurité, réunion, visite… et les photos",
+    },
+    {
+      cle: "envoi", numero: 4, titre: "Envoyer mon rapport",
+      etat: envoye ? "fait" : statut === "retourne" ? "corriger" : "afaire",
+      detail: statut === "vise" ? "Visé et diffusé" : statut === "envoye" ? "Envoyé, en attente du visa de M. ANKRA"
+        : statut === "retourne" ? "Retourné par le responsable HSE : à corriger" : `À envoyer avant ${HEURE_LIMITE_RAPPORT} h`,
+    },
+  ];
+}

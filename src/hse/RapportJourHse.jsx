@@ -5,7 +5,7 @@
 // d'alcool et de fatigue de chaque chauffeur, à l'heure réelle. Visa de M. ANKRA, puis diffusion.
 // Serveur : functions/hse-rapport-jour.js ; logique : functions/shared/hse/rapport-jour.js.
 // =============================================================
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ShieldCheck, Users, Truck, Ban, AlertTriangle, Wine, Moon, ClipboardCheck, Plus, Trash2, Send, CheckCircle2, Undo2, FileText, Download,
   CalendarDays, ChevronLeft, ChevronRight, MapPin, Clock, User, Camera, Siren, Inbox, Pencil, MessageSquareText, Eye,
@@ -25,9 +25,10 @@ import { exporterFiche } from "../FicheActivite";
 import { sitePrefere, retenirSite } from "../sitePrefere";
 import { consommerLien } from "../lienEntrant";
 import { CLE_RAPPORT_DIRECT } from "./acces.js";
+import { ListeEtapes } from "./MaJourneeHse";
 import {
   TYPES_ACTIVITE, RESULTATS_ALCOOL, NIVEAUX_FATIGUE, STATUTS_RAPPORT, HEURE_LIMITE_RAPPORT, nettoyerActivite, controlerActivite,
-  THEMES_ACTIVITE, LIEUX_ACTIVITE, DUREES_ACTIVITE, OBSERVATIONS_RAPIDES, RAISONS_SANS_FICHE, CATEGORIES_PHOTO, MAX_PHOTOS_RAPPORT,
+  THEMES_ACTIVITE, LIEUX_ACTIVITE, DUREES_ACTIVITE, OBSERVATIONS_RAPIDES, RAISONS_SANS_FICHE, CATEGORIES_PHOTO, MAX_PHOTOS_RAPPORT, etapesJourneeHse,
 } from "../../functions/shared/hse/rapport-jour.js";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -449,22 +450,47 @@ function sectionsPdf(r, faits, resume) {
 }
 
 // ---------------------------------------------------------------- Rapport d'un site
-function RapportSite({ date, site, onRetour, onToast, auteur }) {
+function RapportSite({ date, site, onRetour, onToast, auteur, section = "", onInspections }) {
   const [d, setD] = useState(null);
   const [erreur, setErreur] = useState("");
   const [brouillon, setBrouillon] = useState(null);
   const [fenetre, setFenetre] = useState(null);
   const [envoi, setEnvoi] = useState(false);
   const [photos, setPhotos] = useState([]);
+  // Enregistrement automatique (20/12/2026) : plus de bouton « Enregistrer le brouillon » à ne pas oublier
+  const dernier = useRef("");
+  const [sauve, setSauve] = useState(null);
+  const sectionFaite = useRef(false);
   const charger = async () => {
     setErreur("");
     try {
       const r = await appeler("rapportHseJour", { date, site });
-      setD(r); setPhotos(r.rapport.photos || []);
-      setBrouillon({ activites: r.rapport.activites || [], observations: r.rapport.observations || "", explicationSansFiche: r.rapport.explicationSansFiche || "" });
+      const b = { activites: r.rapport.activites || [], observations: r.rapport.observations || "", explicationSansFiche: r.rapport.explicationSansFiche || "" };
+      dernier.current = JSON.stringify(b);
+      setD(r); setPhotos(r.rapport.photos || []); setBrouillon(b);
     } catch (e) { setErreur(messageErreur(e)); }
   };
   useEffect(() => { setD(null); charger(); }, [date, site]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!brouillon || !d?.droits?.rediger) return undefined;
+    const j = JSON.stringify(brouillon);
+    if (j === dernier.current) return undefined;
+    const t = setTimeout(async () => {
+      setSauve({ etat: "encours" });
+      try { await appeler("enregistrerRapportHse", { date, site, ...brouillon, auto: true }); dernier.current = j; setSauve({ etat: "ok", at: Date.now() }); }
+      catch (e) { setSauve({ etat: "err", msg: messageErreur(e) }); }
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [brouillon]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Arrivée depuis « Ma journée » : on va droit à l'étape (et on ouvre la fenêtre du contrôle ou de l'activité)
+  const allerA = (cle) => setTimeout(() => document.getElementById(`rapport-${cle}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+  useEffect(() => {
+    if (!d || sectionFaite.current || !section) return;
+    sectionFaite.current = true;
+    if (section === "controles" && d.droits.controler) setFenetre({ sorte: "controle" });
+    else if (section === "activites" && d.droits.rediger) setFenetre({ sorte: "activite" });
+    allerA(section);
+  }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (erreur) return <><BoutonRetour onClick={onRetour}>Rapports du jour</BoutonRetour><p className="rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-bold px-3 py-2">{erreur}</p></>;
   if (!d || !brouillon) return <ChargementZone texte="Chargement du rapport…" />;
@@ -529,8 +555,15 @@ function RapportSite({ date, site, onRetour, onToast, auteur }) {
       {r.statut === "retourne" && r.visa?.motif && (
         <p className="rounded-2xl border-l-4 border-red-500 bg-red-50 px-3 py-2 text-sm text-red-800"><b>Retourné par {r.visa.par?.nom} :</b> {r.visa.motif}</p>
       )}
+      {(droits.rediger || droits.controler) && (
+        <div className="space-y-1">
+          <div className="text-xs font-black text-[#0B1E45]">Votre rapport en 4 étapes</div>
+          <ListeEtapes compact etapes={etapesJourneeHse({ rapport: { ...r, activites: brouillon.activites }, faits: d.faitsActuels || f, photos })}
+            onEtape={(cle) => (cle === "inspections" && onInspections ? onInspections() : allerA(cle))} />
+        </div>
+      )}
 
-      <Carte titre="Ce que l'application a enregistré" Icone={ShieldCheck}>
+      <Carte id="rapport-inspections" titre="Ce que l'application a enregistré" Icone={ShieldCheck}>
         <p className="text-[11px] text-slate-500">Repris tout seul du pointage, des inspections, des contrôles avant départ et des saisies de la Maintenance : rien à ressaisir.</p>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           <Tuile libelle="Personnes pointées" valeur={f.personnes?.pointes ?? 0} sous={`${f.personnes?.auTravail ?? 0} au travail · ${f.personnes?.nuit ?? 0} de nuit`} Icone={Users} />
@@ -563,7 +596,7 @@ function RapportSite({ date, site, onRetour, onToast, auteur }) {
         {(f.controlesDepart?.graves || []).length > 0 && <ul className="text-sm space-y-1">{f.controlesDepart.graves.map((g, i) => <li key={i} className="rounded-xl bg-amber-50 px-3 py-2"><b>{g.nom}</b>{g.vehicule ? ` (${g.vehicule})` : ""} : {(g.points || []).join(", ")}</li>)}</ul>}
       </Carte>
 
-      <Carte titre={`Contrôles alcool et fatigue (${resume.total})`} Icone={Wine}>
+      <Carte id="rapport-controles" titre={`2. Contrôles alcool et fatigue (${resume.total})`} Icone={Wine}>
         <div className="grid grid-cols-3 gap-2">
           <Tuile libelle="Négatifs" valeur={resume.negatifs} Icone={CheckCircle2} teinte="vert" />
           <Tuile libelle="Positifs ou refus" valeur={resume.positifs + resume.refus} Icone={Ban} alerte={resume.positifs + resume.refus > 0} />
@@ -605,7 +638,7 @@ function RapportSite({ date, site, onRetour, onToast, auteur }) {
         )}
       </Carte>
 
-      <Carte titre={`Activités (${brouillon.activites.length})`} Icone={ClipboardCheck}>
+      <Carte id="rapport-activites" titre={`3. Mes activités (${brouillon.activites.length})`} Icone={ClipboardCheck}>
         {brouillon.activites.length ? (
           <ul className="space-y-2">
             {brouillon.activites.map((a, i) => (
@@ -665,11 +698,16 @@ function RapportSite({ date, site, onRetour, onToast, auteur }) {
       </Carte>
 
       {droits.rediger && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <button disabled={envoi} onClick={() => enregistrer(false)} className="py-3 rounded-2xl bg-white border-2 border-ls-blue-200 text-ls-blue-700 font-black disabled:opacity-50">Enregistrer le brouillon</button>
-          <button disabled={envoi} onClick={() => enregistrer(true)} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300">
-            <Send className="w-5 h-5" /> Envoyer au responsable HSE
+        <div id="rapport-envoi" className="scroll-mt-4 rounded-3xl border-2 border-ls-blue-200 bg-ls-blue-50/60 p-3 space-y-2">
+          <div className="flex items-center gap-2 text-sm font-black text-[#0B1E45]"><Send className="w-4 h-4 text-ls-blue-600" />4. Envoyer mon rapport</div>
+          <p className={`text-xs font-bold ${sauve?.etat === "err" ? "text-red-700" : "text-slate-600"}`}>
+            {sauve?.etat === "encours" ? "Enregistrement…" : sauve?.etat === "err" ? `Pas encore enregistré : ${sauve.msg}` : sauve?.etat === "ok" ? `✓ Enregistré automatiquement à ${hhmm(sauve.at)}` : "Tout ce que vous ajoutez est enregistré automatiquement."}
+            {" "}Quand tout est fait, envoyez le rapport à M. ANKRA{date === aujourdhui() ? ` avant ${HEURE_LIMITE_RAPPORT} h` : ""}.
+          </p>
+          <button disabled={envoi} onClick={() => enregistrer(true)} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black text-base flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300">
+            <Send className="w-5 h-5" /> Envoyer mon rapport
           </button>
+          {sauve?.etat === "err" && <button disabled={envoi} onClick={() => enregistrer(false)} className="w-full py-2.5 rounded-2xl bg-white border-2 border-ls-blue-200 text-ls-blue-700 font-black">Réessayer d'enregistrer</button>}
         </div>
       )}
       {droits.viser && (
@@ -701,7 +739,7 @@ function RapportSite({ date, site, onRetour, onToast, auteur }) {
 
 // ---------------------------------------------------------------- Liste des rapports du jour
 
-export default function RapportJourHse({ session, onToast }) {
+export default function RapportJourHse({ session, onToast, onInspections }) {
   const lienDate = useMemo(() => consommerLien("date"), []);
   const [galerie, setGalerie] = useState(false);
   const lienSite = useMemo(() => consommerLien("site"), []);
@@ -710,6 +748,7 @@ export default function RapportJourHse({ session, onToast }) {
   const [liste, setListe] = useState(null);
   const [erreur, setErreur] = useState("");
   const [autre, setAutre] = useState("");
+  const [section, setSection] = useState("");
   useEffect(() => {
     if (site) return;
     let fini = false;
@@ -719,14 +758,18 @@ export default function RapportJourHse({ session, onToast }) {
   }, [date, site]);
   // Lien rapide : dès que la liste est lue, ouvrir le rapport de son site du jour
   useEffect(() => {
-    if (!liste?.monSite) return;
-    let direct = false;
-    try { direct = sessionStorage.getItem(CLE_RAPPORT_DIRECT) === "1"; sessionStorage.removeItem(CLE_RAPPORT_DIRECT); } catch { /* rien */ }
-    if (direct) { retenirSite(liste.monSite); setSite(liste.monSite); }
+    if (!liste) return;
+    let direct = null;
+    try {
+      const v = sessionStorage.getItem(CLE_RAPPORT_DIRECT);
+      if (v) { direct = v === "1" ? {} : JSON.parse(v); sessionStorage.removeItem(CLE_RAPPORT_DIRECT); }
+    } catch { /* rien */ }
+    const cible = direct && (direct.site || liste.monSite);
+    if (cible) { retenirSite(cible); setSection(direct.section || ""); setSite(cible); }
   }, [liste]);
   const auteur = session?.nom || "";
   if (galerie) return <GaleriePhotosHse onRetour={() => setGalerie(false)} />;
-  if (site) return <RapportSite date={date} site={site} auteur={auteur} onToast={onToast} onRetour={() => setSite("")} />;
+  if (site) return <RapportSite date={date} site={site} auteur={auteur} section={section} onInspections={onInspections} onToast={onToast} onRetour={() => { setSite(""); setSection(""); }} />;
   const ouvrir = (s) => { retenirSite(s); setSite(s); };
   const autres = (liste?.sitesPointes || []).filter((s) => !(liste?.sites || []).some((x) => x.site === s));
   const prefere = sitePrefere();
