@@ -158,6 +158,8 @@ export function rapportMaintenance({
         const t = flotteSites.filter((f) => f.site === s).length; const i = indispo.filter((f) => f.site === s).length;
         return [s, { total: t, dispo: t - i }];
       })), note: "Les lignes sont les camions et engins indisponibles." });
+  mettre("ouvertes", "disponibilite", "Pannes ouvertes",
+    ouverts.slice().sort((x, y) => (msDe(x.ts) || 0) - (msDe(y.ts) || 0)).map((e) => ligneTicket(e, maintenant)));
   mettre("declarees", "disponibilite", moment === "matin" ? "Pannes déclarées hier" : "Pannes déclarées aujourd'hui",
     tickets.filter((e) => { const t = msDe(e.ts); return t && t >= de && t <= a; }).map((e) => ligneTicket(e, maintenant, e.statut === "termine" ? "déjà clôturée" : "")));
   const clotures = tickets.filter((e) => { const t = msDe(e.closed_at); return t && t >= de && t <= a; });
@@ -256,12 +258,19 @@ export function rapportMaintenance({
     { valeur: formatF(cMois.total), montant: cMois.total, note: `Pannes ${formatF(cMois.parCategorie.panne)} · entretien ${formatF(cMois.parCategorie.entretien)} · autres ${formatF(cMois.parCategorie.autre)}`, parCategorie: cMois.parCategorie });
   mettre("top_couts", "couts", "Les 5 camions qui ont coûté le plus ce mois", lignesCout(cMois).slice(0, 5));
 
+  // Graphique : pannes déclarées sur les 7 jours qui finissent à la date du rapport
+  const serie = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = ajouterJours(date, -i); const d0 = Date.parse(`${d}T00:00:00Z`); const d1 = d0 + JOUR - 1;
+    serie.push({ date: d, lignes: tickets.filter((e) => { const t = msDe(e.ts); return t && t >= d0 && t <= d1; }).map((e) => ligneTicket(e, maintenant, e.statut === "termine" ? "déjà clôturée" : "")) });
+  }
+
   // Le chiffre d'un indicateur = nombre de lignes (sauf indicateurs chiffrés)
   for (const x of Object.values(ind)) if (x.valeur == null) x.valeur = String(x.lignes.length);
   const urgences = Object.values(ind).filter((x) => x.section === "urgences").reduce((s, x) => s + x.lignes.length, 0);
   const r = {
     date, moment, aujourdhui, genereLe: maintenant, titre: titreRapportMaintenance({ date, moment }),
-    indicateurs: ind, totaux: {
+    indicateurs: ind, serie, totaux: {
       urgences, flotte: flotteSites.length, disponibles: dispo, pctDispo: ind.disponibilite.pct, ouverts: ouverts.length,
       declarees: ind.declarees.lignes.length, cloturees: ind.cloturees.lignes.length, visaTechnique: ind.visa_technique.lignes.length,
       coutJour: cJour.total, coutMois: cMois.total, mttrHeures: mttr == null ? null : Math.round(mttr),

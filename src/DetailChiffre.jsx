@@ -8,7 +8,7 @@
 // Une ligne : { cle, titre, sous, valeur, groupe, alerte, onClick }.
 // =============================================================
 import React, { useMemo, useState } from "react";
-import { ChevronRight, Inbox, ListChecks, Search } from "lucide-react";
+import { ChevronRight, Inbox, Info, ListChecks, Search, Target } from "lucide-react";
 import { Fenetre } from "./caisse/ui";
 import { correspondRecherche } from "../functions/shared/caisse/outils.js";
 
@@ -17,7 +17,7 @@ const sansCasse = (t) => String(t ?? "");
 /** Initiales d'un nom (pastille) */
 const initiales = (t) => sansCasse(t).replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 2).map((m) => m[0] || "").join("").toUpperCase() || "•";
 
-export function FenetreDetail({ titre, sous, lignes = [], vide = "Rien à afficher.", unite = "", onClose }) {
+export function FenetreDetail({ titre, sous, sens, faire, lignes = [], vide = "Rien à afficher.", unite = "", onClose }) {
   const [q, setQ] = useState("");
   const trouvees = useMemo(() => {
     if (!q.trim()) return lignes;
@@ -30,6 +30,12 @@ export function FenetreDetail({ titre, sous, lignes = [], vide = "Rien à affich
   }, [trouvees]);
   return (
     <Fenetre titre={`${titre} (${lignes.length})`} sous={sous} Icone={ListChecks} onClose={onClose} z="z-[80]">
+      {(sens || faire) && (
+        <div className="rounded-2xl border border-ls-blue-100 bg-ls-blue-50/60 p-3 space-y-1.5 text-[13px] leading-snug">
+          {sens && <p className="flex gap-2 text-slate-700"><Info aria-hidden className="w-4 h-4 text-ls-blue-600 shrink-0 mt-0.5" /><span><b className="text-[#0B1E45]">Ce que ça veut dire : </b>{sens}</span></p>}
+          {faire && <p className="flex gap-2 text-slate-700"><Target aria-hidden className="w-4 h-4 text-ls-orange-600 shrink-0 mt-0.5" /><span><b className="text-[#0B1E45]">Ce qu'il faut faire : </b>{lignes.length ? faire : "Rien à faire pour le moment."}</span></p>}
+        </div>
+      )}
       {lignes.length > 8 && (
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />

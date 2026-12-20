@@ -11,7 +11,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Wrench, AlertTriangle, Truck, Gauge, Package, CalendarClock, ClipboardCheck, Wallet, MapPin, Download, RefreshCw, Radio, Lightbulb, Clock,
   Sun, Moon, CalendarDays, ChevronRight, UserX, Timer, ShieldAlert, Repeat, FileWarning, Disc, Camera, Stethoscope, Hourglass, Boxes, ShoppingCart, Trophy,
-  Users, ArrowRight,
+  Users, ArrowRight, BarChart3, Info, Target, ListOrdered,
 } from "lucide-react";
 import { EnTeteModule, EnTetePage, ChargementZone, ValeurAjustee } from "../habillage";
 import { Carte, telechargerCsv } from "../caisse/ui";
@@ -25,12 +25,17 @@ import PreventifMaintenance from "./PreventifMaintenance";
 import {
   indicateursDuSite, lignesExportMaintenance, titreRapportMaintenance, lignesExportMoisMaintenance, titreMoisMaintenance,
 } from "../../functions/shared/rapports/maintenance.js";
+import {
+  explication, etatMaintenance, ETATS_MAINTENANCE, phraseMaintenance, voirCamions, serieDuSite, tableauSites,
+} from "../../functions/shared/rapports/maintenance-explications.js";
 
 const F = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/[\u202F\u00A0]/g, " ")} F`;
 const fr = (d) => String(d || "").split("-").reverse().join("/");
 const heureDe = (ms) => (ms ? new Date(ms).toISOString().slice(11, 16).replace(":", " h ") : "");
 const virgule = (n) => String(n ?? 0).replace(".", ",");
 const JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+const JOURS_LONGS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const jourLong = (d) => `${JOURS_LONGS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const jourCourt = (d) => `${JOURS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${d.slice(8, 10)}/${d.slice(5, 7)}`;
 /** Montant lisible court : 2,4 M ; 850 000 */
 const court = (n) => { const v = Number(n) || 0; return v >= 1e5 ? `${virgule(Math.round(v / 1e5) / 10)} M` : Math.round(v).toLocaleString("fr-FR").replace(/[\u202F\u00A0]/g, " "); };
@@ -39,7 +44,7 @@ const montantDe = (s) => Number(String(s || "").replace(/[^0-9]/g, "")) || 0;
 /** Icône et teinte de chaque indicateur */
 const DECO = {
   sans_affectation: [UserX, "rose"], immo_48h: [Timer, "rose"], contestees: [ShieldAlert, "rose"], roulantes: [Truck, "orange"], hse_refus: [ShieldAlert, "orange"], a_mettre_a_jour: [AlertTriangle, "orange"],
-  disponibilite: [Gauge, "bleu"], declarees: [Wrench, "orange"], cloturees: [ClipboardCheck, "vert"], mttr: [Clock, "violet"], repetitives: [Repeat, "rose"],
+  disponibilite: [Gauge, "bleu"], ouvertes: [Wrench, "rose"], declarees: [Wrench, "orange"], cloturees: [ClipboardCheck, "vert"], mttr: [Clock, "violet"], repetitives: [Repeat, "rose"],
   visa_technique: [ClipboardCheck, "bleu"], bloquees_circuit: [Hourglass, "ambre"], payees_non_recues: [Package, "orange"], recues_non_posees: [Boxes, "orange"],
   attente_piece: [Hourglass, "ardoise"], ecarts: [AlertTriangle, "ardoise"], ruptures: [Boxes, "ardoise"], troisieme_achat: [ShoppingCart, "rose"],
   vidanges_retard: [CalendarClock, "rose"], vidanges_semaine: [CalendarClock, "orange"], papiers: [FileWarning, "bleu"], pneus_uses: [Disc, "bleu"], lots_sans_series: [Disc, "violet"],
@@ -122,6 +127,7 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
   const sous = r ? `${r.titre}${site ? ` · ${site}` : " · tous les sites"}` : "";
   const voir = (x, libelle) => x && dt.ouvrir({
     titre: libelle || x.libelle, sous: [sous, x.note].filter(Boolean).join(" · "), vide: "Rien à signaler.",
+    sens: explication(x.cle)?.sens, faire: explication(x.cle)?.faire,
     lignes: x.lignes.map((l) => ({ ...l, groupe: site ? "" : l.site || "Sans site", Icone: ICONES_LIEN[l.lien?.sorte] || DECO[x.cle]?.[0],
       onClick: l.lien?.id && onOuvrir ? () => onOuvrir(l.lien) : undefined })),
   });
@@ -140,6 +146,22 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
   const totalCat = cat ? (cat.panne || 0) + (cat.entretien || 0) + (cat.autre || 0) : 0;
   const top = ind.top_couts?.lignes || [];
   const maxTop = Math.max(1, ...top.map((l) => montantDe(l.valeur)));
+  const [barre, setBarre] = useState(6);
+  const serie = r?.serie ? serieDuSite(r.serie, site) : [];
+  const maxSerie = Math.max(1, ...serie.map((j) => j.n));
+  const totSerie = serie.reduce((t, j) => t + j.n, 0);
+  const tableSites = r ? tableauSites(r) : [];
+  const nbOuvertes = ind.ouvertes ? ind.ouvertes.lignes.length : site ? null : r?.totaux?.ouverts;
+  const etat = ETATS_MAINTENANCE[etatMaintenance(pct, nbUrgences)];
+  const { phrase, sous: sousPhrase } = r ? phraseMaintenance({
+    dispo: site ? dispoSite?.dispo || 0 : r.totaux?.disponibles || 0, flotte: site ? dispoSite?.total || 0 : r.totaux?.flotte || 0,
+    moment: r.moment, direct: r.direct, urgences: nbUrgences, ouvertes: nbOuvertes || 0,
+  }) : {};
+  const voirJour = (j) => dt.ouvrir({
+    titre: `Pannes déclarées le ${jourLong(j.date)}`, sous: site || "Tous les sites", vide: "Aucune panne déclarée ce jour-là.",
+    sens: "Camions arrêtés ou signalés ce jour-là.", faire: "Vérifiez qu'un maintenancier est affecté à chacune.",
+    lignes: j.lignes.map((l) => ({ ...l, groupe: site ? "" : l.site || "Sans site", Icone: Wrench, onClick: l.lien?.id && onOuvrir ? () => onOuvrir(l.lien) : undefined })),
+  });
   const pastille = !r ? "" : r.direct ? "EN DIRECT" : r.moment === "matin" ? "BILAN D'HIER · 7 H" : "POINT DU JOUR · 19 H";
 
   /** Une ligne cliquable : nombre, libellé, flèche */
@@ -167,6 +189,26 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
         <I className={`w-5 h-5 ${texte}`} />
         <span className={`font-chiffres tabular-nums text-2xl font-black leading-none mt-1 ${texte}`}>{n}</span>
         <span className="text-[12.5px] font-bold text-slate-800 leading-tight mot-entier">{libelle || x.libelle}</span>
+      </button>
+    );
+  };
+
+  /** Une tuile d'urgence : nombre, ce que ça veut dire, ce qu'il faut faire */
+  const CaseUrgence = ({ x }) => {
+    const n = x.lignes.length;
+    const [I, t] = DECO[x.cle] || [AlertTriangle, "rose"];
+    const [fond, texte] = teinteDe(t, n);
+    const e = explication(x.cle) || {};
+    return (
+      <button onClick={() => voir(x, e.court || x.libelle)} className={`rounded-2xl border p-3 text-left flex flex-col gap-1.5 ${fond}`}>
+        <span className="flex items-center gap-2">
+          <span className={`w-9 h-9 rounded-xl bg-white/80 flex items-center justify-center shrink-0 ${texte}`}><I className="w-5 h-5" /></span>
+          <span className={`font-chiffres tabular-nums text-2xl font-black leading-none ${texte}`}>{n}</span>
+          <span className="flex-1 min-w-0 text-[13px] font-black text-slate-900 leading-tight mot-entier">{e.court || x.libelle}</span>
+        </span>
+        {e.sens && <span className="text-[12.5px] text-slate-600 leading-snug">{e.sens}</span>}
+        <span className={`text-[12.5px] font-bold leading-snug ${n ? texte : "text-slate-400"}`}>{n ? e.faire : "Rien à faire pour le moment."}</span>
+        <span className={`mt-auto self-start rounded-full px-2.5 py-1 text-[11.5px] font-black flex items-center gap-1 ${n ? "bg-white text-ls-blue-700 shadow-sm" : "bg-white/60 text-slate-400"}`}>{voirCamions(n)} {n > 0 && <ChevronRight className="w-3.5 h-3.5" />}</span>
       </button>
     );
   };
@@ -225,6 +267,11 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
                     <span className="inline-block rounded-full bg-ls-orange-500 px-3 py-1 text-[11px] font-black text-[#10233F]">{pastille}</span>
                     <h2 className="mt-2 text-xl sm:text-2xl font-black leading-tight">{site ? `Maintenance · ${site}` : "Rapport d'activité de la Maintenance"}</h2>
                     <p className="text-[13px] text-blue-100 mt-0.5">{r.titre}{site ? "" : " · tous les sites"}</p>
+                    <p className="mt-3 text-lg sm:text-[22px] font-bold leading-snug">{phrase}</p>
+                    <p className="text-[13.5px] text-blue-100 mt-0.5">{sousPhrase}</p>
+                    <span className="mt-2.5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-black" style={{ background: etat.fond, color: etat.texte }}>
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: etat.texte }} />{etat.mot}{nbUrgences ? ` · ${nbUrgences} urgence${nbUrgences > 1 ? "s" : ""}` : " · aucune urgence"}
+                    </span>
                     <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {[
                         [ind.declarees, ind.declarees?.lignes.length, r.moment === "matin" && !r.direct ? "pannes déclarées hier" : "pannes déclarées"],
@@ -241,11 +288,12 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
                   </div>
                   <button onClick={() => voir(ind.disponibilite, "Camions et engins indisponibles")} aria-label="Voir les camions indisponibles"
                     className="mx-auto shrink-0 w-44 h-44 sm:w-48 sm:h-48 rounded-full flex items-center justify-center shadow-2xl"
-                    style={{ background: `conic-gradient(${pct != null && pct < 70 ? "#F26B5B" : "#34C17B"} 0 ${pct ?? 0}%, rgba(255,255,255,.18) ${pct ?? 0}% 100%)` }}>
+                    style={{ background: `conic-gradient(${etat.jauge} 0 ${pct ?? 0}%, rgba(255,255,255,.18) ${pct ?? 0}% 100%)` }}>
                     <span className="w-[136px] h-[136px] sm:w-[150px] sm:h-[150px] rounded-full bg-[#0F2A4D] flex flex-col items-center justify-center text-center">
                       <span className="font-chiffres tabular-nums text-4xl font-black leading-none">{pct == null ? "—" : `${virgule(Math.round(pct))} %`}</span>
                       <span className="text-[12px] text-blue-100 mt-1">disponibles</span>
                       <span className="font-chiffres tabular-nums text-sm font-black mt-1">{ind.disponibilite?.valeur || "—"}</span>
+                      <span className="text-[11px] text-orange-200 mt-1 font-bold">Voir les arrêtés</span>
                     </span>
                   </button>
                 </div>
@@ -258,39 +306,84 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
                   <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${nbUrgences ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}><AlertTriangle className="w-5 h-5" /></span>
                   <div className="flex-1 min-w-0">
                     <h3 className={`text-[15px] font-black leading-tight ${nbUrgences ? "text-red-800" : "text-emerald-800"}`}>{nbUrgences ? `Urgences : ${nbUrgences} point(s) à traiter maintenant` : "Aucune urgence en ce moment"}</h3>
-                    <p className="text-xs text-slate-500">Touchez une tuile pour voir les camions concernés</p>
+                    <p className="text-xs text-slate-500">Ce que ça veut dire et ce qu'il faut faire · touchez une tuile pour voir les camions</p>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                  {urgences.map((x) => <Case key={x.cle} x={x} />)}
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {urgences.filter((x) => x.lignes.length).map((x) => <CaseUrgence key={x.cle} x={x} />)}
                 </div>
+                {urgences.some((x) => !x.lignes.length) && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <span className="text-[11.5px] font-bold text-slate-500 self-center">Rien à signaler :</span>
+                    {urgences.filter((x) => !x.lignes.length).map((x) => (
+                      <button key={x.cle} onClick={() => voir(x, explication(x.cle)?.court)} className="rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[11.5px] font-bold text-emerald-800">✓ {explication(x.cle)?.court || x.libelle}</button>
+                    ))}
+                  </div>
+                )}
               </section>
 
-              <div className="grid lg:grid-cols-3 gap-4">
-                {/* 2. Disponibilité */}
-                <Carte titre={site ? `Disponibilité · ${site}` : "Disponibilité par site"} Icone={Gauge} classe="bg-emerald-50 text-emerald-700">
-                  <p className="text-xs text-slate-500 -mt-2">{site ? "Camions et engins du site" : "Disponibles / flotte du site · touchez un site pour n'afficher que lui"}</p>
-                  {!site ? (
-                    <div className="space-y-1">
-                      {sitesDispo.map((l) => (
-                        <button key={l.site} onClick={() => setSite(l.site)} className="w-full flex items-center gap-2 rounded-xl px-1.5 py-1.5 hover:bg-slate-50 text-left">
-                          <span className="w-28 shrink-0 text-[13px] font-bold text-[#0B1E45] mot-entier leading-tight">{l.site.replace("/", "/\u200B")}</span>
-                          <span className="flex-1 h-2 rounded-full bg-slate-200 overflow-hidden"><span className={`block h-full rounded-full ${l.pct < 70 ? "bg-red-500" : l.pct < 80 ? "bg-ls-orange-500" : "bg-emerald-600"}`} style={{ width: `${l.pct}%` }} /></span>
-                          <span className={`w-14 shrink-0 text-right font-chiffres tabular-nums text-[13px] font-black ${l.pct < 70 ? "text-red-700" : l.pct < 80 ? "text-orange-700" : "text-slate-800"}`}>{l.dispo}/{l.total}</span>
+              <div className="grid lg:grid-cols-2 gap-4">
+                {/* 2a. Graphique des 7 derniers jours */}
+                {serie.length > 0 && (
+                  <Carte titre="Pannes déclarées sur 7 jours" Icone={BarChart3} classe="bg-orange-50 text-orange-700">
+                    <p className="text-xs text-slate-500 -mt-2">{site || "Tous les sites"} · touchez une barre pour voir les pannes du jour</p>
+                    <div className="flex items-end gap-1.5 h-40 pt-4">
+                      {serie.map((j, i) => (
+                        <button key={j.date} onClick={() => { setBarre(i); voirJour(j); }} aria-label={`${jourLong(j.date)} : ${j.n} panne(s)`}
+                          className="flex-1 min-w-0 h-full flex flex-col items-center justify-end gap-1">
+                          <span className={`font-chiffres tabular-nums text-[13px] font-black ${i === barre ? "text-ls-orange-700" : "text-slate-600"}`}>{j.n}</span>
+                          <span className={`w-full max-w-[44px] rounded-t-lg ${i === barre ? "bg-ls-orange-500" : "bg-ls-blue-200"}`} style={{ height: `${Math.max(4, (j.n / maxSerie) * 100)}%` }} />
                         </button>
                       ))}
-                      {!sitesDispo.length && <p className="text-xs text-slate-500">Aucun site.</p>}
                     </div>
-                  ) : (
-                    <button onClick={() => voir(ind.disponibilite, "Camions et engins indisponibles")} className="w-full rounded-2xl bg-emerald-50 border border-emerald-100 p-3 text-left">
-                      <span className="font-chiffres tabular-nums text-3xl font-black text-emerald-800">{ind.disponibilite?.valeur}</span>
-                      <span className="block text-xs text-slate-600">disponibles · {ind.disponibilite?.lignes.length || 0} indisponible(s), touchez pour les voir</span>
-                    </button>
-                  )}
-                  <Ligne x={ind.repetitives} libelle="Camions à 3 pannes ou plus en 30 jours" />
+                    <div className="flex gap-1.5 -mt-2">
+                      {serie.map((j, i) => <span key={j.date} className={`flex-1 min-w-0 text-center text-[10.5px] leading-tight ${i === barre ? "font-black text-ls-orange-700" : "text-slate-500"}`}>{jourCourt(j.date)}</span>)}
+                    </div>
+                    <p className="rounded-xl bg-ls-blue-50 px-3 py-2 text-[13px] text-[#0B1E45] leading-snug">
+                      {serie[barre] ? <><b>{jourLong(serie[barre].date)}</b> : {serie[barre].n} panne{serie[barre].n > 1 ? "s" : ""} déclarée{serie[barre].n > 1 ? "s" : ""}. </> : null}
+                      Sur 7 jours : {totSerie} au total, soit {virgule(Math.round((totSerie / 7) * 10) / 10)} par jour.
+                    </p>
+                  </Carte>
+                )}
+
+                {/* 2b. Tableau des sites */}
+                <Carte titre="Situation par site" Icone={ListOrdered} classe="bg-emerald-50 text-emerald-700" className={serie.length ? "" : "lg:col-span-2"}>
+                  <p className="text-xs text-slate-500 -mt-2">Le site le plus en difficulté en haut · touchez un site pour n'afficher que lui</p>
+                  <div className="hidden sm:grid grid-cols-[minmax(0,1.3fr)_minmax(0,1.6fr)_56px_56px] gap-2 px-2 text-[10.5px] font-black text-slate-500">
+                    <span>Site</span><span>Peuvent travailler</span><span className="text-right">Pannes</span><span className="text-right">Urgences</span>
+                  </div>
+                  <div className="space-y-1">
+                    {tableSites.map((l) => {
+                      const c = l.pct == null ? "bg-slate-300" : l.pct < 70 ? "bg-red-500" : l.pct < 80 ? "bg-ls-orange-500" : "bg-emerald-600";
+                      const tx = l.pct == null ? "text-slate-500" : l.pct < 70 ? "text-red-700" : l.pct < 80 ? "text-orange-700" : "text-emerald-800";
+                      return (
+                        <button key={l.site} onClick={() => setSite(site === l.site ? "" : l.site)}
+                          className={`w-full rounded-xl border px-2 py-2 text-left grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1.6fr)_56px_56px] gap-x-2 gap-y-1 items-center ${site === l.site ? "border-ls-blue-300 bg-ls-blue-50" : "border-slate-100 hover:bg-slate-50"}`}>
+                          <span className="text-[13px] font-bold text-[#0B1E45] mot-entier leading-tight">{l.site.replace("/", "/\u200B")}</span>
+                          <span className="sm:hidden flex gap-1.5 justify-end text-[11px] font-black">
+                            <span className={`rounded-full px-2 py-0.5 ${l.ouvertes ? "bg-orange-50 text-orange-700" : "bg-slate-100 text-slate-400"}`}>{ind.ouvertes ? l.ouvertes : "—"} panne{l.ouvertes > 1 ? "s" : ""}</span>
+                            {l.urgences > 0 && <span className="rounded-full px-2 py-0.5 bg-red-50 text-red-700">{l.urgences} urg.</span>}
+                          </span>
+                          <span className="col-span-2 sm:col-span-1 flex items-center gap-2">
+                            <span className="flex-1 h-2 rounded-full bg-slate-200 overflow-hidden"><span className={`block h-full rounded-full ${c}`} style={{ width: `${l.pct ?? 0}%` }} /></span>
+                            <span className={`shrink-0 font-chiffres tabular-nums text-[12.5px] font-black whitespace-nowrap ${tx}`}>{l.total ? `${l.dispo}/${l.total}` : "—"}{l.pct != null ? ` · ${l.pct} %` : ""}</span>
+                          </span>
+                          <span className={`hidden sm:block text-right font-chiffres tabular-nums text-[13px] font-black ${l.ouvertes ? "text-orange-700" : "text-slate-400"}`}>{ind.ouvertes ? l.ouvertes : "—"}</span>
+                          <span className={`hidden sm:block text-right font-chiffres tabular-nums text-[13px] font-black ${l.urgences ? "text-red-700" : "text-slate-400"}`}>{l.urgences}</span>
+                        </button>
+                      );
+                    })}
+                    {!tableSites.length && <p className="text-xs text-slate-500">Aucun site.</p>}
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-1.5">
+                    <Ligne x={ind.ouvertes} libelle={site ? `Pannes ouvertes · ${site}` : "Toutes les pannes ouvertes"} />
+                    <Ligne x={ind.repetitives} libelle="Camions à 3 pannes ou plus en 30 jours" />
+                  </div>
                   {site && <button onClick={() => setSite("")} className="w-full rounded-xl border border-slate-200 py-2 text-xs font-bold text-ls-blue-700">Revenir à tous les sites</button>}
                 </Carte>
+              </div>
 
+              <div className="grid lg:grid-cols-2 gap-4">
                 {/* 3. Pièces et achats */}
                 <Carte titre="Pièces et achats" Icone={Package} classe="bg-orange-50 text-orange-700">
                   <p className="text-xs text-slate-500 -mt-2">Où les demandes d'achat sont bloquées</p>
