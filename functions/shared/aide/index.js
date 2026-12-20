@@ -115,6 +115,10 @@ export const ECRANS_MODULES = {
     ["inspections", "Inspections", "sécurité avant départ, fiche du jour, accepter, refuser un véhicule"],
     ["stocks", "Stocks et dotations", "ÉPI, point des ÉPI, entrées, sorties, retours"],
     ["formations", "Formations", "sessions, participants"],
+    ["rapport", "Rapport du jour", "rapport journalier HSE, alcootest, fatigue, quart d'heure sécurité, réunion du soir, feuille de présence, visa"],
+  ],
+  rapport_hse: [
+    ["liste", "Rapport journalier HSE", "rapports des sites, à viser, activités, contrôles alcool et fatigue, inspections refusées"],
   ],
   financier: [
     ["tableau", "Banque", "soldes, relevés"],

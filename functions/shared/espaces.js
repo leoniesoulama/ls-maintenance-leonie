@@ -94,6 +94,7 @@ export const CARTES_GENERAL = [
     { k: "hse", titre: "Demandes HSE", sous: "Demandes de paiement du service HSE", module: "hse", vue: "demandes", acces: a("hse") },
     { k: "stocks", titre: "Stocks et dotations ÉPI", sous: "Entrées, sorties, dotations", module: "hse", vue: "stocks", acces: a("hse") },
     { k: "inspections", titre: "Inspections des véhicules", sous: "Fiche du jour par camion", module: "hse", vue: "inspections", acces: a("hse") },
+    { k: "rapport_hse", titre: "Rapport journalier HSE", sous: "Activités, alcool et fatigue des chauffeurs, inspections ; visé par M. ANKRA", module: "rapport_hse", acces: a("rapport_hse") },
     { k: "formations", titre: "Formations", sous: "Sessions et participants", module: "hse", vue: "formations", acces: a("hse") },
   ] },
   { k: "achats", titre: "Achats, stocks et carburant", sous: "Demandes d'achat, stock général", rubriques: [
@@ -140,6 +141,7 @@ export const CARTES_GENERAL = [
   ] },
   { k: "direction", titre: "Direction et indicateurs", sous: "Synthèses et tableaux de bord", rubriques: [
     { k: "rapport_jour", titre: "Rapport d'activité du jour", sous: "8 h et 20 h : chiffre d'affaires, camions, personnel, pannes, dépenses", module: "rapport_jour", acces: a("rapport_jour") },
+    { k: "rapport_hse", titre: "Rapport journalier HSE", sous: "Activités, contrôles des chauffeurs, inspections et refus de chaque site", module: "rapport_hse", acces: a("rapport_hse") },
     { k: "rapport_maintenance", titre: "Rapport de la Maintenance", sous: "7 h et 19 h : urgences, pannes, pièces, préventif, coûts", module: "rapport_maintenance", acces: a("rapport_maintenance") },
     { k: "controle_sites", titre: "Contrôle personnel et flotte", sous: "Questionnaire urgent par site, comparatif avec l'application", module: "controle", acces: a("controle") },
     { k: "activite", titre: "Rapports d'activité", sous: "Camions vs flotte, salariés sur site : jour, semaine, mois", module: "rapports", acces: a("rapports") },

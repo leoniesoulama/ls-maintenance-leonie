@@ -91,7 +91,7 @@ export async function bloquerSiVehiculeHse(immats) {
   if (b.length) throw Object.assign(new Error(texteBlocageHse(b)), { code: "failed-precondition" });
 }
 
-async function etatDuJour(date) {
+export async function etatDuJour(date) {
   await lireSitesConfig(); // anciens noms de sites ramenés au nom actuel
   const [affectations, pointages, inspections, enAttente, blocages] = await Promise.all([
     db().collection("ops_affectations").where("type", "==", "vehicule").get(),
