@@ -11,7 +11,7 @@
 //   d'immatriculation).
 // Logique pure (aucune dépendance Firebase).
 // =============================================================
-import { controlerPosition, MARGE_KM } from "./zones.js";
+import { controlerPosition, MARGE_KM, MARGE_SOIR_KM } from "./zones.js";
 import { MOTIF_CAMION_PARTAGE } from "./index.js";
 
 export const SITES_AUTONOMES = ["Tongon"];
@@ -26,7 +26,9 @@ export const MESSAGE_PHOTO_DIRECTE = "À Tongon, la photo doit être prise en di
 export const MESSAGE_PHOTO_PERSONNE = "Prenez une photo de vous, en direct.";
 export const MESSAGE_PHOTO_IMMAT = "Prenez en direct la photo de l'immatriculation du camion : elle est obligatoire pour la ration de 5 000 F. Si vous n'êtes pas au volant de ce camion, choisissez « Sur site sans camion » puis « Deuxième chauffeur sur le camion » (2 500 F).";
 export const MESSAGE_GPS = "Activez la localisation : à Tongon, votre position est vérifiée pour pointer.";
-export const messageHorsZone = (site, c) => `Vous n'êtes pas sur le site de ${site} (position à ${c?.audela ?? "?"} km au-delà de la zone du site) : pointage impossible. Pointez une fois arrivé sur le site.`;
+export const messageHorsZone = (site, c, soir = false) => soir
+  ? `Vous êtes à ${c?.audela ?? "?"} km de la zone de ${site} : la fin de service se pointe à ${MARGE_SOIR_KM} km au plus de la zone du site.`
+  : `Vous n'êtes pas sur le site de ${site} (position à ${c?.audela ?? "?"} km au-delà de la zone du site) : pointage impossible. Pointez une fois arrivé sur le site.`;
 
 const gpsOk = (g) => g && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng)) && Math.abs(Number(g.lat)) <= 90 && Math.abs(Number(g.lng)) <= 180;
 
@@ -45,7 +47,14 @@ export function controlerAutonome({ site, assiste = false, photo = null, galerie
     if (immatGalerie) return { erreur: MESSAGE_PHOTO_DIRECTE };
   }
   if (!gpsOk(gps)) return { erreur: MESSAGE_GPS };
-  const c = controlerPosition(zones, { lat: Number(gps.lat), lng: Number(gps.lng), precision: Number.isFinite(Number(gps.precision)) ? Number(gps.precision) : null }, marge);
+  const pos = { lat: Number(gps.lat), lng: Number(gps.lng), precision: Number.isFinite(Number(gps.precision)) ? Number(gps.precision) : null };
+  const c = controlerPosition(zones, pos, marge);
+  if (c.statut === "hors_zone" && soir) {
+    // Fin de service : tolérée jusqu'à 250 km au-delà de la zone (20/12/2026)
+    const large = controlerPosition(zones, pos, Math.max(MARGE_SOIR_KM, Number(marge) || 0));
+    if (large.statut !== "hors_zone") return { auto: true, raison: `fin de service à ${Math.round(c.audela)} km de la zone de ${site} (tolérée jusqu'à ${MARGE_SOIR_KM} km)`, controle: { ...large, horsZoneTolere: true } };
+    return { erreur: messageHorsZone(site, large, true), controle: large };
+  }
   if (c.statut === "hors_zone") return { erreur: messageHorsZone(site, c), controle: c };
   if (c.statut === "sans_zone") return { auto: false, raison: `zone de ${site} pas encore établie : à confirmer par le valideur du site`, controle: c };
   return { auto: true, raison: `position dans la zone de ${site}`, controle: c };

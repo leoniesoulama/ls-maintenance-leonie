@@ -156,6 +156,16 @@ export function margeDe(config, { uid = "", nom = "" } = {}) {
   return x ? Math.max(MARGE_KM, x.km) : MARGE_KM;
 }
 
+/**
+ * Fin de service (Mme SOULAMA, 20/12/2026 : « le soir, même si la localisation n'est pas dans la zone, permettre au chauffeur
+ * de pointer la fin de service, du moment qu'il n'est pas à plus de 250 km de la zone ») : le soir, la position est acceptée
+ * jusqu'à 250 km au-delà des zones du site (ou plus si la personne a un rayon élargi), ni refus ni signalement « hors zone ».
+ */
+export const MARGE_SOIR_KM = 250;
+export const MOMENTS_SOIR = ["soir", "second_soir"];
+export const margeSoir = (config, qui) => Math.max(MARGE_SOIR_KM, margeDe(config, qui));
+export const margeDuMoment = (config, qui, moment) => (MOMENTS_SOIR.includes(moment) ? margeSoir(config, qui) : margeDe(config, qui));
+
 const MOMENTS = { matin: "matin", soir: "fin de journée", second: "second service", second_soir: "fin du second service" };
 export const libelleMoment = (m) => MOMENTS[m] || m;
 

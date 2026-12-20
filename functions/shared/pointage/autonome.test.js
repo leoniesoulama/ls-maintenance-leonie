@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { estAutonome, controlerAutonome, camionDejaPris, messageCamionPris, MOTIF_CAMION_PARTAGE, MESSAGE_SEUL, MESSAGE_PHOTO_DIRECTE, MESSAGE_PHOTO_IMMAT } from "./autonome.js";
+import { margeDuMoment } from "./zones.js";
 import { droitJour } from "../rations/index.js";
 import { controlerDeclaration } from "./index.js";
 
@@ -50,5 +51,31 @@ describe("Tongon : rayon élargi d'une personne (18/12/2026)", () => {
     const base = { site: "Tongon", photo: { path: "p" }, gps, zones };
     expect(controlerAutonome(base).erreur).toMatch(/pas sur le site/);
     expect(controlerAutonome({ ...base, marge: 200 }).auto).toBe(true);
+  });
+});
+
+describe("fin de service jusqu'à 250 km de la zone (20/12/2026)", () => {
+  const base = { site: "Tongon", photo: { path: "p" }, zones: ZONES };
+  // 1 degré de latitude ≈ 111 km
+  const loin = (km) => ({ lat: 9.9 + (km + 2) / 111, lng: -5.2 });
+  it("le soir, hors zone mais à moins de 250 km : accepté, confirmé d'office", () => {
+    const r = controlerAutonome({ ...base, soir: true, gps: loin(120) });
+    expect(r.erreur).toBeUndefined();
+    expect(r.auto).toBe(true);
+    expect(r.controle.horsZoneTolere).toBe(true);
+    expect(r.raison).toMatch(/tolérée jusqu'à 250 km/);
+  });
+  it("le soir, au-delà de 250 km : refusé", () => {
+    const r = controlerAutonome({ ...base, soir: true, gps: loin(300) });
+    expect(r.erreur).toMatch(/250 km au plus/);
+  });
+  it("le matin, la règle des 5 km ne change pas", () => {
+    expect(controlerAutonome({ ...base, gps: loin(120) }).erreur).toMatch(/pointage impossible/);
+  });
+  it("signalement : 250 km le soir, 5 km le matin", () => {
+    expect(margeDuMoment({}, {}, "soir")).toBe(250);
+    expect(margeDuMoment({}, {}, "second_soir")).toBe(250);
+    expect(margeDuMoment({}, {}, "matin")).toBe(5);
+    expect(margeDuMoment({ margesZone: [{ uid: "u1", nom: "X", km: 300 }] }, { uid: "u1" }, "soir")).toBe(300);
   });
 });
