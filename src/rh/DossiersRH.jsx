@@ -31,6 +31,7 @@ import { HistoriqueSalarie } from "./HistoriqueRH";
 import { MaterielRemis } from "./MaterielRemis";
 import { ComportementRH } from "./ComportementRH";
 import { JoursTravaillesPersonne } from "../JoursTravailles";
+import { ChiffreAffairesSalarie } from "../ChiffreAffaires";
 import { nettoyerLigneContrat, controlerContrat, etatContrat, joursAvantFin, ETATS_CONTRAT, TYPES_CONTRAT, fichesProches } from "../../functions/shared/rh/contrats.js";
 import { lireXlsx, lireCsv } from "./lireXlsx";
 import { rapprocherFichier, controlerDepotFiches } from "../../functions/shared/rh/fiches-paie.js";
@@ -641,6 +642,7 @@ function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, 
       </Carte>
       <PiecesParRubrique siennes={siennes} referentiel={referentiel} gestion onToast={onToast} onNouvelleVersion={(p) => setDepot(p)} />
       <JoursTravaillesPersonne key={`j-${s.matricule}`} matricule={s.matricule} />
+      <ChiffreAffairesSalarie key={`ca-${s.matricule}`} u={u} matricule={s.matricule} />
       <MaterielRemis matricule={s.matricule} nom={s.nom} />
       <ComportementRH key={`c-${s.matricule}`} matricule={s.matricule} />
       <HistoriqueSalarie key={s.matricule} matricule={s.matricule} nom={s.nom} onToast={onToast} />

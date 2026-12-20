@@ -37,6 +37,10 @@ import { clePersonneOps } from "./shared/operations/index.js";
 import { validerPersonnel } from "./shared/caisse/personnel.js";
 import { telephonesConnus, telValide } from "./shared/rh/telephones.js";
 import { comportementPersonne } from "./shared/suivi-convois/index.js";
+import { caPersonne, conduitesPersonne, voitCaSalarie, MESSAGE_CA_SALARIE } from "./shared/flotte/chiffre-affaires.js";
+import { fusionnerConfigOps } from "./shared/operations/index.js";
+import { fusionnerRegistre } from "./shared/maintenance/registre.js";
+import { plateKey } from "./shared/maintenance/parc-base.js";
 
 const db = () => getFirestore();
 class ErreurRH extends Error {
@@ -819,8 +823,54 @@ async function comportementSalarieRH(request) {
   return { nom, bilan: comportementPersonne(evts, missions, noms) };
 }
 
+
+/**
+ * Chiffre d'affaires estimé d'un salarié (Mme SOULAMA, 20/12/2026 : « le faire aussi pour les salariés dans leur dossier,
+ * mais visible que par Adama et moi ») : CA de chaque véhicule qu'il a conduit, le jour où il l'a conduit (pointage avec
+ * camion, convoi comme conducteur), partagé entre les chauffeurs du même véhicule ce jour-là. 12 derniers mois.
+ * Réservé au rôle Direction (M. et Mme SOULAMA), jamais au compte support. Logique : shared/flotte/chiffre-affaires.js.
+ */
+const CHAMPS_CA = ["date", "nom", "cle", "uid", "situation", "etat", "details", "soir.changement", "second"];
+const allege = (q) => (typeof q.select === "function" ? q.select(...CHAMPS_CA) : q);
+async function chiffreAffairesSalarie(request) {
+  const u = utilisateur(request);
+  if (!voitCaSalarie(u)) refus(MESSAGE_CA_SALARIE, "permission-denied");
+  const matricule = texte(request.data?.matricule, 20);
+  if (!matricule) refus("Salarié non précisé.");
+  const f = await db().doc(`rh_salaries/${matricule}`).get();
+  if (!f.exists) refus("Salarié introuvable.", "not-found");
+  const s = f.data();
+  const autres = [...(s.autresNoms || [])];
+  if (s.uid) { const c = (await db().doc(`utilisateurs/${s.uid}`).get()).data(); if (c?.nom) autres.push(c.nom); }
+  const noms = [...new Set([s.nom, ...autres].filter(Boolean))].slice(0, 30);
+  const jour = aujourdhui();
+  const depuis = debutFenetre(jour);
+  const [parUid, parNom, convois, regDoc, cfgDoc] = await Promise.all([
+    s.uid ? allege(db().collection("pointage_jours").where("uid", "==", s.uid)).get().then((q) => q.docs.map((d) => d.data())) : [],
+    allege(db().collection("pointage_jours").where("nom", "in", noms)).get().then((q) => q.docs.map((d) => d.data())),
+    db().collection("ops_convois").where("departAt", ">=", Date.parse(`${depuis}T00:00:00Z`)).get().then((q) => q.docs.map((d) => d.data())),
+    db().doc("mnt_config/parc").get().then((d) => d.data() || {}),
+    db().doc("ops_config/config").get().then((d) => d.data()),
+  ]);
+  const journees = [...new Map([...parUid, ...parNom].filter((p) => p.date >= depuis).map((p) => [`${p.date}_${p.cle}`, p])).values()];
+  const flotte = fusionnerRegistre(regDoc.fiches || {}).map((e) => ({ nom: String(e.id).toUpperCase(), cle: plateKey(e.id), alias: (e.alias || []).map(plateKey), famille: e.famille || "" }));
+  // Autres chauffeurs des mêmes véhicules les mêmes jours (pour partager le CA)
+  const vehicules = [...new Set(conduitesPersonne({ journees, convois, noms }).map((c) => c.vehicule))].slice(0, 30);
+  const tous = [];
+  for (let i = 0; i < vehicules.length; i += 10) {
+    const lot = vehicules.slice(i, i + 10);
+    for (const champ of ["details.vehicule", "soir.changement.vehicule"]) {
+      const q = await allege(db().collection("pointage_jours").where(champ, "in", lot)).get();
+      q.docs.forEach((d) => { const x = d.data(); if (x.date >= depuis) tous.push(x); });
+    }
+  }
+  const autresJours = [...new Map(tous.map((p) => [`${p.date}_${p.cle}`, p])).values()].filter((p) => !journees.some((j) => j.date === p.date && j.cle === p.cle));
+  const ca = caPersonne({ journees, tous: autresJours, convois, noms, flotte, cfg: fusionnerConfigOps(cfgDoc), depuis, aujourdhui: jour });
+  return { ok: true, nom: s.nom, depuis, aujourdhui: jour, ...ca, lignes: ca.lignes.slice(0, 400), nonChiffres: ca.nonChiffres.slice(0, 200) };
+}
+
 export const COMMANDES_RH_DOSSIERS = {
-  historiqueSalarieRH, joursTravaillesPersonne, comportementSalarieRH, joursTravaillesPeriodeRH, alignerRhSurPlanning, completerTelephonesRH,
+  chiffreAffairesSalarie, historiqueSalarieRH, joursTravaillesPersonne, comportementSalarieRH, joursTravaillesPeriodeRH, alignerRhSurPlanning, completerTelephonesRH,
   initialiserSalariesRH, creerSalarieRH, modifierSalarieRH, deposerPieceRH, verifierPieceRH, archiverPieceRH, ouvrirPieceRH, voirNumeroRH,
   enregistrerReferentielRH, tracerExportRH, acquitterAlerteRH, importerContratsRH, enregistrerContratRH, marquerCommunautairesRH,
 };

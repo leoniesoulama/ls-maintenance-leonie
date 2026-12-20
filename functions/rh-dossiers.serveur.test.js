@@ -210,3 +210,17 @@ describe("comportement au volant dans le dossier (19/12/2026)", () => {
     expect(soi.bilan.total).toBe(1);
   });
 });
+
+describe("chiffre d'affaires d'un salarié (20/12/2026)", () => {
+  it("CA des journées avec camion ; réservé à la Direction, jamais au support ni à la RH", async () => {
+    await C.initialiserSalariesRH(req("oumou", {}));
+    const hier = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    ecrire("pointage_jours/p1", { date: hier, cle: "u:jean", uid: "jean", nom: "KOUASSI JEAN", situation: "en_fonction_camion", etat: "validee", details: { vehicule: "AA-100-AA01", site: "PFO Soubré" } });
+    ecrire("pointage_jours/p2", { date: hier, cle: "n:x", nom: "KOUASSI JEAN", situation: "repos", etat: "validee", details: { site: "PFO Soubré" } });
+    await expect(C.chiffreAffairesSalarie(req("oumou", { matricule: "LS-0001" }))).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(C.chiffreAffairesSalarie({ auth: { uid: "s", token: { actif: true, c: "DG", t: true } }, data: { matricule: "LS-0001" } })).rejects.toMatchObject({ code: "permission-denied" });
+    const r = await C.chiffreAffairesSalarie(req("dg", { matricule: "LS-0001" }, "DG"));
+    expect(r.total).toBe(180000);
+    expect(r.lignes[0]).toMatchObject({ vehicule: "AA-100-AA01", site: "PFO Soubré", partage: 1 });
+  });
+});

@@ -24,8 +24,8 @@ import { lireAnalyseImmobilisations } from "./immobilisations.js";
 import { prevenir } from "./arrivees.js";
 
 const db = () => getFirestore();
-/** Personnes nommées par Mme SOULAMA (responsable des opérations, coordinateur) */
-export const NOMS_RAPPORT_QUOTIDIEN = ["KAMARA JAMES IBRAHIM", "TRAORE IBRAHIMA"];
+import { NOMS_RAPPORT_QUOTIDIEN } from "./noms-acces.js";
+export { NOMS_RAPPORT_QUOTIDIEN };
 const COLLECTION = "rapports_activite";
 
 class Erreur extends Error { constructor(code, message) { super(message); this.code = code; } }

@@ -51,6 +51,14 @@ describe("dossierEngin", () => {
     expect(r.depenses.paye).toBe(5000);
     expect(r.depenses.lignes).toHaveLength(1);
     expect(r.manques).toEqual([]);
+    expect(r.chiffreAffaires).toBeNull(); // coordinateur sans le nom autorisé : pas de chiffre d'affaires
+  });
+  it("chiffre d'affaires estimé pour la Direction : jours travaillés × grille du rapport d'activité", async () => {
+    const r = await appel({ uid: "dg", token: { actif: true, c: "DG" } }, { immat: "AA-721-FZ01" });
+    expect(r.chiffreAffaires.joursChiffres).toBe(2); // hier (convoi) et aujourd'hui (pointage), à Tongon
+    expect(r.chiffreAffaires.total).toBe(2 * Math.round(44.1 * 10162));
+    const tech = await appel({ uid: "t", token: { actif: true, c: "TECH" } }, { immat: "AA-721-FZ01" });
+    expect(tech.chiffreAffaires).toBeNull();
   });
 });
 

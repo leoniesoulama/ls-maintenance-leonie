@@ -16,6 +16,9 @@ import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { kmDeLaJournee, kilometresEngin, relevesDuPointage, relevesDesSaisies, planification, JOURS_MOYENNE } from "./shared/maintenance/planification.js";
 import { joursEngin, casesDesLignes, casesEngin, totauxJours, debutFenetre, joursDuMois } from "./shared/jours-travailles.js";
 import { accesFlotte, ecrituresEngin, clesEngin, conduiteEngin, sitesEngin, depensesEngin } from "./shared/flotte/dossier.js";
+import { caEngin } from "./shared/flotte/chiffre-affaires.js";
+import { accesRapportQuotidien } from "./shared/rapports/quotidien.js";
+import { NOMS_RAPPORT_QUOTIDIEN } from "./noms-acces.js";
 import { nettoyerDocument, controlerDocument, peutAjouterDocument, peutRetirerDocument, dossierDocument, DOSSIERS_SAISIE, fichiersFlotte } from "./shared/flotte/documents.js";
 
 const db = () => getFirestore();
@@ -59,7 +62,7 @@ async function enginDuRegistre(immat) {
 }
 
 async function dossierEngin(request) {
-  await contexte(request);
+  const { u, cfgOps } = await contexte(request);
   const engin = await enginDuRegistre(request.data?.immat);
   const ecritures = ecrituresEngin(engin);
   const cles = clesEngin(engin);
@@ -102,7 +105,17 @@ async function dossierEngin(request) {
   // Kilomètres enregistrés par les chauffeurs (16/12/2026) : chaque journée pointée avec ce camion (départ → fin)
   const clesKm = new Set(ecritures.map((x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "")));
   const km = kilometresEngin(jours.flatMap(kmDeLaJournee).filter((l) => clesKm.has(l.cle)));
+  // Chiffre d'affaires estimé (20/12/2026) : jours travaillés × grille du rapport d'activité ; mêmes personnes que ce rapport
+  let chiffreAffaires = null;
+  if (accesRapportQuotidien(u, NOMS_RAPPORT_QUOTIDIEN)) {
+    try {
+      const ficheCa = { nom: String(engin.id).toUpperCase(), cle: plateKey(engin.id), alias: (engin.alias || []).map(plateKey), famille: engin.famille || "" };
+      const ca = caEngin({ engin: { id: engin.id }, cles, jours: travailles, convois, flotte: [ficheCa], cfg: cfgOps, sousTraitant: affectation?.sousTraitant || "", aujourdhui: jourJ });
+      chiffreAffaires = { ...ca, lignes: ca.lignes.slice(0, 400), nonChiffres: ca.nonChiffres.slice(0, 200), depuis: debutJours };
+    } catch (e) { console.error("dossierEngin chiffre d'affaires :", e.message); manques.push("chiffre d'affaires"); }
+  }
   return {
+    chiffreAffaires,
     kilometres: { ...km, lignes: km.lignes.slice(0, 400) },
     engin: { id: engin.id, alias: engin.alias || [], famille: engin.famille || "", marque: engin.marque || "", compteur: engin.compteur || null, attelage: engin.attelage || "",
       retire: engin.retire || null, sousTraitant: affectation?.sousTraitant || null },

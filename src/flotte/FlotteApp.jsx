@@ -11,7 +11,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Truck, FileText, Users, MapPin, AlertTriangle, Wrench, Droplets, CircleDot, Package, Wallet, Gauge, CalendarDays,
   RefreshCw, Inbox, History, Clock, ChevronRight, CalendarCheck, ClipboardCheck, Lock,
-  Route as IconeRoute,
+  Route as IconeRoute, TrendingUp,
 } from "lucide-react";
 import FicheActivite from "../FicheActivite";
 import { ficheInspection, PastilleInspection } from "../hse/InspectionsHse";
@@ -24,6 +24,7 @@ import { GrilleOnglets, Tuile, Recherche, initiales } from "../hse/habillageHse"
 import DocumentsEngin from "./DocumentsEngin";
 import FichiersFlotte from "./FichiersFlotte";
 import { DetailJoursTravailles } from "../JoursTravailles";
+import { BandeauCA, DetailCA } from "../ChiffreAffaires";
 import { useVuePersistante } from "../vuePersistante";
 import { sitePrefere, retenirSite } from "../sitePrefere";
 import { siteActuel } from "../../functions/shared/sites.js";
@@ -167,6 +168,9 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
         </div>
       </div>
 
+      {/* Chiffre d'affaires estimé (20/12/2026) : seulement pour les personnes du rapport d'activité (le serveur tranche) */}
+      {distant?.chiffreAffaires && <BandeauCA ca={distant.chiffreAffaires} actif={section === "ca"} onClick={() => setSection("ca")} />}
+
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 auto-rows-fr">
         {/* Jours travaillés (13/12/2026) : toute la largeur sur téléphone, même taille que les autres sur ordinateur */}
         <div className="col-span-2 sm:col-span-1 grid">
@@ -202,6 +206,12 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
             </Carte>
           )} />
       )}
+
+      {section === "ca" && blocDistant(() => (distant.chiffreAffaires ? (
+        <Carte titre="Chiffre d'affaires estimé" Icone={TrendingUp} classe="bg-ls-orange-100 text-ls-orange-700">
+          <DetailCA ca={distant.chiffreAffaires} sorte="engin" />
+        </Carte>
+      ) : <Vide>Le chiffre d'affaires est réservé à la Direction, aux finances et aux responsables des opérations.</Vide>))}
 
       {section === "jours" && blocDistant(() => (
         <Carte titre="Jours travaillés" Icone={CalendarCheck} classe="bg-emerald-100 text-emerald-700">
