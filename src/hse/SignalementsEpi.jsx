@@ -25,7 +25,7 @@ export default function SignalementsEpi({ onToast }) {
         {ouverts.map((s) => (
           <li key={s.id} className="rounded-2xl border border-amber-200 bg-amber-50 p-3 space-y-1.5">
             <div className="flex items-start justify-between gap-2">
-              <span className="font-black text-sm text-[#0B1E45] mot-entier">{s.par?.nom}</span>
+              <span className="font-black text-sm text-[#0B1E45] mot-entier">{s.par?.nom}{s.origine === "pointage" && <span className="ml-1.5 text-[10px] font-bold text-amber-800 bg-amber-100 rounded-full px-1.5 py-0.5">au pointage</span>}</span>
               <span className="text-[11px] text-slate-500 shrink-0">{quand(s.at)}</span>
             </div>
             <p className="text-sm text-amber-900"><b>{s.articles.join(", ")}</b>{s.taille ? ` · taille ${s.taille}` : ""} · {s.site}</p>

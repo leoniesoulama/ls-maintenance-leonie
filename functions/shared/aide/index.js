@@ -113,7 +113,7 @@ export const ECRANS_MODULES = {
   hse: [
     ["demandes", "Demandes de paiement", "demandes HSE"],
     ["inspections", "Inspections", "fiche du jour, accepter, refuser un véhicule"],
-    ["stocks", "Stocks et dotations", "ÉPI, entrées, sorties, retours"],
+    ["stocks", "Stocks et dotations", "ÉPI, point des ÉPI, entrées, sorties, retours"],
     ["formations", "Formations", "sessions, participants"],
   ],
   financier: [

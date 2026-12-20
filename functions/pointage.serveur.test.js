@@ -26,6 +26,7 @@ const passe = (d, [champ, op, v]) => (op === "array-contains" ? (d[champ] || [])
 const requete = (nom, filtres) => ({
   where: (champ, op, v) => requete(nom, [...filtres, [champ, op, v]]),
   limit: () => requete(nom, filtres),
+  select: () => requete(nom, filtres),
   get: async () => ({ docs: [...base.keys()].filter((k) => k.startsWith(`${nom}/`) && filtres.every((f) => passe(base.get(k), f)))
     .map((k) => ({ id: k.slice(nom.length + 1), data: () => base.get(k), ref: docRef(k) })) }),
 });
@@ -763,5 +764,55 @@ describe("photo de l'agent sur tous les sites (18/12/2026)", () => {
     vi.setSystemTime(new Date(Date.UTC(2026, 11, 20, 8, 0)));
     await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Siège LS", situation: "malade" }));
     expect(base.get("pointage_jours/2026-12-20_u:ch1").situation).toBe("malade");
+  });
+});
+
+describe("questions ÉPI au pointage (20/12/2026)", () => {
+  const AGENT = { id: "a", path: "photos/pointage/a.jpg", url: "https://firebasestorage.googleapis.com/a" };
+  const d = { site: "Gabiadji", situation: "sans_camion", service: "jour", motif: "Agent de bennage", photo: PHOTO, photoAgent: AGENT };
+  const reponses = (o = {}) => ({ reponses: { "Casque de chantier": "ok", "Chaussures de sécurité": "ok", "Gilet réfléchissant": "ok", Gants: "non", "Lunettes de protection": "use", "Tenue de travail (haut et pantalon)": "ok", Imperméable: "ok", "Bouchons d'oreilles": "ok", ...o }, taille: "42" });
+  it("à partir du 21/12 : obligatoire une fois par mois ; ce qui manque part au HSE", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 21, 8, 0)));
+    expect((await COMMANDES_POINTAGE.epiPointage(req("ch1", {}))).aRepondre).toBe(true);
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", d))).rejects.toThrow(/ÉPI/);
+    const r = await COMMANDES_POINTAGE.declarerSituation(req("ch1", { ...d, epi: reponses() }));
+    expect(r.epi.aFournir).toEqual(["Gants", "Lunettes de protection (usé)"]);
+    expect(base.get("pointage_epi/2026-12_u:ch1")).toMatchObject({ mois: "2026-12", site: "Gabiadji", taille: "42", aFournir: ["Gants", "Lunettes de protection (usé)"] });
+    const sig = [...base.entries()].filter(([k]) => k.startsWith("hse_signalements/")).map(([, v]) => v);
+    expect(sig[0]).toMatchObject({ type: "epi", origine: "pointage", statut: "ouvert", articles: ["Gants", "Lunettes de protection (usé)"] });
+    expect((await COMMANDES_POINTAGE.epiPointage(req("ch1", {}))).aRepondre).toBe(false);
+  });
+  it("pas au siège, ni en repos ni avant le 21/12", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 20, 8, 0)));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", d));
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 21, 8, 0)));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Siège LS", situation: "sans_camion", service: "jour", photoAgent: AGENT }));
+    expect(base.get("pointage_epi/2026-12_u:ch1")).toBeUndefined();
+  });
+});
+
+describe("point des ÉPI (20/12/2026)", () => {
+  it("réponses du mois comparées aux remises du stock HSE ; synthèse du soir au HSE et à la Direction", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 21, 18, 30)));
+    const { COMMANDES_POINTAGE_EPI, tournerSyntheseEpi } = await import("./pointage-epi.js");
+    const toutes = (r) => Object.fromEntries(["Casque de chantier", "Chaussures de sécurité", "Gilet réfléchissant", "Gants", "Lunettes de protection", "Tenue de travail (haut et pantalon)", "Imperméable", "Bouchons d'oreilles"].map((e) => [e, r]));
+    base.set("pointage_epi/2026-12_u:ch1", { cle: "u:ch1", nom: "KOUASSI JEAN", site: "Gabiadji", mois: "2026-12", date: "2026-12-21", reponses: { ...toutes("ok"), Gants: "non" }, aFournir: ["Gants"] });
+    base.set("hse_mouvements/m1", { sorte: "sortie", rubrique: "epi", designation: "Gants", beneficiaire: { nom: "Jean Kouassi" }, date: "2026-12-02" });
+    base.set("hse_stocks/G", { rubrique: "epi", site: "Gabiadji", designation: "Gants", quantite: 5 });
+    base.set("pointage_jours/2026-12-21_u:ch1", { nom: "KOUASSI JEAN", site: "Gabiadji", situation: "sans_camion", etat: "declaree", date: "2026-12-21" });
+    base.set("pointage_jours/2026-12-21_n:yao-paul", { nom: "YAO PAUL", site: "Gabiadji", situation: "en_fonction_camion", etat: "validee", date: "2026-12-21" });
+    await expect(COMMANDES_POINTAGE_EPI.pointEpi(req("ch1", {}))).rejects.toThrow(/Réservé/);
+    const p = await COMMANDES_POINTAGE_EPI.pointEpi(req("dg1", {}, "DG"));
+    expect(p.mois).toBe("2026-12");
+    expect(p.ecarts.find((e) => e.epi === "Gants").sorte).toBe("non_recu_mais_sorti");
+    expect(p.sansReponse.map((x) => x.nom)).toEqual(["YAO PAUL"]);
+    expect(p.jamaisDotes.map((x) => x.nom)).toEqual(["YAO PAUL"]);
+    expect(p.besoins.Gants).toEqual({ manque: 1, use: 0, stock: 5 });
+    base.set("utilisateurs/dg1", { nom: "SOULAMA", roleCaisse: "DG", actif: true });
+    base.set("push_tokens/dg1", { uid: "dg1", token: "jeton-dg1" });
+    const r = await tournerSyntheseEpi();
+    expect(r).toEqual({ reponses: 1, manque: 1 });
+    expect(envoyes.some((m) => /ÉPI/.test(m.data.titre))).toBe(true);
+    expect(await tournerSyntheseEpi()).toEqual({ deja: true });
   });
 });

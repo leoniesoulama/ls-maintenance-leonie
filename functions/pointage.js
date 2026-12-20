@@ -68,6 +68,7 @@ import { lireCoursiers } from "./coursiers.js";
 import { etatClotureSite, annonceManquante, roleCamionsDe } from "./clotures.js";
 import { messageNonDecides, roleCamions, messageRoleCamions } from "./shared/pointage/cloture.js";
 import { reclamationDe, deposerAuPointage } from "./pieces-pointage.js";
+import { controlerEpiPointage, enregistrerEpiPointage, etatEpi } from "./pointage-epi.js";
 import { messageRappelPieces, messageBlocagePieces } from "./shared/rh/pieces-pointage.js";
 import { estJourneeCoursier, memeNomCoursier, MESSAGE_COURSIER_SIEGE, MESSAGE_CONFIRMATION_COURSIER, peutConfirmerPresenceCoursier } from "./shared/coursiers/index.js";
 
@@ -355,6 +356,10 @@ async function declarerSituation(request) {
   // réparé (obligatoire) ; le dernier chauffeur du camion peut aussi répondre. Pas pour un jour passé ni la file hors connexion.
   const repar = !second && !passe && !v.depuisFile && s ? await import("./reparations.js") : null;
   const reparationsRepondues = repar ? await repar.controlerReparationsPointage({ vehicule: s.vehicule ? texte(v.vehicule, 40) : "", nom: membre.nom, situation: s.k, reponses: v.reparations }) : [];
+  // ÉPI (Mme SOULAMA, 20/12/2026) : une fois par mois, chaque personne au travail (hors siège) dit pour chaque ÉPI si elle
+  // l'a en bon état, usé, ou pas ; obligatoire avant le pointage (pas pour un jour passé, un second service, la file hors
+  // connexion, ni une correction déjà faite ce mois)
+  const epi = await controlerEpiPointage({ cle, date, situation: texte(v.situation, 40), site: texte(v.site, 80), passe, second, depuisFile: !!v.depuisFile, reponses: v.epi });
   // Camion déclaré en panne (Maintenance, ou annoncé en panne ce matin par le superviseur) : pas de pointage « avec camion »
   // dessus (16/12/2026) ; un camion dont la réparation est confirmée oui au même pointage n'est plus en panne
   if (repar && s.vehicule) {
@@ -497,10 +502,13 @@ async function declarerSituation(request) {
   });
   // Superviseur confirmé d'office : sa ration rejoint la demande du site déjà envoyée ce jour-là, comme une confirmation
   const ration = confirmation?.auto || controleAuto?.auto ? await ajouterRationApresConfirmation(u, idJour(date, cle)).catch(() => null) : null;
+  const epiEnregistre = epi
+    ? await enregistrerEpiPointage(epi, { membre, site: texte(v.site, 80), date, assiste, par: { uid: u.uid, nom: u.nom } }).catch(() => null)
+    : null;
   const reparations = repar && reparationsRepondues.length
     ? await repar.enregistrerReparationsPointage(reparationsRepondues, v.reparations, { uid: assiste ? u.uid : membre.uid || u.uid, nom: assiste ? `${membre.nom} (pointé par ${u.nom})` : membre.nom }).catch(() => [])
     : [];
-  return { ok: true, date, ...(controleAuto ? { confirmee: !!controleAuto.auto, raison: controleAuto.raison } : confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}), ...(reparations.length ? { reparations } : {}) };
+  return { ok: true, date, ...(controleAuto ? { confirmee: !!controleAuto.auto, raison: controleAuto.raison } : confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}), ...(reparations.length ? { reparations } : {}), ...(epiEnregistre ? { epi: epiEnregistre } : {}) };
 }
 
 /** Second service d'un porte-char : contrôles, compteur, écriture dans `second` (transaction en cours) */
@@ -993,6 +1001,14 @@ async function piecesPointage(request) {
   return { ok: true, etat: etat ? { ...etat, rappel: messageRappelPieces(etat, { assiste }), blocage: messageBlocagePieces(etat, { assiste }) } : null };
 }
 
+/** ÉPI : la question du mois est-elle à poser à cette personne (soi, ou la personne pointée par un responsable) ? */
+async function epiPointage(request) {
+  const u = utilisateur(request);
+  const config = await lireConfig();
+  const { membre } = personneVisee(u, config, await lireParticipants(), request.data?.cle);
+  return { ok: true, ...(await etatEpi({ membre, date: horloge().date })) };
+}
+
 /** Dépôt au pointage : photo du recto et du verso (ou « je n'ai pas de permis »), pièce « à vérifier » par la RH */
 async function deposerPiecePointage(request) {
   const u = utilisateur(request);
@@ -1008,7 +1024,7 @@ async function deposerPiecePointage(request) {
   }
 }
 
-export const COMMANDES_POINTAGE = { piecesPointage, deposerPiecePointage, corrigerPointage, supprimerPointage, declarerSituation: avecTentative(declarerSituation), declarerFinDeJournee: avecTentative(declarerFinDeJournee), decisionPointage, enregistrerEquipePointage, enregistrerConfigPointage, congesDuJourPointage, syntheseJourRH, dernierCompteurPointage, corrigerDernierCompteur };
+export const COMMANDES_POINTAGE = { piecesPointage, epiPointage, deposerPiecePointage, corrigerPointage, supprimerPointage, declarerSituation: avecTentative(declarerSituation), declarerFinDeJournee: avecTentative(declarerFinDeJournee), decisionPointage, enregistrerEquipePointage, enregistrerConfigPointage, congesDuJourPointage, syntheseJourRH, dernierCompteurPointage, corrigerDernierCompteur };
 
 // ---------------------------------------------------------------
 // Rappels (sections 21 à 23) : une sollicitation par personne attendue et par jour ; rappels selon la

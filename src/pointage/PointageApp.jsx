@@ -44,6 +44,7 @@ import BonsTravail from "../bons/BonsTravail";
 import ClotureSite from "./ClotureSite";
 import ConfirmationReparation from "./ConfirmationReparation";
 import PiecesIdentite from "./PiecesIdentite";
+import QuestionsEpi from "./QuestionsEpi";
 import AnnonceCamions from "./AnnonceCamions";
 import { SITUATIONS_SUR_SITE } from "../../functions/shared/pointage/cloture.js";
 import Remplacements, { FenetreRemplacer } from "../remplacements/Remplacements";
@@ -803,6 +804,10 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
   // Pièces d'identité (16/12/2026) : CNI et permis réclamés au pointage ; bloquant à partir du 22/12/2026
   const [piecesOk, setPiecesOk] = useState(true);
   const avecPieces = !second && !datePassee;
+  // ÉPI (20/12/2026) : questions du mois, obligatoires avant le pointage au travail (hors siège)
+  const [epiRep, setEpiRep] = useState({ reponses: {}, taille: "" });
+  const [epiOk, setEpiOk] = useState(true);
+  const avecEpi = !second && !datePassee && !corriger;
   const avecAnnonce = !assiste && !second && !datePassee && !!v.site && v.site !== "Hors site" && SITUATIONS_SUR_SITE.includes(v.situation);
   useEffect(() => { if (!avecAnnonce) setAnnonceOk(true); }, [avecAnnonce]);
 
@@ -848,6 +853,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
         ...(choixService ? { service: v.service, ...(v.service === "nuit" ? { nuit: true } : {}) } : {}), ...(datePassee ? { datePassee } : {}),
         ...(avecReparation && Object.values(repReponses).some((x) => ["oui", "non"].includes(x?.reponse))
           ? { reparations: Object.fromEntries(Object.entries(repReponses).filter(([, x]) => ["oui", "non"].includes(x?.reponse))) } : {}),
+        ...(avecEpi && Object.keys(epiRep.reponses || {}).length ? { epi: epiRep } : {}),
       };
       setEnvoi("Enregistrement…");
       const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, photoImmat: autonome && s?.vehicule ? immat : null, photoAgent: avecPhotoAgent ? agent : null, assiste, nomPersonne });
@@ -1089,11 +1095,14 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
       )}
       {avecReparation && v.situation && <ConfirmationReparation vehicule={situationDe(v.situation)?.vehicule ? v.vehicule : ""} nom={nomPersonne || nomPlanning} situation={v.situation}
         valeur={repReponses} onChange={setRepReponses} onEtat={setRepOk} />}
+      {avecEpi && v.situation && <QuestionsEpi cle={assiste ? donnees?.cle || "" : ""} situation={v.situation} site={v.site} assiste={assiste} nomPersonne={nomPersonne}
+        valeur={epiRep} onChange={setEpiRep} onEtat={setEpiOk} />}
       {avecAnnonce && !siege && <AnnonceCamions key={v.site} site={v.site} onEtat={setAnnonceOk} onToast={onToast} />}
       {s && erreurs.length > 0 && <p className={`text-xs font-bold text-red-700 ${/pas possible/.test(erreurs[0]) ? "rounded-xl border-2 border-red-300 bg-red-50 px-3 py-2" : ""}`}>{erreurs[0]}</p>}
+      {avecEpi && !epiOk && <p className="text-xs font-bold text-red-700">Répondez d'abord aux questions sur les ÉPI (ci-dessus) : le pointage sera ensuite possible.</p>}
       {avecPieces && !piecesOk && <p className="text-xs font-bold text-red-700">Déposez d'abord la photo du recto et du verso des pièces demandées (en haut) : le pointage sera ensuite possible.</p>}
       {s && !annonceOk && <p className="text-xs font-bold text-ls-orange-700">Enregistrez d'abord les camions du site (ci-dessus) : votre pointage sera ensuite validé.</p>}
-      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && (photo || agent))) || !!sansEntree || !annonceOk || (avecReparation && !repOk) || (avecPieces && !piecesOk)}
+      <button onClick={envoyer} disabled={!s || erreurs.length > 0 || !!envoi || (sansLocalisation && !(siege && (photo || agent))) || !!sansEntree || !annonceOk || (avecReparation && !repOk) || (avecPieces && !piecesOk) || (avecEpi && !epiOk)}
         className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
         {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />} {envoi || "Enregistrer"}
       </button>

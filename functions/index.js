@@ -216,5 +216,6 @@ export { classementsDuSoir } from "./classements.js";
 export { rapportsActiviteQuotidiens } from "./rapports-quotidiens.js";
 export { rapportsMaintenanceQuotidiens } from "./rapports-maintenance.js";
 export { zonesPointage } from "./pointage-zones.js";
+export { syntheseEpiPointage } from "./pointage-epi.js";
 // Mode d'emploi (16/12/2026) : synthèse quotidienne des recherches et des consultations
 export { syntheseAideQuotidienne } from "./aide.js";
