@@ -98,6 +98,41 @@ function FenetreRepare({ ligne, onToast, onClose, onFait }) {
 }
 
 /** Réparations déclarées : confirmation du superviseur ou du responsable des opérations (16/12/2026) */
+// ---------------------------------------------------------------- Freinage signalé au contrôle avant départ (20/12/2026)
+const jjf = (ms) => (ms ? new Date(ms).toLocaleDateString("fr-FR") : "");
+function SuiviFreinage({ f }) {
+  const dernier = (f.suivi || []).slice(-1)[0];
+  return (
+    <div className="mt-1.5 rounded-xl bg-red-50 border border-red-200 px-2.5 py-1.5 text-[11.5px] text-red-900 mot-entier">
+      <b>Freinage signalé le {jjf(f.depuis)}</b>{f.chauffeur ? ` par ${f.chauffeur}` : ""}. Le camion n'est pas bloqué ; la Maintenance du site, M. Boris et Loïc sont relancés chaque matin jusqu'à « Réparé ».
+      {dernier && <div className="mt-0.5 text-red-800">Dernière réponse ({jjf(dernier.at)}, {dernier.par?.nom || "?"}) : {dernier.reponse === "conteste" ? "réparation contestée" : "pas encore réparé"}{dernier.note ? ` — ${dernier.note}` : ""}</div>}
+    </div>
+  );
+}
+function FenetrePasEncore({ ligne, onToast, onClose, onFait }) {
+  const [note, setNote] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  const valider = async () => {
+    setEnvoi(true);
+    try {
+      await appeler("freinagePasRepare", { entreeId: ligne.id, note });
+      onToast?.(`${ligne.immat} : réponse enregistrée. La question reviendra demain matin.`);
+      onFait?.(); onClose();
+    } catch (e) { onToast?.(messageErreur(e), "err"); setEnvoi(false); }
+  };
+  return (
+    <Fenetre titre={`Freinage de ${ligne.immat} : pas encore réparé`} Icone={Clock} sous="La question sera reposée demain matin" onClose={onClose}>
+      <div className="space-y-3">
+        <Champ label="Où en êtes-vous ? (facultatif)"><textarea rows={3} value={note} maxLength={250} onChange={(e) => setNote(e.target.value)} placeholder="Ex. : pièce commandée, intervention prévue demain" className={classeChamp} /></Champ>
+        <div className="flex gap-2">
+          <button onClick={onClose} className="flex-1 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold">Annuler</button>
+          <button onClick={valider} disabled={envoi} className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 disabled:from-slate-300 disabled:to-slate-300 text-white text-sm font-black inline-flex items-center justify-center gap-1.5">{envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Clock className="w-4 h-4" />}Enregistrer</button>
+        </div>
+      </div>
+    </Fenetre>
+  );
+}
+
 export function useReparations(site, demo) {
   const [etat, setEtat] = useState(demo !== undefined ? demo : { reparations: [], peutConfirmer: false });
   const [n, setN] = useState(0);
@@ -190,6 +225,7 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
   const { liste: immobilisations, aVerifier, relire: relireImmo } = useImmobilisationsPointage(immoDemo);
   const peutRegul = !!session && (session.support || ["DG", "TECH"].includes(session.roleCaisse) || session.roleMaintenance === "responsable" || (cfgOps?.maintenance || []).some((x) => x.uid === session.uid));
   const [repare, setRepare] = useState(null);
+  const [pasEncore, setPasEncore] = useState(null);
   const [tour, setTour] = useState(0);
   const relire = () => { relireImmo(); setTour((x) => x + 1); };
   const lignes = useMemo(() => pannesDuSite({ entries, immobilisations, presences, site }), [entries, immobilisations, presences, site]);
@@ -212,17 +248,20 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
                     <b className="font-mono text-[#0B1E45]">{l.immat}</b>
                     {l.numero && <span className="font-mono text-[11px] font-bold text-ls-blue-700">{l.numero}</span>}
                     {l.jours != null && <span className="inline-flex items-center gap-1 rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-[10.5px] font-bold"><Clock className="w-3 h-3" />J{l.jours}</span>}
-                    {l.roule && l.entree && <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${delaiDepasse(l.entree) ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"}`}>{libelleRoulante(l.entree)}</span>}
+                    {l.freinage && <span className="inline-flex items-center gap-1 rounded-full bg-red-600 text-white px-2 py-0.5 text-[10.5px] font-black"><Siren className="w-3 h-3" />Freinage</span>}
+                    {l.roule && l.entree && !l.freinage && <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${delaiDepasse(l.entree) ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"}`}>{libelleRoulante(l.entree)}</span>}
                     {!site && l.site && <span className="rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10.5px] font-bold">{l.site}</span>}
                   </div>
                   {l.description && <div className="text-sm font-bold text-slate-900 mot-entier mt-0.5">{l.description}</div>}
                   <div className="text-[11px] text-slate-500 mt-0.5 mot-entier">{l.origine}{l.declarant ? ` · ${l.declarant}` : ""} · {jjh(l.depuis)}{l.signalements ? ` · ${l.signalements} signalement(s)` : ""}{l.sorte === "pointage" ? " · pas encore de ticket" : ""}</div>
                   {l.chauffeurs.length > 0 && <div className="text-[11px] text-slate-600 mt-0.5 inline-flex items-center gap-1"><User className="w-3 h-3" />Chauffeur : {l.chauffeurs.join(", ")}</div>}
+                  {l.freinage && <SuiviFreinage f={l.freinage} />}
                 </div>
               </div>
               {(l.sorte === "ticket" || peut) && (
                 <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
                   {l.sorte === "ticket" && onOuvrirEntree && <button onClick={() => onOuvrirEntree(l.entree)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200"><FileText className="w-3.5 h-3.5" />Voir la fiche</button>}
+                  {peut && l.freinage && <button onClick={() => setPasEncore(l)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-600 text-white text-xs font-black shadow-sm"><Clock className="w-3.5 h-3.5" />Pas encore réparé</button>}
                   {peut && <button onClick={() => setRepare(l)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 text-white text-xs font-black shadow-sm"><CheckCircle2 className="w-3.5 h-3.5" />Réparé</button>}
                 </div>
               )}
@@ -230,6 +269,7 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
           ))}
         </div>
       )}
+      {pasEncore && <FenetrePasEncore ligne={pasEncore} onToast={onToast} onClose={() => setPasEncore(null)} onFait={relire} />}
       {repare && <FenetreRepare ligne={repare} onToast={onToast} onClose={() => setRepare(null)} onFait={relire} />}
     </Carte>
   );

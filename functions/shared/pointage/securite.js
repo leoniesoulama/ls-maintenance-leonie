@@ -120,3 +120,35 @@ export function syntheseSecurite(docs = []) {
   }
   return { reponses: docs.length, graves, avecNon, parSite, parQuestion };
 }
+
+// ---------------------------------------------------------------- Freinage (Mme SOULAMA, 20/12/2026)
+// « Freinage : alerte aux Opérations, à SOULAMA et à la Maintenance ; demander chaque jour à la Maintenance du site, à
+// Boris et à Loïc si c'est réparé ou pas ; si oui, demander au chauffeur pour confirmation ; s'il dit non, renvoyer aux
+// personnes concernées. » Un « Non » aux freins ouvre (ou complète) un ticket de panne marqué `freinage` ; le camion n'est
+// pas bloqué (panne qui laisse travailler). Chaque matin, la question « réparé ? » est posée tant que le ticket est ouvert.
+export const estFreinage = (reponses = {}) => reponses?.freins === "non";
+
+export function messageFreinage({ nom, site, vehicule, note = "", date = "" }) {
+  return {
+    titre: `🛑 Freinage signalé : ${vehicule || nom}`,
+    corps: `${nom}${site ? ` · ${site}` : ""}${date ? ` · ${date.split("-").reverse().join("/")}` : ""} : les freins ne fonctionnent pas bien${note ? ` (« ${note} »)` : ""}. Un ticket de panne est ouvert ; le pointage n'est pas bloqué. Maintenance : vérifiez le freinage et dites s'il est réparé.`,
+  };
+}
+
+/** Tickets ouverts pour un freinage, à qui la question du jour n'a pas encore été posée */
+export function freinagesARelancer(entrees = [], jour) {
+  return entrees.filter((e) => e && e.type === "panne" && e.freinage && e.statut !== "termine" && e.camion
+    && !(e.freinage.questions || []).includes(jour));
+}
+
+/** Question du jour à la Maintenance */
+export function questionFreinage(e, jour) {
+  const depuis = Number(e.freinage?.depuis) || 0;
+  const jours = depuis ? Math.max(1, Math.round((Date.parse(`${jour}T12:00:00Z`) - depuis) / 86400000) + 1) : null;
+  const dernier = (e.freinage?.suivi || []).slice(-1)[0];
+  const immat = String(e.camion || "").toUpperCase();
+  return {
+    titre: `🛑 Freinage de ${immat} : est-il réparé ?`,
+    corps: `${e.site || "Site ?"} · signalé${depuis ? ` le ${new Date(depuis).toISOString().slice(0, 10).split("-").reverse().join("/")}` : ""}${jours ? ` (jour ${jours})` : ""}${e.chauffeur_nom ? ` par ${e.chauffeur_nom}` : ""}.${dernier ? ` Dernière réponse : pas encore réparé (${dernier.par?.nom || ""}).` : ""} Répondez dans Maintenance > Tableau de bord > Pannes du site : « Réparé » (le chauffeur confirmera à son pointage) ou « Pas encore ».`,
+  };
+}

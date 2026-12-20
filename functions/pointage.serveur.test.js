@@ -7,7 +7,7 @@ const fusion = (a, b) => {
   const r = { ...(a || {}) };
   for (const [k, v] of Object.entries(b || {})) {
     // Chemin pointé (« soir.compteurFin ») : comme Firestore, met à jour le champ imbriqué
-    if (k.includes(".")) { const [a, c] = k.split("."); r[a] = { ...(r[a] || {}), [c]: v }; continue; }
+    if (k.includes(".")) { const [a, c] = k.split("."); r[a] = { ...(r[a] || {}), [c]: v && typeof v === "object" && v.__union ? [...((r[a] || {})[c] || []), ...v.__union] : v }; continue; }
     if (v === "__suppr") { delete r[k]; continue; }
     r[k] = v && typeof v === "object" && v.__union ? [...(r[k] || []), ...v.__union] : v;
   }
@@ -832,7 +832,13 @@ describe("sécurité HSE avant départ (20/12/2026)", () => {
     expect(r.securite).toMatchObject({ ok: false, graves: ["freins"], autres: ["feux"], camion: true });
     expect(base.get("pointage_securite/2026-12-21_u:ch1")).toMatchObject({ vehicule: "1791LR01", graves: ["freins"], autres: ["feux"], note: "frein mou" });
     expect(base.get("pointage_jours/2026-12-21_u:ch1").securite).toMatchObject({ graves: ["freins"] });
-    expect(envoyes.some((m) => /Sécurité avant départ/.test(m.data.titre) && m.data.urgent === "1")).toBe(true);
+    expect(envoyes.some((m) => /Freinage signalé/.test(m.data.titre) && m.data.urgent === "1")).toBe(true);
+    // Freinage (20/12/2026) : ticket de panne qui laisse travailler, marqué « freinage »
+    const tickets = [...base.keys()].filter((k) => k.startsWith("entries/")).map((k) => [k, base.get(k)]);
+    expect(tickets).toHaveLength(1);
+    const [cheminTicket, ticket] = tickets[0];
+    expect(ticket).toMatchObject({ type: "panne", camion: "1791LR01", roule: true, chauffeur_nom: expect.any(String), statut: "en_cours" });
+    expect(ticket.freinage).toMatchObject({ questions: [], suivi: [] });
     expect((await COMMANDES_POINTAGE.securitePointage(req("ch1", {}))).aRepondre).toBe(false);
     const { COMMANDES_POINTAGE_SECURITE, tournerSyntheseSecurite } = await import("./pointage-securite.js");
     await expect(COMMANDES_POINTAGE_SECURITE.controlesAvantDepart(req("ch1", {}))).rejects.toThrow(/Réservé/);
@@ -842,6 +848,30 @@ describe("sécurité HSE avant départ (20/12/2026)", () => {
     vi.setSystemTime(new Date(Date.UTC(2026, 11, 21, 18, 30)));
     expect(await tournerSyntheseSecurite()).toEqual({ reponses: 1, graves: 1 });
     expect(await tournerSyntheseSecurite()).toEqual({ deja: true });
+  });
+  it("freinage : question chaque jour à la Maintenance, « pas encore réparé »", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 21, 7, 0)));
+    base.set("utilisateurs/t1", { nom: "BORIS", roleCaisse: "TECH", actif: true });
+    base.set("push_tokens/t1", { uid: "t1", token: "jeton-t1" });
+    base.set("utilisateurs/l1", { nom: "BOUANDZI ISAAC LOIC KEVANE", roleMaintenance: "responsable", actif: true });
+    base.set("push_tokens/l1", { uid: "l1", token: "jeton-l1" });
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { ...d, securite: oui({ freins: "non" }) }));
+    const id = [...base.keys()].find((k) => k.startsWith("entries/")).split("/")[1];
+    const { tournerQuestionsFreinage, COMMANDES_POINTAGE_SECURITE } = await import("./pointage-securite.js");
+    envoyes.length = 0;
+    expect(await tournerQuestionsFreinage(Date.UTC(2026, 11, 21, 8, 0))).toEqual({ posees: 1 });
+    expect(envoyes.some((m) => /est-il réparé/.test(m.data.titre) && m.tokens.includes("jeton-t1") && m.tokens.includes("jeton-l1"))).toBe(true);
+    expect(await tournerQuestionsFreinage(Date.UTC(2026, 11, 21, 9, 0))).toEqual({ posees: 0 });
+    await expect(COMMANDES_POINTAGE_SECURITE.freinagePasRepare(req("ch1", { entreeId: id }))).rejects.toThrow(/Réservé/);
+    await COMMANDES_POINTAGE_SECURITE.freinagePasRepare({ ...req("l1", { entreeId: id, note: "pièce commandée" }), auth: { uid: "l1", nom: "BOUANDZI ISAAC LOIC KEVANE", token: { actif: true, m: "responsable" } } });
+    expect(base.get(`entries/${id}`).freinage.suivi[0]).toMatchObject({ reponse: "non", note: "pièce commandée" });
+    expect(await tournerQuestionsFreinage(Date.UTC(2026, 11, 22, 8, 0))).toEqual({ posees: 1 });
+    // Un second signalement le lendemain complète le même ticket
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 22, 7, 0)));
+    base.set("mnt_parc/1791LR01", { cle: "1791LR01", panneActive: id });
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { ...d, securite: oui({ freins: "non" }) }));
+    expect([...base.keys()].filter((k) => k.startsWith("entries/"))).toHaveLength(1);
+    expect(base.get(`entries/${id}`).signalements).toHaveLength(1);
   });
   it("pas sans camion, ni avant le 21/12", async () => {
     vi.setSystemTime(new Date(Date.UTC(2026, 11, 20, 7, 0)));

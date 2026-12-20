@@ -6,7 +6,7 @@ let compteur = 0;
 const envoyes = [];
 const union = (a, b) => {
   const r = { ...(a || {}) };
-  for (const [k, v] of Object.entries(b || {})) r[k] = v && typeof v === "object" && v.__union ? [...(r[k] || []), ...v.__union] : v && typeof v === "object" && "__inc" in v ? (Number(r[k]) || 0) + v.__inc : v;
+  for (const [k, v] of Object.entries(b || {})) if (k.includes(".")) { const [x, y] = k.split("."); r[x] = union(r[x], { [y]: v }); } else r[k] = v && typeof v === "object" && v.__union ? [...(r[k] || []), ...v.__union] : v && typeof v === "object" && "__inc" in v ? (Number(r[k]) || 0) + v.__inc : v;
   return r;
 };
 const ecrire = (chemin, d, fusion) => {
@@ -156,6 +156,23 @@ describe("« Réparé » (serveur, 16/12/2026)", () => {
     expect(base.get("mnt_parc/AA1").data).toMatchObject({ etat: "panne", panneActive: "p1" });
     expect(base.get("entries/p1").data.statut).toBe("en_cours");
     expect(new Set(destinataires())).toEqual(new Set(["dg", "boris", "sup", "meca"]));
+  });
+  it("freinage (20/12/2026) : le chauffeur sur son camion dit « non » → ticket rouvert sans bloquer le camion, tous prévenus", async () => {
+    ecrire("mnt_parc/AA1", { cle: "AA1", immat: "AA-1", site: "Tongon", etat: "operationnel", panneActive: "p1", panneRoulante: { id: "p1" } });
+    ecrire("entries/p1", { type: "panne", camion: "AA-1", site: "Tongon", statut: "en_cours", ts: new Date(Date.now() - 86400000).toISOString(), origine: "pointage",
+      chauffeur_nom: "KONE ALI", description: "Freinage signalé", roule: true, freinage: { depuis: Date.now() - 86400000, questions: [], suivi: [] } });
+    const r = await C.declarerRepare(req("meca", { m: "saisie", nom: "SAMBLE MOHAMED" }, { entreeId: "p1", note: "Plaquettes changées" }));
+    expect(base.get(`mnt_reparations/${r.reparation}`).data).toMatchObject({ roulante: true, freinage: true });
+    const { controlerReparationsPointage, enregistrerReparationsPointage } = await import("./reparations.js");
+    const reponses = { [r.reparation]: { reponse: "non", motif: "Freine toujours mal" } };
+    const l = await controlerReparationsPointage({ vehicule: "AA-1", nom: "KONE ALI", situation: "en_fonction_camion", reponses });
+    envoyes.length = 0;
+    await enregistrerReparationsPointage(l, reponses, { uid: "chauffeur", nom: "KONE ALI" });
+    expect(base.get("mnt_parc/AA1").data).toMatchObject({ etat: "operationnel", panneActive: "p1" });
+    expect(base.get("entries/p1").data).toMatchObject({ statut: "en_cours", roule: true });
+    expect(base.get("entries/p1").data.freinage.suivi.at(-1)).toMatchObject({ reponse: "conteste" });
+    expect(envoyes.some((x) => /freinage pas réparé/.test(x.data.titre))).toBe(true);
+    expect(destinataires()).toEqual(expect.arrayContaining(["dg", "sup", "meca"]));
   });
   it("régularisation : en panne à la Maintenance mais pointé au travail depuis → remis en service, panne fermée", async () => {
     const hier = new Date(Date.now() - 86400000).toISOString().slice(0, 10);

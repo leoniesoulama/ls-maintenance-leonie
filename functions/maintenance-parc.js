@@ -574,7 +574,7 @@ export async function tournerPannesRoulantes(maintenant = Date.now()) {
   const jour = jourDe(maintenant);
   const etat = db().doc("config/pannesRoulantes");
   if ((await etat.get()).data()?.dernierJour === jour) return { deja: true };
-  const entrees = (await db().collection("entries").where("type", "==", "panne").get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter(estRoulante);
+  const entrees = (await db().collection("entries").where("type", "==", "panne").get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => estRoulante(e) && !e.freinage); // freinage : question du jour à part (pointage-securite.js)
   if (!entrees.length) { await etat.set({ dernierJour: jour, sites: 0, camions: 0 }); return { sites: 0, camions: 0 }; }
   const parc = (await db().collection("mnt_parc").get()).docs.map((d) => d.data());
   const bloques = new Set(parc.filter((m) => estIndisponible(m.etat)).map((m) => m.cle));

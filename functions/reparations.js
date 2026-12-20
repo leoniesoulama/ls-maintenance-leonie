@@ -124,7 +124,7 @@ async function declarerRepare(request) {
   let reparation = null;
   if (!autrePanne) {
     reparation = { id: `${cleMateriel(immat)}_${at}`, cle: cleMateriel(immat), immat, site, entreeId: entree?.id || null, numero: entree?.ticket_numero || entree?.ot_numero || "",
-      panne: entree?.description || "", par, at, note, chauffeurs: chauffeurs.noms, chauffeursUids: chauffeurs.uids, chauffeursCles: chauffeurs.noms.map(cleSansOrdre),
+      panne: entree?.description || "", par, at, note, roulante: entree?.roule === true, freinage: !!entree?.freinage, chauffeurs: chauffeurs.noms, chauffeursUids: chauffeurs.uids, chauffeursCles: chauffeurs.noms.map(cleSansOrdre),
       statut: "a_confirmer", superviseur: null, chauffeur: null };
     await db().doc(`mnt_reparations/${reparation.id}`).set(reparation);
     await db().doc(`mnt_parc/${cleMateriel(immat)}`).set({ reparationAConfirmer: reparation.id }, { merge: true });
@@ -170,16 +170,30 @@ async function contester(r, cfg) {
   const qui = r.superviseur?.reponse === "non" ? r.superviseur : r.chauffeur;
   const role = r.superviseur?.reponse === "non" ? "le superviseur" : "le chauffeur";
   const motif = `Réparation contestée par ${role} ${qui.par?.nom || ""} : ${qui.motif}`;
-  await changerEtat(r.immat, { etat: "panne", at: qui.at, motif, source: "reparation_contestee", sourceId: r.id, par: qui.par, site: r.site || null,
-    ...(r.entreeId ? { panneActive: r.entreeId } : {}) }).catch((e) => console.error("Réparation contestée :", e.message));
-  await db().doc(`mnt_parc/${r.cle}`).set({ reparationAConfirmer: null }, { merge: true });
+  if (r.roulante && r.entreeId) {
+    // Panne qui laisse travailler (freinage signalé au contrôle avant départ) : le camion n'est pas bloqué, le ticket revient
+    await db().doc(`mnt_parc/${r.cle}`).set({ reparationAConfirmer: null, panneActive: r.entreeId,
+      panneRoulante: { id: r.entreeId, depuis: qui.at, motif } }, { merge: true });
+  } else {
+    await changerEtat(r.immat, { etat: "panne", at: qui.at, motif, source: "reparation_contestee", sourceId: r.id, par: qui.par, site: r.site || null,
+      ...(r.entreeId ? { panneActive: r.entreeId } : {}) }).catch((e) => console.error("Réparation contestée :", e.message));
+    await db().doc(`mnt_parc/${r.cle}`).set({ reparationAConfirmer: null }, { merge: true });
+  }
   if (r.entreeId) {
     await db().doc(`entries/${r.entreeId}`).update({ statut: "en_cours", closed_at: null, closed_by: null, duration_ms: null,
+      ...(r.roulante ? { roule: true, ...(r.freinage ? { "freinage.suivi": FieldValue.arrayUnion({ at: qui.at, par: qui.par, reponse: "conteste", note: motif }) } : {}) } : {}),
       reouvertures: FieldValue.arrayUnion({ at: qui.at, par: qui.par, motif, reparation: r.id }),
       cycle: FieldValue.arrayUnion(etapeCycle("intervention", { at: qui.at, par: qui.par, note: motif })) }).catch(() => {});
   }
-  const uids = [...await uidsDirectionEtMaintenance(cfg), ...superviseursEtResponsables(cfg, r.site), r.par?.uid].filter((x) => x && x !== qui.par?.uid);
-  await prevenir(uids, { titre: `❌ ${r.immat} : réparation contestée`, corps: couperAuMot(`${r.site || ""} · ${motif}. Réparé par ${r.par?.nom || "?"} le ${jourDe(r.at).split("-").reverse().join("/")}. Le camion repasse en panne.`, 300),
+  const autres = [];
+  if (r.freinage) {
+    // Freinage (20/12/2026) : renvoyé à toutes les personnes concernées (Direction, Opérations, Maintenance du site, Loïc)
+    const { destinatairesImmobilisation } = await import("./immobilisations.js");
+    const dm = await destinatairesImmobilisation().catch(() => ({ centraux: [], parSite: new Map() }));
+    autres.push(...dm.centraux, ...(dm.parSite.get(r.site) || []), ...(cfg.coordinateurs || []).map((x) => x.uid));
+  }
+  const uids = [...await uidsDirectionEtMaintenance(cfg), ...superviseursEtResponsables(cfg, r.site), ...autres, r.par?.uid].filter((x) => x && x !== qui.par?.uid);
+  await prevenir(uids, { titre: `❌ ${r.immat} : ${r.freinage ? "freinage pas réparé" : "réparation contestée"}`, corps: couperAuMot(`${r.site || ""} · ${motif}. Réparé par ${r.par?.nom || "?"} le ${jourDe(r.at).split("-").reverse().join("/")}. ${r.roulante ? "Le ticket est rouvert ; la question sera reposée chaque jour à la Maintenance." : "Le camion repasse en panne."}`, 300),
     tag: `repare-non-${r.id}` }, "/?vue=dispo");
 }
 /** Les deux « oui » : le maintenancier est prévenu */

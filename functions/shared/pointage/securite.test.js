@@ -32,3 +32,21 @@ describe("sécurité avant départ", () => {
     expect(s.parQuestion.freins).toBe(1);
   });
 });
+
+describe("freinage (20/12/2026)", async () => {
+  const { estFreinage, freinagesARelancer, questionFreinage, messageFreinage } = await import("./securite.js");
+  it("seul un « non » aux freins ouvre le suivi", () => {
+    expect(estFreinage({ freins: "non" })).toBe(true);
+    expect(estFreinage({ freins: "oui", direction: "non" })).toBe(false);
+  });
+  it("question une fois par jour, tant que le ticket est ouvert", () => {
+    const e = { id: "p1", type: "panne", camion: "aa-1", site: "Tongon", statut: "en_cours", chauffeur_nom: "KONE ALI", freinage: { depuis: Date.UTC(2026, 11, 21, 7), questions: ["2026-12-21"], suivi: [] } };
+    expect(freinagesARelancer([e], "2026-12-21")).toHaveLength(0);
+    expect(freinagesARelancer([e], "2026-12-22")).toHaveLength(1);
+    expect(freinagesARelancer([{ ...e, statut: "termine" }], "2026-12-22")).toHaveLength(0);
+    const q = questionFreinage(e, "2026-12-22");
+    expect(q.titre).toMatch(/AA-1.*réparé/);
+    expect(q.corps).toMatch(/jour 2/);
+    expect(messageFreinage({ nom: "KONE ALI", site: "Tongon", vehicule: "AA-1" }).corps).toMatch(/pas bloqué/);
+  });
+});

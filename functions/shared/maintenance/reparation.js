@@ -100,7 +100,7 @@ export function pannesDuSite({ entries = [], immobilisations = [], presences = n
     lignes.push({ id: e.id, sorte: "ticket", entree: e, immat: String(e.camion).toUpperCase(), cle: cleMateriel(e.camion), site: s, numero: e.ticket_numero || e.ot_numero || "",
       type: e.type, description: e.description || "", origine: d.origine, declarant: d.nom, chauffeurs: chauffeursDeLaPanne(e).noms, depuis: debut,
       jours: debut ? Math.max(1, Math.ceil((maintenant - debut) / 86400000)) : null, signalements: (e.signalements || []).length,
-      roule: e.roule === true });
+      roule: e.roule === true, freinage: e.freinage || null });
     vus.add(cleMateriel(e.camion));
   }
   for (const x of immobilisations || []) {
@@ -150,7 +150,8 @@ export function controlerReponsesChauffeur({ obligatoires = [], facultatives = [
   for (const r of obligatoires) {
     const x = reponses[r.id];
     if (!x || !["oui", "non"].includes(x.reponse)) return MESSAGE_CONFIRMER_REPARATION(r.immat);
-    if (x.reponse === "non" && situation === "en_fonction_camion") return MESSAGE_NON_REPARE_AVEC_CAMION(r.immat);
+    // Panne qui laisse travailler (freinage signalé au contrôle avant départ, 20/12/2026) : « non » permis avec le camion
+    if (x.reponse === "non" && situation === "en_fonction_camion" && !r.roulante) return MESSAGE_NON_REPARE_AVEC_CAMION(r.immat);
   }
   for (const r of [...obligatoires, ...facultatives]) {
     const x = reponses[r.id];
