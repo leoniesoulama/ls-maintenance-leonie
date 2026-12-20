@@ -111,6 +111,7 @@ export const ECRANS_MODULES = {
     ["alertes", "Alertes", "alertes à traiter, tickets"],
   ],
   hse: [
+    ["tableau", "Tableau de bord", "urgences de sécurité, véhicules inspectés, refus, bloqués, alcool, accidents, situation par site, ÉPI, rapports"],
     ["demandes", "Demandes de paiement", "demandes HSE"],
     ["inspections", "Inspections", "sécurité avant départ, fiche du jour, accepter, refuser un véhicule"],
     ["stocks", "Stocks et dotations", "ÉPI, point des ÉPI, entrées, sorties, retours"],

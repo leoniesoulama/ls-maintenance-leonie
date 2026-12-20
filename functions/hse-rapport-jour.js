@@ -65,13 +65,13 @@ async function prevenir(uids, message) {
   await Promise.all(res.responses.map((r, i) => (!r.success && JETON_INVALIDE.has(r.error?.code) ? jetons[i].ref.delete() : null)));
   return res.successCount;
 }
-async function utilisateursActifs() {
+export async function utilisateursActifs() {
   return (await db().collection("utilisateurs").get()).docs.filter((d) => d.data().actif !== false).map((d) => ({ uid: d.id, ...d.data() }));
 }
 const parNom = (users, noms) => users.filter((x) => noms.some((n) => cleNomRapport(n) === cleNomRapport(x.nom))).map((x) => x.uid);
 const uidViseur = (users) => users.filter((x) => x.roleCaisse !== "DG" && cleNomRapport(x.nom) === cleNomRapport(VALIDEUR_HSE)).map((x) => x.uid);
 const uidsDirection = (users) => users.filter((x) => x.roleCaisse === "DG").map((x) => x.uid);
-const uidsHse = (users, cfg) => [...new Set([
+export const uidsHse = (users, cfg) => [...new Set([
   ...users.filter((x) => x.roleCaisse === "HSE" || cleNomRapport(x.nom) === cleNomRapport(VALIDEUR_HSE)).map((x) => x.uid),
   ...(cfg.hse || []).map((x) => x.uid),
 ])];
@@ -88,7 +88,7 @@ async function destinatairesDiffusion(site, users, cfg) {
 }
 
 // ---------------------------------------------------------------- Lecture des faits
-async function lirePointages(date) {
+export async function lirePointages(date) {
   await lireSitesConfig();
   const s = await db().collection("pointage_jours").where("date", "==", date).get();
   return s.docs.map((d) => {

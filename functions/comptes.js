@@ -75,6 +75,7 @@ import { COMMANDES_HSE_STOCKS } from "./hse-stocks.js";
 import { COMMANDES_HSE_FORMATIONS } from "./hse-formations.js";
 import { COMMANDES_HSE_INSPECTIONS } from "./hse-inspections.js";
 import { COMMANDES_HSE_RAPPORT } from "./hse-rapport-jour.js";
+import { COMMANDES_HSE_TABLEAU } from "./hse-tableau.js";
 import { COMMANDES_BONS } from "./bons.js";
 import { COMMANDES_SUIVI_CONVOIS } from "./suivi-convois.js";
 import { COMMANDES_BENNAGES } from "./bennages.js";
@@ -528,6 +529,7 @@ const COMMANDES = {
   ...COMMANDES_HSE_FORMATIONS,
   ...COMMANDES_HSE_INSPECTIONS,
   ...COMMANDES_HSE_RAPPORT,
+  ...COMMANDES_HSE_TABLEAU,
   ...COMMANDES_BONS,
   ...COMMANDES_SUIVI_CONVOIS,
   ...COMMANDES_BENNAGES,

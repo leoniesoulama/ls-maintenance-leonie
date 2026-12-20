@@ -152,3 +152,19 @@ describe("Rapport journalier HSE (serveur)", () => {
     expect(await tournerRapportsHse(h(22))).toEqual({ rappels: 0, alertes: 0 });
   });
 });
+
+describe("Tableau de bord HSE (serveur)", () => {
+  it("rassemble inspections, refus, contrôles et rapports ; réservé aux comptes du HSE et de l'encadrement", async () => {
+    const { COMMANDES_HSE_TABLEAU: T } = await import("./hse-tableau.js");
+    await C.controleChauffeurHse(req("badji", { date: auj, site: "Tongon", nom: "TOE YVES", alcool: "positif", fatigue: "alerte", sommeil: "oui", note: "Retiré du volant" }, "HSE"));
+    ecrire(`pointage_securite/${auj}_x`, { date: auj, nom: "KONE ALI", site: "Tongon", vehicule: "AA-721-FZ01", reponses: { freins: "non" }, at: Date.now() });
+    const { tableau: t } = await T.tableauHse(req("dg", { date: auj }, "DG"));
+    expect(t.indicateurs.refus_attente.lignes.map((l) => l.titre)).toEqual(["3138LU01"]);
+    expect(t.indicateurs.a_inspecter.lignes.map((l) => l.titre)).toContain("AA-721-FZ01");
+    expect(t.indicateurs.alcool.valeur).toBe(1);
+    expect(t.indicateurs.points_graves.valeur).toBe(1);
+    expect(t.indicateurs.rapports_attendus.lignes.map((l) => l.titre)).toEqual(["Tongon"]);
+    expect(t.serie).toHaveLength(7);
+    await expect(T.tableauHse(req("inconnu", {}, "SUP"))).rejects.toMatchObject({ code: "permission-denied" });
+  });
+});

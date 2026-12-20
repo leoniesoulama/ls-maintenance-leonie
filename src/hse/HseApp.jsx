@@ -11,7 +11,7 @@
 import { useVuePersistante } from "../vuePersistante";
 import React, { useEffect, useMemo, useState } from "react";
 import { IllustrationHse } from "../IllustrationsModules";
-import { User, ShieldCheck, Wallet, Package, GraduationCap, PieChart, CalendarDays, ClipboardCheck, FileText } from "lucide-react";
+import { LayoutDashboard, User, ShieldCheck, Wallet, Package, GraduationCap, PieChart, CalendarDays, ClipboardCheck, FileText } from "lucide-react";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { EnTetePage, EnTeteModule, BarreBas } from "../habillage";
 import SignalementsEpi from "./SignalementsEpi";
@@ -27,6 +27,8 @@ import FormationsHse from "./FormationsHse";
 import InspectionsHse from "./InspectionsHse";
 import QuestionInspections from "./QuestionInspections";
 import RapportJourHse from "./RapportJourHse";
+import TableauHse from "./TableauHse";
+import { contexteAide } from "../aide/store";
 import { gereStocksHse, voitStocksHse } from "../../functions/shared/hse/stocks.js";
 import { bornesDepenses, depensesHseParPoste, fusionnerSeuils } from "../../functions/shared/financier/depenses.js";
 import { VALIDEUR_HSE } from "../../functions/shared/caisse/circuit.js";
@@ -100,13 +102,26 @@ function SyntheseMois({ demandes }) {
 export default function HseApp({ session, configRH, onMenu, onToast }) {
   const tout = voitTout(session, configRH);
   // Stocks et dotations du personnel (SAF, 05/11/2026) : HSE et RH gèrent, finances et Direction consultent
-  const [vue, setVue] = useVuePersistante("hse", "demandes");
+  const [vue, setVue] = useVuePersistante("hse", "tableau");
+  // Tableau de bord (20/12/2026) : une ligne ouvre l'écran qui la concerne
+  const ouvrir = (l) => {
+    const c = contexteAide();
+    const a = (v) => { setVue(v); window.scrollTo(0, 0); };
+    if (l.sorte === "inspection" || l.sorte === "controles") a("inspections");
+    else if (l.sorte === "rapport") a("rapport");
+    else if (l.sorte === "epi" && stocks) a("stocks");
+    else if (l.sorte === "formation" && stocks) a("formations");
+    else if (l.sorte === "engin" && c.modules?.includes("flotte")) c.ouvrir?.({ module: "flotte", engin: l.id });
+    else if (l.sorte === "ticket" && c.modules?.includes("maintenance")) c.ouvrir?.({ module: "maintenance", vue: "tickets" });
+    else if (l.sorte === "suivi" && c.modules?.includes("operations")) c.ouvrir?.({ module: "operations" });
+  };
   const stocks = voitStocksHse(session, configRH);
   return (
     <div className="min-h-screen bg-slate-50 pb-24">
       <EnTeteModule module="HSE" session={session} onMenu={onMenu} />
-      <main className="max-w-3xl mx-auto px-4 py-4 space-y-4">
-        {vue === "rapport"
+      <main className={`${vue === "tableau" ? "max-w-6xl" : "max-w-3xl"} mx-auto px-4 py-4 space-y-4`}>
+        {vue === "tableau" && accesHse(session, configRH) ? null
+          : vue === "rapport"
           ? <EnTetePage Icone={FileText} decor={<IllustrationHse />} titre="Rapport journalier HSE" sousTitre="Activités, contrôles des chauffeurs et inspections du jour, visés par le responsable HSE" />
           : vue === "inspections"
           ? <EnTetePage Icone={ClipboardCheck} decor={<IllustrationHse />} titre="Inspection des véhicules" sousTitre="Fiche quotidienne de chaque camion et engin, et accord pour travailler" />
@@ -118,7 +133,9 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
         {(gereStocksHse(session, configRH) || ["DG", "RAF"].includes(session.roleCaisse) || session.support) && vue === "stocks" && <PointEpi onToast={onToast} />}
         {(gereStocksHse(session, configRH) || session.roleCaisse === "DG") && vue === "stocks" && <SignalementsEpi onToast={onToast} />}
         {(gereStocksHse(session, configRH) || ["DG", "RAF", "HSE"].includes(session.roleCaisse) || session.support) && vue === "inspections" && <ControlesDepart />}
-        {accesHse(session, configRH) && vue === "rapport" ? (
+        {accesHse(session, configRH) && vue === "tableau" ? (
+          <TableauHse onToast={onToast} onOuvrir={ouvrir} />
+        ) : accesHse(session, configRH) && vue === "rapport" ? (
           <RapportJourHse session={session} onToast={onToast} />
         ) : accesHse(session, configRH) && vue === "inspections" ? (
           <InspectionsHse session={session} onToast={onToast} />
@@ -135,7 +152,8 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
       </main>
       {accesHse(session, configRH) && (
         <BarreBas items={[
-          { id: "demandes", Icone: Wallet, libelle: "Demandes de paiement", actif: !["stocks", "formations", "inspections", "rapport"].includes(vue), onClick: () => setVue("demandes") },
+          { id: "tableau", Icone: LayoutDashboard, libelle: "Tableau de bord", actif: vue === "tableau", onClick: () => setVue("tableau") },
+          { id: "demandes", Icone: Wallet, libelle: "Demandes de paiement", actif: !["stocks", "formations", "inspections", "rapport", "tableau"].includes(vue), onClick: () => setVue("demandes") },
           // Inspection quotidienne des véhicules (13/12/2026)
           { id: "inspections", Icone: ClipboardCheck, libelle: "Inspections", actif: vue === "inspections", onClick: () => setVue("inspections") },
           // Rapport journalier HSE (20/12/2026) : à la place du rapport envoyé sur WhatsApp
