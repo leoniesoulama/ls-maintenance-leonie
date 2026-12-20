@@ -160,3 +160,20 @@ describe("premierePageService (19/12/2026)", () => {
     expect(premierePageService({ uid: "a", roleMaintenance: "saisie" }, { categorie: "MAINTENANCE", poste: "Mécanicien" }, { cfgOps }, tous)).toBeNull();
   });
 });
+
+describe("cartes de l'accueil général : directement le tableau de bord (v527)", () => {
+  const tous = ["operations", "flotte", "maintenance", "hse", "rh", "caisse", "financier", "repertoire", "rapport_jour", "rapport_maintenance", "rapport_hse", "suivi_pieces", "pointage", "planning", "parametres", "coursiers", "controle", "rapports"];
+  const cartes = cartesAutorisees({ modules: tous, u: { uid: "dg", roleCaisse: "DG" }, encadrement: true });
+  const premiere = (k) => cartes.find((c) => c.k === k);
+  it("les cartes avec un tableau de bord s'ouvrent directement dessus", () => {
+    for (const k of ["operations", "flotte", "maintenance", "hse", "achats", "rh", "comptabilite", "commercial", "direction"]) expect(premiere(k).direct, k).toBeTruthy();
+    expect(premiere("hse").rubriques[0]).toMatchObject({ module: "hse", vue: "tableau" });
+    expect(premiere("maintenance").rubriques[0]).toMatchObject({ module: "maintenance", vue: "home" });
+    expect(premiere("rh").rubriques[0]).toMatchObject({ module: "rh", vue: "aujourdhui" });
+    expect(premiere("direction").rubriques[0]).toMatchObject({ module: "rapport_jour" });
+  });
+  it("Administration et Tâches gardent leur liste (pas de tableau de bord commun)", () => {
+    expect(premiere("administration").direct).toBeFalsy();
+    expect(premiere("taches").direct).toBeFalsy();
+  });
+});

@@ -68,6 +68,8 @@ export function espaceDe(u, compte = {}, cfgs = {}) {
  * Sous-rubriques : `module` à ouvrir, `vue` facultative (écran du module), `acces(ctx)` = droit de la voir.
  * ctx = { modules (modules du compte), u, encadrement, demandeCaisse }.
  * `bientot` : module pas encore construit (carte grisée).
+ * `direct` (v527, demande de Mme SOULAMA du 20/12/2026) : la carte ouvre tout de suite son tableau de bord (première
+ * rubrique autorisée), sans page intermédiaire ; les autres rubriques restent trouvables par la recherche de l'accueil.
  */
 const a = (m) => (ctx) => ctx.modules.includes(m);
 const direction = (ctx) => !!ctx.u && (ctx.u.support === true || ["DG", "RAF", "TECH"].includes(ctx.u.roleCaisse) || ctx.u.roleMaintenance === "responsable");
@@ -77,34 +79,35 @@ export const CARTES_GENERAL = [
     { k: "ops", titre: "Tableau de bord des sites", module: "operations", acces: a("operations") },
     { k: "suivi_convois", titre: "Suivi des convois", sous: "Où est chaque véhicule, alertes, relève, rapports de mission", module: "operations", vue: "suivi_convois", acces: a("operations") },
   ] },
-  { k: "flotte", titre: "Flotte et engins", sous: "Dossier de chaque engin", rubriques: [
-    { k: "flotte", titre: "Dossier de chaque engin", sous: "Papiers, conducteurs, pannes, entretien", module: "flotte", acces: a("flotte") },
+  { k: "flotte", titre: "Flotte et engins", sous: "Tableau de la flotte, dossier de chaque engin", direct: true, rubriques: [
+    { k: "flotte", titre: "Dossier de chaque engin", sous: "Papiers, conducteurs, pannes, entretien", module: "flotte", vue: "liste", acces: a("flotte") },
     { k: "fichiers_flotte", titre: "Fichiers de la flotte", sous: "Tous les documents de tous les engins", module: "flotte", vue: "fichiers", acces: a("flotte") },
     { k: "documents", titre: "Documents des engins", sous: "Visite technique, assurance, carte de transport", module: "maintenance", vue: "administratif", acces: a("maintenance") },
     { k: "parc", titre: "Disponibilité du parc", sous: "Camions sur site, immobilisés", module: "maintenance", vue: "dispo", acces: a("maintenance") },
   ] },
-  { k: "maintenance", titre: "Maintenance et atelier", sous: "Pannes, interventions, pneus", rubriques: [
-    { k: "maintenance", titre: "Accueil Maintenance", sous: "Déclarer, suivre, pièces, parc", module: "maintenance", vue: "home", acces: a("maintenance") },
+  { k: "maintenance", titre: "Maintenance et atelier", sous: "Tableau de bord : urgences, pannes, pièces", direct: true, rubriques: [
+    { k: "maintenance", titre: "Tableau de bord de la Maintenance", sous: "Urgences, pannes, pièces, préventif ; déclarer, suivre, parc", module: "maintenance", vue: "home", acces: a("maintenance") },
     { k: "rapport_maintenance", titre: "Rapport de la Maintenance", sous: "7 h et 19 h : urgences, pannes, pièces, préventif, coûts", module: "rapport_maintenance", acces: a("rapport_maintenance") },
     { k: "tickets", titre: "Tickets de panne", sous: "Pannes, incidents, accidents", module: "maintenance", vue: "tickets", acces: a("maintenance") },
     { k: "pneus", titre: "Pneus", sous: "Position de chaque pneu, journal", module: "maintenance", vue: "pneus", acces: a("maintenance") },
     { k: "suivi_pieces", titre: "Suivi des pièces", sous: "Achat, gare, arrivée sur site, pose", module: "suivi_pieces", acces: a("suivi_pieces") },
   ] },
-  { k: "hse", titre: "HSE et sécurité", sous: "ÉPI, inspections, formations", rubriques: [
+  { k: "hse", titre: "HSE et sécurité", sous: "Tableau de bord : inspections, chauffeurs, ÉPI", direct: true, rubriques: [
+    { k: "tableau_hse", titre: "Tableau de bord HSE", sous: "Urgences de sécurité, inspections, chauffeurs, ÉPI, rapports", module: "hse", vue: "tableau", acces: a("hse") },
     { k: "hse", titre: "Demandes HSE", sous: "Demandes de paiement du service HSE", module: "hse", vue: "demandes", acces: a("hse") },
     { k: "stocks", titre: "Stocks et dotations ÉPI", sous: "Entrées, sorties, dotations", module: "hse", vue: "stocks", acces: a("hse") },
     { k: "inspections", titre: "Inspections des véhicules", sous: "Fiche du jour par camion", module: "hse", vue: "inspections", acces: a("hse") },
     { k: "rapport_hse", titre: "Rapport journalier HSE", sous: "Activités, alcool et fatigue des chauffeurs, inspections ; visé par M. ANKRA", module: "rapport_hse", acces: a("rapport_hse") },
     { k: "formations", titre: "Formations", sous: "Sessions et participants", module: "hse", vue: "formations", acces: a("hse") },
   ] },
-  { k: "achats", titre: "Achats, stocks et carburant", sous: "Demandes d'achat, stock général", rubriques: [
+  { k: "achats", titre: "Achats, stocks et carburant", sous: "Demandes d'achat : où elles en sont", direct: true, rubriques: [
     { k: "pieces", titre: "Demandes d'achat", sous: "Pièces et fournitures de la Maintenance", module: "maintenance", vue: "pieces", acces: a("maintenance") },
     { k: "suivi_pieces", titre: "Suivi des pièces", sous: "Achetée, déposée à la gare, arrivée, posée", module: "suivi_pieces", acces: a("suivi_pieces") },
     { k: "stock", titre: "Stock général", sous: "Par site, par rayon, entrées et sorties", module: "maintenance", vue: "stock_general", acces: a("maintenance") },
     { k: "carburant", titre: "Carburant", sous: "Demandes de carburant de la Caisse", module: "caisse", vue: "liste", acces: a("caisse") },
     { k: "repertoire", titre: "Répertoire des fournisseurs", sous: "Ce qui a été acheté chez chacun, à quel prix, pour quel engin", module: "repertoire", acces: a("repertoire") },
   ] },
-  { k: "rh", titre: "Ressources humaines", sous: "Personnel, pointage, planning", rubriques: [
+  { k: "rh", titre: "Ressources humaines", sous: "RH aujourd'hui : présences, relèves, dossiers", direct: true, rubriques: [
     { k: "aujourdhui", titre: "RH aujourd'hui", sous: "Présences, relèves, dossiers, recrutement", module: "rh", vue: "aujourdhui", acces: a("rh") },
     { k: "rh", titre: "Module RH", sous: "Dossiers, absences, congés", module: "rh", vue: "tableau", acces: a("rh") },
     { k: "pointage", titre: "Pointage", sous: "Ma journée, équipe du jour", module: "pointage", acces: a("pointage") },
@@ -120,13 +123,13 @@ export const CARTES_GENERAL = [
     { k: "comptes", titre: "Comptes et droits", sous: "Accès de chaque collaborateur", module: "maintenance", vue: "comptes",
       acces: (ctx) => a("maintenance")(ctx) && !!ctx.u && (ctx.u.support === true || ["DG", "RAF"].includes(ctx.u.roleCaisse)) },
   ] },
-  { k: "comptabilite", titre: "Comptabilité et trésorerie", sous: "Caisse, banque, chèques", rubriques: [
+  { k: "comptabilite", titre: "Comptabilité et trésorerie", sous: "Caisse : à valider, à payer, payées", direct: true, rubriques: [
     { k: "caisse", titre: "Caisse", sous: "Demandes de dépenses, validations, paiements", module: "caisse", vue: "liste", acces: a("caisse") },
     { k: "financier", titre: "Financier", sous: "Banques, chèques, CNPS, impôts", module: "financier", acces: a("financier") },
     { k: "caisseaa", titre: "Caisse AA", sous: "Caisse de L'Abidjanaise d'Assurances", module: "caisseaa", acces: a("caisseaa") },
   ] },
   // Démarches commerciales (16/12/2026) : clients et clients potentiels du Répertoire
-  { k: "commercial", titre: "Commercial et contrats", sous: "Clients, démarches commerciales", rubriques: [
+  { k: "commercial", titre: "Commercial et contrats", sous: "Clients et démarches commerciales", direct: true, rubriques: [
     { k: "clients", titre: "Clients", sous: "Coordonnées, chèques, démarches", module: "repertoire", vue: "clients", acces: a("repertoire") },
     { k: "demarche", titre: "Noter une démarche commerciale", sous: "Visite, appel, devis, relance", module: "repertoire", vue: "demarche", acces: a("repertoire") },
   ] },
@@ -139,7 +142,7 @@ export const CARTES_GENERAL = [
     { k: "entrees", titre: "Entrées sur site", sous: "Superviseur, coordinateur, RH", module: "pointage", vue: "entrees", acces: (ctx) => a("pointage")(ctx) && ctx.encadrement },
     { k: "activites", titre: "Rapports et tâches affectées", sous: "Mes activités du jour", module: "pointage", vue: "activites", acces: a("pointage") },
   ] },
-  { k: "direction", titre: "Direction et indicateurs", sous: "Synthèses et tableaux de bord", rubriques: [
+  { k: "direction", titre: "Direction et indicateurs", sous: "Rapport d'activité du jour : CA, camions, pannes", direct: true, rubriques: [
     { k: "rapport_jour", titre: "Rapport d'activité du jour", sous: "8 h et 20 h : chiffre d'affaires, camions, personnel, pannes, dépenses", module: "rapport_jour", acces: a("rapport_jour") },
     { k: "rapport_hse", titre: "Rapport journalier HSE", sous: "Activités, contrôles des chauffeurs, inspections et refus de chaque site", module: "rapport_hse", acces: a("rapport_hse") },
     { k: "rapport_maintenance", titre: "Rapport de la Maintenance", sous: "7 h et 19 h : urgences, pannes, pièces, préventif, coûts", module: "rapport_maintenance", acces: a("rapport_maintenance") },

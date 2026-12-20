@@ -1356,7 +1356,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 526 — 20/12/2026`;
+  const VERSION = `VERSION 527 — 20/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1454,6 +1454,8 @@ export default function App() {
     try {
       if (c.site) choisirSitePrefere(c.site);
       if (c.engin) sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(c.engin));
+      // Tableau de la flotte (v527) : la liste, pas le dernier dossier ouvert
+      else if (c.module === "flotte" && c.vue === "liste") sessionStorage.removeItem("ls-vue-flotte-engin");
       if (c.vue && c.module !== "maintenance") {
         // Vue faite d'un objet (Planning) : complétée, pas remplacée (le reste de l'état est gardé)
         let v = c.vue;
