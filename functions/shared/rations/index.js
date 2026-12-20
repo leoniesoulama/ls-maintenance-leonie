@@ -9,6 +9,7 @@ import { nettoyerLigne, derniersWaves } from "../caisse/lignes.js";
 import { waveValide } from "../caisse/groupe.js";
 import { cleSansOrdre } from "../planning/index.js";
 import { RAISON_FIN_ROTATION } from "../pointage/rotation.js";
+import { droitRegul } from "./regularisation.js";
 import { MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_CAMION_PARTAGE, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, joursCommission } from "../pointage/index.js";
 
 /** Barèmes datés (REF-06) : un changement ajoute une ligne à venir, les journées passées gardent leur barème. Premier barème : décisions de David */
@@ -62,6 +63,8 @@ export function droitJour(j, { chauffeur = false, baremes = BAREMES } = {}) {
       return j.soir?.panne ? droit(b.reduit, "Camion en panne (déclaré le soir)") : droit(b.plein, "En fonction");
     case "sans_camion":
       if (!chauffeur) return droit(b.plein, "En fonction");
+      // Ration à rétablir (20/12/2026) : la case cochée par le chauffeur et confirmée par le superviseur décide
+      { const rg = droitRegul(j, b); if (rg) return rg; }
       if (j.details?.motif === "Camion en panne") return droit(b.reduit, "Camion en panne");
       // Chauffeur sans son camion (16/12/2026) : agent de bennage ou commissionné par un superviseur = ration pleine ;
       // repos à la villa = ration de repos ; les courses du superviseur : 2 jours au plus (contrôle dans calculerRations)

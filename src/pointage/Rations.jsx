@@ -194,6 +194,11 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
   return (
     <div className="space-y-4">
       {onglets}
+      <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("ls-ouvrir-module", { detail: "regularisation" }))}
+        className="w-full rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-left flex items-center gap-3">
+        <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-500 text-white flex items-center justify-center shrink-0"><FileDown className="w-5 h-5" /></span>
+        <span className="flex-1 text-sm text-emerald-900"><b>Rations à rétablir</b> : journées sans camion cochées par les chauffeurs, à confirmer avant l'envoi.</span>
+      </button>
       <Carte titre="Calcul des rations">
         <Champ label="Site" requis>
           <Select value={site} onChange={(e) => setSite(e.target.value)} className={classeChamp}>

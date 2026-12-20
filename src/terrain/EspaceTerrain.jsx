@@ -42,7 +42,7 @@ const SERVICES = [
   { k: "courses", titre: "Courses", sous: "Demander une course, voir celles en cours", Icone: Bike, teinte: "from-ls-orange-500 to-ls-orange-600" },
 ];
 
-export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onCloche, benneur = false }) {
+export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onCloche, onRegul = null, benneur = false }) {
   // Lien d'une notification (« /?espace=dossier » : montée confirmée, fiche de paie) : ouvre le dossier
   const [lien] = useState(() => consommerLien("espace"));
   const [vue, setVue] = useVuePersistante("terrain", "accueil", { exclure: ["panne"], impose: lien === "dossier" ? "dossier" : null });
@@ -56,6 +56,8 @@ export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onC
   useEffect(() => suivreMesJours(session.uid, (l) => setJours(l || [])), [session.uid]);
   const dernier = jours[0] || null;
   const aujourdhui = new Date().toISOString().slice(0, 10);
+  // Rations à rétablir (20/12/2026) : journées sans camion à cocher pour que la ration soit payée
+  const aCocher = jours.filter((j) => j.regulRation?.etat === "a_remplir").length;
   const finAPointer = dernier?.date === aujourdhui && dernier?.situation === "en_fonction_camion" && dernier?.soir?.etat !== "declaree";
   const site = dernier?.site || "";
   const vehicule = dernier?.details?.vehicule || "";
@@ -77,6 +79,13 @@ export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onC
             <button onClick={() => setVue("pointage")} className="w-full rounded-2xl border-2 border-ls-orange-300 bg-ls-orange-50 p-3 text-left flex items-center gap-3">
               <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-ls-orange-500 to-ls-orange-600 text-white flex items-center justify-center shrink-0"><CalendarCheck className="w-5 h-5" /></span>
               <span className="flex-1 text-sm text-ls-orange-900"><b>Ce soir, pointez votre fin de journée.</b> Sans elle, pas de ration.</span>
+            </button>
+          )}
+          {onRegul && aCocher > 0 && (
+            <button onClick={onRegul} className="w-full rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-left flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-500 text-white flex items-center justify-center shrink-0"><Wallet className="w-5 h-5" /></span>
+              <span className="flex-1 text-sm text-emerald-900"><b>Rations à rétablir : {aCocher} jour{aCocher > 1 ? "s" : ""}.</b> Touchez ici et cochez ce que vous faisiez ; votre superviseur confirmera.</span>
+              <ArrowRight className="w-5 h-5 text-emerald-700 shrink-0" />
             </button>
           )}
           <GrandBouton couleur="bleu" Icone={Clock} titre="Pointage" grand onClick={() => setVue("pointage")} />
