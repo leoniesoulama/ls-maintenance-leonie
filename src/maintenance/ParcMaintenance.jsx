@@ -110,7 +110,7 @@ function PagePorte({ porte, entrees, haut, onRetour }) {
   );
 }
 
-export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, lectureSeule, estOuverte, entete, journee, onVue, onNouveau, onReferentiel, onSynthese, onSuiviPieces, demo }) {
+export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, lectureSeule, estOuverte, entete, journee, onVue, onNouveau, onReferentiel, onSynthese, onSuiviPieces, demo, tableau = null }) {
   const { parc } = useParc(demo);
   const lues = useDemandesPieces();
   const demandes = demo?.demandes || lues || [];
@@ -143,7 +143,8 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     ["journal", "La journée du site", ClipboardCheck, aller("journal"), "Chaque matériel : en service ou non, ou rien à signaler"],
   ]} />;
   if (porte === "suivre") return <PagePorte porte="suivre" onRetour={() => setPorte(null)} entrees={[
-    ["dispo", "Tableau de bord", LayoutDashboard, aller("dispo"), "État de chaque camion et engin, site par site"],
+    ["dispo", "Tableau de bord", LayoutDashboard, aller("dispo"), tableau ? "Camions qui peuvent travailler, urgences, pannes, pièces, préventif" : "État de chaque camion et engin, site par site"],
+    tableau && ["dispo_sites", "Pannes en cours, site par site", MapPin, aller("dispo_sites"), "Déclarer « Réparé », changer l'état d'un camion, remise en service"],
     ["planification", "Planification", CalendarDays, aller("planification"), "Prochaines vidanges d'après le kilométrage journalier moyen"],
     ["tickets", "Tickets de panne", Siren, aller("tickets"), "Toutes les pannes, accidents et incidents, avec leurs coûts", pannes],
     ["open", "Tâches ouvertes", ClipboardList, aller("open"), "Pannes, réparations et attentes de pièces à fermer", tachesOuvertes],
@@ -192,6 +193,51 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     ["pieces", aApprouver],
     ["parc", 0],
   ].filter(Boolean);
+  /* v525 : le nouveau tableau de bord (maquette « Dynamique » validée le 20/12/2026) remplace l'ancienne présentation de l'accueil ;
+     les 4 portes restent accessibles en raccourcis au-dessus */
+  const raccourcis = (
+    <div className={`grid gap-2 ${portes.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+      {portes.map(([k, nombre]) => {
+        const p = PORTES[k];
+        return (
+          <button key={k} onClick={() => setPorte(k)} className={`relative rounded-2xl bg-gradient-to-br ${p.degrade} text-white px-2.5 py-2.5 flex items-center gap-2 text-left shadow-sm active:scale-[0.98]`}>
+            <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0"><p.Icone className="w-5 h-5" /></span>
+            <span className="flex-1 min-w-0 text-[13px] font-black leading-tight mot-entier">{p.titre}</span>
+            {nombre > 0 && <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-white text-ls-orange-600 text-xs font-black flex items-center justify-center font-chiffres shrink-0">{nombre}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+  if (tableau) return (
+    <div className="space-y-3">
+      {tableau(raccourcis)}
+      <div className="space-y-3">
+        {session && !session.support && session.roleCaisse !== "DG" && (
+          <button onClick={aller("mon_pointage")} className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm px-3 py-2.5 flex items-center gap-2.5 text-left text-sm font-bold text-[#0B1E45]">
+            <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-ls-blue-700 to-ls-blue-500 text-white flex items-center justify-center shrink-0"><CalendarCheck className="w-4 h-4" /></span>
+            <span className="flex-1">Mon pointage du jour</span>
+            <span className="text-lg font-black text-slate-300">›</span>
+          </button>
+        )}
+        {aFaire.length > 0 && (
+          <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
+            <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />À faire pour vous</h2>
+            <div className="mt-2 space-y-1.5">
+              {aFaire.map(([k, libelle, I, action, nombre, c]) => (
+                <button key={k} onClick={action} className={`w-full rounded-xl border px-2.5 py-2 flex items-center gap-2.5 text-left text-sm font-bold ${COULEURS_AFAIRE[c]}`}>
+                  <span className="ic w-8 h-8 rounded-lg text-white flex items-center justify-center shrink-0"><I className="w-4 h-4" /></span>
+                  <span className="flex-1 min-w-0 mot-entier leading-tight">{libelle}</span>
+                  {nombre > 0 && <span className="text-base font-black font-chiffres">{nombre}</span>}
+                  <span className="text-lg font-black opacity-60">›</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
   return (
     <div className="space-y-3">
       {entete}

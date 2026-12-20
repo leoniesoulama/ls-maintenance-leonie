@@ -1356,7 +1356,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 524 — 20/12/2026`;
+  const VERSION = `VERSION 525 — 20/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1476,12 +1476,30 @@ export default function App() {
       if (e) setFicheRapport(e); else if (modules.includes("maintenance")) versMaintenance("tickets");
     } else if (lien.sorte === "engin") {
       if (modules.includes("flotte")) ouvrirCible({ module: "flotte", engin: getEngin(lien.id)?.id || lien.id });
-      else if (modules.includes("maintenance")) versMaintenance("dispo");
+      else if (modules.includes("maintenance")) versMaintenance("dispo_sites");
     } else if (lien.sorte === "demande" && modules.includes("maintenance")) {
       setPiecesPreset(null); setPiecesReferentiel(false); setPiecesOuvrir(lien.id); versMaintenance("pieces");
     } else if ((lien.sorte === "stock" || lien.sorte === "lot") && modules.includes("maintenance")) versMaintenance("stock_general");
     else if (lien.sorte === "site" && modules.includes("maintenance")) versMaintenance("sites");
   };
+  /* v525 : le tableau de bord de la Maintenance (maquette « Dynamique ») dans le module Maintenance, pour ceux qui voient le rapport */
+  const tableauNeuf = !!(modeComptes && session && voitRapportMaintenance(session));
+  const ouvrirDansMaintenance = (lien) => {
+    if (!lien?.id) return;
+    if (lien.sorte === "ticket") { if (entries.some((x) => x.id === lien.id)) setFicheId(lien.id); else setView("tickets"); }
+    else if (lien.sorte === "engin") {
+      if (modules.includes("flotte")) ouvrirCible({ module: "flotte", engin: getEngin(lien.id)?.id || lien.id });
+      else setView("dispo_sites");
+    } else if (lien.sorte === "demande") { setPiecesPreset(null); setPiecesReferentiel(false); setPiecesOuvrir(lien.id); setView("pieces"); }
+    else if (lien.sorte === "stock" || lien.sorte === "lot") setView("stock_general");
+    else if (lien.sorte === "site") setView("sites");
+    window.scrollTo(0, 0);
+  };
+  const tableauMaintenance = (haut) => (
+    <Suspense fallback={<Chargement />}>
+      <RapportMaintenance integre haut={haut} session={session} onToast={showToast} onOuvrir={ouvrirDansMaintenance} />
+    </Suspense>
+  );
   definirContexteAide({ modules, engins: ENGINS, personnes: (annuaire || []).filter((p) => p.actif !== false), sites: SITES, espace, ouvrir: ouvrirCible, session });
   const ficheSaisie = (e, fermer, pied = null) => (
     <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={pied}
@@ -1668,7 +1686,7 @@ export default function App() {
             tuiles={modeComptes && session ? (
               /* Réorganisation du 12/12/2026 : accueil en 4 portes (maquette validée par Mme SOULAMA, simplifiée) ;
                  « Ma journée » (Avenant V94c) est dans la porte « Déclarer » */
-              <AccueilTuiles key={accueilCle} session={session} cfgOps={configOps} entries={entries} sites={SITES} isAdmin={isAdmin} me={me} lectureSeule={lectureSeule} estOuverte={isOpen}
+              <AccueilTuiles key={accueilCle} tableau={tableauNeuf ? tableauMaintenance : null} session={session} cfgOps={configOps} entries={entries} sites={SITES} isAdmin={isAdmin} me={me} lectureSeule={lectureSeule} estOuverte={isOpen}
                 entete={<EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Maintenance de la flotte" sousTitre="Déclarer, suivre et commander, au même endroit" />}
                 journee={<CarteJournee session={session} sites={SITES} onAjouter={() => { setNewPreset(null); setView("new"); }} onToast={showToast} />}
                 onVue={(v) => { setPiecesReferentiel(false); setView(v); }}
@@ -1775,7 +1793,15 @@ export default function App() {
         )}
         {view === "depenses" && <Suspense fallback={<Chargement />}><DepensesMaintenance onBack={() => setView("synthese")} /></Suspense>}
         {view === "planification" && <Planification sites={SITES} onBack={() => setView("home")} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
-        {view === "dispo" && <TableauDispo session={session} cfgOps={configOps} sites={SITES} entries={entries} onBack={() => setView("home")} onToast={showToast}
+        {view === "dispo" && tableauNeuf && (
+          <div className="p-4">{tableauMaintenance(
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <BoutonRetour onClick={() => setView("home")}>Accueil</BoutonRetour>
+              <button onClick={() => setView("dispo_sites")} className="rounded-full bg-white border border-slate-200 shadow-sm px-3 py-2 text-xs font-black text-ls-blue-800 flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-rose-500" /> Pannes en cours, site par site</button>
+            </div>
+          )}</div>
+        )}
+        {(view === "dispo_sites" || (view === "dispo" && !tableauNeuf)) && <TableauDispo session={session} cfgOps={configOps} sites={SITES} entries={entries} onBack={() => setView("home")} onToast={showToast}
           onOuvrirEntree={(e) => setFicheDiagId(e.id)} />}
         {view === "journal" && <JournalJour session={session} cfgOps={configOps} sites={SITES} personnes={(annuaire || []).filter((p) => p.actif !== false)}
           onBack={() => setView("home")} onToast={showToast} onPanneCreee={(id) => { setView("home"); setFicheDiagId(id); }} />}

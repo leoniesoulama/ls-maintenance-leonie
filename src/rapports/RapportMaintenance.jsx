@@ -60,7 +60,7 @@ const TEINTES = {
 const teinteDe = (t, n) => (n ? TEINTES[t] || TEINTES.ardoise : ["bg-slate-50 border-slate-100", "text-slate-400"]);
 const ICONES_LIEN = { ticket: Wrench, engin: Truck, demande: ShoppingCart, stock: Boxes, lot: Disc, site: MapPin };
 
-export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir }) {
+export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir, integre = false, haut = null }) {
   const [vueDemandee] = useState(() => {
     try { const v = JSON.parse(sessionStorage.getItem("ls-vue-rapport_maintenance") || "null"); sessionStorage.removeItem("ls-vue-rapport_maintenance"); return v; }
     catch { return null; }
@@ -214,10 +214,11 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-10">
-      <EnTeteModule module="Rapport Maintenance" session={session} onMenu={onMenu} cle="rapport_maintenance" recherche={false} />
-      <main className="max-w-6xl mx-auto p-4 space-y-4">
-        <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Rapport de la Maintenance" sousTitre="Chaque jour à 7 h (urgences et bilan d'hier) et à 19 h (point du jour), le cumul du mois, et la planification préventive"
+    <div className={integre ? "" : "min-h-screen bg-slate-50 pb-10"}>
+      {!integre && <EnTeteModule module="Rapport Maintenance" session={session} onMenu={onMenu} cle="rapport_maintenance" recherche={false} />}
+      <main className={integre ? "space-y-4" : "max-w-6xl mx-auto p-4 space-y-4"}>
+        {haut}
+        <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre={integre ? "Tableau de bord de la Maintenance" : "Rapport de la Maintenance"} sousTitre={integre ? "Camions qui peuvent travailler, urgences, pannes, pièces et préventif : touchez un chiffre pour voir le détail" : "Chaque jour à 7 h (urgences et bilan d'hier) et à 19 h (point du jour), le cumul du mois, et la planification préventive"}
           action={<button onClick={exporter} disabled={onglet === "jour" && !r} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Download className="w-4 h-4" /> Télécharger (Excel)</button>} />
 
         <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-white border border-slate-200 shadow-sm">
