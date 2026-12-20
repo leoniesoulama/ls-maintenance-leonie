@@ -86,6 +86,7 @@ const FlotteApp = lazy(() => import("./flotte/FlotteApp"));
 const ParametresApp = lazy(() => import("./parametres/ParametresApp"));
 const CaisseAA = lazy(() => import("./caisseaa/CaisseAA"));
 import { estChequesAA } from "./caisseaa/acces";
+import { useAccesPilotage } from "./pilotage/acces";
 // Accueil par profil et espace chauffeur (v400, Mme SOULAMA, 12/12/2026)
 const EspaceTerrain = lazy(() => import("./terrain/EspaceTerrain"));
 // Module Coursier (14/12/2026) : demandes de course pour tous ; les coursiers n'ont que la Caisse et ce module
@@ -94,6 +95,7 @@ const CoursiersApp = lazy(() => import("./coursiers/CoursiersApp"));
 const RepertoireApp = lazy(() => import("./repertoire/RepertoireApp"));
 const RapportsApp = lazy(() => import("./rapports/RapportsApp"));
 const RapportJour = lazy(() => import("./rapports/RapportJour"));
+const PilotageApp = lazy(() => import("./pilotage/PilotageApp"));
 const RapportMaintenance = lazy(() => import("./rapports/RapportMaintenance"));
 const RapportHseApp = lazy(() => import("./hse/RapportHseApp"));
 const ControlePersonnelFlotte = lazy(() => import("./controles/ControleSites"));
@@ -1356,8 +1358,10 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 529 — 20/12/2026`;
+  const VERSION = `VERSION 530 — 20/12/2026`;
   const chargement = <Chargement />;
+  // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
+  const accesPilotage = useAccesPilotage(modeComptes ? session : null);
 
   // Activation de la connexion par compte (Direction, premier lancement)
   if (activation && !modeComptes) return <Connexion annuaire={[]} version={VERSION} />;
@@ -1429,6 +1433,8 @@ export default function App() {
       estEncadrement(session, { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage }) && "controle",
       // Rapport d'activité quotidien (19/12/2026) : 8 h et 20 h ; Direction, service financier, responsable des opérations, coordinateur
       voitRapportQuotidien(session, configOps || {}) && "rapport_jour",
+      // Pilotage (20/12/2026) : activité de toute l'entreprise, coefficients d'exploitation ; Direction, Mme Tano, deux personnes nommées (serveur)
+      accesPilotage && "pilotage",
       // Rapport de la Maintenance (v515) : 7 h et 19 h ; M. Boris, Loïc, responsable Maintenance, Direction
       voitRapportMaintenance(session) && "rapport_maintenance",
       // Rapport journalier HSE (20/12/2026) : visé par M. ANKRA, diffusé à la Direction, aux Opérations, à la Maintenance
@@ -1585,7 +1591,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1610,6 +1616,7 @@ export default function App() {
               onOuvrirDemande={modules.includes("caisse") ? (id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } choisirModule("caisse"); } : null} />
           : moduleActif === "rapports" ? <RapportsApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "rapport_jour" ? <RapportJour session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "pilotage" ? <PilotageApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onOuvrir={(c) => (modules.includes(c.module) ? ouvrirCible(c) : showToast("Ce module n'est pas ouvert pour votre compte.", "err"))} />
           : moduleActif === "rapport_maintenance" ? <>
             <RapportMaintenance session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onOuvrir={ouvrirDepuisRapport} />
             {ficheRapport && ficheSaisie(ficheRapport, () => setFicheRapport(null))}
@@ -1969,7 +1976,7 @@ function Onboarding({ onSelect, onActiverComptes }) {
 
 /** Nom court de chaque module (liens « Mes autres services » de l'espace atelier) */
 const TITRES_MODULES = { caisse: "Caisse", coursiers: "Courses", planning: "Planning", flotte: "Flotte", operations: "Opérations", rh: "RH",
-  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", rapport_maintenance: "Rapport Maintenance", rapport_hse: "Rapport HSE", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces" };
+  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", pilotage: "Pilotage", rapport_maintenance: "Rapport Maintenance", rapport_hse: "Rapport HSE", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces" };
 
 /** Menu du compte : rôles, changement de module, comptes (Direction), code, déconnexion */
 /** Icône d'une ligne du menu du compte (habillage du 09/11/2026) */

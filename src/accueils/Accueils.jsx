@@ -10,8 +10,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot, query, where, orderBy, limit } from "firebase/firestore";
 import {
   Bell, Search, CreditCard, ChevronRight, HardHat, Truck, Wrench, ShieldCheck, Boxes, Users, Files, Coins, Handshake, ReceiptText,
-  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet, BookOpen, HelpCircle, Package,
-} from "lucide-react";
+  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet, BookOpen, HelpCircle, Package, Gauge } from "lucide-react";
 import { ouvrirAide } from "../aide/store";
 import { db } from "../firebase";
 import Logo from "../Logo";
@@ -145,6 +144,7 @@ export function PetitBouton({ Icone, titre, sous, teinte, onClick }) {
 
 // ---------------------------------------------------------------- Accueil général
 const DECO_CARTES = {
+  pilotage: { Icone: Gauge, teinte: "from-[#0B1E45] to-ls-blue-700" },
   operations: { Icone: HardHat, teinte: "from-[#1747C9] to-[#0B35A8]" },
   flotte: { Icone: Truck, teinte: "from-ls-orange-500 to-[#E25E12]" },
   maintenance: { Icone: Wrench, teinte: "from-emerald-500 to-emerald-700" },

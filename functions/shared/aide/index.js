@@ -153,6 +153,14 @@ export const ECRANS_MODULES = {
   controle: [
     ["sites", "Contrôle des sites", "questionnaire personnel et flotte, comparatif avec l'application"],
   ],
+  pilotage: [
+    ["activite", "Activité de toute l'entreprise", "production du jour, services et responsables sans activité"],
+    ["rentabilite", "Coefficients d'exploitation", "charges directes sur le chiffre d'affaires HT par site, appréciation, marge"],
+    ["engins", "Maintenance par camion et engin", "ratio maintenance et pneus sur le chiffre d'affaires"],
+    ["simulation", "Simulation de rentabilité", "chiffre d'affaires, maintenance, autres charges"],
+    ["objectifs", "Objectifs et normes", "coefficients recommandés, seuils, objectifs 2027"],
+    ["salaires", "Masse salariale et frais de structure", "saisie mensuelle par site"],
+  ],
   rapport_jour: [
     ["direct", "Rapport d'activité en direct", "chiffre d'affaires, camions, personnel, pannes, dépenses d'aujourd'hui"],
     ["mois", "Rapport d'activité du mois", "cumul du mois : chiffre d'affaires, budget, jour par jour, camions qui ont le plus rapporté"],

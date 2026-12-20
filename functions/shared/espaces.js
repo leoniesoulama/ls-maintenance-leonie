@@ -75,6 +75,14 @@ const a = (m) => (ctx) => ctx.modules.includes(m);
 const direction = (ctx) => !!ctx.u && (ctx.u.support === true || ["DG", "RAF", "TECH"].includes(ctx.u.roleCaisse) || ctx.u.roleMaintenance === "responsable");
 
 export const CARTES_GENERAL = [
+  // Pilotage (20/12/2026) : activité de toute l'entreprise, coefficients d'exploitation (Direction, Mme Tano, deux personnes nommées)
+  { k: "pilotage", titre: "Pilotage", sous: "Activité de l'entreprise, rentabilité par site et par camion", direct: true, rubriques: [
+    { k: "pilotage", titre: "Activité de toute l'entreprise", sous: "Production du jour, services et responsables sans activité", module: "pilotage", vue: "activite", acces: a("pilotage") },
+    { k: "pilotage_rentabilite", titre: "Coefficients d'exploitation", sous: "Charges directes sur le CA HT par site, appréciation, marge", module: "pilotage", vue: "rentabilite", acces: a("pilotage") },
+    { k: "pilotage_engins", titre: "Maintenance par camion et engin", sous: "Ratio maintenance et pneus sur le chiffre d'affaires", module: "pilotage", vue: "engins", acces: a("pilotage") },
+    { k: "pilotage_simulation", titre: "Simulation de rentabilité", sous: "Chiffre d'affaires, maintenance, autres charges", module: "pilotage", vue: "simulation", acces: a("pilotage") },
+    { k: "pilotage_salaires", titre: "Masse salariale et frais de structure", sous: "Saisie mensuelle par site", module: "pilotage", vue: "salaires", acces: a("pilotage") },
+  ] },
   { k: "operations", titre: "Opérations", sous: "Tableau de bord des sites", direct: "operations", rubriques: [
     { k: "ops", titre: "Tableau de bord des sites", module: "operations", acces: a("operations") },
     { k: "suivi_convois", titre: "Suivi des convois", sous: "Où est chaque véhicule, alertes, relève, rapports de mission", module: "operations", vue: "suivi_convois", acces: a("operations") },

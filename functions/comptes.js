@@ -95,6 +95,8 @@ import { COMMANDES_ROTATIONS } from "./rotations.js";
 import { COMMANDES_REMPLACEMENTS } from "./remplacements.js";
 import { COMMANDES_RH_AUJOURDHUI } from "./rh-aujourdhui.js";
 import { COMMANDES_SUPERVISEUR } from "./demandes-superviseur.js";
+import { COMMANDES_PILOTAGE_GENERAL } from "./pilotage-direction.js";
+import { journaliserAction } from "./journal-actions.js";
 import { motDePasseAleatoire, sorteMotDePasse, appliquerMotDePasse, exigerMotDePasse } from "./mot-de-passe.js";
 import { droitsDe, appliquerDroits, differences, refusRAF } from "./shared/droits.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -548,7 +550,24 @@ const COMMANDES = {
   ...COMMANDES_REMPLACEMENTS,
   ...COMMANDES_RH_AUJOURDHUI,
   ...COMMANDES_SUPERVISEUR,
+  ...COMMANDES_PILOTAGE_GENERAL,
 };
+/** Service de chaque commande (journal des actions du module Pilotage) */
+const SERVICE_DES_COMMANDES = (() => {
+  const groupes = {
+    caisse: [COMMANDES_CAISSE, COMMANDES_SUPERVISEUR, COMMANDES_TERRAIN],
+    pointage: [COMMANDES_POINTAGE, COMMANDES_POINTAGE_EPI, COMMANDES_POINTAGE_SECURITE, COMMANDES_ZONES, COMMANDES_ACTIVITES, COMMANDES_RATIONS],
+    rh: [COMMANDES_RH, COMMANDES_RH_DOSSIERS, COMMANDES_RH_TRACABILITE, COMMANDES_PLANNING, COMMANDES_PLANNING_DRIVE, COMMANDES_ENTREES, COMMANDES_RH_SIGNALEMENTS, COMMANDES_ROTATIONS, COMMANDES_REMPLACEMENTS, COMMANDES_RH_AUJOURDHUI],
+    operations: [COMMANDES_OPERATIONS, COMMANDES_BONS, COMMANDES_SUIVI_CONVOIS, COMMANDES_BENNAGES, COMMANDES_CLOTURES, COMMANDES_CONTROLES],
+    maintenance: [COMMANDES_MAINTENANCE, COMMANDES_PIECES, COMMANDES_SUIVI_PIECES, COMMANDES_PILOTAGE, COMMANDES_LOTS, COMMANDES_ARTICLES, COMMANDES_PARC, COMMANDES_FLOTTE, COMMANDES_RELANCES, COMMANDES_IMMOBILISATIONS, COMMANDES_REPARATIONS],
+    hse: [COMMANDES_HSE_STOCKS, COMMANDES_HSE_FORMATIONS, COMMANDES_HSE_INSPECTIONS, COMMANDES_HSE_RAPPORT, COMMANDES_HSE_TABLEAU],
+    financier: [COMMANDES_FINANCIER],
+    coursiers: [COMMANDES_COURSIERS],
+  };
+  const m = {};
+  for (const [s, l] of Object.entries(groupes)) for (const o of l) for (const k of Object.keys(o)) m[k] = s;
+  return m;
+})();
 /** Commandes possibles sans connexion (les règles Firestore appliquent la même liste) */
 const SANS_CONNEXION = ["initialiserComptes", "connexionSansMotDePasse", "definirPremierMotDePasse"];
 /** Commandes dont les données contiennent un mot de passe : effacées dès le traitement */
@@ -577,6 +596,7 @@ export const traiterCommande = onDocumentCreated(
       }
       const resultat = await traiter({ data: cmd.data || {}, auth });
       await snap.ref.update({ statut: "ok", resultat: resultat || {}, traiteLe: FieldValue.serverTimestamp(), ...effacer });
+      await journaliserAction(cmd, auth, SERVICE_DES_COMMANDES[cmd.type] || "administration");
     } catch (e) {
       console.error(`Commande ${cmd.type} refusée :`, e.message);
       await snap.ref.update({
