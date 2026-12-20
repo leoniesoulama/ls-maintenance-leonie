@@ -50,7 +50,7 @@ import { personnesOps, estChauffeur } from "../functions/shared/operations/index
 const FinancierApp = lazy(() => import("./financier/FinancierApp"));
 import { accesFinancier } from "../functions/shared/financier/index.js";
 const HseApp = lazy(() => import("./hse/HseApp"));
-import { accesHse, estValideurHse } from "./hse/acces.js";
+import { accesHse, estValideurHse, redigeRapportHse, ouvrirMonRapportHse } from "./hse/acces.js";
 const DepensesMaintenance = lazy(() => import("./financier/Depenses").then((m) => ({ default: m.DepensesMaintenance })));
 import { voitDepensesMaintenance } from "./financier/accesDepenses.js";
 import { AccueilTuiles, TableauDispo, JournalJour, FicheDiagnostic } from "./maintenance/ParcMaintenance";
@@ -1356,7 +1356,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 528 — 20/12/2026`;
+  const VERSION = `VERSION 529 — 20/12/2026`;
   const chargement = <Chargement />;
 
   // Activation de la connexion par compte (Direction, premier lancement)
@@ -1571,7 +1571,11 @@ export default function App() {
       <AccueilGeneral session={session} modules={modules} encadrement={estEncadrement(session, cfgsEspace)} version={VERSION}
         sites={SITES.filter((x) => x !== "Hors site")} engins={ENGINS} personnes={(annuaire || []).filter((p) => p.actif !== false)}
         onOuvrir={ouvrirCible} onToast={showToast} onMenu={() => setMenuOuvert(true)} onCloche={() => setNotifsOuvert(true)}
-        onDemandePaiement={() => { try { sessionStorage.setItem("ls-caisse-nouvelle", "1"); } catch { /* rien */ } choisirModule("caisse"); }} />
+        onDemandePaiement={() => { try { sessionStorage.setItem("ls-caisse-nouvelle", "1"); } catch { /* rien */ } choisirModule("caisse"); }}
+        onRapportHse={redigeRapportHse(session) && (modules.includes("hse") || modules.includes("rapport_hse")) ? () => {
+          ouvrirMonRapportHse();
+          if (modules.includes("hse")) { try { sessionStorage.setItem("ls-vue-hse", JSON.stringify("rapport")); } catch { /* rien */ } choisirModule("hse"); } else choisirModule("rapport_hse");
+        } : null} />
       {fenetresAccueil}
       {/* Inspection des véhicules (13/12/2026) : le HSE est invité à remplir les fiches du jour */}
       {(session?.roleCaisse === "HSE" || estValideurHse(session)) && modules.includes("hse") && (

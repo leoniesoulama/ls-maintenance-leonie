@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   nettoyerActivite, controlerActivite, nettoyerControle, controlerControle, alerteControle, resumeControles, faitsDuJour, ecartsRapport,
   controlerEnvoi, peutRedigerRapport, peutViserRapport, voitRapportHse, sitesAttendus, idRapportHse, messageDiffusion,
+  appliquerPhotos, galeriePhotos, photosDuRapport, nettoyerPhotoRapport, THEMES_ACTIVITE, TYPES_ACTIVITE,
 } from "./rapport-jour.js";
 
 const FEUILLE = [{ path: "photos/hse/f1.jpg", url: "https://x/f1.jpg" }];
@@ -77,5 +78,19 @@ describe("Rapport journalier HSE", () => {
     ] });
     expect(s).toEqual([{ site: "Tongon", auteurs: [{ uid: "h", nom: "BADJI OMAR" }] }]);
     expect(idRapportHse("2026-12-18", "Fonondara/Boundiali")).toBe("2026-12-18_FONONDARA_BOUNDIALI");
+  });
+  it("photos réutilisables : nettoyées, sans doublon, galerie filtrée (réseaux, site), photos des activités comprises", () => {
+    expect(nettoyerPhotoRapport({ path: "x/a.jpg", url: "https://a" })).toBeNull();
+    expect(nettoyerPhotoRapport({ path: "photos/hse/a.jpg", url: "https://a", categorie: "??" }).categorie).toBe("autre");
+    let l = appliquerPhotos([], { ajouter: [{ path: "photos/hse/a.jpg", url: "https://a", reseaux: true }, { path: "photos/hse/a.jpg", url: "https://a" }] });
+    expect(l).toHaveLength(1);
+    l = appliquerPhotos(l, { modifier: { path: "photos/hse/a.jpg", legende: "  Équipe   au travail ", path2: 1 } });
+    expect(l[0]).toMatchObject({ legende: "Équipe au travail", reseaux: true, url: "https://a" });
+    const r = { date: "2026-12-20", site: "Tongon", photos: l, activites: [{ type: "causerie", theme: "Port des ÉPI", photos: [{ path: "photos/hse/b.jpg", url: "https://b" }] }] };
+    expect(photosDuRapport(r).map((p) => p.categorie)).toEqual(["autre", "causerie"]);
+    const g = galeriePhotos([r, { date: "2026-12-19", site: "Gabiadji", photos: [{ path: "photos/hse/c.jpg", url: "https://c", reseaux: true }] }], { reseaux: true });
+    expect(g.map((p) => p.site)).toEqual(["Tongon", "Gabiadji"]);
+    expect(galeriePhotos([r], { site: "Gabiadji" })).toHaveLength(0);
+    expect(Object.keys(THEMES_ACTIVITE).sort()).toEqual(Object.keys(TYPES_ACTIVITE).sort());
   });
 });

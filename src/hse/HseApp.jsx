@@ -37,7 +37,7 @@ import { VALIDEUR_HSE } from "../../functions/shared/caisse/circuit.js";
  * Qui ouvre le module : profil HSE (demandeur), comptabilité, Direction, support, et le service RH (habilitées RH du
  * module RH, demande de David du 05/11/2026) qui crée des demandes HSE et voit toutes celles du service.
  */
-import { estRhHabilite, estValideurHse, accesHse } from "./acces.js";
+import { estRhHabilite, estValideurHse, accesHse, redigeRapportHse, ouvrirMonRapportHse } from "./acces.js";
 export { accesHse };
 const voitTout = (s, configRH) => !!(s?.support || ["RAF", "CAISSE", "DG"].includes(s?.roleCaisse) || estRhHabilite(s, configRH) || estValideurHse(s));
 
@@ -134,7 +134,7 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
         {(gereStocksHse(session, configRH) || session.roleCaisse === "DG") && vue === "stocks" && <SignalementsEpi onToast={onToast} />}
         {(gereStocksHse(session, configRH) || ["DG", "RAF", "HSE"].includes(session.roleCaisse) || session.support) && vue === "inspections" && <ControlesDepart />}
         {accesHse(session, configRH) && vue === "tableau" ? (
-          <TableauHse onToast={onToast} onOuvrir={ouvrir} />
+          <TableauHse onToast={onToast} onOuvrir={ouvrir} onRapport={redigeRapportHse(session) ? () => { ouvrirMonRapportHse(); setVue("rapport"); window.scrollTo(0, 0); } : null} />
         ) : accesHse(session, configRH) && vue === "rapport" ? (
           <RapportJourHse session={session} onToast={onToast} />
         ) : accesHse(session, configRH) && vue === "inspections" ? (

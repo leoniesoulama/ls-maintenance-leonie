@@ -16,6 +16,33 @@ export const HEURE_LIMITE_RAPPORT = 21;
 export const MAX_ACTIVITES = 20;
 export const MAX_PHOTOS = 6;
 export const MAX_CONTROLES = 200;
+export const MAX_PHOTOS_RAPPORT = 40;
+
+// Listes déroulantes (Mme SOULAMA, 20/12/2026 : « des menus déroulants afin que ça ne soit pas éprouvant »)
+export const THEMES_ACTIVITE = {
+  causerie: ["Port des ÉPI", "Vitesse et distances de sécurité", "Fatigue et sommeil au volant", "Alcool et stupéfiants", "Angles morts et recul",
+    "Arrimage des charges", "Huiles usées et déchets", "Poussière et arrosage", "Chaleur et hydratation", "Conduite de nuit", "Téléphone au volant",
+    "Ceinture de sécurité", "Pneus et freins avant départ", "Extincteur et premiers secours"],
+  reunion: ["Bilan de la journée", "Incident du jour", "Consignes de la mine", "Programme du lendemain", "Retour des inspections"],
+  formation: ["Accueil sécurité site", "Conduite défensive", "Premiers secours", "Lutte contre l'incendie", "Gestes et postures", "Arrimage des charges",
+    "Consignation / déconsignation", "Travail en hauteur", "Risques chimiques"],
+  supervision: ["Chargement des camions", "Déchargement", "Opération de maintenance", "Ravitaillement en carburant", "Travaux de nuit", "Convoi"],
+  arrosage: ["Arrosage des pistes", "Arrosage de la zone de chargement", "Arrosage de la base vie"],
+  visite: ["Visite des ateliers", "Contrôle des extincteurs", "Contrôle de la signalisation", "Contrôle des ÉPI sur le terrain", "Visite de la base vie", "Contrôle de la trousse de secours"],
+  autre: [],
+};
+export const LIEUX_ACTIVITE = ["Garage / atelier", "Parc à engins", "Zone de chargement", "Zone de déchargement", "Piste", "Fosse", "Station carburant",
+  "Base vie", "Bureau du site", "Lavage", "Sur la route (convoi)"];
+export const DUREES_ACTIVITE = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240];
+export const OBSERVATIONS_RAPIDES = ["Rien à signaler.", "Poussière importante sur les pistes.", "Arrosage fait.", "Pluie : pistes glissantes.",
+  "Tous les ÉPI portés.", "ÉPI manquants signalés.", "Vitesse excessive constatée.", "Signalisation à refaire.", "Extincteur à recharger.", "Trousse de secours à compléter."];
+export const RAISONS_SANS_FICHE = ["Camion arrivé après mon passage", "Camion parti avant mon passage", "Camion en convoi hors du site",
+  "Je n'étais pas sur ce site aujourd'hui", "Camion de nuit : fiche faite par l'équipe de nuit", "Oubli : fiche à faire demain"];
+export const CATEGORIES_PHOTO = {
+  equipe: "L'équipe au travail", epi: "Port des ÉPI", causerie: "Quart d'heure sécurité", formation: "Formation ou sensibilisation",
+  inspection: "Inspection d'un véhicule", arrosage: "Arrosage des pistes", chantier: "Chantier ou opération", signalisation: "Signalisation et balisage",
+  evenement: "Événement ou visite", autre: "Autre",
+};
 
 export const TYPES_ACTIVITE = {
   causerie: { libelle: "Quart d'heure sécurité", participants: true, feuille: true },
@@ -45,6 +72,47 @@ export const idRapportHse = (date, site) => `${date}_${cleNomRapport(site).repla
 const photosPropres = (l) => (Array.isArray(l) ? l : [])
   .filter((p) => p && typeof p.path === "string" && /^photos\/hse\//.test(p.path) && typeof p.url === "string")
   .slice(0, MAX_PHOTOS).map((p) => ({ path: p.path, url: p.url, ...(p.galerie ? { galerie: true } : {}) }));
+
+/** Photo du rapport (réutilisable pour les réseaux sociaux) : catégorie, légende, « bonne pour les réseaux » */
+export function nettoyerPhotoRapport(p = {}) {
+  if (!p || typeof p.path !== "string" || !/^photos\/hse\//.test(p.path) || typeof p.url !== "string" || !/^https:\/\//.test(p.url)) return null;
+  return {
+    path: p.path.slice(0, 300), url: p.url.slice(0, 2000),
+    categorie: CATEGORIES_PHOTO[p.categorie] ? p.categorie : "autre",
+    legende: texte(p.legende, 300),
+    reseaux: p.reseaux === true,
+    ...(p.galerie ? { galerie: true } : {}),
+  };
+}
+/** Toutes les photos d'un rapport (rapport et activités), pour la galerie et le PDF */
+export function photosDuRapport(r = {}) {
+  const base = { date: r.date, site: r.site, rapport: r.id || "" };
+  const l = (r.photos || []).map((p) => ({ ...base, ...p, origine: "rapport" }));
+  for (const a of r.activites || []) {
+    const lib = TYPES_ACTIVITE[a.type]?.libelle || "Activité";
+    for (const p of a.photos || []) l.push({ ...base, ...p, categorie: a.type === "formation" ? "formation" : a.type === "causerie" ? "causerie" : a.type === "arrosage" ? "arrosage" : "autre",
+      legende: `${lib} : ${a.theme}`, origine: "activite" });
+  }
+  return l;
+}
+/** Galerie de plusieurs rapports : plus récentes d'abord ; reseaux = seulement les photos cochées « bonne pour les réseaux » */
+export function galeriePhotos(rapports = [], { site = "", reseaux = false, categorie = "" } = {}) {
+  return rapports.filter((r) => !site || memeSite(r.site, site))
+    .flatMap(photosDuRapport)
+    .filter((p) => (!reseaux || p.reseaux) && (!categorie || p.categorie === categorie))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.site).localeCompare(String(b.site)));
+}
+/** Changement des photos d'un rapport : ajouter (liste), modifier (path + champs), retirer (path) */
+export function appliquerPhotos(photos = [], { ajouter = [], modifier = null, retirer = "" } = {}) {
+  let l = (photos || []).slice();
+  if (retirer) l = l.filter((p) => p.path !== retirer);
+  if (modifier?.path) l = l.map((p) => (p.path === modifier.path ? nettoyerPhotoRapport({ ...p, ...modifier, path: p.path, url: p.url }) || p : p));
+  for (const p of ajouter || []) {
+    const n = nettoyerPhotoRapport(p);
+    if (n && !l.some((x) => x.path === n.path)) l.push(n);
+  }
+  return l.slice(0, MAX_PHOTOS_RAPPORT);
+}
 
 // ---------------------------------------------------------------- Droits
 /** Rédige : comptes HSE (même règle que les inspections), support */

@@ -15,7 +15,7 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import {
   peutRedigerRapport, peutViserRapport, voitRapportHse, estViseurHse, nettoyerRapport, nettoyerControle, controlerControle,
   controlerEnvoi, faitsDuJour, ecartsRapport, resumeControles, alerteControle, sitesAttendus, rapportEnRetard, idRapportHse,
-  messageDiffusion, cleNomRapport, RESULTATS_ALCOOL, NIVEAUX_FATIGUE, HEURE_RAPPEL_RAPPORT, HEURE_LIMITE_RAPPORT, MAX_CONTROLES,
+  messageDiffusion, cleNomRapport, appliquerPhotos, galeriePhotos, MAX_PHOTOS_RAPPORT, RESULTATS_ALCOOL, NIVEAUX_FATIGUE, HEURE_RAPPEL_RAPPORT, HEURE_LIMITE_RAPPORT, MAX_CONTROLES,
 } from "./shared/hse/rapport-jour.js";
 import { VALIDEUR_HSE } from "./shared/caisse/circuit.js";
 import { SUPPLEANTS_VALIDATION } from "./shared/maintenance/pieces.js";
@@ -142,6 +142,8 @@ async function rapportHseJour(request) {
       rediger: peutRedigerRapport(u, cfg) && ["brouillon", "retourne"].includes(rapport.statut),
       controler: peutRedigerRapport(u, cfg) && rapport.statut !== "vise" && [aujourdhui(), veille(aujourdhui())].includes(date),
       viser: peutViserRapport(u, rapport),
+      // Photos (réseaux sociaux) : ajoutées par le HSE à tout moment, même après l'envoi ou le visa
+      photos: peutRedigerRapport(u, cfg),
     },
   };
 }
@@ -170,7 +172,56 @@ async function rapportsHseJour(request) {
       .map((r) => ({ id: r.id, date: r.date, site: r.site, par: r.par?.nom || "", envoyeLe: r.envoyeLe || null }))
       .sort((a, b) => b.date.localeCompare(a.date)),
     sitesPointes: [...new Set(pointages.filter((p) => p.site && ["declaree", "validee"].includes(p.etat)).map((p) => p.site))].sort(),
+    // Lien rapide : le site où la personne est pointée ce jour-là (siège et Hors site exclus)
+    monSite: peutRedigerRapport(u, cfg)
+      ? pointages.find((p) => p.uid === u.uid && ["declaree", "validee"].includes(p.etat) && p.site && !/^(HORS SITE|SIEGE)/.test(cleNomRapport(p.site)))?.site || ""
+      : "",
+    rediger: peutRedigerRapport(u, cfg),
   };
+}
+
+/** Photos du rapport : ajouter, modifier (catégorie, légende, réseaux) ou retirer, à tout moment (rien ne change dans les faits) */
+async function photosRapportHse(request) {
+  const u = await utilisateur(request);
+  const cfg = await lireConfigOps();
+  if (!peutRedigerRapport(u, cfg)) refus("Seuls les comptes HSE ajoutent les photos du rapport.", "permission-denied");
+  const date = dateValide(request.data?.date);
+  const site = siteActuel(texte(request.data?.site, 80));
+  if (!site) refus("Choisissez le site.", "invalid-argument");
+  const d = request.data || {};
+  const ajouter = Array.isArray(d.ajouter) ? d.ajouter.slice(0, MAX_PHOTOS_RAPPORT) : [];
+  const ref = db().doc(`hse_rapports/${idRapportHse(date, site)}`);
+  const now = Date.now();
+  return db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const r = s.exists ? s.data() : vide(date, site);
+    const avant = r.photos || [];
+    if (ajouter.length && avant.length >= MAX_PHOTOS_RAPPORT) refus(`${MAX_PHOTOS_RAPPORT} photos au plus par rapport.`);
+    const photos = appliquerPhotos(avant, { ajouter: ajouter.map((p) => ({ ...p, at: now })), modifier: d.modifier || null, retirer: texte(d.retirer, 300) });
+    const action = ajouter.length ? `${ajouter.length} photo(s) ajoutée(s)` : d.retirer ? "Photo retirée" : "Photo modifiée";
+    tx.set(ref, {
+      date, site, photos, majLe: now,
+      ...(s.exists ? {} : { statut: "brouillon", creeLe: now, controles: [], activites: [], observations: "", explicationSansFiche: "", par: signature(u) }),
+      histo: FieldValue.arrayUnion({ at: now, par: signature(u), action }),
+    }, { merge: true });
+    return { photos };
+  });
+}
+
+/** Galerie des photos des rapports HSE sur une période (62 jours au plus) */
+async function galeriePhotosHse(request) {
+  const u = await utilisateur(request);
+  const cfg = await lireConfigOps();
+  if (!voitRapportHse(u, cfg)) refus("Photos HSE réservées au HSE, à la Direction, aux Opérations et à la Maintenance.", "permission-denied");
+  const fin = dateValide(request.data?.jusqua);
+  let debut = /^\d{4}-\d{2}-\d{2}$/.test(String(request.data?.depuis || "")) ? request.data.depuis : fin;
+  const limite = new Date(`${fin}T12:00:00Z`); limite.setUTCDate(limite.getUTCDate() - 61);
+  if (debut < limite.toISOString().slice(0, 10)) debut = limite.toISOString().slice(0, 10);
+  if (debut > fin) debut = fin;
+  const s = await db().collection("hse_rapports").where("date", ">=", debut).where("date", "<=", fin).get();
+  const rapports = s.docs.map((x) => ({ id: x.id, ...x.data() }));
+  const photos = galeriePhotos(rapports, { site: siteActuel(texte(request.data?.site, 80)), reseaux: request.data?.reseaux === true, categorie: texte(request.data?.categorie, 30) });
+  return { depuis: debut, jusqua: fin, photos: photos.slice(0, 400), total: photos.length, sites: [...new Set(rapports.map((r) => r.site))].sort() };
 }
 
 async function enregistrerRapportHse(request) {
@@ -355,4 +406,4 @@ export const rapportsHseEnRetard = onSchedule({ schedule: "5 20,21,22 * * *", ti
   await tournerRapportsHse();
 });
 
-export const COMMANDES_HSE_RAPPORT = { rapportHseJour, rapportsHseJour, enregistrerRapportHse, controleChauffeurHse, annulerControleHse, viserRapportHse };
+export const COMMANDES_HSE_RAPPORT = { photosRapportHse, galeriePhotosHse, rapportHseJour, rapportsHseJour, enregistrerRapportHse, controleChauffeurHse, annulerControleHse, viserRapportHse };

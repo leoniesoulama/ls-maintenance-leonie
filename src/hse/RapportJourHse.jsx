@@ -9,6 +9,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ShieldCheck, Users, Truck, Ban, AlertTriangle, Wine, Moon, ClipboardCheck, Plus, Trash2, Send, CheckCircle2, Undo2, FileText, Download,
   CalendarDays, ChevronLeft, ChevronRight, MapPin, Clock, User, Camera, Siren, Inbox, Pencil, MessageSquareText, Eye,
+  Image as ImageIcon, Images, Share2, Copy, Minus, Zap, Tag,
 } from "lucide-react";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { storage } from "../firebase";
@@ -23,8 +24,10 @@ import { confirmer, demanderTexte } from "../Dialogues";
 import { exporterFiche } from "../FicheActivite";
 import { sitePrefere, retenirSite } from "../sitePrefere";
 import { consommerLien } from "../lienEntrant";
+import { CLE_RAPPORT_DIRECT } from "./acces.js";
 import {
   TYPES_ACTIVITE, RESULTATS_ALCOOL, NIVEAUX_FATIGUE, STATUTS_RAPPORT, HEURE_LIMITE_RAPPORT, nettoyerActivite, controlerActivite,
+  THEMES_ACTIVITE, LIEUX_ACTIVITE, DUREES_ACTIVITE, OBSERVATIONS_RAPIDES, RAISONS_SANS_FICHE, CATEGORIES_PHOTO, MAX_PHOTOS_RAPPORT,
 } from "../../functions/shared/hse/rapport-jour.js";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -108,27 +111,71 @@ const Rubrique = ({ titre, requis, Icone, children }) => (
   </div>
 );
 
+/** Liste déroulante avec « Autre (à écrire) » : on choisit le plus souvent, on n'écrit qu'en dernier recours */
+function ListeOuTexte({ value, onChange, options, label, placeholder, autreLibelle = "Autre (à écrire)" }) {
+  const dansListe = options.includes(value);
+  const [autre, setAutre] = useState(!!value && !dansListe);
+  const montrerAutre = autre || (!!value && !dansListe);
+  return (
+    <div className="space-y-1.5">
+      <Select value={montrerAutre ? "__autre" : value} recherche={options.length > 6} aria-label={label} className={classeChamp}
+        onChange={(e) => { const v = e.target.value; if (v === "__autre") { setAutre(true); if (dansListe) onChange(""); } else { setAutre(false); onChange(v); } }}>
+        <option value="">— Choisir —</option>
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}
+        <option value="__autre">{autreLibelle}</option>
+      </Select>
+      {montrerAutre && <input className={classeChamp} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />}
+    </div>
+  );
+}
+/** Nombre avec − / + (pas de clavier à ouvrir) */
+function Compteur({ value, onChange, pas = 1, max = 1000 }) {
+  const n = Number(value) || 0;
+  return (
+    <div className="flex items-center gap-1.5">
+      <button type="button" onClick={() => onChange(String(Math.max(0, n - pas)))} className="w-10 h-10 rounded-xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center shrink-0" aria-label="Moins"><Minus className="w-4 h-4" /></button>
+      <input type="number" min="0" inputMode="numeric" className={`${classeChamp} text-center font-chiffres font-black`} value={value} onChange={(e) => onChange(e.target.value)} />
+      <button type="button" onClick={() => onChange(String(Math.min(max, n + pas)))} className="w-10 h-10 rounded-xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center shrink-0" aria-label="Plus"><Plus className="w-4 h-4" /></button>
+    </div>
+  );
+}
+const heureMaintenant = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
 // ---------------------------------------------------------------- Fenêtres
 function FenetreActivite({ initiale, onClose, onValider }) {
-  const [a, setA] = useState(() => initiale || { type: "causerie", theme: "", texte: "", heure: "", participants: "", duree: "", lieu: "", photos: [], feuilles: [] });
+  const [a, setA] = useState(() => initiale || { type: "causerie", theme: "", texte: "", heure: heureMaintenant(), participants: "", duree: "15", lieu: "", photos: [], feuilles: [] });
   const [erreur, setErreur] = useState("");
   const t = TYPES_ACTIVITE[a.type] || {};
   const maj = (o) => setA((x) => ({ ...x, ...o }));
+  const durees = DUREES_ACTIVITE.map(String);
   return (
     <Fenetre titre={initiale ? "Modifier l'activité" : "Ajouter une activité"} Icone={ClipboardCheck} onClose={onClose}>
       <div className="space-y-3">
         <Rubrique titre="Type d'activité" requis Icone={ClipboardCheck}>
           <ChoixBoutons colonnes={2} value={a.type} onChange={(v) => maj({ type: v })} options={Object.entries(TYPES_ACTIVITE).map(([k, x]) => [k, x.libelle])} />
         </Rubrique>
-        <Champ label="Thème ou objet" requis><input className={classeChamp} value={a.theme} onChange={(e) => maj({ theme: e.target.value })} placeholder="Ex. : huiles usées, vitesse et stupéfiants…" /></Champ>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <Champ label="Thème ou objet" requis Icone={Tag}>
+          {(THEMES_ACTIVITE[a.type] || []).length
+            ? <ListeOuTexte value={a.theme} onChange={(v) => maj({ theme: v })} options={THEMES_ACTIVITE[a.type]} label="Thème" autreLibelle="Autre thème (à écrire)" placeholder="Écrivez le thème" />
+            : <input className={classeChamp} value={a.theme} onChange={(e) => maj({ theme: e.target.value })} placeholder="Ex. : rangement de l'atelier…" />}
+        </Champ>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Champ label="Heure"><input type="time" className={classeChamp} value={a.heure} onChange={(e) => maj({ heure: e.target.value })} /></Champ>
-          {t.participants && <Champ label="Participants" requis><input type="number" min="0" inputMode="numeric" className={classeChamp} value={a.participants} onChange={(e) => maj({ participants: e.target.value })} /></Champ>}
-          {t.participants && <Champ label="Durée (minutes)" requis><input type="number" min="0" inputMode="numeric" className={classeChamp} value={a.duree} onChange={(e) => maj({ duree: e.target.value })} /></Champ>}
+          <Champ label="Lieu" Icone={MapPin}><ListeOuTexte value={a.lieu} onChange={(v) => maj({ lieu: v })} options={LIEUX_ACTIVITE} label="Lieu" autreLibelle="Autre lieu (à écrire)" placeholder="Écrivez le lieu" /></Champ>
         </div>
-        <Champ label="Lieu"><input className={classeChamp} value={a.lieu} onChange={(e) => maj({ lieu: e.target.value })} placeholder="Ex. : garage, ROMPAD…" /></Champ>
+        {t.participants && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <Champ label="Participants" requis Icone={Users}><Compteur value={a.participants} onChange={(v) => maj({ participants: v })} /></Champ>
+            <Champ label="Durée" requis Icone={Clock}>
+              <Select value={durees.includes(String(a.duree)) ? String(a.duree) : ""} onChange={(e) => maj({ duree: e.target.value })} aria-label="Durée" className={classeChamp}>
+                <option value="">— Choisir —</option>
+                {DUREES_ACTIVITE.map((m) => <option key={m} value={String(m)}>{m < 60 ? `${m} minutes` : `${m / 60 >= 1 && m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60}`}`}</option>)}
+              </Select>
+            </Champ>
+          </div>
+        )}
         <Champ label="Ce qui a été fait" requis={a.type === "autre"}>
-          <textarea rows={3} className={classeChamp} value={a.texte} onChange={(e) => maj({ texte: e.target.value })} />
+          <textarea rows={2} className={classeChamp} value={a.texte} onChange={(e) => maj({ texte: e.target.value })} placeholder="Facultatif, sauf pour « Autre activité »" />
         </Champ>
         {t.feuille && (
           <Rubrique titre="Feuille de présence signée (photo)" requis Icone={FileText}>
@@ -136,7 +183,7 @@ function FenetreActivite({ initiale, onClose, onValider }) {
             {a.feuilles.length < 6 && <AjoutPhoto libelle="Photo de la feuille" onAjout={(p) => setA((x) => ({ ...x, feuilles: [...x.feuilles, p] }))} />}
           </Rubrique>
         )}
-        <Rubrique titre="Photos de l'activité" Icone={Camera}>
+        <Rubrique titre="Photos de l'activité (reprises dans la galerie des réseaux sociaux)" Icone={Camera}>
           <Vignettes photos={a.photos} onRetirer={(i) => maj({ photos: a.photos.filter((_, j) => j !== i) })} />
           {a.photos.length < 6 && <AjoutPhoto libelle="Ajouter une photo" onAjout={(p) => setA((x) => ({ ...x, photos: [...x.photos, p] }))} />}
         </Rubrique>
@@ -148,6 +195,175 @@ function FenetreActivite({ initiale, onClose, onValider }) {
         <p className="text-[11px] text-slate-500">L'activité est gardée dans le rapport quand vous touchez « Enregistrer » ou « Envoyer ».</p>
       </div>
     </Fenetre>
+  );
+}
+
+// ---------------------------------------------------------------- Photos du jour (réutilisables pour les réseaux sociaux)
+/** Une photo : catégorie, légende, « bonne pour les réseaux », ouvrir, retirer */
+function FenetrePhoto({ photo, peutModifier, onClose, onEnregistrer, onRetirer }) {
+  const [p, setP] = useState({ categorie: photo.categorie || "autre", legende: photo.legende || "", reseaux: !!photo.reseaux });
+  const [envoi, setEnvoi] = useState(false);
+  const copier = async () => { try { await navigator.clipboard.writeText(p.legende || CATEGORIES_PHOTO[p.categorie] || ""); } catch { /* rien */ } };
+  return (
+    <Fenetre titre="Photo du rapport" Icone={ImageIcon} sous={[photo.site, jour(photo.date)].filter(Boolean).join(" · ")} onClose={onClose}>
+      <div className="space-y-3">
+        <a href={photo.url} target="_blank" rel="noreferrer" className="block"><img src={photo.url} alt={p.legende || "Photo"} className="w-full max-h-[50vh] object-contain rounded-2xl bg-slate-100" /></a>
+        {peutModifier ? (
+          <>
+            <Champ label="Catégorie" Icone={Tag}>
+              <Select value={p.categorie} onChange={(e) => setP({ ...p, categorie: e.target.value })} aria-label="Catégorie" className={classeChamp}>
+                {Object.entries(CATEGORIES_PHOTO).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </Select>
+            </Champ>
+            <Champ label="Légende (texte pour la publication)"><textarea rows={2} className={classeChamp} value={p.legende} onChange={(e) => setP({ ...p, legende: e.target.value })} placeholder="Ex. : Quart d'heure sécurité ce matin à Tongon avec l'équipe de nuit." /></Champ>
+            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-800">
+              <input type="checkbox" checked={p.reseaux} onChange={(e) => setP({ ...p, reseaux: e.target.checked })} className="w-5 h-5" />
+              <Share2 className="w-4 h-4 text-ls-orange-600" /> Bonne pour les réseaux sociaux
+            </label>
+          </>
+        ) : (
+          <div className="text-sm space-y-1"><div className="font-black text-slate-900">{CATEGORIES_PHOTO[p.categorie]}</div>{p.legende && <p className="text-slate-700 mot-entier">{p.legende}</p>}</div>
+        )}
+        <div className="grid grid-cols-2 gap-2">
+          <a href={photo.url} target="_blank" rel="noreferrer" download className="py-2.5 rounded-xl bg-white border border-slate-200 text-ls-blue-700 font-bold text-sm flex items-center justify-center gap-1.5"><Download className="w-4 h-4" /> Ouvrir / enregistrer</a>
+          <button onClick={copier} className="py-2.5 rounded-xl bg-white border border-slate-200 text-ls-blue-700 font-bold text-sm flex items-center justify-center gap-1.5"><Copy className="w-4 h-4" /> Copier la légende</button>
+        </div>
+        {peutModifier && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button disabled={envoi} onClick={async () => { setEnvoi(true); await onRetirer(); setEnvoi(false); }} className="py-3 rounded-2xl bg-white border-2 border-red-200 text-red-700 font-black flex items-center justify-center gap-2"><Trash2 className="w-5 h-5" /> Retirer la photo</button>
+            <button disabled={envoi} onClick={async () => { setEnvoi(true); await onEnregistrer(p); setEnvoi(false); }} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300"><CheckCircle2 className="w-5 h-5" /> Enregistrer</button>
+          </div>
+        )}
+        <p className="text-[11px] text-slate-500">Sur téléphone : ouvrez la photo puis appuyez longuement dessus pour l'enregistrer dans la galerie.</p>
+      </div>
+    </Fenetre>
+  );
+}
+const GrillePhotos = ({ photos, onOuvrir }) => (
+  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+    {photos.map((p) => (
+      <button key={p.path} onClick={() => onOuvrir(p)} className="relative text-left rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-square">
+        <img src={p.url} alt={p.legende || "Photo"} loading="lazy" className="w-full h-full object-cover" />
+        {p.reseaux && <span className="absolute top-1 right-1 w-6 h-6 rounded-full bg-ls-orange-500 text-white flex items-center justify-center shadow" title="Bonne pour les réseaux"><Share2 className="w-3.5 h-3.5" /></span>}
+        <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/70 to-transparent text-white text-[10px] font-bold px-1.5 pt-3 pb-1 mot-entier">{CATEGORIES_PHOTO[p.categorie] || "Photo"}</span>
+      </button>
+    ))}
+  </div>
+);
+/** Photos du jour du rapport : prises ou choisies en plusieurs à la fois, enregistrées tout de suite */
+function PhotosDuJour({ date, site, photos, peutModifier, onChange, onToast }) {
+  const [categorie, setCategorie] = useState("equipe");
+  const [reseaux, setReseaux] = useState(true);
+  const [envoi, setEnvoi] = useState(null);
+  const [ouverte, setOuverte] = useState(null);
+  const ajouter = async (fichiers, galerie) => {
+    const l = [...(fichiers || [])].slice(0, Math.max(0, MAX_PHOTOS_RAPPORT - photos.length));
+    if (!l.length) return;
+    const faites = [];
+    for (let i = 0; i < l.length; i++) {
+      setEnvoi({ n: i + 1, total: l.length });
+      try { faites.push({ ...(await envoyerPhoto(l[i], galerie)), categorie, reseaux }); } catch { onToast?.("Une photo n'a pas pu être envoyée : vérifiez le réseau.", "err"); }
+    }
+    try { if (faites.length) { const r = await appeler("photosRapportHse", { date, site, ajouter: faites }); onChange(r.photos); onToast?.(`${faites.length} photo(s) ajoutée(s)`, "ok"); } }
+    catch (e) { onToast?.(messageErreur(e), "err"); }
+    setEnvoi(null);
+  };
+  const changer = async (data) => {
+    try { const r = await appeler("photosRapportHse", { date, site, ...data }); onChange(r.photos); setOuverte(null); } catch (e) { onToast?.(messageErreur(e), "err"); }
+  };
+  return (
+    <Carte titre={`Photos du jour (${photos.length})`} Icone={Images}>
+      <p className="text-[11px] text-slate-500">Les photos sont enregistrées tout de suite, même après l'envoi ou le visa du rapport. Cochez « bonne pour les réseaux sociaux » pour les retrouver dans la galerie de la communication.</p>
+      {photos.length ? <GrillePhotos photos={photos} onOuvrir={setOuverte} />
+        : <p className="rounded-2xl border-2 border-dashed border-slate-200 px-3 py-4 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox className="w-4 h-4" />Aucune photo pour l'instant.</p>}
+      {peutModifier && photos.length < MAX_PHOTOS_RAPPORT && (
+        <div className="space-y-2 rounded-2xl bg-ls-blue-50/60 border border-ls-blue-100 p-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+            <Champ label="Catégorie des prochaines photos" Icone={Tag}>
+              <Select value={categorie} onChange={(e) => setCategorie(e.target.value)} aria-label="Catégorie des photos" className={classeChamp}>
+                {Object.entries(CATEGORIES_PHOTO).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </Select>
+            </Champ>
+            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-800">
+              <input type="checkbox" checked={reseaux} onChange={(e) => setReseaux(e.target.checked)} className="w-5 h-5" />
+              <Share2 className="w-4 h-4 text-ls-orange-600" /> Bonnes pour les réseaux
+            </label>
+          </div>
+          <div className="grid grid-cols-2 auto-rows-fr gap-2">
+            <label className="min-h-[64px] flex flex-col items-center justify-center gap-1 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black text-sm text-center cursor-pointer shadow">
+              <Camera className="w-5 h-5" /> Prendre une photo
+              <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { ajouter(e.target.files, false); e.target.value = ""; }} />
+            </label>
+            <label className="min-h-[64px] flex flex-col items-center justify-center gap-1 rounded-2xl bg-white border-2 border-ls-blue-200 text-ls-blue-700 font-black text-sm text-center cursor-pointer">
+              <Images className="w-5 h-5" /> Choisir plusieurs photos
+              <input type="file" accept="image/*" multiple data-galerie="" hidden onChange={(e) => { ajouter(e.target.files, true); e.target.value = ""; }} />
+            </label>
+          </div>
+          {envoi && <p className="text-xs text-ls-blue-700 font-bold">Envoi de la photo {envoi.n} sur {envoi.total}…</p>}
+        </div>
+      )}
+      {ouverte && <FenetrePhoto photo={{ ...ouverte, site, date }} peutModifier={peutModifier} onClose={() => setOuverte(null)}
+        onEnregistrer={(p) => changer({ modifier: { path: ouverte.path, ...p } })} onRetirer={() => changer({ retirer: ouverte.path })} />}
+    </Carte>
+  );
+}
+
+/** Galerie des photos des rapports, pour la communication et les réseaux sociaux */
+export function GaleriePhotosHse({ onRetour }) {
+  const [periode, setPeriode] = useState("7");
+  const [site, setSite] = useState("");
+  const [categorie, setCategorie] = useState("");
+  const [reseaux, setReseaux] = useState(true);
+  const [d, setD] = useState(null);
+  const [erreur, setErreur] = useState("");
+  const [ouverte, setOuverte] = useState(null);
+  useEffect(() => {
+    let fini = false;
+    setD(null); setErreur("");
+    const fin = aujourdhui();
+    appeler("galeriePhotosHse", { depuis: decaler(fin, -(Number(periode) - 1)), jusqua: fin, site, categorie, reseaux })
+      .then((r) => !fini && setD(r)).catch((e) => !fini && setErreur(messageErreur(e)));
+    return () => { fini = true; };
+  }, [periode, site, categorie, reseaux]);
+  return (
+    <div className="space-y-4">
+      <BoutonRetour onClick={onRetour}>Rapports du jour</BoutonRetour>
+      <div className="rounded-3xl bg-gradient-to-br from-ls-orange-500 to-ls-orange-600 text-white p-4 shadow-lg">
+        <div className="flex items-center gap-2 text-lg font-black"><Share2 className="w-5 h-5" /> Photos HSE pour la communication</div>
+        <p className="text-xs text-white/90">Photos des rapports journaliers du HSE, réutilisables pour nos réseaux sociaux. Touchez une photo pour l'ouvrir, l'enregistrer et copier sa légende.</p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-2xl bg-white border border-slate-200 shadow-sm p-3">
+        <Champ label="Période" Icone={CalendarDays}>
+          <Select value={periode} onChange={(e) => setPeriode(e.target.value)} aria-label="Période" className={classeChamp}>
+            <option value="1">Aujourd'hui</option><option value="7">7 derniers jours</option><option value="30">30 derniers jours</option><option value="62">2 derniers mois</option>
+          </Select>
+        </Champ>
+        <Champ label="Site" Icone={MapPin}>
+          <Select value={site} onChange={(e) => setSite(e.target.value)} aria-label="Site" className={classeChamp}>
+            <option value="">Tous les sites</option>
+            {(d?.sites || []).map((x) => <option key={x} value={x}>{x}</option>)}
+          </Select>
+        </Champ>
+        <Champ label="Catégorie" Icone={Tag}>
+          <Select value={categorie} onChange={(e) => setCategorie(e.target.value)} aria-label="Catégorie" className={classeChamp}>
+            <option value="">Toutes les catégories</option>
+            {Object.entries(CATEGORIES_PHOTO).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </Select>
+        </Champ>
+        <label className="sm:col-span-3 flex items-center gap-2 text-sm font-bold text-slate-800">
+          <input type="checkbox" checked={reseaux} onChange={(e) => setReseaux(e.target.checked)} className="w-5 h-5" /> Seulement les photos « bonnes pour les réseaux »
+        </label>
+      </div>
+      {erreur && <p className="rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-bold px-3 py-2">{erreur}</p>}
+      {!d && !erreur && <ChargementZone texte="Chargement des photos…" />}
+      {d && (d.photos.length ? (
+        <Carte titre={`${d.total} photo(s)`} Icone={Images}>
+          <GrillePhotos photos={d.photos} onOuvrir={setOuverte} />
+          {d.total > d.photos.length && <p className="text-[11px] text-slate-500">Les {d.photos.length} plus récentes sont affichées : choisissez un site ou une catégorie.</p>}
+        </Carte>
+      ) : <p className="rounded-2xl border-2 border-dashed border-slate-200 px-3 py-6 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox className="w-4 h-4" />Aucune photo sur cette période.</p>)}
+      {ouverte && <FenetrePhoto photo={ouverte} peutModifier={false} onClose={() => setOuverte(null)} />}
+    </div>
   );
 }
 
@@ -239,11 +455,12 @@ function RapportSite({ date, site, onRetour, onToast, auteur }) {
   const [brouillon, setBrouillon] = useState(null);
   const [fenetre, setFenetre] = useState(null);
   const [envoi, setEnvoi] = useState(false);
+  const [photos, setPhotos] = useState([]);
   const charger = async () => {
     setErreur("");
     try {
       const r = await appeler("rapportHseJour", { date, site });
-      setD(r);
+      setD(r); setPhotos(r.rapport.photos || []);
       setBrouillon({ activites: r.rapport.activites || [], observations: r.rapport.observations || "", explicationSansFiche: r.rapport.explicationSansFiche || "" });
     } catch (e) { setErreur(messageErreur(e)); }
   };
@@ -283,7 +500,10 @@ function RapportSite({ date, site, onRetour, onToast, auteur }) {
   const pdf = () => exporterFiche({ titre: `Rapport journalier HSE — ${site}`, sousTitre: `${jour(date)} · ${LIBELLE_STATUT[r.statut]}`, rubrique: "SERVICE HSE",
     nomFichier: `rapport-hse-${site}-${date}`, auteur,
     sections: sectionsPdf(r, f, resume),
-    photos: (r.activites || []).flatMap((a) => [...(a.feuilles || []).map((p) => ({ ...p, libelle: `Feuille de présence — ${a.theme}` })), ...(a.photos || []).map((p) => ({ ...p, libelle: a.theme }))]) });
+    photos: [
+      ...photos.map((p) => ({ ...p, libelle: `${CATEGORIES_PHOTO[p.categorie] || "Photo"}${p.legende ? ` — ${p.legende}` : ""}` })),
+      ...(r.activites || []).flatMap((a) => [...(a.feuilles || []).map((p) => ({ ...p, libelle: `Feuille de présence — ${a.theme}` })), ...(a.photos || []).map((p) => ({ ...p, libelle: a.theme }))]),
+    ] });
   const controles = (r.controles || []).slice().sort((a, b) => b.at - a.at);
   return (
     <div className="space-y-4">
@@ -416,14 +636,31 @@ function RapportSite({ date, site, onRetour, onToast, auteur }) {
         )}
       </Carte>
 
+      <PhotosDuJour date={date} site={site} photos={photos} peutModifier={!!droits.photos} onChange={setPhotos} onToast={onToast} />
+
       <Carte titre="Observations" Icone={MessageSquareText}>
         {sansFiche.length > 0 && (
           <Champ label={`Pourquoi ${sansFiche.length} camion(s) ont travaillé sans fiche d'inspection ?`} requis>
-            <textarea rows={2} disabled={!droits.rediger} className={classeChamp} value={brouillon.explicationSansFiche} onChange={(e) => setBrouillon({ ...brouillon, explicationSansFiche: e.target.value })} />
+            {droits.rediger
+              ? <ListeOuTexte value={brouillon.explicationSansFiche} onChange={(v) => setBrouillon({ ...brouillon, explicationSansFiche: v })} options={RAISONS_SANS_FICHE} label="Raison" autreLibelle="Autre raison (à écrire)" placeholder="Écrivez la raison" />
+              : <p className="text-sm text-slate-700">{brouillon.explicationSansFiche || "—"}</p>}
           </Champ>
         )}
         <Champ label="Observations du jour">
-          <textarea rows={3} disabled={!droits.rediger} className={classeChamp} value={brouillon.observations} onChange={(e) => setBrouillon({ ...brouillon, observations: e.target.value })} placeholder="Ex. : poussière importante, arrosage fait…" />
+          {droits.rediger && (
+            <div className="flex flex-wrap gap-1.5 mb-1.5">
+              {OBSERVATIONS_RAPIDES.map((o) => {
+                const deja = brouillon.observations.includes(o);
+                return (
+                  <button key={o} type="button" disabled={deja} onClick={() => setBrouillon((b) => ({ ...b, observations: `${b.observations.trim()}${b.observations.trim() ? " " : ""}${o}` }))}
+                    className={`px-2.5 py-1 rounded-full text-xs font-bold border ${deja ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-white border-slate-200 text-ls-blue-700"}`}>
+                    {deja ? "✓ " : "+ "}{o}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <textarea rows={3} disabled={!droits.rediger} className={classeChamp} value={brouillon.observations} onChange={(e) => setBrouillon({ ...brouillon, observations: e.target.value })} placeholder="Touchez les phrases ci-dessus, ou écrivez." />
         </Champ>
       </Carte>
 
@@ -463,8 +700,10 @@ function RapportSite({ date, site, onRetour, onToast, auteur }) {
 }
 
 // ---------------------------------------------------------------- Liste des rapports du jour
+
 export default function RapportJourHse({ session, onToast }) {
   const lienDate = useMemo(() => consommerLien("date"), []);
+  const [galerie, setGalerie] = useState(false);
   const lienSite = useMemo(() => consommerLien("site"), []);
   const [date, setDate] = useState(lienDate && lienDate <= aujourdhui() ? lienDate : aujourdhui());
   const [site, setSite] = useState(lienSite || "");
@@ -478,7 +717,15 @@ export default function RapportJourHse({ session, onToast }) {
     appeler("rapportsHseJour", { date }).then((r) => !fini && setListe(r)).catch((e) => !fini && setErreur(messageErreur(e)));
     return () => { fini = true; };
   }, [date, site]);
+  // Lien rapide : dès que la liste est lue, ouvrir le rapport de son site du jour
+  useEffect(() => {
+    if (!liste?.monSite) return;
+    let direct = false;
+    try { direct = sessionStorage.getItem(CLE_RAPPORT_DIRECT) === "1"; sessionStorage.removeItem(CLE_RAPPORT_DIRECT); } catch { /* rien */ }
+    if (direct) { retenirSite(liste.monSite); setSite(liste.monSite); }
+  }, [liste]);
   const auteur = session?.nom || "";
+  if (galerie) return <GaleriePhotosHse onRetour={() => setGalerie(false)} />;
   if (site) return <RapportSite date={date} site={site} auteur={auteur} onToast={onToast} onRetour={() => setSite("")} />;
   const ouvrir = (s) => { retenirSite(s); setSite(s); };
   const autres = (liste?.sitesPointes || []).filter((s) => !(liste?.sites || []).some((x) => x.site === s));
@@ -490,6 +737,23 @@ export default function RapportJourHse({ session, onToast }) {
       {!liste && !erreur && <ChargementZone texte="Chargement des rapports…" />}
       {liste && (
         <>
+          {liste.rediger && date === aujourdhui() && (liste.monSite ? (
+            <button onClick={() => ouvrir(liste.monSite)} className="w-full text-left rounded-3xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white p-4 shadow-lg flex items-center gap-3">
+              <span className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center shrink-0"><Zap className="w-6 h-6" /></span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-lg font-black leading-tight">Faire mon rapport du jour</span>
+                <span className="block text-sm font-bold text-white/90 mot-entier">{liste.monSite} · activités, photos, contrôles des chauffeurs</span>
+              </span>
+              <ChevronRight className="w-6 h-6 shrink-0" />
+            </button>
+          ) : (
+            <p className="rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm px-3 py-2">Vous n'êtes pas encore pointé(e) sur un site aujourd'hui : pointez votre arrivée, ou choisissez le site ci-dessous.</p>
+          ))}
+          <button onClick={() => setGalerie(true)} className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm px-3 py-2.5 flex items-center gap-3 text-left">
+            <span className="w-10 h-10 rounded-xl bg-ls-orange-50 text-ls-orange-600 flex items-center justify-center shrink-0"><Share2 className="w-5 h-5" /></span>
+            <span className="flex-1 min-w-0"><b className="block text-sm text-slate-900">Photos pour les réseaux sociaux</b><span className="block text-xs text-slate-500">Toutes les photos des rapports HSE, à enregistrer et partager</span></span>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </button>
           {liste.aViser.length > 0 && (
             <Carte titre={`À viser par vous (${liste.aViser.length})`} Icone={CheckCircle2}>
               <ul className="space-y-2">

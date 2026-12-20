@@ -142,6 +142,25 @@ describe("Rapport journalier HSE (serveur)", () => {
     expect(diff.corps).toMatch(/dont 1 refus/);
     await expect(C.controleChauffeurHse(req("badji", { date: auj, site: "Tongon", nom: "B C", alcool: "negatif", fatigue: "alerte", sommeil: "oui" }, "HSE"))).rejects.toThrow(/visé/);
   });
+  it("photos du jour : le HSE ajoute, légende et retire à tout moment (même après le visa) ; galerie pour les réseaux ; lien rapide vers son site", async () => {
+    const liste = await C.rapportsHseJour(req("badji", { date: auj }, "HSE"));
+    expect(liste.monSite).toBe("Tongon");
+    expect(liste.rediger).toBe(true);
+    const P = [{ path: "photos/hse/a.jpg", url: "https://x/a.jpg", categorie: "epi", legende: "Équipe en ÉPI", reseaux: true }, { path: "photos/hse/b.jpg", url: "https://x/b.jpg" }, { path: "ailleurs/c.jpg", url: "https://x/c.jpg" }];
+    const r1 = await C.photosRapportHse(req("badji", { date: auj, site: "Tongon", ajouter: P }, "HSE"));
+    expect(r1.photos.map((p) => p.path)).toEqual(["photos/hse/a.jpg", "photos/hse/b.jpg"]);
+    await expect(C.photosRapportHse(req("stone", { date: auj, site: "Tongon", ajouter: P }, "SUP"))).rejects.toMatchObject({ code: "permission-denied" });
+    await C.enregistrerRapportHse(req("badji", { date: auj, site: "Tongon", explicationSansFiche: "Arrivé tard", activites: [{ type: "causerie", theme: "Port des ÉPI", participants: 10, duree: 15, feuilles: FEUILLE, photos: [{ path: "photos/hse/d.jpg", url: "https://x/d.jpg" }] }], envoyer: true }, "HSE"));
+    await C.viserRapportHse(req("ankra", { date: auj, site: "Tongon" }, "SUP"));
+    const r2 = await C.photosRapportHse(req("badji", { date: auj, site: "Tongon", modifier: { path: "photos/hse/b.jpg", categorie: "arrosage", legende: "Arrosage du matin", reseaux: true } }, "HSE"));
+    expect(r2.photos[1]).toMatchObject({ categorie: "arrosage", legende: "Arrosage du matin", reseaux: true });
+    const g = await C.galeriePhotosHse(req("dg", { depuis: auj, jusqua: auj, reseaux: true }, "DG"));
+    expect(g.photos.map((p) => p.path)).toEqual(["photos/hse/a.jpg", "photos/hse/b.jpg"]);
+    expect((await C.galeriePhotosHse(req("dg", { depuis: auj, jusqua: auj }, "DG"))).total).toBe(3);
+    const r3 = await C.photosRapportHse(req("badji", { date: auj, site: "Tongon", retirer: "photos/hse/a.jpg" }, "HSE"));
+    expect(r3.photos.map((p) => p.path)).toEqual(["photos/hse/b.jpg"]);
+    expect((await C.rapportHseJour(req("badji", { date: auj, site: "Tongon" }, "HSE"))).droits.photos).toBe(true);
+  });
   it("heure limite : 20 h rappel au HSE du site, 21 h alerte Direction + M. ANKRA, une seule fois", async () => {
     const h = (n) => Date.parse(`${auj}T${String(n).padStart(2, "0")}:10:00Z`);
     expect(await tournerRapportsHse(h(19))).toEqual({ rappels: 0, alertes: 0 });

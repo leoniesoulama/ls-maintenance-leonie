@@ -180,7 +180,7 @@ function CarteModule({ c, onClick }) {
 
 const ICONES_RESULTAT = { site: MapPin, engin: Truck, personne: User, rubrique: ChevronRight };
 
-export function AccueilGeneral({ session, modules, encadrement, sites = [], engins = [], personnes = [], onOuvrir, onDemandePaiement, onMenu, onCloche, onToast, version, avant = null }) {
+export function AccueilGeneral({ session, modules, encadrement, sites = [], engins = [], personnes = [], onOuvrir, onDemandePaiement, onRapportHse, onMenu, onCloche, onToast, version, avant = null }) {
   const cartes = useMemo(() => cartesAutorisees({ modules, u: session, encadrement }), [modules, session, encadrement]);
   const [q, setQ] = useState("");
   const [carte, setCarte] = useState(null);
@@ -263,6 +263,11 @@ export function AccueilGeneral({ session, modules, encadrement, sites = [], engi
           {paiement && (
             <button onClick={onDemandePaiement} className="sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-b from-ls-orange-500 to-[#E25E12] text-white font-black text-[15px] shadow-md flex items-center justify-center gap-2.5 whitespace-nowrap">
               <CreditCard className="w-6 h-6" /> Demande de paiement
+            </button>
+          )}
+          {onRapportHse && (
+            <button onClick={onRapportHse} className="sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-b from-ls-blue-600 to-ls-blue-800 text-white font-black text-[15px] shadow-md flex items-center justify-center gap-2.5 whitespace-nowrap">
+              <ShieldCheck className="w-6 h-6" /> Mon rapport HSE du jour
             </button>
           )}
         </div>

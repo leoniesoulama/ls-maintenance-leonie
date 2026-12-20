@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ShieldCheck, ShieldAlert, AlertTriangle, Truck, ClipboardCheck, CalendarDays, ChevronRight, ChevronLeft, MapPin, Download, RefreshCw,
   Ban, Siren, Wine, Camera, FileWarning, HardHat, Boxes, GraduationCap, FileText, Users, BarChart3, ListOrdered, CheckCircle2, XCircle,
-  Moon, Eye, Lightbulb, BadgeCheck, Gauge,
+  Moon, Eye, Lightbulb, BadgeCheck, Gauge, Zap, Images,
 } from "lucide-react";
 import { EnTetePage, ChargementZone, ValeurAjustee } from "../habillage";
 import { Carte, telechargerCsv } from "../caisse/ui";
@@ -56,7 +56,7 @@ function duSite(t, site) {
   return r;
 }
 
-export default function TableauHse({ onToast, onOuvrir }) {
+export default function TableauHse({ onToast, onOuvrir, onRapport }) {
   const [date, setDate] = useState(aujourdhui());
   const [t, setT] = useState(null);
   const [erreur, setErreur] = useState("");
@@ -156,6 +156,18 @@ export default function TableauHse({ onToast, onOuvrir }) {
     <div className="space-y-4">
       <EnTetePage Icone={ShieldCheck} decor={<IllustrationHse />} titre="Tableau de bord HSE" sousTitre="Inspections, sécurité avant départ, chauffeurs, ÉPI et rapports : touchez un chiffre pour voir le détail"
         action={<button onClick={exporter} disabled={!t} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Download className="w-4 h-4" /> Télécharger (Excel)</button>} />
+
+      {/* Lien rapide (20/12/2026) : le HSE fait son rapport du jour en un toucher */}
+      {onRapport && (
+        <button onClick={onRapport} className="w-full text-left rounded-3xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white p-4 shadow-lg flex items-center gap-3">
+          <span className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center shrink-0"><Zap className="w-6 h-6" /></span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-lg font-black leading-tight">Faire mon rapport du jour</span>
+            <span className="block text-sm font-bold text-white/90 flex items-center gap-1.5"><Images className="w-4 h-4 shrink-0" /> Activités, photos, contrôles des chauffeurs</span>
+          </span>
+          <ChevronRight className="w-6 h-6 shrink-0" />
+        </button>
+      )}
 
       <div className="rounded-3xl bg-white border border-slate-200 shadow-sm p-3 space-y-2">
         <div className="grid sm:grid-cols-2 gap-2">
