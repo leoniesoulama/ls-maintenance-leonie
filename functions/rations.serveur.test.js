@@ -34,7 +34,8 @@ beforeEach(() => {
   base.set("pointage_jours/1", jour("a", { situation: "en_fonction_camion", details: { vehicule: "1791LR01" }, soir: { etat: "declaree" } }));
   base.set("pointage_jours/2", jour("b"));
   base.set("pointage_jours/3", jour("c", { etat: "declaree" }));
-  base.set("pointage_jours/4", jour("d", { situation: "sans_camion" }));
+  // Congé : seule journée sans droit (un chauffeur sur site sans camion a désormais une ration, 20/12/2026)
+  base.set("pointage_jours/4", jour("d", { situation: "conge" }));
   // Numéros Wave déjà connus (une ancienne demande) : 1 personne, 1 numéro (13/12/2026)
   base.set("demandes/ancienne", { createdAt: Date.now(), lignes: ["A", "B", "C", "D", "X", "Z", "T"].map((nom, i) => ({ benef: nom, wave: `07000000${String(i).padStart(2, "0")}` })) });
 });
@@ -82,13 +83,15 @@ describe("lot de rations", () => {
 });
 
 describe("exception sans camion", () => {
-  it("RH, Opérations, Direction : 2 500 F ensuite ; le support ne décide pas", async () => {
+  it("sans camion sur site : 2 500 F d'office, 5 000 F après l'exception (RH, Opérations, Direction) ; le support ne décide pas", async () => {
+    base.set("pointage_jours/4", jour("d", { situation: "sans_camion" }));
+    expect((await C.apercuRations(req("sup", "SUP", periode))).total).toBe(10000);
     await expect(C.exceptionRation(req("o", "OPS", { id: "4", action: "justifier", motif: "Camion en panne" }))).rejects.toThrow();
     await C.exceptionRation(req("sup", "DG", { id: "4", action: "justifier", motif: "Camion en panne" }));
     await C.exceptionRation(req("o", "OPS", { id: "4", action: "transmettre" }));
     await expect(C.exceptionRation({ auth: { uid: "t", nom: "T", token: { actif: true, c: "DG", t: true } }, data: { id: "4", action: "valider" } })).rejects.toThrow();
     await C.exceptionRation(req("dg", "DG", { id: "4", action: "valider" }));
-    expect((await C.apercuRations(req("sup", "SUP", periode))).total).toBe(10000);
+    expect((await C.apercuRations(req("sup", "SUP", periode))).total).toBe(12500);
   });
 });
 

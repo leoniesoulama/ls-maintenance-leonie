@@ -5,7 +5,8 @@
 import { useVuePersistante } from "../vuePersistante";
 import Select from "../Select";
 import React, { useEffect, useState } from "react";
-import { Calculator, Loader2, Send, Check, X, FilePlus2, Layers, PenLine, RotateCcw, ShieldCheck } from "lucide-react";
+import { Calculator, Loader2, Send, Check, X, FilePlus2, Layers, PenLine, RotateCcw, ShieldCheck, FileDown } from "lucide-react";
+import { exporterVerificationSansCamion } from "./pdf-verification";
 import { messageErreur } from "../session";
 import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
 import { commandePointage } from "./pointage-service";
@@ -13,7 +14,7 @@ import Tableau from "../Tableau";
 import RemiseRations from "./RemiseRations";
 import Bareme from "./Bareme";
 import { suivreAttente } from "./attente-service";
-import { ETATS_EXCEPTION, baremeDu } from "../../functions/shared/rations/index.js";
+import { ETATS_EXCEPTION, baremeDu, estChauffeur } from "../../functions/shared/rations/index.js";
 import { waveValide } from "../../functions/shared/caisse/groupe.js";
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
 import IconeWave from "../IconeWave";
@@ -230,6 +231,17 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
           <p className="text-xs text-slate-600 px-1">Seules les personnes <b>pointées et confirmées</b> sur le site ont droit à une ration. Celles qui ne sont pas encore pointées sont listées dessous : pointez-les d'abord (le transport reste possible sans pointage).</p>
           <Lignes titre="Pas encore pointées ou confirmées (pas de ration)" lignes={r.aConfirmer} baremes={r.baremes} onAction={avecMotif} />
           <Lignes titre="Sans droit" lignes={r.sansDroit} baremes={r.baremes} onAction={avecMotif} />
+          {(() => {
+            // Fiche à cocher des journées « sans camion » des chauffeurs (20/12/2026)
+            const sc = [...r.droits, ...(r.dejaEngages || []), ...r.aConfirmer, ...r.sansDroit].filter((l) => l.situation === "sans_camion" && estChauffeur(l.poste));
+            if (!sc.length) return null;
+            return (
+              <button onClick={() => exporterVerificationSansCamion({ site, du, au, lignes: sc, auteur: session.nom }).catch((e) => onToast("❌ " + messageErreur(e), "err"))}
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-white border-2 border-ls-blue-200 text-ls-blue-800 font-bold shadow-sm">
+                <FileDown className="w-5 h-5" /> Fiche de vérification « sans camion » (PDF, {sc.length} journée{sc.length > 1 ? "s" : ""})
+              </button>
+            );
+          })()}
           <Lignes titre="Déjà dans un lot" lignes={r.dejaEngages} montant baremes={r.baremes} onAction={avecMotif} />
           {!r.peutEnvoyer && (r.valideurs || []).length > 0 && gardees.length > 0 && (
             <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">À <b>{site}</b>, les rations sont envoyées en Caisse par <b>{r.valideurs.join(" ou ")}</b>, valideur du site (la Direction peut le suppléer).</p>

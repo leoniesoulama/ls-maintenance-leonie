@@ -70,9 +70,11 @@ export function droitJour(j, { chauffeur = false, baremes = BAREMES } = {}) {
       if (j.details?.motif === MOTIF_VILLA) return droit(b.reduit, "Repos à la villa");
       // Tongon (17/12/2026) : deux chauffeurs ne touchent pas 5 000 F sur le même camion : le deuxième touche 2 500 F
       if (j.details?.motif === MOTIF_CAMION_PARTAGE) return droit(b.reduit, `Deuxième chauffeur sur le camion${j.details.camionPartage ? ` ${j.details.camionPartage}` : ""}`);
-      if (j.exception?.etat === "validee") return droit(b.reduit, "Sans camion : exception validée par la Direction");
-      if (j.exception?.etat === "refusee") return sansDroit("Sans camion : exception refusée");
-      return j.exception ? aConfirmer("Sans camion : exception en cours") : sansDroit("Sans camion : pas de ration sans justification");
+      // Toute personne sur site a une ration, seul le montant change (Mme SOULAMA, 20/12/2026) : un chauffeur sans camion pour
+      // une autre raison (attente, aide, travail sans camion…) touche la ration réduite ; le superviseur peut corriger la raison
+      // ou le montant avant l'envoi ; une exception validée par la Direction donne la ration pleine.
+      if (j.exception?.etat === "validee") return droit(b.plein, "Sans camion : exception validée par la Direction");
+      return droit(b.reduit, `Sans camion sur site${j.details?.motif ? ` (${j.details.motif})` : ""}`);
     case "repos": return droit(b.reduit, "Repos sur site");
     case "malade": return !j.site || j.site === HORS_SITE ? sansDroit("Malade hors site") : droit(b.reduit, "Malade sur site");
     case "mission": case "mixte": return droit(b.reduit, "Journée mixte");

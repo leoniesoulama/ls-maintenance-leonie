@@ -446,7 +446,7 @@ describe("modification et suppression d'un pointage (RAF, Direction, support —
     base.set("deverrouillages/raf1", { pointage: { toMillis: () => Date.now() + 3600000 } });
   });
   it("refusée au superviseur ; la RAF modifie avec un motif, tracé", async () => {
-    await expect(COMMANDES_POINTAGE.corrigerPointage(req("sup1", { id: "2026-10-14_u:ch1", situation: "malade", motif: "Erreur de saisie" }))).rejects.toThrow(/RAF/);
+    await expect(COMMANDES_POINTAGE.corrigerPointage(req("ch2", { id: "2026-10-14_u:ch1", situation: "malade", motif: "Erreur de saisie" }))).rejects.toThrow(/RAF/);
     await expect(COMMANDES_POINTAGE.corrigerPointage(req("raf1", { id: "2026-10-14_u:ch1", situation: "malade" }, "RAF"))).rejects.toThrow(/motif/);
     const r = await COMMANDES_POINTAGE.corrigerPointage(req("raf1", { id: "2026-10-14_u:ch1", situation: "malade", motif: "Erreur du superviseur" }, "RAF"));
     expect(r.resume).toMatch(/Repos → Malade/);
@@ -454,6 +454,13 @@ describe("modification et suppression d'un pointage (RAF, Direction, support —
     expect(j.situation).toBe("malade");
     expect(j.corrections[0]).toMatchObject({ motif: "Erreur du superviseur", par: { uid: "raf1" } });
     expect(j.histo.at(-1).action).toMatch(/Pointage modifié/);
+  });
+  it("le superviseur du site corrige un pointage de son site (20/12/2026), jamais d'un site qu'il ne valide pas", async () => {
+    const r = await COMMANDES_POINTAGE.corrigerPointage(req("sup1", { id: "2026-10-14_u:ch1", situation: "sans_camion", site: "Tongon", motifSansCamion: "Agent de bennage", motif: "Il a benné toute la journée" }));
+    expect(r.resume).toMatch(/Repos → /);
+    expect(base.get(id).details.motif).toBe("Agent de bennage");
+    base.set("pointage_config/config", { ...base.get("pointage_config/config"), validateursSites: { Tongon: [{ uid: "autre", nom: "AUTRE" }] } });
+    await expect(COMMANDES_POINTAGE.corrigerPointage(req("sup1", { id: "2026-10-14_u:ch1", situation: "repos", site: "Tongon", motif: "Erreur de saisie" }))).rejects.toThrow(/valideur du site/);
   });
   it("la Direction supprime : copie dans les suppressions, journée retirée", async () => {
     await COMMANDES_POINTAGE.supprimerPointage(req("dg1", { id: "2026-10-14_u:ch1", motif: "Pointage en double" }, "DG"));

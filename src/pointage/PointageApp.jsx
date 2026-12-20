@@ -68,7 +68,7 @@ import { vueMonSite } from "../../functions/shared/pointage/mon-site.js";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
 import { jourAvecAttente } from "../../functions/shared/pointage/attente.js";
 import { nuitPermise, regleNuit, controlerService, serviceExige, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee, libelleHoraire, dateDuService, SITUATIONS_SECOND_SERVICE, secondServicePossible, autreService, estPorteChar } from "../../functions/shared/pointage/jour-nuit.js";
-import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, estGestionnairePointage, correctionAuteur, texteReste } from "../../functions/shared/pointage/correction.js";
+import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, estGestionnairePointage, correctionAuteur, texteReste, correctionSuperviseurPossible } from "../../functions/shared/pointage/correction.js";
 import { pointer, suivreAttente, synchroniserPointage } from "./attente-service";
 import { ENGINS, FAMILLES, getEngin, listeVivante } from "../data/parc";
 import { compresserImage, suivrePersonnel } from "../caisse/caisse-service";
@@ -1004,6 +1004,9 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
           </div>
         </Champ>
       )}
+      {s?.motif && !siege && !sup && v.motif && ![MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE, MOTIF_CAMION_PARTAGE].includes(v.motif) && (
+        <p className="rounded-2xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">Sur le site sans camion : ration de 2 500 F. Si vous avez fait du bennage ou des courses pour un superviseur, choisissez-le au-dessus (5 000 F).</p>
+      )}
       {s?.motif && !siege && !sup && v.motif === MOTIF_COMMISSION && (
         <>
           <Champ label="Superviseur qui vous a commissionné" requis>
@@ -1214,6 +1217,9 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
   const [zoom, setZoom] = useState(null);
   // Correction d'un pointage erroné (demande de David du 22/11/2026) : RAF, Direction, support
   const peutCorr = peutCorrigerPointage({ uid: session.uid, role: session.roleCaisse, support: !!session.support }, config || {});
+  // Le superviseur valideur du site corrige aussi les pointages de son site (Mme SOULAMA, 20/12/2026 : « le superviseur doit
+  // pouvoir corriger s'ils font une erreur afin de payer quand même »)
+  const peutCorrJour = (j) => peutCorr || (!!j?.site && peutValider(j.site) && correctionSuperviseurPossible(j).ok);
   // Régularisation d'un jour passé à Tongon (19/12/2026)
   const peutRegulariser = !!session.support || session.roleCaisse === "DG" || estGestionnairePointage({ uid: session.uid }, config || {});
   // Suppression d'un pointage erroné, même confirmé : aussi les personnes désignées (M. SEKA, 15/12/2026)
@@ -1338,10 +1344,10 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                 {(j?.corrections || []).length > 0 && (() => { const c = j.corrections[j.corrections.length - 1]; return (
                   <p className="text-[11px] font-bold text-violet-800 flex items-start gap-1"><Pencil className="w-3 h-3 shrink-0 mt-0.5" />Modifié par {c.par?.nom} le {formatDateHeure(c.at)} · {c.motif}</p>
                 ); })()}
-                {(peutCorr || peutSuppr) && j?.situation && (
+                {(peutCorrJour(j) || peutSuppr) && j?.situation && (
                   <div className="flex gap-2">
-                    {peutCorr && <button onClick={() => setAModifier(j)} className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs font-bold"><Pencil className="w-4 h-4" /> Modifier le pointage</button>}
-                    <button onClick={() => setASupprimer(j)} className={`${peutCorr ? "" : "flex-1 "}flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-red-200 hover:bg-red-50 text-red-700 text-xs font-bold`}><Trash2 className="w-4 h-4" /> Supprimer</button>
+                    {peutCorrJour(j) && <button onClick={() => setAModifier(j)} className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs font-bold"><Pencil className="w-4 h-4" /> Modifier le pointage</button>}
+                    {peutSuppr && <button onClick={() => setASupprimer(j)} className={`${peutCorrJour(j) ? "" : "flex-1 "}flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-red-200 hover:bg-red-50 text-red-700 text-xs font-bold`}><Trash2 className="w-4 h-4" /> Supprimer</button>}
                   </div>
                 )}
                 {lecture && peutDecider && <div className="flex gap-2 flex-wrap pt-0.5">

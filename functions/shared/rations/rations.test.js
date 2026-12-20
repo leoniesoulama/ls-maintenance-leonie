@@ -10,11 +10,12 @@ describe("droit journalier", () => {
     for (const s of ["repos", "mixte", "mission", "demi_journee", "malade"]) expect(droitJour(j(s)).montant).toBe(2500);
     expect(droitJour(j("conge")).montant).toBe(0);
   });
-  it("chauffeur sans camion : rien sans exception, 2 500 F une fois validée par la Direction", () => {
-    expect(droitJour(j("sans_camion"), { chauffeur: true })).toMatchObject({ sorte: "sans_droit", montant: 0 });
-    expect(droitJour(j("sans_camion", { exception: { etat: "operations" } }), { chauffeur: true }).sorte).toBe("a_confirmer");
-    expect(droitJour(j("sans_camion", { exception: { etat: "validee" } }), { chauffeur: true }).montant).toBe(2500);
-    expect(droitJour(j("sans_camion", { exception: { etat: "refusee" } }), { chauffeur: true }).montant).toBe(0);
+  it("chauffeur sans camion sur site : jamais zéro (20/12/2026), 2 500 F, 5 000 F avec l'exception validée", () => {
+    expect(droitJour(j("sans_camion"), { chauffeur: true })).toMatchObject({ sorte: "droit", montant: 2500 });
+    expect(droitJour(j("sans_camion", { details: { motif: "Attente" } }), { chauffeur: true }).raison).toContain("Attente");
+    expect(droitJour(j("sans_camion", { exception: { etat: "operations" } }), { chauffeur: true }).montant).toBe(2500);
+    expect(droitJour(j("sans_camion", { exception: { etat: "validee" } }), { chauffeur: true }).montant).toBe(5000);
+    expect(droitJour(j("sans_camion", { exception: { etat: "refusee" } }), { chauffeur: true }).montant).toBe(2500);
     expect(droitJour(j("sans_camion")).montant).toBe(5000);
   });
   it("pas de montant inventé : journée non confirmée, fin de journée manquante, situation à préciser", () => {
@@ -39,11 +40,11 @@ describe("calcul d'un site", () => {
     j("repos", { id: "4", cle: "d", nom: "D", site: "Hiré" }), j("sans_camion", { id: "5", cle: "e", nom: "E", fonction: "CHAUFFEUR" }), j("repos", { id: "6", cle: "f", nom: "F" })];
   const r = calculerRations(jours, { site: "Tongon", du: "2026-11-03", au: "2026-11-03", engages: new Set(["2026-11-03_f"]) });
   it("le total ne compte que les droits nets ; le reste est visible à part", () => {
-    expect(r.total).toBe(7500);
-    expect(r.droits.map((l) => l.nom)).toEqual(["A", "B"]);
+    expect(r.total).toBe(10000);
+    expect(r.droits.map((l) => l.nom)).toEqual(["A", "B", "E"]);
     expect(r.aConfirmer.map((l) => l.nom)).toEqual(["C"]);
-    expect(r.sansDroit.map((l) => l.nom)).toEqual(["E"]);
-    expect(r.sansDroit[0].exceptionPossible).toBe(true);
+    expect(r.sansDroit).toEqual([]);
+    expect(r.droits[2].exceptionPossible).toBe(true);
     expect(r.dejaEngages.map((l) => l.nom)).toEqual(["F"]);
   });
 });

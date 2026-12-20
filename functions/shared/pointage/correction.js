@@ -15,6 +15,19 @@ export const ROLES_CORRECTION_POINTAGE = ["RAF", "DG"];
 export const estGestionnairePointage = (u, config = {}) => !!u?.uid && (config?.suppresseurUids || []).includes(u.uid);
 /** `u` = { uid, role (rôle Caisse), support } ; `config` = configuration du Pointage (gestionnaires désignés) */
 export const peutCorrigerPointage = (u, config = {}) => !!u && (u.support === true || ROLES_CORRECTION_POINTAGE.includes(u.role) || estGestionnairePointage(u, config));
+/**
+ * Correction par le superviseur valideur du site (Mme SOULAMA, 20/12/2026 : « le superviseur doit pouvoir corriger s'ils
+ * font une erreur afin de payer quand même ») : pointages de son site, des 31 derniers jours, avec un motif ; le site ne
+ * peut être changé que pour un autre site qu'il valide (contrôle serveur). Une journée dans un lot de rations reste bloquée
+ * comme pour la RAF (`bloqueParRations`).
+ */
+export const JOURS_CORRECTION_SUPERVISEUR = 31;
+export function correctionSuperviseurPossible(j, aujourdHui = new Date().toISOString().slice(0, 10)) {
+  if (!j?.situation || !j.date) return { ok: false, raison: "Aucun pointage à corriger." };
+  const ecart = (Date.parse(`${aujourdHui}T00:00:00Z`) - Date.parse(`${j.date}T00:00:00Z`)) / 86400000;
+  if (ecart > JOURS_CORRECTION_SUPERVISEUR) return { ok: false, raison: `Pointage de plus de ${JOURS_CORRECTION_SUPERVISEUR} jours : demandez la modification à la RAF ou à la Direction.` };
+  return { ok: true };
+}
 /** Suppression d'un pointage erroné, même déjà confirmé : mêmes personnes que la modification. `u` = { uid, role, support } */
 export const peutSupprimerPointage = (u, config = {}) => peutCorrigerPointage(u, config);
 

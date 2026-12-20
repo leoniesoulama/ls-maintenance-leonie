@@ -10,7 +10,7 @@ describe("chauffeur sur site sans son camion (16/12/2026)", () => {
     expect(droitJour(j("2026-12-16", MOTIF_BENNAGE), { chauffeur: true })).toMatchObject({ sorte: "droit", montant: 5000 });
     expect(droitJour(j("2026-12-16", MOTIF_COMMISSION), { chauffeur: true })).toMatchObject({ sorte: "droit", montant: 5000 });
     expect(droitJour(j("2026-12-16", MOTIF_VILLA), { chauffeur: true })).toMatchObject({ sorte: "droit", montant: 2500 });
-    expect(droitJour(j("2026-12-16", "Attente"), { chauffeur: true }).sorte).toBe("sans_droit");
+    expect(droitJour(j("2026-12-16", "Attente"), { chauffeur: true })).toMatchObject({ sorte: "droit", montant: 2500 });
   });
   it("courses pour un superviseur : 2 jours au plus sur 14 jours", () => {
     const jours = [j("2026-12-10", MOTIF_COMMISSION), j("2026-12-12", MOTIF_COMMISSION), j("2026-12-14", MOTIF_COMMISSION), j("2026-12-11", MOTIF_COMMISSION, { etat: "retournee" })];

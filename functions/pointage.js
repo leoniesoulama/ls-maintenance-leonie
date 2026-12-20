@@ -39,7 +39,7 @@ import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule, dateDuService, controlerSecondService } from "./shared/pointage/jour-nuit.js";
 import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur, SITE_MOBILE, mobilesDuSite, suppleantsDuSite, estValideurTitulaire } from "./shared/pointage/validateurs.js";
-import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, bloqueParRations, resumeCorrection, estGestionnairePointage, correctionAuteur } from "./shared/pointage/correction.js";
+import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, bloqueParRations, resumeCorrection, estGestionnairePointage, correctionAuteur, correctionSuperviseurPossible } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { enCongeLe } from "./shared/rh/tracabilite.js";
@@ -931,7 +931,11 @@ async function corrigerDernierCompteur(request) {
  */
 async function corrigerPointage(request) {
   const u = utilisateur(request);
-  if (!peutCorrigerPointage({ uid: u.uid, role: u.c, support: u.support }, await lireConfig())) refus("Modification réservée à la RAF, à la Direction, au support et aux responsables de la gestion des pointages (Réglages).", "permission-denied");
+  const config = await lireConfig();
+  // Le superviseur valideur du site corrige aussi les pointages de son site (20/12/2026) : contrôle fait sur la journée lue
+  const general = peutCorrigerPointage({ uid: u.uid, role: u.c, support: u.support }, config);
+  const valideSite = (site) => !!site && peutValiderSite({ uid: u.uid, direction: false, general: estResponsable(u, config) }, config, site);
+  if (!general && !estResponsable(u, config) && !validateurUids({ ...(config.validateursSites || {}), ...Object.fromEntries(Object.entries(config.suppleantsSites || {}).map(([k, x]) => [`s_${k}`, x])) }).includes(u.uid)) refus("Modification réservée à la RAF, à la Direction, au support, aux responsables de la gestion des pointages et au superviseur valideur du site.", "permission-denied");
   await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const v = request.data || {};
   const id = texte(v.id, 160);
@@ -946,9 +950,15 @@ async function corrigerPointage(request) {
     const s = await tx.get(ref);
     if (!s.exists || !s.data().situation) refus("Pointage introuvable.", "not-found");
     const j = s.data();
+    if (!general) {
+      if (!valideSite(j.site)) refus("Modification réservée à la RAF, à la Direction, au support, aux responsables de la gestion des pointages et au superviseur valideur du site.", "permission-denied");
+      const p = correctionSuperviseurPossible(j);
+      if (!p.ok) refus(p.raison, "permission-denied");
+    }
     const droit = await tx.get(db().doc(`rations_droits/${j.date}_${j.cle}`));
     const c = correctionPointage(j, v, tousLesSites(ajouts));
     if (c.erreurs.length) refus(c.erreurs[0], "invalid-argument");
+    if (!general && c.maj.site && !valideSite(c.maj.site)) refus("Vous ne pouvez déplacer ce pointage que vers un site que vous validez.", "permission-denied");
     const bloque = bloqueParRations(droit.exists ? droit.data() : null, c.champs);
     if (bloque) refus(bloque);
     resume = resumeCorrection(c.champs);
