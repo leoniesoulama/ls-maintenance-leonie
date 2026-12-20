@@ -154,6 +154,7 @@ export const ECRANS_MODULES = {
   rapport_maintenance: [
     ["direct", "Rapport de la Maintenance en direct", "urgences, disponibilité, pièces et achats, préventif, équipe, coûts"],
     ["mois", "Rapport de la Maintenance du mois", "pannes déclarées et clôturées, disponibilité moyenne, pièces payées, jour par jour"],
+    ["preventif", "Planification préventive", "vidanges, visite technique, assurance, carte de transport, pneus à remplacer sur 60 jours, part du préventif"],
   ],
   rapports: [
     ["jour", "Rapport journalier", "camions et salariés au travail ce jour-là, par site"],

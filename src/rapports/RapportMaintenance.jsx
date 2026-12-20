@@ -3,12 +3,15 @@
 // maintenance » ; indicateurs validés : « tout est parfait »). Chaque jour à 7 h (urgences du jour et bilan d'hier) et à
 // 19 h (point du jour), et le cumul du mois. Six rubriques : urgences, disponibilité, pièces et achats, préventif,
 // discipline de l'équipe, coûts. Tout chiffre se touche ; chaque ligne ouvre son ticket, son camion ou sa demande.
+// v516 (20/12/2026) : présentation de la maquette validée par Mme SOULAMA (bandeau photo, cercle de disponibilité,
+// urgences en tuiles, circuit des achats, coûts en barres) ; onglet « Préventif » (planification préventive sur 60 jours).
 // Logique : functions/shared/rapports/maintenance.js ; serveur : functions/rapports-maintenance.js.
 // =====================================================================
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Wrench, AlertTriangle, Truck, Gauge, Package, CalendarClock, ClipboardCheck, Wallet, MapPin, Download, RefreshCw, Radio, Lightbulb, Clock,
   Sun, Moon, CalendarDays, ChevronRight, UserX, Timer, ShieldAlert, Repeat, FileWarning, Disc, Camera, Stethoscope, Hourglass, Boxes, ShoppingCart, Trophy,
+  Users, ArrowRight,
 } from "lucide-react";
 import { EnTeteModule, EnTetePage, ChargementZone, ValeurAjustee } from "../habillage";
 import { Carte, telechargerCsv } from "../caisse/ui";
@@ -18,8 +21,9 @@ import Tableau from "../Tableau";
 import { appeler, messageErreur } from "../session";
 import { useDetail } from "../DetailChiffre";
 import { IllustrationMaintenance } from "../IllustrationsModules";
+import PreventifMaintenance from "./PreventifMaintenance";
 import {
-  SECTIONS_MAINTENANCE, indicateursDuSite, lignesExportMaintenance, titreRapportMaintenance, lignesExportMoisMaintenance, titreMoisMaintenance,
+  indicateursDuSite, lignesExportMaintenance, titreRapportMaintenance, lignesExportMoisMaintenance, titreMoisMaintenance,
 } from "../../functions/shared/rapports/maintenance.js";
 
 const F = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/[\u202F\u00A0]/g, " ")} F`;
@@ -28,18 +32,27 @@ const heureDe = (ms) => (ms ? new Date(ms).toISOString().slice(11, 16).replace("
 const virgule = (n) => String(n ?? 0).replace(".", ",");
 const JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 const jourCourt = (d) => `${JOURS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${d.slice(8, 10)}/${d.slice(5, 7)}`;
+/** Montant lisible court : 2,4 M ; 850 000 */
+const court = (n) => { const v = Number(n) || 0; return v >= 1e5 ? `${virgule(Math.round(v / 1e5) / 10)} M` : Math.round(v).toLocaleString("fr-FR").replace(/[\u202F\u00A0]/g, " "); };
+const montantDe = (s) => Number(String(s || "").replace(/[^0-9]/g, "")) || 0;
 
 /** Icône et teinte de chaque indicateur */
 const DECO = {
-  sans_affectation: [UserX, "rose"], immo_48h: [Timer, "rose"], contestees: [ShieldAlert, "rose"], roulantes: [Truck, "orange"], hse_refus: [ShieldAlert, "rose"], a_mettre_a_jour: [AlertTriangle, "ambre"],
+  sans_affectation: [UserX, "rose"], immo_48h: [Timer, "rose"], contestees: [ShieldAlert, "rose"], roulantes: [Truck, "orange"], hse_refus: [ShieldAlert, "orange"], a_mettre_a_jour: [AlertTriangle, "orange"],
   disponibilite: [Gauge, "bleu"], declarees: [Wrench, "orange"], cloturees: [ClipboardCheck, "vert"], mttr: [Clock, "violet"], repetitives: [Repeat, "rose"],
-  visa_technique: [ClipboardCheck, "orange"], bloquees_circuit: [Hourglass, "ambre"], payees_non_recues: [Package, "bleu"], recues_non_posees: [Boxes, "violet"],
-  attente_piece: [Hourglass, "rose"], ecarts: [AlertTriangle, "ambre"], ruptures: [Boxes, "rose"], troisieme_achat: [ShoppingCart, "rose"],
-  vidanges_retard: [CalendarClock, "rose"], vidanges_semaine: [CalendarClock, "orange"], papiers: [FileWarning, "ambre"], pneus_uses: [Disc, "rose"], lots_sans_series: [Disc, "violet"],
-  sites_silencieux: [MapPin, "rose"], photos: [Camera, "ambre"], diagnostics: [Stethoscope, "violet"], a_confirmer: [ClipboardCheck, "bleu"],
+  visa_technique: [ClipboardCheck, "bleu"], bloquees_circuit: [Hourglass, "ambre"], payees_non_recues: [Package, "orange"], recues_non_posees: [Boxes, "orange"],
+  attente_piece: [Hourglass, "ardoise"], ecarts: [AlertTriangle, "ardoise"], ruptures: [Boxes, "ardoise"], troisieme_achat: [ShoppingCart, "rose"],
+  vidanges_retard: [CalendarClock, "rose"], vidanges_semaine: [CalendarClock, "orange"], papiers: [FileWarning, "bleu"], pneus_uses: [Disc, "bleu"], lots_sans_series: [Disc, "violet"],
+  sites_silencieux: [MapPin, "violet"], photos: [Camera, "violet"], diagnostics: [Stethoscope, "violet"], a_confirmer: [ClipboardCheck, "violet"],
   cout_jour: [Wallet, "vert"], cout_mois: [Wallet, "bleu"], top_couts: [Trophy, "orange"],
 };
-const ICONES_SECTION = { urgences: AlertTriangle, disponibilite: Gauge, pieces: Package, preventif: CalendarClock, discipline: ClipboardCheck, couts: Wallet };
+/** Fond et texte d'une tuile selon sa teinte (gris quand il n'y a rien) */
+const TEINTES = {
+  rose: ["bg-red-50 border-red-100", "text-red-700"], orange: ["bg-orange-50 border-orange-100", "text-orange-700"], ambre: ["bg-amber-50 border-amber-100", "text-amber-800"],
+  bleu: ["bg-ls-blue-50 border-ls-blue-100", "text-ls-blue-700"], violet: ["bg-violet-50 border-violet-100", "text-violet-700"], vert: ["bg-emerald-50 border-emerald-100", "text-emerald-700"],
+  ardoise: ["bg-slate-50 border-slate-200", "text-slate-800"],
+};
+const teinteDe = (t, n) => (n ? TEINTES[t] || TEINTES.ardoise : ["bg-slate-50 border-slate-100", "text-slate-400"]);
 const ICONES_LIEN = { ticket: Wrench, engin: Truck, demande: ShoppingCart, stock: Boxes, lot: Disc, site: MapPin };
 
 export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir }) {
@@ -47,7 +60,7 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
     try { const v = JSON.parse(sessionStorage.getItem("ls-vue-rapport_maintenance") || "null"); sessionStorage.removeItem("ls-vue-rapport_maintenance"); return v; }
     catch { return null; }
   });
-  const [onglet, setOnglet] = useState(vueDemandee === "mois" ? "mois" : "jour");
+  const [onglet, setOnglet] = useState(vueDemandee === "mois" ? "mois" : vueDemandee === "preventif" ? "preventif" : "jour");
   const [liste, setListe] = useState(null);
   const [choix, setChoix] = useState(vueDemandee === "direct" ? "direct" : "");
   const [r, setR] = useState(null);
@@ -55,8 +68,10 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
   const [site, setSite] = useState("");
   const [tour, setTour] = useState(0);
   const exportMois = useRef(null);
+  const exportPrev = useRef(null);
   const dt = useDetail();
   const direction = session?.roleCaisse === "DG" || session?.support;
+  const estBoris = session?.roleCaisse === "TECH";
 
   useEffect(() => {
     let vivant = true;
@@ -86,6 +101,7 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
   };
   const exporter = () => {
     if (onglet === "mois") { exportMois.current?.(); return; }
+    if (onglet === "preventif") { exportPrev.current?.(); return; }
     if (!r) return;
     telechargerCsv(`Rapport_maintenance_${r.date}_${r.moment}.csv`, lignesExportMaintenance(r));
     onToast?.("Rapport téléchargé");
@@ -104,31 +120,75 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
   }, [r]);
   const ind = r ? indicateursDuSite(r, site) : {};
   const sous = r ? `${r.titre}${site ? ` · ${site}` : " · tous les sites"}` : "";
-  const voir = (x) => dt.ouvrir({
-    titre: x.libelle, sous: [sous, x.note].filter(Boolean).join(" · "), vide: "Rien à signaler.",
+  const voir = (x, libelle) => x && dt.ouvrir({
+    titre: libelle || x.libelle, sous: [sous, x.note].filter(Boolean).join(" · "), vide: "Rien à signaler.",
     lignes: x.lignes.map((l) => ({ ...l, groupe: site ? "" : l.site || "Sans site", Icone: ICONES_LIEN[l.lien?.sorte] || DECO[x.cle]?.[0],
       onClick: l.lien?.id && onOuvrir ? () => onOuvrir(l.lien) : undefined })),
   });
   const urgences = Object.values(ind).filter((x) => x.section === "urgences");
   const nbUrgences = urgences.reduce((s, x) => s + x.lignes.length, 0);
+  // Circuit des achats : les demandes bloquées plus loin, séparées par étape
+  const partie = (x, re, libelle, cle) => (x ? { ...x, cle, libelle, lignes: x.lignes.filter((l) => re.test(l.sous || "")) } : null);
+  const raf = partie(ind.bloquees_circuit, /Tano|administratif/i, "Chez la RAF (Mme Tano)", "chez_raf");
+  const dir = partie(ind.bloquees_circuit, /Direction/i, "Chez la Direction", "chez_direction");
+  const caisse = partie(ind.bloquees_circuit, /Caisse/i, "Validées, à payer par la Caisse", "chez_caisse");
+  const parSite = r?.indicateurs?.disponibilite?.parSite || {};
+  const dispoSite = site ? parSite[site] : null;
+  const pct = site ? (dispoSite?.total ? Math.round((dispoSite.dispo / dispoSite.total) * 100) : null) : r?.indicateurs?.disponibilite?.pct;
+  const sitesDispo = Object.entries(parSite).map(([s, v]) => ({ site: s, ...v, pct: v.total ? Math.round((v.dispo / v.total) * 100) : 0 })).sort((a, b) => a.pct - b.pct);
+  const cat = r?.indicateurs?.cout_mois?.parCategorie;
+  const totalCat = cat ? (cat.panne || 0) + (cat.entretien || 0) + (cat.autre || 0) : 0;
+  const top = ind.top_couts?.lignes || [];
+  const maxTop = Math.max(1, ...top.map((l) => montantDe(l.valeur)));
+  const pastille = !r ? "" : r.direct ? "EN DIRECT" : r.moment === "matin" ? "BILAN D'HIER · 7 H" : "POINT DU JOUR · 19 H";
+
+  /** Une ligne cliquable : nombre, libellé, flèche */
+  const Ligne = ({ x, libelle, teinte, badge }) => {
+    if (!x) return null;
+    const n = x.lignes.length;
+    const [fond, texte] = teinteDe(teinte || DECO[x.cle]?.[1], n);
+    return (
+      <button onClick={() => voir(x, libelle)} className={`w-full flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left ${fond}`}>
+        <span className={`font-chiffres tabular-nums text-lg font-black w-8 shrink-0 ${texte}`}>{n}</span>
+        <span className="flex-1 min-w-0 text-[13px] font-bold text-slate-800 mot-entier leading-tight">{libelle || x.libelle}</span>
+        {badge && n > 0 && <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10.5px] font-black text-ls-blue-700 shadow-sm">{badge}</span>}
+        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+      </button>
+    );
+  };
+  /** Une tuile cliquable : icône, nombre, libellé */
+  const Case = ({ x, libelle, teinte }) => {
+    if (!x) return null;
+    const n = x.lignes.length;
+    const [I, t] = DECO[x.cle] || [Wrench, "bleu"];
+    const [fond, texte] = teinteDe(teinte || t, n);
+    return (
+      <button onClick={() => voir(x, libelle)} className={`rounded-2xl border p-3 text-left flex flex-col gap-1 min-h-[104px] ${fond}`}>
+        <I className={`w-5 h-5 ${texte}`} />
+        <span className={`font-chiffres tabular-nums text-2xl font-black leading-none mt-1 ${texte}`}>{n}</span>
+        <span className="text-[12.5px] font-bold text-slate-800 leading-tight mot-entier">{libelle || x.libelle}</span>
+      </button>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 pb-10">
       <EnTeteModule module="Rapport Maintenance" session={session} onMenu={onMenu} cle="rapport_maintenance" recherche={false} />
-      <main className="max-w-4xl mx-auto p-4 space-y-3">
-        <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Rapport de la Maintenance" sousTitre="Chaque jour à 7 h (urgences et bilan d'hier) et à 19 h (point du jour), et le cumul du mois : pannes, pièces, préventif, équipe, coûts"
+      <main className="max-w-6xl mx-auto p-4 space-y-4">
+        <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Rapport de la Maintenance" sousTitre="Chaque jour à 7 h (urgences et bilan d'hier) et à 19 h (point du jour), le cumul du mois, et la planification préventive"
           action={<button onClick={exporter} disabled={onglet === "jour" && !r} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Download className="w-4 h-4" /> Télécharger (Excel)</button>} />
 
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-white border border-slate-200 shadow-sm">
-          {[["jour", "Journalier", Sun], ["mois", "Mensuel", CalendarDays]].map(([k, l, I]) => (
-            <button key={k} onClick={() => setOnglet(k)} className={`py-2.5 rounded-full text-sm font-black flex items-center justify-center gap-1.5 ${onglet === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-ls-blue-900"}`}>
-              <I className="w-4 h-4" /> {l}
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-white border border-slate-200 shadow-sm">
+          {[["jour", "Journalier", Sun], ["mois", "Mensuel", CalendarDays], ["preventif", "Préventif", CalendarClock]].map(([k, l, I]) => (
+            <button key={k} onClick={() => setOnglet(k)} className={`py-2.5 rounded-full text-[13px] sm:text-sm font-black flex items-center justify-center gap-1.5 ${onglet === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-ls-blue-900"}`}>
+              <I className="w-4 h-4 shrink-0" /> {l}
             </button>
           ))}
         </div>
 
-        {onglet === "mois" ? <MoisMaintenance onToast={onToast} exportRef={exportMois} onOuvrir={onOuvrir}
-          onOuvrirJour={(id) => { setChoix(id); setSite(""); setOnglet("jour"); window.scrollTo(0, 0); }} /> : <>
+        {onglet === "preventif" ? <PreventifMaintenance onToast={onToast} onOuvrir={onOuvrir} exportRef={exportPrev} />
+          : onglet === "mois" ? <MoisMaintenance onToast={onToast} exportRef={exportMois} onOuvrir={onOuvrir}
+            onOuvrirJour={(id) => { setChoix(id); setSite(""); setOnglet("jour"); window.scrollTo(0, 0); }} /> : <>
           <div className="rounded-3xl bg-white border border-slate-200 shadow-sm p-3 space-y-2">
             <div className="grid sm:grid-cols-2 gap-2">
               <Select value={choix || ""} onChange={(e) => { setChoix(e.target.value); setSite(""); }} aria-label="Rapport" titre="Rapport" icone={Clock} className="w-full">
@@ -156,76 +216,193 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
             </div>
           ) : !r ? <ChargementZone texte="Préparation du rapport…" /> : (
             <>
-              {/* 1. Urgences, en tête */}
-              <section className={`rounded-3xl p-3 sm:p-4 shadow-lg text-white ${nbUrgences ? "bg-gradient-to-br from-red-700 to-red-500" : "bg-gradient-to-br from-emerald-700 to-emerald-500"}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-sm font-bold text-white/90"><AlertTriangle className="w-5 h-5" /> Urgences{site ? ` · ${site}` : ""}</span>
-                  <ValeurAjustee className="font-chiffres tabular-nums text-3xl font-black leading-none">{nbUrgences}</ValeurAjustee>
-                </div>
-                <p className="text-xs text-white/85 mt-0.5">{nbUrgences ? "À traiter tout de suite. Touchez une ligne pour voir le détail." : "Aucune urgence en ce moment."}</p>
-                <div className="mt-2 space-y-1.5">
-                  {urgences.map((x) => {
-                    const [I] = DECO[x.cle] || [AlertTriangle];
-                    const n = x.lignes.length;
-                    return (
-                      <button key={x.cle} onClick={() => voir(x)} className={`w-full flex items-center gap-2 rounded-2xl px-3 py-2 text-left ${n ? "bg-white text-red-800" : "bg-white/15 text-white/90"}`}>
-                        <I className="w-4 h-4 shrink-0" />
-                        <span className="flex-1 min-w-0 text-[13px] font-bold mot-entier leading-tight">{x.libelle}</span>
-                        <span className={`font-chiffres tabular-nums font-black text-base px-2 rounded-full ${n ? "bg-red-100" : ""}`}>{n}</span>
-                        <ChevronRight className="w-4 h-4 shrink-0 opacity-60" />
-                      </button>
-                    );
-                  })}
+              {/* Bandeau photo : cercle de disponibilité et chiffres de la journée */}
+              <section className="relative overflow-hidden rounded-3xl bg-[#0F2A4D] text-white shadow-lg">
+                <img src="/banniere-atelier.jpg" alt="" aria-hidden className="absolute inset-y-0 right-0 h-full w-[60%] object-cover object-right" />
+                <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(90deg,#0F2A4D 0%,#0F2A4D 50%,rgba(15,42,77,.85) 62%,rgba(15,42,77,.15) 90%)" }} />
+                <div className="relative p-4 sm:p-6 flex flex-wrap items-center gap-5">
+                  <div className="flex-1 basis-[300px] min-w-0">
+                    <span className="inline-block rounded-full bg-ls-orange-500 px-3 py-1 text-[11px] font-black text-[#10233F]">{pastille}</span>
+                    <h2 className="mt-2 text-xl sm:text-2xl font-black leading-tight">{site ? `Maintenance · ${site}` : "Rapport d'activité de la Maintenance"}</h2>
+                    <p className="text-[13px] text-blue-100 mt-0.5">{r.titre}{site ? "" : " · tous les sites"}</p>
+                    <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[
+                        [ind.declarees, ind.declarees?.lignes.length, r.moment === "matin" && !r.direct ? "pannes déclarées hier" : "pannes déclarées"],
+                        [ind.cloturees, ind.cloturees?.lignes.length, "pannes clôturées"],
+                        [ind.mttr, ind.mttr?.valeur, "pour réparer (moyenne 30 j)"],
+                        [ind.cout_jour, court(ind.cout_jour?.montant), "pièces payées (F)"],
+                      ].map(([x, v, l]) => (
+                        <button key={l} onClick={() => voir(x)} className="rounded-2xl bg-white/10 hover:bg-white/20 px-3 py-2.5 text-left min-w-0">
+                          <ValeurAjustee className="font-chiffres tabular-nums text-2xl font-black leading-none">{v ?? "—"}</ValeurAjustee>
+                          <span className="block text-[11px] text-blue-100 leading-tight mt-1">{l}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <button onClick={() => voir(ind.disponibilite, "Camions et engins indisponibles")} aria-label="Voir les camions indisponibles"
+                    className="mx-auto shrink-0 w-44 h-44 sm:w-48 sm:h-48 rounded-full flex items-center justify-center shadow-2xl"
+                    style={{ background: `conic-gradient(${pct != null && pct < 70 ? "#F26B5B" : "#34C17B"} 0 ${pct ?? 0}%, rgba(255,255,255,.18) ${pct ?? 0}% 100%)` }}>
+                    <span className="w-[136px] h-[136px] sm:w-[150px] sm:h-[150px] rounded-full bg-[#0F2A4D] flex flex-col items-center justify-center text-center">
+                      <span className="font-chiffres tabular-nums text-4xl font-black leading-none">{pct == null ? "—" : `${virgule(Math.round(pct))} %`}</span>
+                      <span className="text-[12px] text-blue-100 mt-1">disponibles</span>
+                      <span className="font-chiffres tabular-nums text-sm font-black mt-1">{ind.disponibilite?.valeur || "—"}</span>
+                    </span>
+                  </button>
                 </div>
               </section>
               {dt.fenetre}
 
-              {!site && r.points?.length > 0 && (
-                <Carte titre="Les points à retenir" Icone={Lightbulb}>
-                  <ul className="space-y-1.5 text-sm text-slate-700">
-                    {r.points.map((p, i) => <li key={i} className="flex gap-2"><span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-ls-orange-500 shrink-0" /><span>{p}</span></li>)}
-                  </ul>
-                </Carte>
-              )}
+              {/* 1. Urgences */}
+              <section className={`rounded-3xl bg-white p-4 shadow-[0_4px_18px_rgba(15,40,90,0.08)] border ${nbUrgences ? "border-red-200" : "border-emerald-200"}`}>
+                <div className="flex items-center gap-3 mb-3">
+                  <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${nbUrgences ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}><AlertTriangle className="w-5 h-5" /></span>
+                  <div className="flex-1 min-w-0">
+                    <h3 className={`text-[15px] font-black leading-tight ${nbUrgences ? "text-red-800" : "text-emerald-800"}`}>{nbUrgences ? `Urgences : ${nbUrgences} point(s) à traiter maintenant` : "Aucune urgence en ce moment"}</h3>
+                    <p className="text-xs text-slate-500">Touchez une tuile pour voir les camions concernés</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                  {urgences.map((x) => <Case key={x.cle} x={x} />)}
+                </div>
+              </section>
 
-              {/* 2 à 6 : rubriques en tuiles */}
-              {SECTIONS_MAINTENANCE.filter((s) => s.cle !== "urgences").map((s) => {
-                const liste = Object.values(ind).filter((x) => x.section === s.cle);
-                return (
-                  <Carte key={s.cle} titre={s.titre} Icone={ICONES_SECTION[s.cle]}>
-                    <p className="text-xs text-slate-500 -mt-1 mb-2">{s.sous}</p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {liste.map((x) => {
-                        const [I, teinte] = DECO[x.cle] || [Wrench, "bleu"];
-                        const chiffre = ["disponibilite", "mttr", "cout_jour", "cout_mois"].includes(x.cle);
-                        const sousTuile = x.cle === "disponibilite" ? (site ? "camions et engins" : `${virgule(x.pct ?? 0)} % de la flotte`)
-                          : x.cle === "mttr" ? "pannes clôturées, 30 j" : chiffre ? `${x.lignes.length} camion(s)` : undefined;
-                        return <Tuile key={x.cle} libelle={x.libelle} valeur={x.valeur} sous={sousTuile} Icone={I} teinte={teinte}
-                          alerte={!chiffre && x.alerte !== false && x.lignes.length > 0 && ["rose"].includes(teinte)} onClick={() => voir(x)} />;
-                      })}
+              <div className="grid lg:grid-cols-3 gap-4">
+                {/* 2. Disponibilité */}
+                <Carte titre={site ? `Disponibilité · ${site}` : "Disponibilité par site"} Icone={Gauge} classe="bg-emerald-50 text-emerald-700">
+                  <p className="text-xs text-slate-500 -mt-2">{site ? "Camions et engins du site" : "Disponibles / flotte du site · touchez un site pour n'afficher que lui"}</p>
+                  {!site ? (
+                    <div className="space-y-1">
+                      {sitesDispo.map((l) => (
+                        <button key={l.site} onClick={() => setSite(l.site)} className="w-full flex items-center gap-2 rounded-xl px-1.5 py-1.5 hover:bg-slate-50 text-left">
+                          <span className="w-28 shrink-0 text-[13px] font-bold text-[#0B1E45] mot-entier leading-tight">{l.site.replace("/", "/\u200B")}</span>
+                          <span className="flex-1 h-2 rounded-full bg-slate-200 overflow-hidden"><span className={`block h-full rounded-full ${l.pct < 70 ? "bg-red-500" : l.pct < 80 ? "bg-ls-orange-500" : "bg-emerald-600"}`} style={{ width: `${l.pct}%` }} /></span>
+                          <span className={`w-14 shrink-0 text-right font-chiffres tabular-nums text-[13px] font-black ${l.pct < 70 ? "text-red-700" : l.pct < 80 ? "text-orange-700" : "text-slate-800"}`}>{l.dispo}/{l.total}</span>
+                        </button>
+                      ))}
+                      {!sitesDispo.length && <p className="text-xs text-slate-500">Aucun site.</p>}
                     </div>
-                    {s.cle === "couts" && ind.cout_mois?.note && <p className="text-xs text-slate-500 mt-2">Ce mois : {ind.cout_mois.note}</p>}
-                  </Carte>
-                );
-              })}
-
-              {!site && Object.keys(r.indicateurs?.disponibilite?.parSite || {}).length > 0 && (
-                <Carte titre="Disponibilité par site" Icone={MapPin}>
-                  <Tableau cle={(l) => l.site} largeurMin={320} onLigne={(l) => setSite(l.site)}
-                    lignes={Object.entries(r.indicateurs.disponibilite.parSite).map(([s, v]) => ({ site: s, ...v, pct: v.total ? Math.round((v.dispo / v.total) * 100) : 0 })).sort((a, b) => a.pct - b.pct)}
-                    colonnes={[
-                      { titre: "Site", rendu: (l) => <span className="font-black mot-entier text-[#0B1E45]">{l.site}</span> },
-                      { titre: "Disponibles", classe: "text-right", rendu: (l) => <span className="font-chiffres whitespace-nowrap">{l.dispo} / {l.total}</span> },
-                      { titre: "%", classe: "text-right", rendu: (l) => <span className={`font-chiffres font-black ${l.pct < 70 ? "text-red-600" : "text-emerald-700"}`}>{l.pct} %</span> },
-                    ]} />
-                  <p className="text-xs text-slate-500 mt-2 flex items-center gap-1"><ChevronRight className="w-3.5 h-3.5" /> Touchez un site pour n'afficher que ses chiffres.</p>
+                  ) : (
+                    <button onClick={() => voir(ind.disponibilite, "Camions et engins indisponibles")} className="w-full rounded-2xl bg-emerald-50 border border-emerald-100 p-3 text-left">
+                      <span className="font-chiffres tabular-nums text-3xl font-black text-emerald-800">{ind.disponibilite?.valeur}</span>
+                      <span className="block text-xs text-slate-600">disponibles · {ind.disponibilite?.lignes.length || 0} indisponible(s), touchez pour les voir</span>
+                    </button>
+                  )}
+                  <Ligne x={ind.repetitives} libelle="Camions à 3 pannes ou plus en 30 jours" />
+                  {site && <button onClick={() => setSite("")} className="w-full rounded-xl border border-slate-200 py-2 text-xs font-bold text-ls-blue-700">Revenir à tous les sites</button>}
                 </Carte>
+
+                {/* 3. Pièces et achats */}
+                <Carte titre="Pièces et achats" Icone={Package} classe="bg-orange-50 text-orange-700">
+                  <p className="text-xs text-slate-500 -mt-2">Où les demandes d'achat sont bloquées</p>
+                  <div className="space-y-1.5">
+                    <Ligne x={ind.visa_technique} libelle="À viser par M. Boris" teinte="bleu" badge={estBoris ? "Votre tour" : undefined} />
+                    <Ligne x={raf} teinte="ardoise" />
+                    <Ligne x={dir} teinte="ardoise" />
+                    <Ligne x={caisse} teinte="ardoise" />
+                    <Ligne x={ind.payees_non_recues} libelle="Payées, pas encore reçues" />
+                    <Ligne x={ind.recues_non_posees} libelle="Reçues, pas encore posées" />
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-1.5">
+                    {[[ind.attente_piece, "en attente de pièce"], [ind.ecarts, "écarts de réception"], [ind.ruptures, "ruptures de stock"], [ind.troisieme_achat, "3e achat"]].map(([x, l]) => {
+                      if (!x) return null;
+                      const n = x.lignes.length; const [fond, texte] = teinteDe(DECO[x.cle]?.[1], n);
+                      return <button key={l} onClick={() => voir(x)} className={`rounded-xl border px-2 py-2 text-center ${fond}`}><span className={`block font-chiffres tabular-nums font-black ${texte}`}>{n}</span><span className="block text-[11px] text-slate-600 leading-tight">{l}</span></button>;
+                    })}
+                  </div>
+                </Carte>
+
+                {/* 4. Préventif */}
+                <Carte titre="Préventif" Icone={CalendarClock} classe="bg-emerald-50 text-emerald-700">
+                  <p className="text-xs text-slate-500 -mt-2">Ce qui arrive à échéance</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Case x={ind.vidanges_retard} libelle="Vidanges en retard" />
+                    <Case x={ind.vidanges_semaine} libelle="Vidanges dans 7 jours" />
+                    <Case x={ind.papiers} libelle="VT, assurance, carte à 30 jours" />
+                    <Case x={ind.pneus_uses} libelle="Pneus sous 3 mm" />
+                  </div>
+                  <Ligne x={ind.lots_sans_series} libelle="Lots de pneus sans numéros de série" />
+                  <button onClick={() => { setOnglet("preventif"); window.scrollTo(0, 0); }} className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 py-2.5 text-[13px] font-black text-white flex items-center justify-center gap-1.5">
+                    Planification préventive (60 jours) <ArrowRight className="w-4 h-4" />
+                  </button>
+                </Carte>
+              </div>
+
+              <div className="grid lg:grid-cols-3 gap-4">
+                {/* 5. Équipe et saisies */}
+                <Carte titre="Équipe et saisies" Icone={Users} classe="bg-violet-50 text-violet-700">
+                  <p className="text-xs text-slate-500 -mt-2">Ce que les sites n'ont pas fait</p>
+                  <div className="space-y-1.5">
+                    <Ligne x={ind.sites_silencieux} libelle={r.moment === "matin" && !r.direct ? "Sites sans saisie hier" : "Sites sans saisie aujourd'hui"} />
+                    <Ligne x={ind.photos} libelle="Pannes sans photo depuis 7 jours" />
+                    <Ligne x={ind.diagnostics} libelle="Diagnostics à compléter" />
+                    <Ligne x={ind.a_confirmer} libelle="Réparations pas encore confirmées" />
+                  </div>
+                </Carte>
+
+                {/* 6. Coûts */}
+                <Carte titre="Coûts des pièces" Icone={Wallet} classe="bg-emerald-50 text-emerald-700" className="lg:col-span-2">
+                  <p className="text-xs text-slate-500 -mt-2">Pièces payées, en francs CFA · touchez un chiffre pour le détail par camion</p>
+                  <div className="flex flex-wrap gap-4">
+                    <div className="flex-1 basis-[260px] min-w-0 space-y-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button onClick={() => voir(ind.cout_jour)} className="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-left min-w-0">
+                          <span className="block text-[11px] text-slate-500">{r.moment === "matin" && !r.direct ? "Hier" : "Aujourd'hui"}</span>
+                          <ValeurAjustee className="font-chiffres tabular-nums text-xl font-black text-slate-900">{F(ind.cout_jour?.montant)}</ValeurAjustee>
+                        </button>
+                        <button onClick={() => voir(ind.cout_mois)} className="rounded-2xl bg-[#0F2A4D] p-3 text-left text-white min-w-0">
+                          <span className="block text-[11px] text-blue-100">Depuis le 1er du mois</span>
+                          <ValeurAjustee className="font-chiffres tabular-nums text-xl font-black">{F(ind.cout_mois?.montant)}</ValeurAjustee>
+                        </button>
+                      </div>
+                      {totalCat > 0 && (
+                        <button onClick={() => voir(ind.cout_mois)} className="w-full text-left">
+                          <span className="flex h-4 rounded-full overflow-hidden">
+                            <span className="bg-red-500" style={{ width: `${(cat.panne / totalCat) * 100}%` }} />
+                            <span className="bg-ls-blue-500" style={{ width: `${(cat.entretien / totalCat) * 100}%` }} />
+                            <span className="bg-slate-300" style={{ width: `${(cat.autre / totalCat) * 100}%` }} />
+                          </span>
+                          <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] text-slate-600">
+                            <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-red-500 mr-1" />Pannes {court(cat.panne)} ({Math.round((cat.panne / totalCat) * 100)} %)</span>
+                            <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-ls-blue-500 mr-1" />Entretien {court(cat.entretien)} ({Math.round((cat.entretien / totalCat) * 100)} %)</span>
+                            <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-slate-300 mr-1" />Autres {court(cat.autre)}</span>
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex-1 basis-[280px] min-w-0">
+                      <button onClick={() => voir(ind.top_couts)} className="text-[13px] font-black text-[#0B1E45] mb-2 flex items-center gap-1"><Trophy className="w-4 h-4 text-ls-orange-600" /> Les 5 camions qui coûtent le plus ce mois</button>
+                      <div className="space-y-1.5">
+                        {top.map((l) => (
+                          <button key={l.cle} onClick={() => l.lien?.id && onOuvrir?.(l.lien)} className="w-full flex items-center gap-2 text-left">
+                            <span className="w-28 shrink-0 font-mono text-[12px] font-bold text-slate-900 whitespace-nowrap">{l.titre}</span>
+                            <span className="flex-1 h-2.5 rounded-full bg-slate-200 overflow-hidden"><span className="block h-full rounded-full bg-ls-orange-500" style={{ width: `${(montantDe(l.valeur) / maxTop) * 100}%` }} /></span>
+                            <span className="w-14 shrink-0 text-right font-chiffres tabular-nums text-[12.5px] font-black whitespace-nowrap">{court(montantDe(l.valeur))}</span>
+                          </button>
+                        ))}
+                        {!top.length && <p className="text-xs text-slate-500">Aucune pièce payée ce mois.</p>}
+                      </div>
+                    </div>
+                  </div>
+                </Carte>
+              </div>
+
+              {!site && r.points?.length > 0 && (
+                <section className="rounded-3xl bg-gradient-to-r from-ls-blue-800 to-ls-blue-500 text-white p-4 sm:p-5 flex gap-3 shadow-lg">
+                  <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0"><Lightbulb className="w-5 h-5" /></span>
+                  <div className="min-w-0">
+                    <h3 className="text-[15px] font-black mb-1.5">{r.moment === "matin" && !r.direct ? "À retenir ce matin" : "À retenir"}</h3>
+                    <ul className="space-y-1 text-[13.5px] leading-snug">
+                      {r.points.map((p, i) => <li key={i} className="flex gap-2"><span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-ls-orange-400 shrink-0" /><span>{p}</span></li>)}
+                    </ul>
+                  </div>
+                </section>
               )}
 
               <div className="rounded-2xl border border-slate-200 bg-white p-3 text-xs text-slate-600 space-y-1">
                 <p><b>État</b> (pannes ouvertes, immobilisations, pièces en attente, préventif) : au moment où le rapport est préparé.</p>
-                <p><b>Journée</b> (pannes déclarées et clôturées, dépenses du jour) : {r.moment === "matin" ? "la journée d'hier" : "la journée d'aujourd'hui"}.</p>
+                <p><b>Journée</b> (pannes déclarées et clôturées, dépenses du jour) : {r.moment === "matin" && !r.direct ? "la journée d'hier" : "la journée d'aujourd'hui"}.</p>
                 <p><b>Coûts</b> : pièces payées (demandes d'achat de la Maintenance et sorties du stock), séparées entre pannes et entretien.</p>
+                <p className="flex items-center gap-1"><ChevronRight className="w-3.5 h-3.5" /> Chaque chiffre se touche et ouvre la liste des camions, tickets ou demandes concernés.</p>
               </div>
             </>
           )}
@@ -234,6 +411,7 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir 
     </div>
   );
 }
+
 
 /** Onglet Mensuel : additionne les rapports de chaque journée ; les journées manquantes sont calculées une par une */
 function MoisMaintenance({ onOuvrirJour, onToast, exportRef, onOuvrir }) {

@@ -18,8 +18,10 @@ import { cleMateriel } from "./shared/maintenance/etats.js";
 import { relevesDuPointage, relevesDesSaisies, planification, JOURS_MOYENNE } from "./shared/maintenance/planification.js";
 import {
   accesRapportMaintenance, MESSAGE_RAPPORT_MAINTENANCE_RESERVE, rapportMaintenance as calculer, dateMaintenance, idRapportMaintenance,
-  momentMaintenance, messageRapportMaintenance, resumeRapportMaintenance, rapportMensuelMaintenance as mensuel, joursAttendusMaintenance,
+  momentMaintenance, messageRapportMaintenance, resumeRapportMaintenance, rapportMensuelMaintenance as mensuel, joursAttendusMaintenance, echeancesBrutes,
 } from "./shared/rapports/maintenance.js";
+import { tachesPreventives, resumePreventif, partPreventif, HORIZON_PREVENTIF } from "./shared/maintenance/preventif.js";
+import { siteActuel } from "./shared/sites.js";
 import { lireAnalyseImmobilisations } from "./immobilisations.js";
 import { prevenir } from "./arrivees.js";
 
@@ -200,7 +202,42 @@ async function genererRapportMaintenance(request) {
   return { ok: true, id: idRapportMaintenance(date, moment), urgences: r.totaux.urgences };
 }
 
+/** Planification préventive (v516) : vidanges, papiers et pneus sur 60 jours, part du préventif du mois */
+export async function calculerPlanPreventif(maintenant = Date.now()) {
+  const aujourdhui = horloge(maintenant).date;
+  const depuisPointage = ajouterJours(aujourdhui, -(JOURS_MOYENNE + 5));
+  const [entries, parc, regDoc, deposes, pneus, jours] = await Promise.all([
+    db().collection("entries").where("type", "in", ["vidange", "releve_compteur", "maintenance_journaliere", "reparation", "panne", "lavage", "piece_changee", "document_admin", "accident"])
+      .select("type", "camion", "site", "ts", "km", "heures", "doc_type", "date_expiration", "doublon_de", "accident_immobilise", "description", "ticket_numero", "ot_numero").get().then(docs).catch(vide),
+    db().collection("mnt_parc").get().then((s) => s.docs.map((d) => ({ cle: d.id, ...d.data() }))).catch(vide),
+    db().doc("mnt_config/parc").get().then((d) => d.data() || {}).catch(() => ({})),
+    db().collection("flotte_documents").select("dossier", "echeance", "engin", "at", "retire").get().then(docs).catch(vide),
+    db().collection("pneus").where("location", "==", "CAMION").select("serial", "location", "immat", "position", "sculpture").get().then(docs).catch(vide),
+    db().collection("pointage_jours").where("date", ">=", depuisPointage).select("date", "details", "etat", "situation", "soir", "second").get().then(docs).catch(vide),
+  ]);
+  const registre = fusionnerRegistre(regDoc.fiches || {}).filter((e) => !e.retire);
+  const cle = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const site = (s) => siteActuel(s) || s || "";
+  const parcParCle = new Map(parc.map((m) => [m.cle, m]));
+  const siteDe = (id) => site(parcParCle.get(cleMateriel(id))?.site);
+  const releves = [...relevesDuPointage(jours), ...relevesDesSaisies(entries, msDe)];
+  const vidanges = entries.filter((e) => e.type === "vidange" && e.camion).map((e) => ({ cle: cle(e.camion), ms: msDe(e.ts), valeur: Number(e.km ?? e.heures) })).filter((v) => v.ms);
+  const plan = planification({ engins: registre.filter((e) => e.compteur), releves, vidanges, maintenant })
+    .map((p) => ({ ...p, engin: { id: p.engin.id, marque: p.engin.marque || "", famille: p.engin.famille || "" }, site: siteDe(p.engin.id) }));
+  const sitesCle = new Map(registre.flatMap((e) => [e.id, ...(e.alias || [])].map((k) => [cle(k), siteDe(e.id)])));
+  const papiers = echeancesBrutes({ registre, entries, deposes, aujourdhui, jours: HORIZON_PREVENTIF, sites: new Map(registre.map((e) => [cle(e.id), { site: siteDe(e.id) }])) });
+  const taches = tachesPreventives({ plan, papiers, pneus, aujourdhui, sitesParc: sitesCle });
+  const part = partPreventif({ entries: entries.map((e) => ({ ...e, site: site(e.site) })), mois: aujourdhui.slice(0, 7), msDe });
+  return { aujourdhui, horizon: HORIZON_PREVENTIF, taches, resume: resumePreventif(taches), part, genereLe: maintenant };
+}
+
+async function planPreventifMaintenance(request) {
+  await utilisateur(request);
+  return calculerPlanPreventif(Date.now());
+}
+
 export const COMMANDES_RAPPORTS_MAINTENANCE = {
+  planPreventifMaintenance,
   listerRapportsMaintenance, rapportMaintenance: rapportMaintenanceCmd, rapportMensuelMaintenance: rapportMensuelMaintenanceCmd,
   preparerJourMaintenance, genererRapportMaintenance,
 };

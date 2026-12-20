@@ -74,7 +74,7 @@ const attendDepuis = (d) => Math.max(0, ...(d.visas || []).filter((v) => v.versi
  * Échéances des papiers (visite technique, assurance, carte de transport) : saisie « document » la plus récente, sinon
  * fiche de départ. Expirées ou à 30 jours.
  */
-export function echeancesPapiers({ registre = [], entries = [], deposes = [], aujourdhui, jours = 30, sites = new Map() }) {
+export function echeancesBrutes({ registre = [], entries = [], deposes = [], aujourdhui, jours = 30, sites = new Map() }) {
   const DOCS = [["vt", "Visite technique", "vt_expiration"], ["assurance", "Assurance", "assurance_echeance"], ["carte_transport", "Carte de transport", "carte_transport_echeance"]];
   const limite = ajouterJours(aujourdhui, jours);
   const res = [];
@@ -89,13 +89,18 @@ export function echeancesPapiers({ registre = [], entries = [], deposes = [], au
       ].sort((a, b) => b.at - a.at);
       const date = saisies[0]?.date || fiche[champ] || null;
       if (!date || date > limite) continue;
-      const expire = date < aujourdhui;
       const j = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${aujourdhui}T12:00:00Z`)) / JOUR);
-      res.push({ cle: `${e.id}-${id}`, titre: `${e.id} · ${nom}`, site: site(sites.get(cle(e.id))?.site),
-        sous: expire ? `Expirée le ${fr(date)}` : `Expire le ${fr(date)}`, valeur: expire ? `−${-j} j` : `${j} j`, alerte: expire, lien: lienEngin(e.id) });
+      res.push({ engin: e.id, site: site(sites.get(cle(e.id))?.site), doc: id, nom, date, j, expire: date < aujourdhui, source: saisies.length ? "saisie" : "fiche" });
     }
   }
-  return res.sort((a, b) => (b.alerte - a.alerte) || String(a.sous).localeCompare(String(b.sous)));
+  return res;
+}
+
+/** Échéances des papiers en lignes de rapport */
+export function echeancesPapiers(args) {
+  return echeancesBrutes(args).map((x) => ({ cle: `${x.engin}-${x.doc}`, titre: `${x.engin} · ${x.nom}`, site: x.site,
+    sous: x.expire ? `Expirée le ${fr(x.date)}` : `Expire le ${fr(x.date)}`, valeur: x.expire ? `−${-x.j} j` : `${x.j} j`, alerte: x.expire, lien: lienEngin(x.engin) }))
+    .sort((a, b) => (b.alerte - a.alerte) || String(a.sous).localeCompare(String(b.sous)));
 }
 
 /**

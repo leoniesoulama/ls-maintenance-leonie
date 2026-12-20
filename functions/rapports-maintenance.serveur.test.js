@@ -133,4 +133,23 @@ describe("Rapport de la Maintenance (serveur)", () => {
     expect(notifs).toHaveLength(1);
     vi.useRealTimers();
   });
+
+  it("planification préventive : vidanges, papiers, pneus et part du préventif", async () => {
+    vi.setSystemTime(new Date("2026-12-20T09:00:00Z"));
+    ecrire("mnt_config/parc", { fiches: { X: { fiche: { id: "AB-200-CD01", famille: "BENNE", compteur: "km", marque: "HOWO" } } } });
+    ecrire("mnt_parc/AB200CD01", { immat: "AB-200-CD01", site: "Tongon", etat: "operationnel" });
+    ecrire("entries/v1", { type: "vidange", camion: "AB-200-CD01", site: "Tongon", ts: h("2026-12-02T09:00:00Z"), km: 40000 });
+    ecrire("entries/r1", { type: "releve_compteur", camion: "AB-200-CD01", site: "Tongon", ts: h("2026-12-19T09:00:00Z"), km: 51000 });
+    ecrire("entries/d1", { type: "document_admin", camion: "AB-200-CD01", doc_type: "vt", date_expiration: "2026-12-28", ts: h("2026-06-28T09:00:00Z") });
+    ecrire("pneus/S9", { serial: "S9", location: "CAMION", immat: "AB-200-CD01", position: "E1G", sculpture: 1 });
+    await expect(C.planPreventifMaintenance(req("sup", { c: "SUP" }))).rejects.toMatchObject({ code: "permission-denied" });
+    const r = await C.planPreventifMaintenance(req("boris", { c: "TECH" }));
+    const cles = r.taches.map((t) => t.cle);
+    expect(cles).toEqual(expect.arrayContaining(["vidange-AB-200-CD01", "vt-AB-200-CD01", "pneu-S9"]));
+    expect(r.taches.find((t) => t.cle === "vidange-AB-200-CD01")).toMatchObject({ periode: "retard", site: "Tongon" });
+    expect(r.taches.find((t) => t.cle === "vt-AB-200-CD01")).toMatchObject({ periode: "suivante", date: "2026-12-28" });
+    expect(r.part).toMatchObject({ pct: 50 });
+    expect(r.resume.periodes.retard).toBeGreaterThanOrEqual(2);
+    vi.useRealTimers();
+  });
 });
