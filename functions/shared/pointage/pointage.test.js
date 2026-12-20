@@ -54,7 +54,9 @@ describe("déclaration de la situation du jour (PNT-09, VEH-01 à 04, photo obli
   });
   it("sans camion : motif obligatoire, pas de compteur", () => {
     expect(err({ site: "Tongon", situation: "sans_camion", photo: PHOTO })).toHaveLength(1);
-    expect(err({ site: "Tongon", situation: "sans_camion", motif: "Attente", photo: PHOTO })).toEqual([]);
+    expect(err({ site: "Tongon", situation: "sans_camion", motif: "Travail sans camion", photo: PHOTO })).toEqual([]);
+    // 20/12/2026 : plus de « autre » : les anciens motifs (Attente, Aide…) ne sont plus acceptés
+    expect(err({ site: "Tongon", situation: "sans_camion", motif: "Attente", photo: PHOTO })).toHaveLength(1);
   });
   it("malade et congé : ni photo ni diagnostic", () => {
     expect(err({ site: "Tongon", situation: "malade" })).toEqual([]);
@@ -154,7 +156,7 @@ describe("service de nuit (08/11/2026)", () => {
 describe("pointage pour tous (12/12/2026)", () => {
   const GPS = { lat: 5.36, lng: -4.0 };
   it("localisation obligatoire pour tous, même en pointage assisté", () => {
-    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Attente", photo: PHOTO })).toContain(MESSAGE_GPS_OBLIGATOIRE);
+    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Travail sans camion", photo: PHOTO })).toContain(MESSAGE_GPS_OBLIGATOIRE);
     expect(controlerDeclaration({ site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pas de téléphone" }, { assiste: true })).toContain(MESSAGE_GPS_OBLIGATOIRE);
     expect(controlerDeclaration({ site: "Tongon", situation: "repos", photo: PHOTO, gps: GPS })).toEqual([]);
   });
@@ -163,9 +165,9 @@ describe("pointage pour tous (12/12/2026)", () => {
     expect(controlerDeclaration({ site: "Hors site", situation: "repos", photo: PHOTO, gps: GPS, precisionSite: "Korhogo, garage" })).toEqual([]);
   });
   it("administratif : pas de photo, sauf le compteur d'un camion", () => {
-    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", motif: "Attente", gps: GPS }, { administratif: true })).toEqual([]);
-    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Attente", gps: GPS }, { administratif: true })).toEqual([]);
-    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Attente", gps: GPS })[0]).toMatch(/Photo/);
+    expect(controlerDeclaration({ site: "Siège LS", situation: "sans_camion", motif: "Travail sans camion", gps: GPS }, { administratif: true })).toEqual([]);
+    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Travail sans camion", gps: GPS }, { administratif: true })).toEqual([]);
+    expect(controlerDeclaration({ site: "Tongon", situation: "sans_camion", motif: "Travail sans camion", gps: GPS })[0]).toMatch(/Photo/);
   });
 });
 

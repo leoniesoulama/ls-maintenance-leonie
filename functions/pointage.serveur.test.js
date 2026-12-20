@@ -544,7 +544,7 @@ describe("jours passés, une seule fois par jour, service de nuit (13/12/2026)",
     base.set("pointage_jours/2026-10-14_n:jean-kouassi", { date: "2026-10-14", cle: "n:jean-kouassi", nom: "JEAN KOUASSI", situation: "repos", etat: "declaree" });
     await expect(COMMANDES_POINTAGE.declarerSituation(req("sup1", { cle: "u:ch1", site: "Tongon", situation: "repos", photo: PHOTO, motifAssistance: "Pointage oublié" }))).rejects.toThrow(/JEAN KOUASSI est déjà pointé/);
     base.set("pointage_jours/2026-10-14_n:yao-paul", { ...base.get("pointage_jours/2026-10-14_n:yao-paul"), etat: "retournee" });
-    await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente" }));
+    await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Travail sans camion" }));
     expect(base.get("pointage_jours/2026-10-14_n:yao-paul")).toMatchObject({ etat: "declaree", situation: "sans_camion" });
   });
   it("chauffeur sans camion commissionné par un superviseur : 2 jours au plus sur 14 jours (16/12/2026)", async () => {
@@ -557,10 +557,10 @@ describe("jours passés, une seule fois par jour, service de nuit (13/12/2026)",
     expect(base.get("pointage_jours/2026-10-14_n:yao-paul").details).toMatchObject({ motif: "Commissionné par un superviseur", superviseurCommission: "KAMARA" });
   });
   it("service de nuit : seulement à Tongon et Fonondara ; jour et nuit le même jour impossibles", async () => {
-    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ site: "Nassian", situation: "sans_camion", motif: "Attente", nuit: true }))).rejects.toThrow(/ne se pointe qu/);
-    await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente", nuit: true }));
+    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ site: "Nassian", situation: "sans_camion", motif: "Travail sans camion", nuit: true }))).rejects.toThrow(/ne se pointe qu/);
+    await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Travail sans camion", nuit: true }));
     expect(base.get("pointage_jours/2026-10-14_n:yao-paul")).toMatchObject({ service: "nuit" });
-    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Attente" }))).rejects.toThrow(/service de nuit.*déjà|déjà.*service de nuit/);
+    await expect(COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Travail sans camion" }))).rejects.toThrow(/service de nuit.*déjà|déjà.*service de nuit/);
   });
 });
 
@@ -660,7 +660,7 @@ describe("superviseurs : sans camion, confirmés d'office par la localisation (1
   });
   it("pas de camion pour un superviseur ; un chauffeur n'est pas confirmé d'office", async () => {
     await expect(COMMANDES_POINTAGE.declarerSituation(req("sup1", decl({ situation: "en_fonction_camion", vehicule: "1791LR01", compteur: 10 })))).rejects.toThrow(/sans camion/);
-    await COMMANDES_POINTAGE.declarerSituation(req("ch1", decl({ motif: "Attente", photo: PHOTO })));
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", decl({ motif: "Travail sans camion", photo: PHOTO })));
     expect(base.get("pointage_jours/2026-10-14_u:ch1").etat).toBe("declaree");
   });
 });

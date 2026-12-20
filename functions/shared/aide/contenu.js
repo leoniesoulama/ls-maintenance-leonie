@@ -982,7 +982,7 @@ export const QUESTIONS = [
     ] },
   { id: "ration-sans-camion", module: "pointage", q: "Un chauffeur sur le site sans son camion a-t-il une ration ? Comment corriger une erreur de pointage ?", mots: ["ration", "sans camion", "chauffeur", "attente", "aide", "zero", "corriger", "erreur", "montant", "verification", "fiche", "pdf", "superviseur"], cible: { module: "pointage", vue: "rations" },
     etapes: [
-      { t: "Toute personne sur le site a une ration, seul le montant change. Un chauffeur sans son camion touche 5 000 F pour du bennage ou des courses pour un superviseur, et 2 500 F pour toute autre raison (attente, aide, repos à la villa, camion en panne…). Il n'y a plus de journée à zéro sur le site.",
+      { t: "Toute personne sur le site a une ration, seul le montant change. Un chauffeur sans son camion touche 5 000 F pour du bennage ou des courses pour un superviseur, et 2 500 F pour le travail sur le site sans camion (aide, attente, entretien, formation), le repos à la villa, le camion en panne ou un deuxième chauffeur. Une de ces situations est obligatoire : il n'y a plus de « autre raison », ni de journée à zéro sur le site.",
         img: { e: "Pointage", t: "Déclarer ma situation", b: [["choix", ["Agent de bennage", "Repos à la villa"], 0], ["alerte", "Sur le site sans camion : ration de 2 500 F"]], f: 0 } },
       { t: "Le superviseur valideur du site peut corriger un pointage de son site (31 jours au plus) : Équipe du jour, la personne, « Modifier le pointage », la bonne raison et un motif. La ration suit la correction.",
         img: { e: "Pointage", t: "Équipe du jour", b: [["carte", "KONE ALI · Sans camion · Attente"], ["bouton", "Modifier le pointage"]], f: 1 } },

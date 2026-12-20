@@ -115,6 +115,8 @@ describe("Rations à rétablir", () => {
     expect(l.mes).toHaveLength(2);
     expect(l.mes[0].montants).toMatchObject({ bennage: 5000, villa: 2500, absent: 0 });
     await expect(C.repondreRegularisation(req("stone", {}, { reponses: [{ id: l.mes[0].id, choix: "bennage" }] }, "STONE"))).rejects.toThrow(/Seul le chauffeur/);
+    // Une situation obligatoire pour chaque jour (20/12/2026)
+    await expect(C.repondreRegularisation(req("c1", {}, { reponses: [{ id: "2026-12-03_n:KONE ALI", choix: "bennage" }] }, "KONE ALI"))).rejects.toThrow(/pour chaque jour/);
     await C.repondreRegularisation(req("c1", {}, { reponses: [{ id: "2026-12-03_n:KONE ALI", choix: "bennage" }, { id: "2026-12-04_n:KONE ALI", choix: "villa", note: "Repos" }] }, "KONE ALI"));
     expect(envoyes.some((m) => m.tokens.includes("jeton-stone") && /a coché 2 journée/.test(m.data.corps))).toBe(true);
 

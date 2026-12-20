@@ -69,4 +69,12 @@ describe("correction par son auteur, gestion des pointages (18/12/2026)", () => 
     expect(peutCorrigerPointage({ uid: "x", role: "SUP" }, config)).toBe(false);
     expect(peutSupprimerPointage({ uid: "g" }, config)).toBe(true);
   });
+
+  it("sans camion : une situation obligatoire, pas de « autre » (20/12/2026)", () => {
+    const j = { situation: "sans_camion", site: "Tongon", details: { motif: "Attente" } };
+    expect(correctionPointage(j, { situation: "sans_camion", site: "Tongon", motifSansCamion: "" }, ["Tongon"]).erreurs.join(" ")).toMatch(/situation sans camion/);
+    expect(correctionPointage(j, { situation: "sans_camion", site: "Tongon", motifSansCamion: "Attente" }, ["Tongon"]).erreurs).toEqual(["Aucun changement."]);
+    expect(correctionPointage(j, { situation: "sans_camion", site: "Tongon", motifSansCamion: "Aide" }, ["Tongon"]).erreurs.join(" ")).toMatch(/situation sans camion/);
+    expect(correctionPointage(j, { situation: "sans_camion", site: "Tongon", motifSansCamion: "Agent de bennage" }, ["Tongon"]).maj.details.motif).toBe("Agent de bennage");
+  });
 });

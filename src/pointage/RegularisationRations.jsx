@@ -106,8 +106,8 @@ function MesJournees({ mes, onEnvoye, onToast }) {
         {!ouvertes.length && <div className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500">Plus rien à cocher. Merci.</div>}
       </div>
       {ouvertes.length > 0 && (
-        <button type="button" disabled={!pretes.length || envoi} onClick={envoyer} className={`${BOUTON} w-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600`}>
-          <Send className="w-5 h-5" /> {envoi ? "Envoi…" : pretes.length ? `Envoyer à mon superviseur (${pretes.length} jour${pretes.length > 1 ? "s" : ""})` : "Cochez au moins un jour"}
+        <button type="button" disabled={!pretes.length || sansReponse.length > 0 || envoi} onClick={envoyer} className={`${BOUTON} w-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600`}>
+          <Send className="w-5 h-5" /> {envoi ? "Envoi…" : !sansReponse.length && pretes.length ? `Envoyer à mon superviseur (${pretes.length} jour${pretes.length > 1 ? "s" : ""})` : sansReponse.length ? `Cochez une situation pour chaque jour (${sansReponse.length} à cocher)` : "Rien de nouveau à envoyer"}
         </button>
       )}
     </Carte>

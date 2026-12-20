@@ -30,7 +30,7 @@ import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { synthesePointageJour } from "./shared/operations/accueil.js";
 import {
   situationDe, controlerDeclaration, fusionnerConfigPointage, avecCoordinateurs, nettoyerEquipe, cleSite, idJour, horloge, participantsDe, ID_PARTICIPANTS, avecSuperviseurs,
-  attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, MOTIF_COMMISSION, joursCommission, messageCommissionDepassee, FENETRE_COMMISSION_JOURS, MAX_JOURS_COMMISSION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif, estSiege, MOTIF_SIEGE,
+  attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, MOTIFS_CHOIX_SANS_CAMION, MOTIF_COMMISSION, joursCommission, messageCommissionDepassee, FENETRE_COMMISSION_JOURS, MAX_JOURS_COMMISSION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif, estSiege, MOTIF_SIEGE,
   nettoyerJourneeSoir, libelleJourneeSoir, estSuperviseurFonction, MOTIF_SUPERVISEUR,
   photoAgentExigee, MESSAGE_PHOTO_AGENT, MESSAGE_PHOTO_AGENT_GALERIE,
 } from "./shared/pointage/index.js";
@@ -384,7 +384,7 @@ async function declarerSituation(request) {
   const details = {
     ...(s?.vehicule ? { vehicule: texte(v.vehicule, 40).toUpperCase(), compteur: v.compteur === "" || v.compteur == null ? "" : Number(v.compteur), unite: v.unite === "h" ? "h" : "km" } : {}),
     // Siège = administratif (14/12/2026) : « Au bureau », motif posé d'office
-    ...(s?.motif ? { motif: estSiege(site) ? MOTIF_SIEGE : superviseur ? MOTIF_SUPERVISEUR : MOTIFS_SANS_CAMION.includes(v.motif) ? v.motif : "" } : {}),
+    ...(s?.motif ? { motif: estSiege(site) ? MOTIF_SIEGE : superviseur ? MOTIF_SUPERVISEUR : MOTIFS_CHOIX_SANS_CAMION.includes(v.motif) ? v.motif : "" } : {}),
     ...(s?.motif && !estSiege(site) && !superviseur && v.motif === MOTIF_COMMISSION ? { superviseurCommission: texte(v.superviseurCommission, 80) } : {}),
     ...(s?.motif && !estSiege(site) && !superviseur && v.motif === MOTIF_CAMION_PARTAGE ? { camionPartage: texte(v.camionPartage, 40).toUpperCase() } : {}),
     ...(s?.lieu ? { lieu: texte(v.lieu, 120) } : {}),

@@ -3,7 +3,7 @@
 // de pointage ») : réservées à la RAF, à la Direction et au support technique, toujours avec un motif.
 // Logique pure, partagée par l'application et le serveur (functions/pointage.js).
 // =============================================================
-import { situationDe, MOTIFS_SANS_CAMION } from "./index.js";
+import { situationDe, MOTIFS_CHOIX_SANS_CAMION } from "./index.js";
 
 /** Rôles Caisse autorisés (plus le compte support) */
 export const ROLES_CORRECTION_POINTAGE = ["RAF", "DG"];
@@ -76,7 +76,13 @@ export function correctionPointage(j, v = {}, sites = []) {
     if (!details.vehicule) erreurs.push("Indiquez le camion ou l'engin.");
     if (details.compteur !== "" && (!Number.isFinite(details.compteur) || details.compteur < 0)) erreurs.push("Compteur du matin invalide.");
   }
-  if (s?.motif) details.motif = MOTIFS_SANS_CAMION.includes(v.motifSansCamion) ? v.motifSansCamion : "";
+  if (s?.motif) {
+    details.motif = MOTIFS_CHOIX_SANS_CAMION.includes(v.motifSansCamion) ? v.motifSansCamion : "";
+    // 20/12/2026 : une situation obligatoire, pas de « autre ». Un ancien motif (Attente, Aide…) reste seulement s'il n'est pas changé.
+    const actuel = j?.details?.motif || "";
+    if (!details.motif && v.motifSansCamion && v.motifSansCamion === actuel) details.motif = actuel;
+    if (!details.motif && !/si[eè]ge/i.test(site)) erreurs.push("Choisissez la situation sans camion (pas de « autre »).");
+  }
   if (s?.lieu) details.lieu = texte(v.lieu, 120);
   if (s?.commentaire || texte(v.commentaire, 300)) details.commentaire = texte(v.commentaire, 300);
   if (s?.commentaire && !details.commentaire) erreurs.push("Précisez la situation.");

@@ -23,7 +23,7 @@ import {
   User, Loader2, Camera, MapPin, Check, X, Users, Settings, CalendarCheck, Bell, Undo2, UserCheck, AlertTriangle, ClipboardList, Coins, Search,
   Truck, HardHat, Clock, Shuffle, Gauge, MessageSquare, ArrowRightLeft, CalendarDays, ChevronLeft, ChevronRight, ChevronDown,
   Pencil, Trash2, CheckCircle2, AlertCircle, SlidersHorizontal, Headphones, ClipboardCheck, Coffee, Thermometer, Palmtree, Plane, HelpCircle, Sun, Moon, Power, ShieldCheck, UserPlus, Save, Inbox } from "lucide-react";
-import { Plus } from "lucide-react";
+import { Plus, Wrench } from "lucide-react";
 import { peutValiderSite, sitesValidesPar, SITE_MOBILE, LIBELLE_SITE_MOBILE, suppleancesActives, estValideurTitulaire } from "../../functions/shared/pointage/validateurs.js";
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
 import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase, Send as IconeEnvoi } from "lucide-react";
@@ -55,7 +55,7 @@ import VerrouModule from "../VerrouModule";
 import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur, appeler } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
-  SITUATIONS, MOTIFS_SANS_CAMION, MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, ETATS_JOUR, situationsDuSite, situationsPour, estSuperviseurFonction, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
+  SITUATIONS, MOTIFS_CHOIX_SANS_CAMION, MOTIF_TRAVAIL, MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, ETATS_JOUR, situationsDuSite, situationsPour, estSuperviseurFonction, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
   cadenceRappels, resumeJour, bilanEquipe, MESSAGE_ARRIVEE_FIN, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
   QUESTION_JOURNEE, QUESTION_EMPECHE, REPONSES_JOURNEE, MOTIFS_PANNE_SOIR, MOTIFS_ARRET_SOIR, AUTRE_MOTIF_SOIR, nettoyerJourneeSoir,
@@ -995,16 +995,12 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
       {s?.motif && !siege && !sup && (
         <Champ label="Sans votre camion aujourd'hui, vous êtes :" requis>
           {/* Chauffeur sur site sans son camion (16/12/2026) : agent de bennage, commissionné par un superviseur, repos à la villa */}
-          <ChoixBoutons options={[[MOTIF_BENNAGE, "Agent de bennage", Truck], [MOTIF_COMMISSION, "Commissionné par un superviseur", IconeEnvoi], [MOTIF_VILLA, "Repos à la villa", Moon], [MOTIF_PANNE, "Mon camion est en panne", AlertTriangle], ...(autonome ? [[MOTIF_CAMION_PARTAGE, "Deuxième chauffeur sur un camion", Truck]] : [])]}
-            value={[MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE, MOTIF_CAMION_PARTAGE].includes(v.motif) ? v.motif : ""} onChange={(x) => set("motif", x)} colonnes={2} couleur="bleu" />
-          <div className="mt-2">
-            <Select value={[MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE, MOTIF_CAMION_PARTAGE].includes(v.motif) ? "" : v.motif} onChange={(e) => set("motif", e.target.value)} className={classeChamp} aria-label="Autre raison">
-              <option value="">Autre raison…</option>{MOTIFS_SANS_CAMION.filter((m) => ![MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE, MOTIF_CAMION_PARTAGE].includes(m)).map((m) => <option key={m}>{m}</option>)}
-            </Select>
-          </div>
+          <ChoixBoutons options={[[MOTIF_BENNAGE, "Agent de bennage", Truck], [MOTIF_COMMISSION, "Commissionné par un superviseur", IconeEnvoi], [MOTIF_TRAVAIL, "Travail sur le site sans camion", Wrench], [MOTIF_VILLA, "Repos à la villa", Moon], [MOTIF_PANNE, "Mon camion est en panne", AlertTriangle], ...(autonome ? [[MOTIF_CAMION_PARTAGE, "Deuxième chauffeur sur un camion", Truck]] : [])]}
+            value={MOTIFS_CHOIX_SANS_CAMION.includes(v.motif) ? v.motif : ""} onChange={(x) => set("motif", x)} colonnes={2} couleur="bleu" />
+          <p className="mt-1.5 text-[11.5px] font-bold text-slate-500">Choisissez obligatoirement une de ces situations. Aide, attente, entretien ou formation sur le site = « Travail sur le site sans camion ».</p>
         </Champ>
       )}
-      {s?.motif && !siege && !sup && v.motif && ![MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_PANNE, MOTIF_CAMION_PARTAGE].includes(v.motif) && (
+      {s?.motif && !siege && !sup && v.motif === MOTIF_TRAVAIL && (
         <p className="rounded-2xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">Sur le site sans camion : ration de 2 500 F. Si vous avez fait du bennage ou des courses pour un superviseur, choisissez-le au-dessus (5 000 F).</p>
       )}
       {s?.motif && !siege && !sup && v.motif === MOTIF_COMMISSION && (
@@ -1692,7 +1688,7 @@ function FenetreCorrection({ j, sites, onClose, onToast }) {
         </>}
         {s?.motif && <LigneCorrection Icone={HelpCircle} label="Motif sans camion">
           <Select value={f.motifSansCamion} onChange={(e) => set("motifSansCamion", e.target.value)} className={classeCorrection}>
-            <option value="">—</option>{MOTIFS_SANS_CAMION.map((x) => <option key={x} value={x}>{x}</option>)}
+            <option value="">— Choisir la situation —</option>{[...MOTIFS_CHOIX_SANS_CAMION, ...(f.motifSansCamion && !MOTIFS_CHOIX_SANS_CAMION.includes(f.motifSansCamion) ? [f.motifSansCamion] : [])].map((x) => <option key={x} value={x}>{x}</option>)}
           </Select>
         </LigneCorrection>}
         {s?.lieu && <LigneCorrection Icone={MapPin} label="Lieu"><input value={f.lieu} onChange={(e) => set("lieu", e.target.value)} className={classeCorrection} /></LigneCorrection>}

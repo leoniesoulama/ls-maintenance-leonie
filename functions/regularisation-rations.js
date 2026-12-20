@@ -184,6 +184,12 @@ async function repondreRegularisation(request) {
   if (!liste.length) refus("Cochez au moins une journée.", "invalid-argument");
   const config = await configPointage();
   const general = (config.superviseurUids || []).includes(u.uid);
+  // 20/12/2026 (Mme SOULAMA) : « ils doivent forcément mettre une situation » : le chauffeur coche tous ses jours en une fois
+  const mesOuvertes = (await db().collection("rations_regul").where("uid", "==", u.uid).get()).docs
+    .filter((d) => d.data().etat === "a_remplir").map((d) => d.id);
+  const repondus = new Set(liste.filter((x) => x.choix).map((x) => String(x.id || "")));
+  const manquants = mesOuvertes.filter((id) => !repondus.has(id));
+  if (manquants.length) refus(`Cochez une situation pour chaque jour : ${manquants.length} jour(s) sans situation.`, "invalid-argument");
   const faits = []; const sites = new Map();
   for (const x of liste) {
     const ref = db().doc(`rations_regul/${String(x.id || "").slice(0, 200)}`);
