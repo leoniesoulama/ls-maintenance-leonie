@@ -921,6 +921,8 @@ export default function App() {
   const chauffeursMnt = useMemo(() => personnesOps(personnelMnt?.personnel || [], []).filter(estChauffeur).map((p) => p.nom).sort(), [personnelMnt]);
   // Superviseurs et responsables : conducteurs possibles des véhicules de service (21/12/2026)
   const encadrementMnt = useMemo(() => personnesOps(personnelMnt?.personnel || [], []).filter((p) => estEncadrementVehicule(p) && !estChauffeur(p)).map((p) => p.nom).sort(), [personnelMnt]);
+  // Qui a réparé une panne (21/12/2026) : la Maintenance de la liste du personnel, sans superviseurs ni responsables
+  const maintenanciersMnt = useMemo(() => personnesOps(personnelMnt?.personnel || [], []).filter((p) => /MAINT/i.test(p.categorie) && !estEncadrementVehicule(p)).map((p) => ({ nom: p.nom, poste: p.poste })).sort((a, b) => a.nom.localeCompare(b.nom)), [personnelMnt]);
   // Sites ajoutés par l'administrateur : lisibles une fois connecté
   useEffect(() => (session?.uid ? suivreSitesAjoutes(setSitesAjoutes) : undefined), [session?.uid]);
 
@@ -1407,7 +1409,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 548 — 21/12/2026`;
+  const VERSION = `VERSION 549 — 21/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1568,7 +1570,7 @@ export default function App() {
     </Suspense>
   );
   definirContexteAide({ modules, engins: ENGINS, personnes: (annuaire || []).filter((p) => p.actif !== false), sites: SITES, espace, ouvrir: ouvrirCible, session });
-  const piedPanne = (e) => (panneOuverte(e) ? <BoutonsPanne e={e} session={session} cfgOps={configOps} /> : null);
+  const piedPanne = (e) => (e && ["panne", "accident"].includes(e.type) ? <BoutonsPanne e={e} session={session} cfgOps={configOps} /> : null);
   const ficheSaisie = (e, fermer, pied = null) => (
     <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={pied ?? piedPanne(e)}
       habillage={habillageSaisie({ e, typeObj: EVENT_TYPES.find((t) => t.id === e.type), statut: STATUSES.find((x) => x.id === e.statut), etat: etatTicket(e) })}
@@ -1610,7 +1612,7 @@ export default function App() {
     return <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={pied} fiche={fiche} />;
   })();
   // 21/12/2026 : affecter un maintenancier / fermer une panne, depuis tous les écrans
-  const hotePanne = <HoteActionsPanne entries={entries} groupes={MAINTENANCIERS_GROUPES} session={session} cfgOps={configOps} onToast={showToast} />;
+  const hotePanne = <HoteActionsPanne entries={entries} groupes={MAINTENANCIERS_GROUPES} session={session} cfgOps={configOps} onToast={showToast} maintenanciers={maintenanciersMnt} exclus={encadrementMnt} />;
   const fenetresAccueil = (
     <>
       {fichePanneGlobale}

@@ -294,6 +294,35 @@ async function appliquerPieces({ u, entree, immat, pieces, fiche, at }) {
   return resultat.map((p) => ({ ...p, libelle: libelleNouvelle(p.nouvelle) }));
 }
 
+/**
+ * Corriger « qui a réparé » sur une panne déjà fermée (21/12/2026 : sur les anciennes pannes, c'est le nom de la
+ * personne qui a fermé, souvent le superviseur, qui apparaissait). Maintenance, Loïc, Direction ; motif obligatoire.
+ */
+async function corrigerReparateurs(request) {
+  const u = utilisateur(request);
+  const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  if (!peutAffecterPanne(u, cfg)) refus(MESSAGE_AFFECTER_RESERVE, "permission-denied");
+  const reparateurs = nettoyerReparateurs(request.data?.reparateurs);
+  if (!reparateurs.length) refus("Indiquez qui a réparé (au moins un maintenancier).");
+  const motif = texte(request.data?.motif, 200);
+  if (motif.length < 4) refus("Indiquez le motif de la correction.");
+  const ref = db().doc(`entries/${texte(request.data?.entreeId, 80)}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Panne introuvable.", "not-found");
+  const e = s.data();
+  if (!["panne", "accident"].includes(e.type) || (e.statut !== "termine" && !e.closed_at)) refus("Seule une panne fermée se corrige ici ; une panne ouverte se ferme avec « Fermer la panne ».");
+  const at = Date.now();
+  const avant = Array.isArray(e.reparateurs) && e.reparateurs.length ? e.reparateurs : (Array.isArray(e.repare?.reparateurs) ? e.repare.reparateurs : []);
+  const deja = new Set(intervenantsDe(e).map(cleSansOrdre));
+  const ajouts = reparateurs.filter((n) => !deja.has(cleSansOrdre(n)));
+  const repare = e.repare && typeof e.repare === "object" ? { ...e.repare, reparateurs }
+    : { reparateurs, date: msTs(e.closed_at) || null, complete: true, note: e.resolution_note || "", par: { uid: null, nom: String(e.closed_by || "").split(" (")[0] }, corrige: true };
+  await ref.update({ reparateurs, repare, maj_par: u.nom,
+    ...(ajouts.length ? { ot_intervenants: [...(Array.isArray(e.ot_intervenants) ? e.ot_intervenants : []), ...ajouts] } : {}),
+    corrections_reparateurs: FieldValue.arrayUnion({ at, par: { uid: u.uid, nom: u.nom }, avant, apres: reparateurs, motif }) });
+  return { ok: true, reparateurs };
+}
+
 /** Réparation partielle : la panne reste ouverte ; le camion travaille en attendant ou reste immobilisé */
 async function reparationPartielle({ u, cfg, entree, immat, note, fiche, at, pieces = null }) {
   const par = { uid: u.uid, nom: u.nom };
@@ -570,4 +599,4 @@ export async function enregistrerReparationsPointage(liste, reponses, par) {
   return res;
 }
 
-export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, piecesDeLaPanne, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };
+export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, piecesDeLaPanne, corrigerReparateurs, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };

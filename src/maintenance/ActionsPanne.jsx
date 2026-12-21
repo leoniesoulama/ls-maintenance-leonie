@@ -23,23 +23,36 @@ const maintenantLocal = () => new Date().toISOString().slice(0, 16); // Abidjan 
 /** Panne ou accident encore ouvert, qu'on peut affecter et fermer */
 export const panneOuverte = (e) => !!e && TYPES_REPARABLES.includes(e.type) && e.statut !== "termine" && !e.doublon_de;
 
-/** Maintenanciers proposés : la Maintenance d'abord, puis le reste du personnel des listes */
-function optionsMaintenanciers(groupes = [], deja = []) {
-  const vus = new Set();
+/**
+ * Maintenanciers proposés (21/12/2026 : jamais un superviseur ni un responsable comme réparateur) : la Maintenance
+ * de la liste du personnel (avec le poste), puis les comptes de la Maintenance ; superviseurs, responsables et
+ * coordinateurs retirés. Les noms déjà choisis restent proposés.
+ */
+function optionsMaintenanciers(groupes = [], deja = [], { maintenanciers = [], exclus = [] } = {}) {
+  const vus = new Set(exclus.map(nomSeul));
   const out = [];
-  const ordre = [...groupes].sort((a, b) => (/maint/i.test(b.categorie) ? 1 : 0) - (/maint/i.test(a.categorie) ? 1 : 0));
-  for (const g of ordre) for (const m of g.membres || []) {
-    const n = nomSeul(m);
+  for (const p of maintenanciers) {
+    const n = nomSeul(p.nom);
     if (!n || vus.has(n)) continue;
     vus.add(n);
-    out.push({ valeur: n, libelle: `${n} (${String(m).includes(" (") ? m.split(" (")[1].replace(/\)$/, "") : g.categorie})` });
+    out.push({ valeur: n, libelle: p.poste ? `${n} (${p.poste.charAt(0)}${p.poste.slice(1).toLowerCase()})` : n });
   }
-  for (const n of deja) if (n && !vus.has(n)) { vus.add(n); out.push({ valeur: n, libelle: n }); }
+  const maint = groupes.filter((g) => /maint/i.test(g.categorie));
+  const sources = maint.length || out.length ? maint : groupes.filter((g) => !/superv|direct|assist|admin|coordin|respons/i.test(g.categorie));
+  for (const g of sources) for (const m of g.membres || []) {
+    const n = nomSeul(m);
+    const role = String(m).includes(" (") ? m.split(" (")[1].replace(/\)$/, "") : "";
+    if (!n || vus.has(n) || /superv|respons|coordin|direct|chef/i.test(role)) continue;
+    vus.add(n);
+    out.push({ valeur: n, libelle: `${n} (${role || g.categorie})` });
+  }
+  const pris = new Set(out.map((o) => o.valeur));
+  for (const n of deja) if (n && !pris.has(n)) { pris.add(n); out.push({ valeur: n, libelle: n }); }
   return out;
 }
 
-function ChoixMaintenanciers({ groupes, valeurs, onChange, deja = [] }) {
-  const options = useMemo(() => optionsMaintenanciers(groupes, deja), [groupes, deja]);
+function ChoixMaintenanciers({ groupes, valeurs, onChange, deja = [], personnes }) {
+  const options = useMemo(() => optionsMaintenanciers(groupes, deja, personnes), [groupes, deja, personnes]);
   return (
     <>
       <ListeCoches options={options} valeurs={valeurs} onChange={onChange} vide="Choisir les maintenanciers" unite="maintenancier(s) choisi(s)" titre="Maintenanciers" />
@@ -70,7 +83,7 @@ function EnTetePanne({ e, ligne }) {
   );
 }
 
-function FenetreAffecter({ e, groupes, onToast, onClose }) {
+function FenetreAffecter({ e, groupes, personnes, onToast, onClose }) {
   const actuels = (Array.isArray(e.ot_intervenants) ? e.ot_intervenants : []).map(nomSeul).filter(Boolean);
   const [choix, setChoix] = useState(actuels);
   const [envoi, setEnvoi] = useState(false);
@@ -87,7 +100,7 @@ function FenetreAffecter({ e, groupes, onToast, onClose }) {
       <div className="space-y-3">
         <EnTetePanne e={e} />
         <Champ label="Maintenancier(s) qui prennent la panne en charge" requis Icone={Users} teinte="bleu">
-          <ChoixMaintenanciers groupes={groupes} valeurs={choix} onChange={setChoix} deja={actuels} />
+          <ChoixMaintenanciers groupes={groupes} valeurs={choix} onChange={setChoix} deja={actuels} personnes={personnes} />
         </Champ>
         <p className="text-[11.5px] text-slate-500">Chaque maintenancier ajouté reçoit une notification « Une intervention vous a été attribuée ».</p>
         <div className="grid grid-cols-2 gap-2">
@@ -231,7 +244,7 @@ function piecesAEnvoyer(v) {
   return { achat: true, pieces };
 }
 
-export function FenetreFermerPanne({ e, ligne, groupes, onToast, onClose, onFait }) {
+export function FenetreFermerPanne({ e, ligne, groupes, personnes, onToast, onClose, onFait }) {
   const intervenants = (Array.isArray(e?.ot_intervenants) ? e.ot_intervenants : []).map(nomSeul).filter(Boolean);
   const [reparateurs, setReparateurs] = useState(intervenants);
   const [date, setDate] = useState(maintenantLocal());
@@ -265,7 +278,7 @@ export function FenetreFermerPanne({ e, ligne, groupes, onToast, onClose, onFait
       <div className="space-y-3">
         <EnTetePanne e={e} ligne={ligne} />
         <Champ label="Qui a réparé ?" requis Icone={Users} teinte="bleu">
-          <ChoixMaintenanciers groupes={groupes} valeurs={reparateurs} onChange={setReparateurs} deja={intervenants} />
+          <ChoixMaintenanciers groupes={groupes} valeurs={reparateurs} onChange={setReparateurs} deja={intervenants} personnes={personnes} />
         </Champ>
         <Champ label="Date et heure de la réparation définitive" requis Icone={CalendarClock} teinte="violet">
           <input type="datetime-local" value={date} max={maintenantLocal()} onChange={(ev) => setDate(ev.target.value)} className={classeChamp} />
@@ -307,9 +320,56 @@ export function FenetreFermerPanne({ e, ligne, groupes, onToast, onClose, onFait
   );
 }
 
-/** Boutons « Affecter » et « Fermer la panne » d'une panne ouverte (fiches, tickets…) */
+/** Corriger « qui a réparé » sur une panne fermée (anciennes pannes : le nom de la personne qui a fermé apparaissait) */
+function FenetreReparateurs({ e, groupes, personnes, onToast, onClose }) {
+  const actuels = (Array.isArray(e.reparateurs) && e.reparateurs.length ? e.reparateurs : Array.isArray(e.repare?.reparateurs) ? e.repare.reparateurs : []).map(nomSeul).filter(Boolean);
+  const affectes = (Array.isArray(e.ot_intervenants) ? e.ot_intervenants : []).map(nomSeul).filter(Boolean);
+  const [choix, setChoix] = useState(actuels);
+  const [motif, setMotif] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  const valider = async () => {
+    setEnvoi(true);
+    try {
+      const r = await appeler("corrigerReparateurs", { entreeId: e.id, reparateurs: choix, motif });
+      onToast(`✅ Réparée par ${r.reparateurs.join(", ")} : corrigé.`);
+      onClose();
+    } catch (er) { onToast("❌ " + messageErreur(er), "err"); setEnvoi(false); }
+  };
+  return (
+    <Fenetre z="z-[70]" titre="Corriger qui a réparé" Icone={Wrench} sous={e.ticket_numero || e.ot_numero || "Panne fermée"} onClose={onClose}>
+      <div className="space-y-3">
+        <EnTetePanne e={e} />
+        {e.closed_by && <p className="text-[12px] text-slate-600">Fermée par <b>{nomSeul(e.closed_by)}</b> : la personne qui ferme n'est pas forcément celle qui a réparé.</p>}
+        <Champ label="Qui a réparé ?" requis Icone={Users} teinte="bleu">
+          <ChoixMaintenanciers groupes={groupes} valeurs={choix} onChange={setChoix} deja={[...actuels, ...affectes]} personnes={personnes} />
+        </Champ>
+        <Champ label="Motif de la correction" requis Icone={Wrench} teinte="violet">
+          <input value={motif} onChange={(ev) => setMotif(ev.target.value)} maxLength={200} className={classeChamp} placeholder="Ex. le superviseur avait fermé la panne à la place du mécanicien" />
+        </Champ>
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={onClose} className="py-3 rounded-xl bg-white border border-slate-200 font-bold text-sm text-slate-700">Annuler</button>
+          <button onClick={valider} disabled={envoi || !choix.length || motif.trim().length < 4}
+            className="py-3 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-black text-sm shadow-md inline-flex items-center justify-center gap-1.5">
+            {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}Corriger
+          </button>
+        </div>
+      </div>
+    </Fenetre>
+  );
+}
+
+const panneFermee = (e) => !!e && TYPES_REPARABLES.includes(e.type) && (e.statut === "termine" || !!e.closed_at) && !e.doublon_de;
+
+/** Boutons « Affecter » et « Fermer la panne » d'une panne ouverte ; « Corriger qui a réparé » sur une panne fermée */
 export function BoutonsPanne({ e, session, cfgOps, className = "" }) {
-  if (!panneOuverte(e) || !peutAffecterPanne(session, cfgOps || {})) return null;
+  if (!peutAffecterPanne(session, cfgOps || {})) return null;
+  if (panneFermee(e)) return (
+    <div className={`flex flex-wrap gap-2 ${className}`}>
+      <button onClick={() => ouvrirActionPanne({ action: "reparateurs", id: e.id })}
+        className="flex-1 min-w-[9rem] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white border-2 border-ls-blue-200 text-ls-blue-800 text-sm font-black"><Wrench className="w-4 h-4" />Corriger qui a réparé</button>
+    </div>
+  );
+  if (!panneOuverte(e)) return null;
   return (
     <div className={`flex flex-wrap gap-2 ${className}`}>
       <button onClick={() => ouvrirActionPanne({ action: "affecter", id: e.id })}
@@ -321,7 +381,8 @@ export function BoutonsPanne({ e, session, cfgOps, className = "" }) {
 }
 
 /** Hôte unique : écoute ouvrirActionPanne() et montre la fenêtre */
-export function HoteActionsPanne({ entries = [], groupes = [], session, cfgOps, onToast }) {
+export function HoteActionsPanne({ entries = [], groupes = [], session, cfgOps, onToast, maintenanciers = [], exclus = [] }) {
+  const personnes = useMemo(() => ({ maintenanciers, exclus }), [maintenanciers, exclus]);
   const [demande, setDemande] = useState(null);
   useEffect(() => {
     const f = (ev) => setDemande(ev.detail || null);
@@ -333,10 +394,12 @@ export function HoteActionsPanne({ entries = [], groupes = [], session, cfgOps, 
   const probleme = !demande ? null
     : !peutAffecterPanne(session, cfgOps || {}) ? "🔒 Réservé à la Maintenance, à Loïc et à la Direction."
       : demande.id && !e ? "Panne introuvable sur ce téléphone : rechargez la page."
-        : e && !panneOuverte(e) ? "Cette panne est déjà fermée." : null;
+        : demande.action === "reparateurs" ? (e && panneFermee(e) ? null : "Cette panne n'est pas fermée.")
+          : e && !panneOuverte(e) ? "Cette panne est déjà fermée." : null;
   useEffect(() => { if (probleme) { onToast(probleme, "err"); setDemande(null); } }, [probleme, onToast]);
   if (!demande || probleme) return null;
-  if (demande.action === "affecter" && e) return <FenetreAffecter e={e} groupes={groupes} onToast={onToast} onClose={fermer} />;
-  if (demande.action === "fermer") return <FenetreFermerPanne e={e} ligne={e ? null : demande.ligne} groupes={groupes} onToast={onToast} onClose={fermer} onFait={demande.onFait} />;
+  if (demande.action === "affecter" && e) return <FenetreAffecter e={e} groupes={groupes} personnes={personnes} onToast={onToast} onClose={fermer} />;
+  if (demande.action === "reparateurs" && e) return <FenetreReparateurs e={e} groupes={groupes} personnes={personnes} onToast={onToast} onClose={fermer} />;
+  if (demande.action === "fermer") return <FenetreFermerPanne e={e} ligne={e ? null : demande.ligne} groupes={groupes} personnes={personnes} onToast={onToast} onClose={fermer} onFait={demande.onFait} />;
   return null;
 }

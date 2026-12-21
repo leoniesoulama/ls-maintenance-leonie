@@ -22,6 +22,15 @@ describe("Qui est intervenu sur une panne (21/12/2026)", () => {
     expect(texteIntervention(e).texte).toBe("Réparée par BAMBA YAO le 20/12/2026");
     expect(resumeIntervention(e).repare.note).toBe("Réglé");
   });
+  it("ancienne panne fermée par le superviseur : jamais présenté comme réparateur", () => {
+    const e = { type: "panne", statut: "termine", closed_at: T, closed_by: "OUATTARA EXEMPLE", resolution_note: "Feux de stop changé", ot_intervenants: ["OUATTARA EXEMPLE"] };
+    expect(texteIntervention(e)).toMatchObject({ texte: "Fermée le 20/12/2026 par OUATTARA EXEMPLE · réparateur non indiqué", aCompleter: true });
+    expect(maintenanciersPanne(e)).toEqual([]);
+    const e2 = { ...e, ot_intervenants: ["KONE ALI"] };
+    expect(texteIntervention(e2).texte).toBe("Maintenancier : KONE ALI · Fermée le 20/12/2026 par OUATTARA EXEMPLE");
+    const e3 = { ...e, reparateurs: ["KONE ALI"], repare: { reparateurs: ["KONE ALI"], date: T } };
+    expect(texteIntervention(e3).texte).toBe("Réparée par KONE ALI le 20/12/2026");
+  });
   it("réparation partielle : reste à faire, pas de doublon de noms", () => {
     const e = { type: "panne", statut: "en_cours", ot_intervenants: ["KONE ALI"], description: "Fuite d'huile",
       diag_systeme: "Moteur", diag_composant: "Joint", reparations_partielles: [{ date: T, reparateurs: ["ALI KONE"], note: "Joint provisoire", reste: "Changer le joint" }] };

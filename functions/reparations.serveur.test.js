@@ -303,3 +303,24 @@ describe("Pièces à la fermeture d'une panne (21/12/2026)", () => {
     expect(base.get("mnt_demandes/PDR-2026-000040").data.lignes[0].montee).toBe(0);
   });
 });
+
+describe("Corriger qui a réparé une panne fermée (21/12/2026)", () => {
+  const loic = (data) => req("loic", { nom: "BOUANDZI ISAAC LOIC KEVANE" }, data);
+  beforeEach(() => {
+    ecrire("entries/p9", { type: "panne", camion: "AA-1", site: "Tongon", statut: "termine", closed_at: "2026-12-02T10:00:00.000Z", closed_by: "OUATTARA IBRAHIMA", resolution_note: "Feux de stop changé", ot_intervenants: ["OUATTARA IBRAHIMA"] });
+  });
+  it("réservé à la Maintenance, à Loïc et à la Direction ; motif obligatoire ; panne fermée seulement", async () => {
+    await expect(C.corrigerReparateurs(req("sup", { c: "SUP", nom: "OUATTARA IBRAHIMA" }, { entreeId: "p9", reparateurs: ["SAMBLE MOHAMED"], motif: "erreur" }))).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(C.corrigerReparateurs(loic({ entreeId: "p9", reparateurs: ["SAMBLE MOHAMED"], motif: "" }))).rejects.toThrow(/motif/);
+    await expect(C.corrigerReparateurs(loic({ entreeId: "p1", reparateurs: ["SAMBLE MOHAMED"], motif: "erreur de nom" }))).rejects.toThrow(/fermée/);
+  });
+  it("le réparateur corrigé remplace le nom de la personne qui a fermé, avec la trace", async () => {
+    const r = await C.corrigerReparateurs(loic({ entreeId: "p9", reparateurs: ["SAMBLE MOHAMED (Mécanicien)"], motif: "Le superviseur avait fermé" }));
+    expect(r.reparateurs).toEqual(["SAMBLE MOHAMED"]);
+    const e = base.get("entries/p9").data;
+    expect(e.reparateurs).toEqual(["SAMBLE MOHAMED"]);
+    expect(e.repare).toMatchObject({ reparateurs: ["SAMBLE MOHAMED"], note: "Feux de stop changé", corrige: true });
+    expect(e.corrections_reparateurs[0]).toMatchObject({ avant: [], apres: ["SAMBLE MOHAMED"], motif: "Le superviseur avait fermé" });
+    expect(e.ot_intervenants).toEqual(["OUATTARA IBRAHIMA", "SAMBLE MOHAMED"]);
+  });
+});

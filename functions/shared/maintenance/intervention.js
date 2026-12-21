@@ -37,11 +37,16 @@ export function resumeIntervention(e) {
   const ferme = e.statut === "termine" || !!e.closed_at;
   const repare = repareChamp || (ferme ? {} : null);
   const fermePar = nomSeul(e.closed_by);
+  // Anciennes saisies : le nom gardait le rôle (« BAMBA YAO (Mécanicien) ») ; un maintenancier qui a fermé a réparé
+  const roleFermeture = (String(e.closed_by || "").match(/\(([^)]*)\)\s*$/) || [])[1] || "";
+  const fermeParMaintenancier = !!roleFermeture && !/SUPERVIS|RESPONSABLE|COORDINAT|DIRECT|CHEF|ASSISTANT|ADMIN/i.test(roleFermeture.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
   return {
     affectes,
     reparateurs,
     // Tous ceux qui sont intervenus, sans doublon : ceux qui ont réparé d'abord
-    tous: sansDoublon([...reparateurs, ...partielles.flatMap((p) => p.reparateurs), ...affectes]),
+    // (panne fermée sans « qui a réparé » : la personne qui a fermé n'en fait pas partie)
+    tous: sansDoublon([...reparateurs, ...partielles.flatMap((p) => p.reparateurs),
+      ...affectes.filter((n) => reparateurs.length || !ferme || fermeParMaintenancier || n !== (nomSeul(repareChamp?.par) || fermePar))]),
     affectePar: nomSeul(e.affecte_par),
     affecteLe: msDe(e.affecte_le),
     partielles,
@@ -51,6 +56,7 @@ export function resumeIntervention(e) {
       complete: repareChamp?.complete !== false,
       note: String(repareChamp?.note || e.resolution_note || ""),
       par: nomSeul(repareChamp?.par) || fermePar,
+      parMaintenancier: !repareChamp && fermeParMaintenancier,
     } : null,
   };
 }
@@ -65,9 +71,15 @@ export const maintenanciersPanne = (e) => resumeIntervention(e).tous;
 export function texteIntervention(e) {
   const r = resumeIntervention(e);
   if (r.ferme && r.repare) {
-    const qui = r.reparateurs.length ? r.reparateurs : r.tous.length ? r.tous : r.repare.par ? [r.repare.par] : [];
     const quand = r.repare.date ? ` le ${date(r.repare.date)}` : "";
-    return { texte: qui.length ? `Réparée par ${qui.join(", ")}${quand}` : `Fermée${quand}`, aucun: false, ferme: true };
+    // « Réparée par » seulement quand qui a réparé a été indiqué (fermeture depuis le 21/12/2026, ou correction) ;
+    // la personne qui a fermé (souvent le superviseur) n'est jamais présentée comme réparateur.
+    if (r.reparateurs.length) return { texte: `Réparée par ${r.reparateurs.join(", ")}${quand}`, aucun: false, ferme: true };
+    if (r.repare.parMaintenancier && r.repare.par) return { texte: `Réparée par ${r.repare.par}${quand}`, aucun: false, ferme: true };
+    const affectes = r.affectes.filter((n) => n !== r.repare.par);
+    const fermee = `Fermée${quand}${r.repare.par ? ` par ${r.repare.par}` : ""}`;
+    if (affectes.length) return { texte: `Maintenancier : ${affectes.join(", ")} · ${fermee}`, aucun: false, ferme: true };
+    return { texte: `${fermee} · réparateur non indiqué`, aucun: false, ferme: true, aCompleter: true };
   }
   const derniere = r.partielles.at(-1);
   if (derniere) {

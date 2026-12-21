@@ -28,7 +28,7 @@ const LIBELLES_AUTRES = { cout_incident: "Coût de l'incident", date_prevue: "Da
   stock_site: "Magasin", gravite: "Gravité", declarant: "Déclaré par", indisponible: "Matériel indisponible", diagnostic_a_completer: "Diagnostic à compléter" };
 // Champs techniques jamais montés dans la fiche
 const TECHNIQUES = new Set(["id", "ts", "type", "photoURL", "photoPending", "signature", "signature_fermeture", "cycle", "t0", "_enAttente", "updatedAt", "createdAt", "checklist", "appoints",
-  "ot_depenses", "ot_intervenants", "modifications", "caisse", "signalements", "stockId", "journal", "photos", "photoRouge", "maj_par", "affecte_par", "doublon_de", "repare", "reparateurs", "reparations_partielles", "affecte_le", "pieces_fermeture"]);
+  "ot_depenses", "ot_intervenants", "modifications", "caisse", "signalements", "stockId", "journal", "photos", "photoRouge", "maj_par", "affecte_par", "doublon_de", "repare", "reparateurs", "reparations_partielles", "affecte_le", "pieces_fermeture", "corrections_reparateurs"]);
 
 const TYPES_SECOURS = { panne: "Panne", reparation: "Réparation", vidange: "Vidange", maintenance_journaliere: "Maintenance journalière", accident: "Accident / incident",
   incident_pneu: "Incident pneu", lavage: "Lavage", attente_piece: "En attente de pièces", piece_changee: "Pièce changée", piece_recue: "Pièce reçue", rebut: "Mise au rebut", achat: "Achat" };
@@ -81,6 +81,8 @@ export function ficheEntree(e, { types = [], statuts = [], checklists = {} } = {
   }
   if (Array.isArray(e.reparations_partielles) && e.reparations_partielles.length) sections.push({ titre: "Réparations partielles", tableau: { head: ["Date", "Réparé par", "Fait", "Reste à faire", "Le camion"],
     body: e.reparations_partielles.map((x) => [x.date ? dateLisible(new Date(x.date).toISOString()) : "", (x.reparateurs || []).join(", "), x.note || "", x.reste || "", x.roule ? "Travaille en attendant" : "Immobilisé"]) } });
+  if (Array.isArray(e.corrections_reparateurs) && e.corrections_reparateurs.length) sections.push({ titre: "Corrections de « qui a réparé »", tableau: { head: ["Date", "Avant", "Après", "Corrigé par", "Motif"],
+    body: e.corrections_reparateurs.map((c) => [c.at ? dateLisible(new Date(c.at).toISOString()) : "", (c.avant || []).join(", ") || "Non indiqué", (c.apres || []).join(", "), c.par?.nom || "", c.motif || ""]) } });
   // Pièces à la fermeture (21/12/2026) : nouvelle pièce posée ou remise en stock, ce que devient l'ancienne
   const piecesF = [e.pieces_fermeture, ...(e.reparations_partielles || []).map((x) => x.pieces)].filter(Boolean);
   if (piecesF.some((f) => f.achat === false) && !piecesF.some((f) => f.achat)) sections.push({ titre: "Pièces", lignes: [["Pièce achetée ou changée", "Aucune"]] });

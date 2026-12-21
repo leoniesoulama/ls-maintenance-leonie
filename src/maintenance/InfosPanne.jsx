@@ -12,7 +12,7 @@ export function MaintenancierPanne({ e, className = "", masquerAucun = false }) 
   const t = texteIntervention(e);
   if (t.aucun && masquerAucun) return null;
   const Icone = t.ferme ? CheckCircle2 : t.partielle ? Wrench : Users;
-  const couleur = t.aucun ? "text-red-700 font-bold" : t.ferme ? "text-emerald-700 font-bold" : t.partielle ? "text-amber-700 font-bold" : "text-ls-blue-700 font-bold";
+  const couleur = t.aucun ? "text-red-700 font-bold" : t.aCompleter ? "text-amber-700 font-bold" : t.ferme ? "text-emerald-700 font-bold" : t.partielle ? "text-amber-700 font-bold" : "text-ls-blue-700 font-bold";
   return (
     <span className={`flex items-start gap-1 text-[11px] mot-entier ${couleur} ${className}`}>
       <Icone className="w-3 h-3 shrink-0 mt-0.5" />{t.texte}
