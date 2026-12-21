@@ -1164,7 +1164,12 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
   useEffect(() => suivreJoursDuJour(date, admin ? null : session.uid, setJours), [date, admin, session.uid]);
   // « Mon site » (Mme SOULAMA, 13/12/2026) : le site choisi à la connexion, parmi les sites de la personne
   const sitesChoix = sitesPermis || sites;
-  const [siteMS, setSiteMS] = useState(() => { const p = sitePrefere(); return sitesChoix.includes(p) ? p : sitesChoix[0] || ""; });
+  // Sans site retenu sur le téléphone (ou pendant la vision d'un collaborateur) : d'abord le site qu'il valide
+  const [siteMS, setSiteMS] = useState(() => {
+    const p = sitePrefere();
+    if (sitesChoix.includes(p)) return p;
+    return sitesValides.find((x) => x !== SITE_MOBILE && sitesChoix.includes(x)) || sitesChoix[0] || "";
+  });
   useEffect(() => { if (monSite && siteMS && !sitesChoix.includes(siteMS)) setSiteMS(sitesChoix[0] || ""); }, [monSite, siteMS, sitesChoix.join("|")]);
   const [affectationsOps, setAffectationsOps] = useState([]);
   useEffect(() => (monSite ? suivreAffectations((l) => setAffectationsOps(l || [])) : undefined), [monSite]);
