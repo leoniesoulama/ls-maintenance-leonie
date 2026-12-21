@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import {
   normaliserCni, cniValide, cniMasquee, nettoyerCandidature, controlerCandidature, candidatCorrespond, autresCandidatures,
-  nettoyerEvaluation, controlerEvaluation, noteSur20, moyenneCandidat, texteNote, nettoyerTestVierge, controlerTestVierge,
+  nettoyerEvaluation, controlerEvaluation, noteSur100, moyenneCandidat, deciderCandidature, dateRecrutementManquante, STATUTS_CANDIDATURE, texteNote, nettoyerTestVierge, controlerTestVierge,
 } from "./recrutement.js";
 
 describe("n° de CNI", () => {
@@ -46,13 +46,15 @@ describe("notes", () => {
     expect(controlerEvaluation(nettoyerEvaluation({ type: "test_ecrit", date: "2026-12-20", note: "11", sur: "10" }))).toMatch(/entre 0 et 10/);
     expect(controlerEvaluation(nettoyerEvaluation({ type: "entretien", date: "2026-12-22", note: "11" }), { aujourdhui: "2026-12-21" })).toMatch(/futur/);
     const e = nettoyerEvaluation({ type: "test_ecrit", date: "2026-12-20", note: "13,5" });
-    expect(e).toMatchObject({ note: 13.5, sur: 20 });
+    expect(e).toMatchObject({ note: 13.5, sur: 100 });
     expect(controlerEvaluation(e)).toBeNull();
-    expect(texteNote(e)).toBe("13,5/20");
+    expect(texteNote(e)).toBe("13,5/100");
+    expect(controlerEvaluation(nettoyerEvaluation({ type: "test_ecrit", date: "2026-12-20", note: "101" }))).toMatch(/entre 0 et 100/);
   });
-  it("moyenne sur 20, notes annulées non comptées", () => {
-    expect(noteSur20({ note: 8, sur: 10 })).toBe(16);
-    expect(moyenneCandidat({ evaluations: [{ note: 12, sur: 20 }, { note: 8, sur: 10 }, { note: 0, sur: 20, annulee: true }] })).toBe(14);
+  it("moyenne sur 100 (v539), anciennes notes sur 20 converties, notes annulées non comptées", () => {
+    expect(noteSur100({ note: 8, sur: 10 })).toBe(80);
+    expect(noteSur100({ note: 14, sur: 20 })).toBe(70);
+    expect(moyenneCandidat({ evaluations: [{ note: 60, sur: 100 }, { note: 8, sur: 10 }, { note: 0, sur: 100, annulee: true }] })).toBe(70);
     expect(moyenneCandidat({})).toBeNull();
   });
 });
@@ -66,5 +68,26 @@ describe("tests vierges", () => {
     expect(controlerTestVierge(nettoyerTestVierge({ titre: "Test écrit", fichier: { path: "rh/tests/1.exe", type: "application/x-msdownload" } }))).toMatch(/Formats/);
     expect(controlerTestVierge(nettoyerTestVierge({ titre: "Test écrit", fichier: { path: "rh/dossiers/X/1.pdf", type: "application/pdf" } }))).toMatch(/refusé/);
     expect(nettoyerTestVierge({ titre: "Test", categorie: "inconnue" }).categorie).toBe("autre");
+  });
+});
+
+describe("recrutée, retenue pour plus tard (v539)", () => {
+  const c = { statut: "entretien", recuLe: "2026-12-01" };
+  it("recrutée avec ou sans date ; date contrôlée", () => {
+    expect(STATUTS_CANDIDATURE.embauchee).toBe("Recrutée");
+    expect(deciderCandidature(c, "embauchee")).toEqual({ statut: "embauchee" });
+    expect(deciderCandidature(c, "embauchee", "", { dateRecrutement: "2026-12-28", aujourdhui: "2026-12-21" })).toEqual({ statut: "embauchee" });
+    expect(deciderCandidature(c, "embauchee", "", { dateRecrutement: "2026-11-20" }).erreur).toMatch(/avant la réception/);
+    expect(deciderCandidature(c, "embauchee", "", { dateRecrutement: "2027-06-01", aujourdhui: "2026-12-21" }).erreur).toMatch(/90 jours/);
+    expect(dateRecrutementManquante({ statut: "embauchee" })).toBe(true);
+    expect(dateRecrutementManquante({ statut: "embauchee", recrutement: { date: "2026-12-28" } })).toBe(false);
+  });
+  it("retenue pour plus tard, puis recrutée ; recrutement annulé avec motif", () => {
+    expect(deciderCandidature(c, "reserve")).toEqual({ statut: "reserve" });
+    expect(deciderCandidature({ statut: "reserve" }, "embauchee")).toEqual({ statut: "embauchee" });
+    expect(deciderCandidature({ statut: "embauchee" }, "entretien").erreur).toMatch(/déjà recrutée/);
+    expect(deciderCandidature({ statut: "embauchee" }, "reserve").erreur).toMatch(/pourquoi/);
+    expect(deciderCandidature({ statut: "embauchee" }, "reserve", "Ne s'est pas présenté")).toEqual({ statut: "reserve" });
+    expect(deciderCandidature({ statut: "refusee" }, "reserve").erreur).toMatch(/close/);
   });
 });

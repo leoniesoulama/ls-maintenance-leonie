@@ -16,7 +16,7 @@ import {
   nettoyerPoste, controlerPoste, nettoyerCandidature, controlerCandidature, deciderCandidature, nettoyerEntretien, controlerEntretien,
   indicateursRecrutement, ETATS_POSTE, STATUTS_CANDIDATURE, STATUTS_ENTRETIEN,
   normaliserCni, cniValide, MESSAGE_CNI, nettoyerEvaluation, controlerEvaluation, texteNote, TYPES_EVALUATION, APPRECIATIONS_EVAL,
-  nettoyerTestVierge, controlerTestVierge, CATEGORIES_TEST,
+  nettoyerTestVierge, controlerTestVierge, CATEGORIES_TEST, controlerDateRecrutement, STATUTS_CLOS, BAREME,
 } from "./shared/rh/recrutement.js";
 import { indexPlanning } from "./shared/planning/index.js";
 import { validateursDuSite, mobilesDuSite, suppleantsDuSite } from "./shared/pointage/validateurs.js";
@@ -124,7 +124,7 @@ async function listerRecrutementRH(request) {
   const testsVierges = tests.filter((t) => !t.retire).map(({ histo, ...t }) => t)
     .sort((a, b) => (a.categorie || "").localeCompare(b.categorie || "") || (a.titre || "").localeCompare(b.titre || "", "fr"));
   return { postes, candidatures, entretiens, testsVierges, etats: ETATS_POSTE, statuts: STATUTS_CANDIDATURE, statutsEntretien: STATUTS_ENTRETIEN,
-    typesEvaluation: TYPES_EVALUATION, appreciations: APPRECIATIONS_EVAL, categoriesTest: CATEGORIES_TEST };
+    typesEvaluation: TYPES_EVALUATION, appreciations: APPRECIATIONS_EVAL, categoriesTest: CATEGORIES_TEST, bareme: BAREME };
 }
 
 async function creerPosteRH(request) {
@@ -240,10 +240,34 @@ async function deciderCandidatureRH(request) {
   const s = await ref.get();
   if (!s.exists) refus("Candidature introuvable.", "not-found");
   const note = texte(request.data?.note, 500);
-  const r = deciderCandidature(s.data(), texte(request.data?.decision, 20), note);
+  const dateRecrutement = texte(request.data?.dateRecrutement, 10);
+  const r = deciderCandidature(s.data(), texte(request.data?.decision, 20), note, { dateRecrutement, aujourdhui: jourDe(Date.now()) });
   if (r.erreur) refus(r.erreur, "invalid-argument");
-  await ref.update({ statut: r.statut, revue: { at: Date.now(), par: signature(u), note },
-    histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `${STATUTS_CANDIDATURE[r.statut]}${note ? ` : ${note}` : ""}` }) });
+  const now = Date.now();
+  const recrutement = r.statut === "embauchee" ? { date: dateRecrutement || null, at: now, par: signature(u) }
+    : s.data().statut === "embauchee" ? null : s.data().recrutement || null;
+  const annule = s.data().statut === "embauchee" ? "Recrutement annulé · " : "";
+  await ref.update({ statut: r.statut, revue: { at: now, par: signature(u), note }, recrutement,
+    histo: FieldValue.arrayUnion({ at: now, par: signature(u),
+      action: `${annule}${STATUTS_CANDIDATURE[r.statut]}${r.statut === "embauchee" && dateRecrutement ? ` le ${dateRecrutement.split("-").reverse().join("/")}` : ""}${note ? ` : ${note}` : ""}` }) });
+  return { ok: true };
+}
+
+/** Date de recrutement d'une personne recrutée (elle peut venir après la décision) */
+async function dateRecrutementRH(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_candidatures/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Candidature introuvable.", "not-found");
+  if (s.data().statut !== "embauchee") refus("Cette personne n'est pas marquée « Recrutée ».");
+  const date = texte(request.data?.date, 10);
+  const err = controlerDateRecrutement(date, { recuLe: s.data().recuLe, aujourdhui: jourDe(Date.now()) });
+  if (err) refus(err, "invalid-argument");
+  const avant = s.data().recrutement?.date || null;
+  if (avant === date) refus("Aucun changement.");
+  const now = Date.now();
+  await ref.update({ recrutement: { ...(s.data().recrutement || {}), date, majLe: now, majPar: signature(u) },
+    histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Date de recrutement : ${avant ? `${avant.split("-").reverse().join("/")} → ` : ""}${date.split("-").reverse().join("/")}` }) });
   return { ok: true };
 }
 
@@ -254,7 +278,7 @@ async function planifierEntretienRH(request) {
   if (err) refus(err, "invalid-argument");
   const c = await db().doc(`rh_candidatures/${e.candidatureId}`).get();
   if (!c.exists) refus("Candidature introuvable.", "not-found");
-  if (["refusee", "embauchee"].includes(c.data().statut)) refus("Cette candidature est close.");
+  if (STATUTS_CLOS.includes(c.data().statut)) refus("Cette candidature est close.");
   const now = Date.now();
   const ref = db().collection("rh_entretiens").doc();
   await ref.set({ ...e, posteId: c.data().posteId, poste: c.data().poste, site: c.data().site, candidat: c.data().nom, statut: "prevu", at: now, par: signature(u),
@@ -348,6 +372,6 @@ async function ouvrirTestViergeRH(request) {
 }
 
 export const COMMANDES_RH_AUJOURDHUI = {
-  rhAujourdhui, listerRecrutementRH, creerPosteRH, modifierPosteRH, ajouterCandidatureRH, deciderCandidatureRH, planifierEntretienRH, majEntretienRH, ouvrirCvRH,
+  rhAujourdhui, listerRecrutementRH, creerPosteRH, modifierPosteRH, ajouterCandidatureRH, deciderCandidatureRH, dateRecrutementRH, planifierEntretienRH, majEntretienRH, ouvrirCvRH,
   modifierCandidatureRH, noterCandidatureRH, annulerNoteRH, ajouterTestViergeRH, retirerTestViergeRH, ouvrirTestViergeRH,
 };

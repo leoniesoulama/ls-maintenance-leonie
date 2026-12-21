@@ -41,6 +41,8 @@ import { caPersonne, conduitesPersonne, voitCaSalarie, MESSAGE_CA_SALARIE } from
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { plateKey } from "./shared/maintenance/parc-base.js";
+import { getAuth } from "firebase-admin/auth";
+import { nettoyerSortie, controlerSortie, libelleSortie, lignesDuPersonnel, apercuSortie, cleMots } from "./shared/rh/sortie.js";
 
 const db = () => getFirestore();
 class ErreurRH extends Error {
@@ -174,7 +176,8 @@ async function modifierSalarieRH(request) {
     const snap = await tx.get(ref);
     if (!snap.exists) refus("Fiche introuvable.", "not-found");
     const avant = snap.data();
-    const apres = { ...champsSalarie({ ...avant, ...v }), statut: v.statut === "sorti" ? "sorti" : "actif" };
+    // Statut : seulement par « Sortie de l'entreprise » / « Réintégrer » (v539), qui appliquent la sortie partout
+    const apres = { ...champsSalarie({ ...avant, ...v }), statut: avant.statut === "sorti" ? "sorti" : "actif" };
     const err = controlerSalarie(apres);
     if (err) refus(err);
     if (apres.uid && apres.uid !== avant.uid && !(await tx.get(db().collection("rh_salaries").where("uid", "==", apres.uid).limit(1))).empty) {
@@ -195,6 +198,154 @@ async function modifierSalarieRH(request) {
     auditer(u, "modification_salarie", ref.path, { matricule: avant.matricule, champs: changes, motif }, tx);
   });
   return { ok: true };
+}
+
+// ---------------------------------------------------------------- Sortie de l'entreprise (v539)
+/** Compte de l'application de la personne : celui rattaché à la fiche, sinon un seul compte aux mêmes mots du nom */
+async function compteDuSalarie(s) {
+  if (s.uid) {
+    const d = await db().doc(`utilisateurs/${s.uid}`).get();
+    if (d.exists) return { uid: d.id, ...d.data() };
+  }
+  const noms = [s.nom, ...(s.autresNoms || [])].map(cleMots).filter(Boolean);
+  const tous = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, ...d.data() }));
+  const trouves = tous.filter((c) => noms.includes(cleMots(c.nom)));
+  return trouves.length === 1 ? trouves[0] : null;
+}
+/** Fiche du planning (mêmes mots du nom) */
+async function ficheDuPlanning(s) {
+  const direct = await db().doc(`planning/${clePlanning(s.nom)}`).get();
+  if (direct.exists) return { ref: direct.ref, ...direct.data() };
+  const cle = cleSansOrdre(s.nom);
+  const tous = (await db().collection("planning").get()).docs.filter((d) => cleSansOrdre(d.data().nom) === cle);
+  return tous.length === 1 ? { ref: tous[0].ref, ...tous[0].data() } : null;
+}
+/** Ouvre ou ferme le compte (mêmes droits qu'avant ; jamais un compte de la Direction) */
+async function changerActifCompte(c, actif, u, motif) {
+  const profil = { roleMaintenance: c.roleMaintenance || null, roleCaisse: c.roleCaisse || null, terrain: c.terrain === true };
+  await getAuth().setCustomUserClaims(c.uid, {
+    ...(profil.roleMaintenance ? { m: profil.roleMaintenance } : {}), ...(profil.roleCaisse ? { c: profil.roleCaisse } : {}),
+    ...(profil.terrain ? { tr: true } : {}), actif,
+  });
+  await getAuth().updateUser(c.uid, { disabled: !actif });
+  if (!actif) await getAuth().revokeRefreshTokens(c.uid);
+  const now = Date.now();
+  await db().doc(`utilisateurs/${c.uid}`).set({ actif, modifieLe: now, modifiePar: u.uid, sortieRH: actif ? null : { at: now, par: signature(u), motif } }, { merge: true });
+  await db().doc(`annuaire/${c.uid}`).set({ actif }, { merge: true });
+}
+
+/**
+ * Sortie de l'entreprise d'un salarié. `mode: "apercu"` : ce que la sortie va faire, sans rien écrire.
+ * Sinon : fiche « sortie », retrait de la liste du personnel et du planning, affectation des Opérations close, compte fermé.
+ */
+async function sortieSalarieRH(request) {
+  const { u } = await gestionnaire(request);
+  const v = request.data || {};
+  const ref = db().doc(`rh_salaries/${texte(v.matricule, 20)}`);
+  const snap = await ref.get();
+  if (!snap.exists) refus("Fiche introuvable.", "not-found");
+  const s = snap.data();
+  if (s.statut === "sorti") refus("Cette personne est déjà sortie de l'entreprise.");
+  const [personnelDoc, planning, compte, affSnap] = await Promise.all([
+    db().doc("caisse_config/personnel").get(), ficheDuPlanning(s), compteDuSalarie(s), db().doc(`ops_affectations/${clePersonneOps(s.nom)}`).get(),
+  ]);
+  const personnel = Array.isArray(personnelDoc.data()?.personnel) ? personnelDoc.data().personnel : [];
+  const affectation = affSnap.exists ? affSnap.data() : null;
+  const apercu = apercuSortie({ salarie: s, personnel, planning, affectation, compte: compte && compte.uid !== u.uid ? compte : null });
+  if (v.mode === "apercu") return { ok: true, mode: "apercu", apercu };
+
+  const so = nettoyerSortie(v);
+  const err = controlerSortie(so, { aujourdhui: aujourdhui(), dateEntree: s.dateEntree });
+  if (err) refus(err, "invalid-argument");
+  const libelle = libelleSortie(so);
+  const motifTexte = `Sortie de l'entreprise le ${so.date.split("-").reverse().join("/")} : ${libelle}`;
+  const now = Date.now();
+  const atSortie = Math.min(now, Date.parse(`${so.date}T18:00:00Z`));
+  const fait = { personnel: [], planning: false, affectation: false, compte: false };
+
+  // 1. Liste du personnel (transaction, relue au moment d'écrire) ; les lignes retirées sont gardées sur la fiche
+  const refPers = db().doc("caisse_config/personnel");
+  await db().runTransaction(async (tx) => {
+    const p = await tx.get(refPers);
+    const liste = Array.isArray(p.data()?.personnel) ? p.data().personnel : [];
+    const retirees = lignesDuPersonnel(liste, [s.nom, ...(s.autresNoms || [])]);
+    fait.personnel = retirees;
+    if (!retirees.length) return;
+    const cles = new Set(retirees.map((x) => x.nom));
+    const { personnel: propre, erreurs } = validerPersonnel(liste.filter((x) => !cles.has(x.nom)));
+    if (erreurs.length) refus(erreurs.slice(0, 3).join(" "), "invalid-argument");
+    tx.set(refPers, { personnel: propre, modifieLe: FieldValue.serverTimestamp(), modifiePar: signature(u) }, { merge: true });
+  });
+  // 2. Planning
+  if (planning && !planning.retire) {
+    await planning.ref.update({ retire: true, retireLe: now, majLe: now, majPar: signature(u), sortieEntreprise: so.date,
+      histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: "Retiré(e) du planning", note: motifTexte }) });
+    fait.planning = true;
+  }
+  // 3. Affectation des Opérations
+  if (affectation?.statut === "actif") {
+    const a = affectation;
+    const lot = db().batch();
+    lot.set(db().collection("ops_mouvements").doc(), { ...a, statut: "clos", jusqu: atSortie, closPar: signature(u), motifCloture: motifTexte });
+    if (a.sejourId) lot.update(db().doc(`ops_sejours/${a.sejourId}`), { departAt: atSortie, clos: true, closPar: signature(u) });
+    lot.update(affSnap.ref, { statut: "clos", jusqu: atSortie, majLe: now, par: signature(u) });
+    lot.set(db().collection("ops_journal").doc(), { at: now, par: signature(u), action: "Sortie de l'entreprise (RH)", cle: a.cle, nom: a.nom, contexte: a.contexte, motif: motifTexte });
+    await lot.commit();
+    fait.affectation = true;
+  }
+  // 4. Compte de l'application (jamais la Direction, jamais son propre compte)
+  if (compte && compte.actif !== false && compte.roleCaisse !== "DG" && compte.uid !== u.uid) {
+    try { await changerActifCompte(compte, false, u, motifTexte); fait.compte = true; } catch (e) { console.error("Sortie → compte :", e); }
+  }
+  // 5. Fiche RH
+  await ref.update({ statut: "sorti", majLe: now,
+    sortie: { ...so, at: now, par: signature(u), personnel: fait.personnel, planning: fait.planning, affectation: fait.affectation, compte: fait.compte ? compte.uid : null },
+    histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: motifTexte, motif: so.observation }) });
+  await auditer(u, "sortie_salarie", ref.path, { matricule: s.matricule, motif: libelle, date: so.date });
+  return { ok: true, fait: { personnel: fait.personnel.length, planning: fait.planning, affectation: fait.affectation, compte: fait.compte } };
+}
+
+/** Réintégration (sortie saisie par erreur, ou retour) : liste du personnel et compte rouverts ; l'entrée sur un site reste à faire */
+async function reintegrerSalarieRH(request) {
+  const { u } = await gestionnaire(request);
+  const v = request.data || {};
+  const motif = texte(v.motif, 300);
+  if (motif.length < 3) refus("Indiquez le motif de la réintégration.", "invalid-argument");
+  const ref = db().doc(`rh_salaries/${texte(v.matricule, 20)}`);
+  const snap = await ref.get();
+  if (!snap.exists) refus("Fiche introuvable.", "not-found");
+  const s = snap.data();
+  if (s.statut !== "sorti") refus("Cette personne n'est pas sortie de l'entreprise.");
+  const so = s.sortie || {};
+  const now = Date.now();
+  // Liste du personnel : lignes retirées par la sortie, sinon une ligne tirée de la fiche
+  const lignes = (so.personnel && so.personnel.length ? so.personnel : [{ nom: s.nom, poste: s.poste || "", categorie: s.categorie || "", site: "" }])
+    .map((p) => ({ ...p, site: "" }));
+  const refPers = db().doc("caisse_config/personnel");
+  let ajoutees = 0;
+  await db().runTransaction(async (tx) => {
+    const p = await tx.get(refPers);
+    const liste = Array.isArray(p.data()?.personnel) ? p.data().personnel : [];
+    const deja = new Set(liste.map((x) => cleMots(x.nom)));
+    const nouvelles = lignes.filter((x) => !deja.has(cleMots(x.nom)));
+    ajoutees = nouvelles.length;
+    if (!nouvelles.length) return;
+    const { personnel: propre, erreurs } = validerPersonnel([...liste, ...nouvelles]);
+    if (erreurs.length) refus(erreurs.slice(0, 3).join(" "), "invalid-argument");
+    tx.set(refPers, { personnel: propre, modifieLe: FieldValue.serverTimestamp(), modifiePar: signature(u) }, { merge: true });
+  });
+  let compte = false;
+  if (so.compte) {
+    const d = await db().doc(`utilisateurs/${so.compte}`).get();
+    if (d.exists && d.data().actif === false) {
+      try { await changerActifCompte({ uid: d.id, ...d.data() }, true, u, motif); compte = true; } catch (e) { console.error("Réintégration → compte :", e); }
+    }
+  }
+  await ref.update({ statut: "actif", sortie: null, site: "", majLe: now,
+    sorties: FieldValue.arrayUnion({ ...so, reintegre: { at: now, par: signature(u), motif } }),
+    histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: "Réintégré(e) dans l'entreprise", motif }) });
+  await auditer(u, "reintegration_salarie", ref.path, { matricule: s.matricule, motif });
+  return { ok: true, personnel: ajoutees, compte };
 }
 
 // ---------------------------------------------------------------- Pièces
@@ -871,7 +1022,7 @@ async function chiffreAffairesSalarie(request) {
 
 export const COMMANDES_RH_DOSSIERS = {
   chiffreAffairesSalarie, historiqueSalarieRH, joursTravaillesPersonne, comportementSalarieRH, joursTravaillesPeriodeRH, alignerRhSurPlanning, completerTelephonesRH,
-  initialiserSalariesRH, creerSalarieRH, modifierSalarieRH, deposerPieceRH, verifierPieceRH, archiverPieceRH, ouvrirPieceRH, voirNumeroRH,
+  initialiserSalariesRH, creerSalarieRH, modifierSalarieRH, sortieSalarieRH, reintegrerSalarieRH, deposerPieceRH, verifierPieceRH, archiverPieceRH, ouvrirPieceRH, voirNumeroRH,
   enregistrerReferentielRH, tracerExportRH, acquitterAlerteRH, importerContratsRH, enregistrerContratRH, marquerCommunautairesRH,
 };
 export { GROUPES_RH };

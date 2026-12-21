@@ -12,6 +12,8 @@
 // CV : Storage rh/dossiers/RECRUTEMENT/… ; tests vierges : rh/tests/… (dépôt seulement, ouverture par lien signé du serveur).
 // v538 (Mme SOULAMA, 21/12/2026) : n° de CNI de chaque candidat (recherche par nom ou CNI), notes des tests et de
 // l'entretien, tests vierges à télécharger.
+// v539 (Mme SOULAMA, 21/12/2026) : notes sur 100 ; « Recrutée » avec sa date (qui peut venir après) ; « Retenue pour plus
+// tard » = candidature gardée, la personne peut être recrutée plus tard selon les besoins (vivier).
 // =============================================================
 export const ETATS_POSTE = {
   ouvert: { libelle: "Ouvert", ouvert: true },
@@ -23,11 +25,16 @@ export const ETATS_POSTE = {
 };
 export const STATUTS_CANDIDATURE = {
   a_examiner: "À examiner",
-  retenue: "Retenue",
+  retenue: "Présélectionnée",
   entretien: "Entretien prévu",
+  reserve: "Retenue pour plus tard",
+  embauchee: "Recrutée",
   refusee: "Refusée",
-  embauchee: "Embauchée",
 };
+/** Candidatures closes : plus de décision (sauf la date de recrutement, et l'annulation d'un recrutement) */
+export const STATUTS_CLOS = ["refusee", "embauchee"];
+/** La date de recrutement peut être fixée jusqu'à 90 jours à l'avance (prise de poste prévue) */
+export const JOURS_MAX_DATE_RECRUTEMENT = 90;
 export const STATUTS_ENTRETIEN = { prevu: "Prévu", fait: "Fait", annule: "Annulé" };
 export const MAX_POSTES = 50;
 
@@ -76,13 +83,35 @@ export function controlerCandidature(c, { aujourdhui } = {}) {
   if (c.cv && (!c.cv.path.startsWith("rh/dossiers/RECRUTEMENT/") || c.cv.path.includes(".."))) return "Fichier du CV refusé.";
   return null;
 }
-/** Décision de la première revue (ou suite) d'une candidature */
-export function deciderCandidature(c, decision, note = "") {
+/**
+ * Décision sur une candidature. « Recrutée » peut porter sa date (`dateRecrutement`, facultative : elle peut venir après).
+ * Un recrutement peut être annulé (la personne n'est pas venue…) : retour en « Retenue pour plus tard » ou refus, motif exigé.
+ */
+export function deciderCandidature(c, decision, note = "", { dateRecrutement = "", aujourdhui } = {}) {
   if (!STATUTS_CANDIDATURE[decision] || decision === "a_examiner") return { erreur: "Décision inconnue." };
-  if (["refusee", "embauchee"].includes(c.statut)) return { erreur: "Cette candidature est déjà close." };
+  if (c.statut === "refusee") return { erreur: "Cette candidature est déjà close." };
+  if (c.statut === "embauchee") {
+    if (!["reserve", "refusee"].includes(decision)) return { erreur: "Cette personne est déjà recrutée." };
+    if (texte(note).length < 3) return { erreur: "Indiquez pourquoi le recrutement est annulé." };
+  }
+  if (decision === c.statut) return { erreur: `La candidature est déjà « ${STATUTS_CANDIDATURE[decision]} ».` };
   if (decision === "refusee" && texte(note).length < 3) return { erreur: "Indiquez le motif du refus." };
+  if (decision === "embauchee" && dateRecrutement) {
+    const err = controlerDateRecrutement(dateRecrutement, { recuLe: c.recuLe, aujourdhui });
+    if (err) return { erreur: err };
+  }
   return { statut: decision };
 }
+export function controlerDateRecrutement(d, { recuLe, aujourdhui } = {}) {
+  if (!estDate(d)) return "Date de recrutement invalide.";
+  if (recuLe && estDate(recuLe) && d < recuLe) return "La date de recrutement est avant la réception de la candidature.";
+  if (aujourdhui && (Date.parse(`${d}T00:00:00Z`) - Date.parse(`${aujourdhui}T00:00:00Z`)) / 86400000 > JOURS_MAX_DATE_RECRUTEMENT) {
+    return `La date de recrutement ne peut pas dépasser ${JOURS_MAX_DATE_RECRUTEMENT} jours à l'avance.`;
+  }
+  return null;
+}
+/** Recrutée sans date : à compléter */
+export const dateRecrutementManquante = (c) => c?.statut === "embauchee" && !c?.recrutement?.date;
 
 // ---------------------------------------------------------------- Notes des tests et de l'entretien
 export const TYPES_EVALUATION = {
@@ -91,6 +120,8 @@ export const TYPES_EVALUATION = {
   entretien: "Entretien",
   autre: "Autre test",
 };
+/** Barème des notes (v539 : sur 100) */
+export const BAREME = 100;
 export const APPRECIATIONS_EVAL = { tres_bien: "Très bien", bien: "Bien", moyen: "Moyen", insuffisant: "Insuffisant" };
 const nombre = (v) => { const n = Number(String(v ?? "").replace(",", ".")); return String(v ?? "").trim() === "" || !Number.isFinite(n) ? null : Math.round(n * 100) / 100; };
 
@@ -98,7 +129,7 @@ export function nettoyerEvaluation(v = {}) {
   const sur = nombre(v.sur);
   return {
     type: TYPES_EVALUATION[v.type] ? v.type : "", intitule: texte(v.intitule, 120), date: texte(v.date, 10),
-    note: nombre(v.note), sur: sur && sur > 0 ? Math.min(sur, 1000) : 20,
+    note: nombre(v.note), sur: sur && sur > 0 ? Math.min(sur, 1000) : BAREME,
     appreciation: APPRECIATIONS_EVAL[v.appreciation] ? v.appreciation : "", commentaire: texte(v.commentaire, 1000),
     entretienId: texte(v.entretienId, 80) || null,
   };
@@ -111,12 +142,12 @@ export function controlerEvaluation(e, { aujourdhui } = {}) {
   if (e.note < 0 || e.note > e.sur) return `La note doit être entre 0 et ${e.sur}.`;
   return null;
 }
-/** Note ramenée sur 20 */
-export const noteSur20 = (e) => (e && Number.isFinite(e.note) && e.sur > 0 ? Math.round((e.note / e.sur) * 2000) / 100 : null);
+/** Note ramenée sur 100 (les notes déjà saisies sur 20 sont converties) */
+export const noteSur100 = (e) => (e && Number.isFinite(e.note) && e.sur > 0 ? Math.round((e.note / e.sur) * 10000) / 100 : null);
 export const evaluationsValables = (c) => (c?.evaluations || []).filter((e) => !e.annulee);
-/** Moyenne sur 20 des notes non annulées (null si aucune) */
+/** Moyenne sur 100 des notes non annulées (null si aucune) */
 export function moyenneCandidat(c) {
-  const n = evaluationsValables(c).map(noteSur20).filter((x) => x !== null);
+  const n = evaluationsValables(c).map(noteSur100).filter((x) => x !== null);
   return n.length ? Math.round((n.reduce((a, b) => a + b, 0) / n.length) * 100) / 100 : null;
 }
 export const texteNote = (e) => `${String(e.note).replace(".", ",")}/${e.sur}`;

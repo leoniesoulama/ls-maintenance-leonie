@@ -2,11 +2,12 @@
 // Recrutement (« RH aujourd'hui », 16/12/2026) : postes ouverts, candidatures (avec CV), entretiens.
 // v538 (21/12/2026) : n° de CNI de chaque candidat (recherche par nom ou CNI), notes des tests et de l'entretien,
 // tests vierges à télécharger (Storage « rh/tests/… », lien signé).
+// v539 (21/12/2026) : notes sur 100 ; « Recrutée » avec sa date (qui peut venir après) ; « Retenue pour plus tard » (vivier).
 // Lecture et écriture par commandes (functions/rh-aujourdhui.js) ; CV déposés dans Storage
 // « rh/dossiers/RECRUTEMENT/… » (dépôt seul, ouverture par lien signé de 5 minutes).
 // =============================================================
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Briefcase, Users, CalendarClock, Plus, FileText, Check, X, Phone, MapPin, Video, ChevronRight, Inbox, UserCheck, RefreshCw, Contact as IdCard, Star, Download, FileDown, Trash2, PenLine, AlertTriangle } from "lucide-react";
+import { Briefcase, Users, CalendarClock, Plus, FileText, Check, X, Phone, MapPin, Video, ChevronRight, Inbox, UserCheck, RefreshCw, Contact as IdCard, Star, Download, FileDown, Trash2, PenLine, AlertTriangle, Bookmark } from "lucide-react";
 import Select from "../Select";
 import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
 import { GrilleOnglets, Recherche } from "../hse/habillageHse";
@@ -17,15 +18,20 @@ import { appeler, messageErreur } from "../session";
 import { envoyerFichierDossier, envoyerTestVierge } from "./rh-service";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
-  posteOuvert, cniMasquee, normaliserCni, cniValide, candidatCorrespond, moyenneCandidat, evaluationsValables, noteSur20, texteNote, autresCandidatures, MESSAGE_CNI,
+  posteOuvert, cniMasquee, normaliserCni, cniValide, candidatCorrespond, moyenneCandidat, evaluationsValables, noteSur100, texteNote, dateRecrutementManquante, JOURS_MAX_DATE_RECRUTEMENT, autresCandidatures, MESSAGE_CNI,
 } from "../../functions/shared/rh/recrutement.js";
 
 const dateCourte = (j) => (j ? String(j).split("-").reverse().join("/") : "");
 const aujourdhuiIso = () => new Date().toISOString().slice(0, 10);
 const histo = (l = []) => [...l].reverse().map((h) => ({ quand: h.at ? new Date(h.at).toLocaleString("fr-FR", { timeZone: "UTC", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "", titre: h.action, par: h.par?.nom }));
-const COULEUR_CAND = { a_examiner: "bg-amber-100 text-amber-800", retenue: "bg-sky-100 text-sky-800", entretien: "bg-violet-100 text-violet-800", refusee: "bg-red-100 text-red-700", embauchee: "bg-emerald-100 text-emerald-800" };
+const COULEUR_CAND = { a_examiner: "bg-amber-100 text-amber-800", retenue: "bg-sky-100 text-sky-800", entretien: "bg-violet-100 text-violet-800", reserve: "bg-indigo-100 text-indigo-800", refusee: "bg-red-100 text-red-700", embauchee: "bg-emerald-100 text-emerald-800" };
+/** Filtre de la liste des candidats */
+const FILTRES_CAND = { tous: ["Tous les candidats", () => true], a_examiner: ["À examiner", (c) => c.statut === "a_examiner"], en_cours: ["En cours (présélectionnés, entretiens)", (c) => ["retenue", "entretien"].includes(c.statut)],
+  reserve: ["Retenus pour plus tard", (c) => c.statut === "reserve"], embauchee: ["Recrutés", (c) => c.statut === "embauchee"], refusee: ["Refusés", (c) => c.statut === "refusee"] };
+const pastilleCand = (c, statuts) => (dateRecrutementManquante(c) ? "Recrutée · date à compléter" : c.statut === "embauchee" && c.recrutement?.date ? `Recrutée le ${dateCourte(c.recrutement.date)}` : statuts[c.statut]);
 const fmtNote = (n) => (n === null || n === undefined ? "" : String(n).replace(".", ","));
-const couleurNote = (n) => (n === null ? "bg-slate-100 text-slate-600" : n >= 14 ? "bg-emerald-100 text-emerald-800" : n >= 10 ? "bg-sky-100 text-sky-800" : "bg-red-100 text-red-700");
+// Notes sur 100 (v539)
+const couleurNote = (n) => (n === null ? "bg-slate-100 text-slate-600" : n >= 70 ? "bg-emerald-100 text-emerald-800" : n >= 50 ? "bg-sky-100 text-sky-800" : "bg-red-100 text-red-700");
 const COULEUR_ENT = { prevu: "bg-sky-100 text-sky-800", fait: "bg-emerald-100 text-emerald-800", annule: "bg-slate-200 text-slate-600" };
 
 export default function Recrutement({ onToast, cible = {} }) {
@@ -33,6 +39,7 @@ export default function Recrutement({ onToast, cible = {} }) {
   const [erreur, setErreur] = useState("");
   const [onglet, setOnglet] = useState(["candidatures", "entretiens", "tests"].includes(cible.onglet) ? cible.onglet : "postes");
   const [tri, setTri] = useState("recent");
+  const [filtreCand, setFiltreCand] = useState(["reserve", "embauchee"].includes(cible.filtre) ? cible.filtre : "tous");
   const [q, setQ] = useState("");
   const [ouvert, setOuvert] = useState(cible.id ? { sorte: cible.onglet || "postes", id: cible.id } : null);
   const [fenetre, setFenetre] = useState(null);
@@ -72,10 +79,12 @@ export default function Recrutement({ onToast, cible = {} }) {
           typesEvaluation={typesEvaluation} appreciations={appreciations} autres={autresCandidatures(c, candidatures)}
           onAutre={(id) => setOuvert({ sorte: "candidatures", id })}
           onRetour={retour} agir={agir} onToast={onToast} onEntretien={() => setFenetre({ sorte: "entretien", c })}
-          onNote={() => setFenetre({ sorte: "note", c })} onModifier={() => setFenetre({ sorte: "modifier", c })} />
+          onNote={() => setFenetre({ sorte: "note", c })} onModifier={() => setFenetre({ sorte: "modifier", c })}
+          onRecruter={() => setFenetre({ sorte: "recruter", c })} onDate={() => setFenetre({ sorte: "date", c })} />
         {fenetre?.sorte === "entretien" && <FenetreEntretien c={fenetre.c} onClose={() => setFenetre(null)} agir={agir} />}
         {fenetre?.sorte === "note" && <FenetreNote c={fenetre.c} typesEvaluation={typesEvaluation} appreciations={appreciations} onClose={() => setFenetre(null)} agir={agir} />}
         {fenetre?.sorte === "modifier" && <FenetreModifierCandidat c={fenetre.c} onClose={() => setFenetre(null)} agir={agir} />}
+        {(fenetre?.sorte === "recruter" || fenetre?.sorte === "date") && <FenetreRecrutement c={fenetre.c} dateSeule={fenetre.sorte === "date"} onClose={() => setFenetre(null)} agir={agir} />}
       </>;
     }
     const e = entretiens.find((x) => x.id === ouvert.id);
@@ -86,7 +95,7 @@ export default function Recrutement({ onToast, cible = {} }) {
 
   const listePostes = postes.filter((p) => trouve(`${p.intitule} ${p.site} ${p.service} ${p.responsable?.nom}`))
     .sort((a, b) => Number(posteOuvert(b)) - Number(posteOuvert(a)) || (a.intitule || "").localeCompare(b.intitule || "", "fr"));
-  const listeCand = candidatures.filter((c) => candidatCorrespond(c, q)).sort((a, b) => {
+  const listeCand = candidatures.filter((c) => candidatCorrespond(c, q) && (FILTRES_CAND[filtreCand] || FILTRES_CAND.tous)[1](c)).sort((a, b) => {
     if (tri === "note") { const na = moyenneCandidat(a) ?? -1, nb = moyenneCandidat(b) ?? -1; return nb - na || (a.nom || "").localeCompare(b.nom || "", "fr"); }
     if (tri === "nom") return (a.nom || "").localeCompare(b.nom || "", "fr");
     return (a.statut === "a_examiner" ? 0 : 1) - (b.statut === "a_examiner" ? 0 : 1) || (b.recuLe || "").localeCompare(a.recuLe || "");
@@ -114,11 +123,16 @@ export default function Recrutement({ onToast, cible = {} }) {
       ]} />
       <Recherche value={q} onChange={setQ} placeholder={onglet === "candidatures" ? "Nom ou n° de CNI du candidat…" : onglet === "tests" ? "Rechercher un test…" : "Rechercher un nom, un poste, un site…"} />
       {onglet === "candidatures" && (
-        <Select value={tri} onChange={(e) => setTri(e.target.value)} aria-label="Classer les candidats">
-          <option value="recent">À examiner d'abord, puis les plus récents</option>
-          <option value="note">Meilleure moyenne d'abord</option>
-          <option value="nom">Par nom (A → Z)</option>
-        </Select>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <Select value={filtreCand} onChange={(e) => setFiltreCand(e.target.value)} aria-label="Afficher les candidats">
+            {Object.entries(FILTRES_CAND).map(([k, [l, f]]) => <option key={k} value={k}>{`${l} (${candidatures.filter(f).length})`}</option>)}
+          </Select>
+          <Select value={tri} onChange={(e) => setTri(e.target.value)} aria-label="Classer les candidats">
+            <option value="recent">À examiner d'abord, puis les plus récents</option>
+            <option value="note">Meilleure moyenne d'abord</option>
+            <option value="nom">Par nom (A → Z)</option>
+          </Select>
+        </div>
       )}
       {onglet === "postes" && <Liste vide="Aucun poste pour l'instant : « Ouvrir un poste ».">
         {listePostes.map((p) => (
@@ -131,7 +145,7 @@ export default function Recrutement({ onToast, cible = {} }) {
           const m = moyenneCandidat(c);
           return (
             <Ligne key={c.id} titre={c.nom} sous={[c.cni ? `CNI ${cniMasquee(c.cni)}` : "CNI à compléter", c.poste, c.site, `Reçue le ${dateCourte(c.recuLe)}`, c.cv ? "CV joint" : "Sans CV"].filter(Boolean).join(" · ")}
-              note={m} pastille={statuts[c.statut]} couleur={COULEUR_CAND[c.statut]} onClick={() => setOuvert({ sorte: "candidatures", id: c.id })} />
+              note={m} pastille={pastilleCand(c, statuts)} couleur={dateRecrutementManquante(c) ? "bg-amber-100 text-amber-900" : COULEUR_CAND[c.statut]} onClick={() => setOuvert({ sorte: "candidatures", id: c.id })} />
           );
         })}
       </Liste>}
@@ -168,7 +182,7 @@ function Ligne({ titre, sous, pastille, couleur, onClick, note }) {
         <span className="block text-[12.5px] text-slate-600 mot-entier">{sous}</span>
       </span>
       <span className="flex flex-col items-end gap-1 shrink-0">
-        {note !== undefined && note !== null && <span className={`px-2 py-0.5 rounded-full text-[11px] font-black whitespace-nowrap font-chiffres tabular-nums ${couleurNote(note)}`}>{fmtNote(note)}/20</span>}
+        {note !== undefined && note !== null && <span className={`px-2 py-0.5 rounded-full text-[11px] font-black whitespace-nowrap font-chiffres tabular-nums ${couleurNote(note)}`}>{fmtNote(note)}/100</span>}
         {pastille && <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${couleur || "bg-slate-100 text-slate-700"}`}>{pastille}</span>}
       </span>
       <ChevronRight className="w-4 h-4 text-ls-orange-500 shrink-0" />
@@ -211,7 +225,7 @@ function FichePoste({ p, etats, candidatures, statuts, onRetour, onCandidature, 
       </Carte>
       <Carte titre={`Candidatures (${candidatures.length})`} Icone={Users}>
         <Liste vide="Aucune candidature pour ce poste.">
-          {candidatures.map((c) => <Ligne key={c.id} titre={c.nom} note={moyenneCandidat(c)} sous={`${c.cni ? `CNI ${cniMasquee(c.cni)} · ` : ""}Reçue le ${dateCourte(c.recuLe)}${c.cv ? " · CV joint" : ""}`} pastille={statuts[c.statut]} couleur={COULEUR_CAND[c.statut]} onClick={() => onCandidature(c.id)} />)}
+          {candidatures.map((c) => <Ligne key={c.id} titre={c.nom} note={moyenneCandidat(c)} sous={`${c.cni ? `CNI ${cniMasquee(c.cni)} · ` : ""}Reçue le ${dateCourte(c.recuLe)}${c.cv ? " · CV joint" : ""}`} pastille={pastilleCand(c, statuts)} couleur={COULEUR_CAND[c.statut]} onClick={() => onCandidature(c.id)} />)}
         </Liste>
       </Carte>
       <Carte titre="Historique"><HistoriqueFiche lignes={histo(p.histo)} /></Carte>
@@ -219,7 +233,7 @@ function FichePoste({ p, etats, candidatures, statuts, onRetour, onCandidature, 
   );
 }
 
-function FicheCandidature({ c, statuts, entretiens, statutsEntretien, typesEvaluation, appreciations, autres = [], onAutre, onRetour, agir, onToast, onEntretien, onNote, onModifier }) {
+function FicheCandidature({ c, statuts, entretiens, statutsEntretien, typesEvaluation, appreciations, autres = [], onAutre, onRetour, agir, onToast, onEntretien, onNote, onModifier, onRecruter, onDate }) {
   const moyenne = moyenneCandidat(c);
   const evals = [...(c.evaluations || [])].sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.at || 0) - (a.at || 0));
   const annulerNote = async (ev) => {
@@ -227,15 +241,20 @@ function FicheCandidature({ c, statuts, entretiens, statutsEntretien, typesEvalu
     if (motif === null) return;
     agir("annulerNoteRH", { id: c.id, evaluationId: ev.id, motif }, "Note annulée");
   };
-  const close = ["refusee", "embauchee"].includes(c.statut);
+  const close = c.statut === "refusee";
+  const recrutee = c.statut === "embauchee";
   const ouvrirCv = async () => {
     const f = window.open("", "_blank");
     try { const r = await appeler("ouvrirCvRH", { id: c.id }); if (f) f.location.href = r.url; else window.location.href = r.url; } catch (e) { f?.close(); onToast?.(messageErreur(e), "err"); }
   };
   const decider = async (decision) => {
     let note = "";
-    if (decision === "refusee") { note = await demanderTexte("Motif du refus (visible dans l'historique)", { titre: "Refuser la candidature", ok: "Refuser", min: 3 }); if (note === null) return; }
-    else if (!(await confirmer(decision === "embauchee" ? `Marquer ${c.nom} comme embauché(e) ?` : `Retenir la candidature de ${c.nom} ?`, { ok: "Confirmer" }))) return;
+    if (decision === "refusee") { note = await demanderTexte(recrutee ? "Pourquoi le recrutement est-il annulé ?" : "Motif du refus (visible dans l'historique)", { titre: "Refuser la candidature", ok: "Refuser", min: 3 }); if (note === null) return; }
+    else if (decision === "reserve" && recrutee) {
+      note = await demanderTexte(`Annuler le recrutement de ${c.nom} ? La candidature redevient « Retenue pour plus tard ». Indiquez pourquoi.`, { titre: "Annuler le recrutement", ok: "Annuler le recrutement", min: 3, placeholder: "Ex. ne s'est pas présenté(e)" });
+      if (note === null) return;
+    } else if (!(await confirmer(decision === "reserve" ? `Retenir ${c.nom} pour plus tard ? La candidature est gardée : la personne pourra être recrutée plus tard selon les besoins.`
+      : `Présélectionner la candidature de ${c.nom} ?`, { ok: "Confirmer" }))) return;
     agir("deciderCandidatureRH", { id: c.id, decision, note }, "Candidature mise à jour");
   };
   return (
@@ -243,6 +262,16 @@ function FicheCandidature({ c, statuts, entretiens, statutsEntretien, typesEvalu
       <RetourListe onClick={onRetour} />
       <Carte titre={c.nom} Icone={UserCheck}>
         <p className="mb-2"><span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${COULEUR_CAND[c.statut]}`}>{statuts[c.statut]}</span></p>
+        {c.statut === "reserve" && <p className="mb-2 rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-2 text-sm text-indigo-900">Candidature gardée : la personne peut être recrutée plus tard selon les besoins.</p>}
+        {recrutee && (
+          <div className={`mb-2 rounded-xl border px-3 py-2 text-sm ${c.recrutement?.date ? "bg-emerald-50 border-emerald-200 text-emerald-900" : "bg-amber-50 border-amber-200 text-amber-900"}`}>
+            <p className="font-bold flex items-center gap-1"><UserCheck className="w-4 h-4" />{c.recrutement?.date ? `Recrutée le ${dateCourte(c.recrutement.date)}` : "Recrutée · date de recrutement à compléter"}</p>
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              <button onClick={onDate} className="py-2 rounded-xl bg-white border border-emerald-300 text-emerald-800 font-bold text-sm">{c.recrutement?.date ? "Modifier la date" : "Indiquer la date"}</button>
+              <button onClick={() => decider("reserve")} className="py-2 rounded-xl bg-white border border-red-200 text-red-700 font-bold text-sm">Annuler le recrutement</button>
+            </div>
+          </div>
+        )}
         <div className="space-y-1 text-sm">
           <p className="flex items-center gap-1"><IdCard className="w-3.5 h-3.5 text-ls-blue-700" /><b>N° de CNI :</b>{" "}
             {c.cni ? <span className="font-mono font-bold tracking-wide">{c.cni}</span> : <span className="text-red-700 font-bold">à compléter</span>}</p>
@@ -255,22 +284,23 @@ function FicheCandidature({ c, statuts, entretiens, statutsEntretien, typesEvalu
         {autres.length > 0 && (
           <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
             <p className="font-bold flex items-center gap-1"><AlertTriangle className="w-4 h-4" />Même n° de CNI : déjà vu(e) {autres.length} autre(s) fois</p>
-            {autres.map((a) => <button key={a.id} onClick={() => onAutre(a.id)} className="block text-left underline mt-1">{a.nom} · {a.poste} · {dateCourte(a.recuLe)} · {statuts[a.statut]}{moyenneCandidat(a) !== null ? ` · ${fmtNote(moyenneCandidat(a))}/20` : ""}</button>)}
+            {autres.map((a) => <button key={a.id} onClick={() => onAutre(a.id)} className="block text-left underline mt-1">{a.nom} · {a.poste} · {dateCourte(a.recuLe)} · {statuts[a.statut]}{moyenneCandidat(a) !== null ? ` · ${fmtNote(moyenneCandidat(a))}/100` : ""}</button>)}
           </div>
         )}
         <div className="grid grid-cols-2 gap-2 mt-3">
           <button onClick={onModifier} className="py-2.5 rounded-xl bg-white border border-slate-200 font-bold text-sm text-[#0B1E45] flex items-center justify-center gap-1"><PenLine className="w-4 h-4" />Modifier (nom, CNI…)</button>
           <button onClick={onNote} className="py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 text-white font-bold text-sm flex items-center justify-center gap-1"><Star className="w-4 h-4" />Ajouter une note</button>
           {c.cv && <button onClick={ouvrirCv} className="col-span-2 py-2.5 rounded-xl bg-white border border-slate-200 font-bold text-sm text-[#0B1E45] flex items-center justify-center gap-2"><FileText className="w-4 h-4" />Ouvrir le CV</button>}
-          {!close && c.statut === "a_examiner" && <button onClick={() => decider("retenue")} className="py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-bold text-sm flex items-center justify-center gap-1"><Check className="w-4 h-4" />Retenir</button>}
-          {!close && <button onClick={onEntretien} className="py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-bold text-sm flex items-center justify-center gap-1"><CalendarClock className="w-4 h-4" />Planifier un entretien</button>}
-          {!close && c.statut !== "a_examiner" && <button onClick={() => decider("embauchee")} className="py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-bold text-sm">Embauché(e)</button>}
-          {!close && <button onClick={() => decider("refusee")} className="py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white font-bold text-sm flex items-center justify-center gap-1"><X className="w-4 h-4" />Refuser</button>}
+          {!close && !recrutee && c.statut === "a_examiner" && <button onClick={() => decider("retenue")} className="py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-sky-500 text-white font-bold text-sm flex items-center justify-center gap-1"><Check className="w-4 h-4" />Présélectionner</button>}
+          {!close && !recrutee && <button onClick={onEntretien} className="py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-bold text-sm flex items-center justify-center gap-1"><CalendarClock className="w-4 h-4" />Planifier un entretien</button>}
+          {!close && !recrutee && <button onClick={onRecruter} className="py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-bold text-sm flex items-center justify-center gap-1"><UserCheck className="w-4 h-4" />Recrutée</button>}
+          {!close && !recrutee && c.statut !== "reserve" && <button onClick={() => decider("reserve")} className="py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 text-white font-bold text-sm flex items-center justify-center gap-1"><Bookmark className="w-4 h-4" />Retenir pour plus tard</button>}
+          {!close && !recrutee && <button onClick={() => decider("refusee")} className="py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-red-500 text-white font-bold text-sm flex items-center justify-center gap-1"><X className="w-4 h-4" />Refuser</button>}
         </div>
       </Carte>
       <Carte titre="Notes des tests et de l'entretien" Icone={Star}>
         <div className={`rounded-2xl p-3 mb-3 flex items-center justify-between ${couleurNote(moyenne)}`}>
-          <span className="text-sm font-bold">Moyenne sur 20 ({evaluationsValables(c).length} note{evaluationsValables(c).length > 1 ? "s" : ""})</span>
+          <span className="text-sm font-bold">Moyenne sur 100 ({evaluationsValables(c).length} note{evaluationsValables(c).length > 1 ? "s" : ""})</span>
           <span className="text-2xl font-black font-chiffres tabular-nums">{moyenne === null ? "—" : fmtNote(moyenne)}</span>
         </div>
         <Liste vide="Aucune note : « Ajouter une note » après chaque test.">
@@ -281,7 +311,7 @@ function FicheCandidature({ c, statuts, entretiens, statutsEntretien, typesEvalu
                   <span className={`block font-bold text-[#0B1E45] mot-entier ${ev.annulee ? "line-through" : ""}`}>{typesEvaluation[ev.type] || ev.type}{ev.intitule ? ` · ${ev.intitule}` : ""}</span>
                   <span className="block text-[12.5px] text-slate-600">{dateCourte(ev.date)} · noté par {ev.par?.nom || "?"}{ev.appreciation ? ` · ${appreciations[ev.appreciation] || ev.appreciation}` : ""}</span>
                 </span>
-                <span className={`px-2 py-0.5 rounded-full text-[12px] font-black font-chiffres tabular-nums whitespace-nowrap ${ev.annulee ? "bg-slate-200 text-slate-500" : couleurNote(noteSur20(ev))}`}>{texteNote(ev)}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[12px] font-black font-chiffres tabular-nums whitespace-nowrap ${ev.annulee ? "bg-slate-200 text-slate-500" : couleurNote(noteSur100(ev))}`}>{texteNote(ev)}</span>
               </div>
               {ev.commentaire && <p className="text-slate-700 mt-1 whitespace-pre-wrap">{ev.commentaire}</p>}
               {ev.annulee
@@ -402,16 +432,19 @@ function FenetreTest({ categories, onClose, agir, onToast }) {
 
 // ---------------------------------------------------------------- Notes
 const aujourdhuiNote = () => new Date().toISOString().slice(0, 10);
+// Notes sur 100 (v539, Mme SOULAMA du 21/12/2026)
+const SUR = 100;
 function ChampsNote({ f, setF, appreciations }) {
   const valeur = Number(String(f.note).replace(",", "."));
-  const sur = Number(String(f.sur).replace(",", ".")) || 20;
-  const fausse = String(f.note).trim() !== "" && (!Number.isFinite(valeur) || valeur < 0 || valeur > sur);
+  const fausse = String(f.note).trim() !== "" && (!Number.isFinite(valeur) || valeur < 0 || valeur > SUR);
   return <>
-    <div className="grid grid-cols-2 gap-2">
-      <Champ label="Note obtenue" requis><input inputMode="decimal" className={`${classeChamp} ${fausse ? "border-red-400" : ""}`} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Ex. 14" /></Champ>
-      <Champ label="Sur"><input inputMode="decimal" className={classeChamp} value={f.sur} onChange={(e) => setF({ ...f, sur: e.target.value })} /></Champ>
-    </div>
-    {fausse && <p className="text-xs text-red-700 font-bold">La note doit être entre 0 et {sur}.</p>}
+    <Champ label="Note obtenue (sur 100)" requis>
+      <div className="flex items-center gap-2">
+        <input inputMode="decimal" className={`${classeChamp} ${fausse ? "border-red-400" : ""}`} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Ex. 72" />
+        <span className="shrink-0 font-black text-slate-600 font-chiffres">/ 100</span>
+      </div>
+    </Champ>
+    {fausse && <p className="text-xs text-red-700 font-bold">La note doit être entre 0 et 100.</p>}
     <Champ label="Appréciation (facultatif)">
       <Select value={f.appreciation} onChange={(e) => setF({ ...f, appreciation: e.target.value })} aria-label="Appréciation">
         <option value="">— Aucune —</option>
@@ -420,10 +453,10 @@ function ChampsNote({ f, setF, appreciations }) {
     </Champ>
   </>;
 }
-const noteValide = (f) => { const v = Number(String(f.note).replace(",", ".")); const sur = Number(String(f.sur).replace(",", ".")) || 20; return String(f.note).trim() !== "" && Number.isFinite(v) && v >= 0 && v <= sur; };
+const noteValide = (f) => { const v = Number(String(f.note).replace(",", ".")); return String(f.note).trim() !== "" && Number.isFinite(v) && v >= 0 && v <= SUR; };
 
 function FenetreNote({ c, typesEvaluation, appreciations, onClose, agir }) {
-  const [f, setF] = useState({ type: "test_ecrit", intitule: "", date: aujourdhuiNote(), note: "", sur: "20", appreciation: "", commentaire: "" });
+  const [f, setF] = useState({ type: "test_ecrit", intitule: "", date: aujourdhuiNote(), note: "", sur: String(SUR), appreciation: "", commentaire: "" });
   const [envoi, setEnvoi] = useState(false);
   const ok = f.type && f.date && noteValide(f);
   const valider = async () => { setEnvoi(true); const r = await agir("noterCandidatureRH", { id: c.id, ...f }, "Note enregistrée"); setEnvoi(false); if (r) onClose(); };
@@ -446,7 +479,7 @@ function FenetreNote({ c, typesEvaluation, appreciations, onClose, agir }) {
 }
 
 function FenetreEntretienFait({ e, appreciations, onClose, agir }) {
-  const [f, setF] = useState({ note: "", sur: "20", appreciation: "", compteRendu: "" });
+  const [f, setF] = useState({ note: "", sur: String(SUR), appreciation: "", compteRendu: "" });
   const [envoi, setEnvoi] = useState(false);
   const ok = String(f.note).trim() === "" || noteValide(f);
   const valider = async () => {
@@ -460,6 +493,31 @@ function FenetreEntretienFait({ e, appreciations, onClose, agir }) {
         <p className="text-sm text-slate-600">La note (facultative) s'ajoute aux notes du candidat.</p>
         <ChampsNote f={f} setF={setF} appreciations={appreciations} />
         <Champ label="Compte rendu (facultatif)"><textarea rows={3} className={classeChamp} value={f.compteRendu} onChange={(ev) => setF({ ...f, compteRendu: ev.target.value })} /></Champ>
+        <button disabled={!ok || envoi} onClick={valider} className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-bold disabled:from-slate-300 disabled:to-slate-300">{envoi ? "Enregistrement…" : "Enregistrer"}</button>
+      </div>
+    </Fenetre>
+  );
+}
+
+/** « Recrutée » : la date de recrutement est facultative, elle peut être indiquée plus tard */
+function FenetreRecrutement({ c, dateSeule, onClose, agir }) {
+  const [date, setDate] = useState(c.recrutement?.date || "");
+  const [envoi, setEnvoi] = useState(false);
+  const max = new Date(Date.now() + JOURS_MAX_DATE_RECRUTEMENT * 86400000).toISOString().slice(0, 10);
+  const ok = dateSeule ? !!date : true;
+  const valider = async () => {
+    setEnvoi(true);
+    const r = dateSeule ? await agir("dateRecrutementRH", { id: c.id, date }, "Date de recrutement enregistrée")
+      : await agir("deciderCandidatureRH", { id: c.id, decision: "embauchee", dateRecrutement: date }, `${c.nom} : recrutée`);
+    setEnvoi(false); if (r) onClose();
+  };
+  return (
+    <Fenetre titre={dateSeule ? "Date de recrutement" : `${c.nom} : recrutée`} Icone={UserCheck} sous={dateSeule ? c.nom : c.poste} onClose={onClose}>
+      <div className="space-y-3">
+        <Champ label={dateSeule ? "Date de recrutement" : "Date de recrutement (facultatif)"} requis={dateSeule}>
+          <input type="date" min={c.recuLe || undefined} max={max} className={classeChamp} value={date} onChange={(e) => setDate(e.target.value)} />
+        </Champ>
+        {!dateSeule && <p className="text-sm text-slate-600">Vous ne connaissez pas encore la date ? Laissez vide : vous l'indiquerez plus tard dans la fiche du candidat.</p>}
         <button disabled={!ok || envoi} onClick={valider} className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-bold disabled:from-slate-300 disabled:to-slate-300">{envoi ? "Enregistrement…" : "Enregistrer"}</button>
       </div>
     </Fenetre>

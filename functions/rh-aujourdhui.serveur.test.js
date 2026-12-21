@@ -151,4 +151,28 @@ describe("Recrutement (serveur)", () => {
     l = await C.listerRecrutementRH(yte({}));
     expect(l.testsVierges).toEqual([]);
   });
+
+  it("v539 : notes sur 100, recrutée (date plus tard), retenue pour plus tard, recrutement annulé", async () => {
+    const yte = (data) => req("yte", data, "SUP", "YTE FATIMAH KPILE");
+    const p = await C.creerPosteRH(yte({ intitule: "Mécanicien", site: "Tongon" }));
+    const c = await C.ajouterCandidatureRH(yte({ posteId: p.id, nom: "Bamba Issa", cni: "CI7777777", recuLe: D }));
+    await expect(C.noterCandidatureRH(yte({ id: c.id, type: "test_ecrit", date: D, note: "105" }))).rejects.toThrow(/entre 0 et 100/);
+    await C.noterCandidatureRH(yte({ id: c.id, type: "test_ecrit", date: D, note: "72" }));
+    expect(base.get(`rh_candidatures/${c.id}`).evaluations[0]).toMatchObject({ note: 72, sur: 100 });
+    expect((await C.listerRecrutementRH(yte({}))).bareme).toBe(100);
+    // Retenue pour plus tard, puis recrutée sans date ; la date vient après
+    await C.deciderCandidatureRH(yte({ id: c.id, decision: "reserve" }));
+    expect(base.get(`rh_candidatures/${c.id}`).statut).toBe("reserve");
+    await C.deciderCandidatureRH(yte({ id: c.id, decision: "embauchee" }));
+    expect(base.get(`rh_candidatures/${c.id}`)).toMatchObject({ statut: "embauchee", recrutement: { date: null } });
+    await expect(C.dateRecrutementRH(yte({ id: c.id, date: "2026-11-01" }))).rejects.toThrow(/avant la réception/);
+    await C.dateRecrutementRH(yte({ id: c.id, date: D }));
+    expect(base.get(`rh_candidatures/${c.id}`).recrutement.date).toBe(D);
+    await expect(C.planifierEntretienRH(yte({ candidatureId: c.id, date: D, heure: "09:00", interlocuteur: "Mme YTE", lieu: "Siège LS" }))).rejects.toThrow(/close/);
+    // Recrutement annulé : motif exigé, retour en « retenue pour plus tard »
+    await expect(C.deciderCandidatureRH(yte({ id: c.id, decision: "reserve" }))).rejects.toThrow(/pourquoi/);
+    await C.deciderCandidatureRH(yte({ id: c.id, decision: "reserve", note: "Ne s'est pas présenté" }));
+    expect(base.get(`rh_candidatures/${c.id}`)).toMatchObject({ statut: "reserve", recrutement: null });
+    await expect(C.dateRecrutementRH(yte({ id: c.id, date: D }))).rejects.toThrow(/Recrutée/);
+  });
 });

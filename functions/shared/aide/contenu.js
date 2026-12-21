@@ -619,12 +619,30 @@ export const QUESTIONS = [
     etapes: [
       { t: "Onglet « Recrutement » : « Ajouter une candidature ». Le n° de CNI est obligatoire : il sert à retrouver la personne. Si le même n° existe déjà, l'application le signale.",
         img: { e: "RH", t: "Ajouter une candidature", b: [["champ", "Nom du candidat", "CANDIDAT EXEMPLE"], ["champ", "N° de CNI", "CI00…"], ["bouton", "Enregistrer la candidature", "bleu"]], f: 1 } },
-      { t: "Onglet « Candidats » : tapez le nom ou le n° de CNI (en entier ou les derniers chiffres). La moyenne sur 20 s'affiche à droite ; classez par « Meilleure moyenne d'abord ».",
-        img: { e: "RH", t: "Recrutement", b: [["recherche", "Nom ou n° de CNI du candidat…"], ["liste", ["CANDIDAT EXEMPLE · CNI …5678 · 14,5/20", "CANDIDAT B · CNI …1234 · 11/20"]]], f: 0 } },
-      { t: "Dans la fiche du candidat : « Ajouter une note » après chaque test (écrit, pratique, entretien). Une erreur se corrige en annulant la note, puis en saisissant la bonne. « Entretien fait » demande aussi la note de l'entretien.",
-        img: { e: "RH", t: "Notes des tests et de l'entretien", b: [["carte", "Moyenne sur 20", "14,5"], ["bouton", "Ajouter une note", "orange"]], f: 1 } },
+      { t: "Onglet « Candidats » : tapez le nom ou le n° de CNI (en entier ou les derniers chiffres). La moyenne sur 100 s'affiche à droite ; classez par « Meilleure moyenne d'abord ».",
+        img: { e: "RH", t: "Recrutement", b: [["recherche", "Nom ou n° de CNI du candidat…"], ["liste", ["CANDIDAT EXEMPLE · CNI …5678 · 72/100", "CANDIDAT B · CNI …1234 · 55/100"]]], f: 0 } },
+      { t: "Dans la fiche du candidat : « Ajouter une note » après chaque test (écrit, pratique, entretien). La note se donne sur 100. Une erreur se corrige en annulant la note, puis en saisissant la bonne. « Entretien fait » demande aussi la note de l'entretien.",
+        img: { e: "RH", t: "Notes des tests et de l'entretien", b: [["carte", "Moyenne sur 100", "72"], ["bouton", "Ajouter une note", "orange"]], f: 1 } },
       { t: "Onglet « Tests vierges » : « Ajouter un test vierge » (PDF, Word, Excel ou photo), puis « Télécharger » pour l'imprimer le jour des tests.",
         img: { e: "RH", t: "Tests vierges", b: [["bouton", "Ajouter un test vierge", "vert"], ["liste", ["Test écrit chauffeur · Word", "Grille d'entretien · PDF"]]], f: 1 } },
+    ] },
+  { id: "recrute-plus-tard", module: "rh", q: "Comment indiquer qu'un candidat est recruté, ou retenu pour plus tard ?", mots: ["recrute", "recrutee", "embauche", "date de recrutement", "retenu", "plus tard", "vivier", "reserve", "besoins", "candidat"], cible: { module: "rh", vue: "recrutement" },
+    etapes: [
+      { t: "Dans la fiche du candidat, touchez « Recrutée ». La date de recrutement est facultative : si vous ne la connaissez pas encore, laissez vide.",
+        img: { e: "RH", t: "CANDIDAT EXEMPLE", b: [["bouton", "Recrutée", "vert"], ["bouton", "Retenir pour plus tard", "bleu"], ["bouton", "Refuser", "rouge"]], f: 0 } },
+      { t: "Plus tard, « Indiquer la date » dans la fiche. Dans la liste, « Recrutée · date à compléter » rappelle les dates manquantes. Si la personne ne vient pas, « Annuler le recrutement » (avec le motif).",
+        img: { e: "RH", t: "CANDIDAT EXEMPLE", b: [["etat", "Recrutée · date à compléter", "orange"], ["bouton", "Indiquer la date", "vert"]], f: 1 } },
+      { t: "« Retenir pour plus tard » garde la candidature : la personne peut être recrutée plus tard selon les besoins. Retrouvez-les avec « Retenus pour plus tard » dans l'onglet « Candidats ».",
+        img: { e: "RH", t: "Recrutement", b: [["liste", ["Retenus pour plus tard (4)"]], ["liste", ["CANDIDAT B · 68/100 · Retenue pour plus tard"]]], f: 0 } },
+    ] },
+  { id: "sortie-salarie", module: "rh", q: "Comment faire sortir un salarié de l'entreprise ?", mots: ["sortie", "sortir", "quitter", "depart", "demission", "licenciement", "fin de contrat", "abandon", "reintegrer", "salarie"], cible: { module: "rh", vue: "dossiers" },
+    etapes: [
+      { t: "Onglet « Dossiers » : ouvrez la fiche du salarié, puis « Sortie de l'entreprise ».",
+        img: { e: "RH", t: "AGENT EXEMPLE", b: [["bouton", "Modifier la fiche", "gris"], ["bouton", "Sortie de l'entreprise", "rouge"]], f: 1 } },
+      { t: "L'application dit ce qui va se passer : retrait de la liste du personnel (plus attendu au pointage ni aux rations), du planning, fin de l'affectation des Opérations, compte de l'application fermé. Indiquez la date de sortie et le motif, puis « Confirmer la sortie ».",
+        img: { e: "RH", t: "Sortie de l'entreprise", b: [["alerte", "Ce qui va se passer"], ["champ", "Date de sortie", "20/12/2026"], ["champ", "Motif", "Fin de contrat"], ["bouton", "Confirmer la sortie", "rouge"]], f: 3 } },
+      { t: "Rien ne s'efface : la fiche reste dans « Sortis ». En cas d'erreur, « Réintégrer dans l'entreprise » remet la personne dans la liste du personnel et rouvre son compte.",
+        img: { e: "RH", t: "AGENT EXEMPLE", b: [["carte", "Sorti(e) le 20/12/2026", "Fin de contrat"], ["bouton", "Réintégrer dans l'entreprise", "vert"]], f: 1 } },
     ] },
   { id: "absence", module: "rh", q: "Comment saisir une absence ?", mots: ["absence", "absent", "justifiee", "non justifiee", "demi journee"], cible: { module: "rh", vue: "pointage" },
     etapes: [
@@ -1079,6 +1097,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-21", version: 539, titre: "RH : sortie d'un salarié ; recrutement : notes sur 100, recrutée, retenue pour plus tard", texte: "Dans la fiche d'un salarié, « Sortie de l'entreprise » enregistre la date et le motif, et retire la personne partout (liste du personnel, planning, Opérations, compte de l'application) ; « Réintégrer » annule une erreur. Dans le recrutement, les notes se donnent sur 100 ; un candidat peut être marqué « Recrutée » (la date peut venir après) ou « Retenu pour plus tard », à recruter selon les besoins.", question: "sortie-salarie" },
   { date: "2026-12-21", version: 538, titre: "Recrutement : candidats retrouvés par nom ou CNI, notes des tests, tests vierges", texte: "Chaque candidat a son n° de CNI : on le retrouve en tapant son nom ou son n° de CNI, et l'application signale une personne déjà vue. Les notes des tests et de l'entretien sont enregistrées dans sa fiche, avec la moyenne sur 20. Les tests vierges se déposent et se téléchargent dans l'onglet « Tests vierges ».", question: "candidats-tests" },
   { date: "2026-12-21", version: 537, titre: "Module RH : tous les écrans sous le tableau de bord", texte: "Sous « RH aujourd'hui », une carte « Tous les écrans RH » regroupe en tuiles le Pointage, le Planning et les anciens onglets du module (tableau, rotation, jours, absences, congés, arrivées, recrutement, agents, dossiers, signalés, paiements). La barre du bas reste disponible." },
   { date: "2026-12-21", version: 536, titre: "Bons comptés, chiffre d'affaires à l'accueil des Opérations, fiche technique HSE", texte: "Un camion qui a un bon de travail (journée complète) est désormais compté au travail partout : accueil des Opérations, rapport d'activité et chiffre d'affaires. Le chiffre d'affaires estimé du jour s'affiche à l'accueil des Opérations. Le module HSE a un onglet « Fiche technique » pour remplir à la main la grille d'un véhicule, avec des listes et des cases.", question: "ca-accueil-operations" },

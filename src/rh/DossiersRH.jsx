@@ -35,6 +35,9 @@ import { ChiffreAffairesSalarie } from "../ChiffreAffaires";
 import { nettoyerLigneContrat, controlerContrat, etatContrat, joursAvantFin, ETATS_CONTRAT, TYPES_CONTRAT, fichesProches } from "../../functions/shared/rh/contrats.js";
 import { lireXlsx, lireCsv } from "./lireXlsx";
 import { rapprocherFichier, controlerDepotFiches } from "../../functions/shared/rh/fiches-paie.js";
+import { MOTIFS_SORTIE, nettoyerSortie, controlerSortie, libelleSortie } from "../../functions/shared/rh/sortie.js";
+import { LogOut, UserCheck } from "lucide-react";
+import { demanderTexte } from "../Dialogues";
 
 const pad = (n) => String(n).padStart(2, "0");
 const aujourdhui = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -200,6 +203,7 @@ export function Dossiers({ u, dossiers, onToast, ouvert, setOuvert, personnes })
               <div className="flex-1 min-w-0">
                 <div className="font-bold text-sm text-slate-900 mot-entier">{s.nom}</div>
                 <div className="text-xs text-slate-500 truncate">{s.matricule} · {GROUPES_RH[s.groupe] || s.groupe}{s.poste ? ` · ${s.poste}` : ""}</div>
+                {s.statut === "sorti" && <div className="text-xs text-slate-600 mot-entier">Sorti(e){s.sortie?.date ? ` le ${formatJour(s.sortie.date)}` : ""}{s.sortie ? ` · ${libelleSortie(s.sortie)}` : ""}</div>}
               </div>
               {c.expirees.length > 0 && <Etiquette classe="bg-red-600 text-white">Expirée</Etiquette>}
               {["alerte", "fin_proche", "echu"].includes(etatContrat(s.contrat, jour)) && <Etiquette classe={ETATS_CONTRAT[etatContrat(s.contrat, jour)].couleur}>{etatContrat(s.contrat, jour) === "echu" ? "Contrat échu" : `Fin contrat J-${joursAvantFin(s.contrat, jour)}`}</Etiquette>}
@@ -395,9 +399,6 @@ function FenetreSalarie({ titre, initial = {}, personnes = [], onClose, onValide
       <label className="flex items-start gap-2 text-sm mb-2"><input type="checkbox" checked={v.communautaire === true} onChange={(e) => setV({ ...v, communautaire: e.target.checked })} className="mt-1 w-4 h-4" />
         <span><b>Chauffeur communautaire</b> (recruté au village de l'exploitation, sans contrat de travail)</span></label>
       {modification && (<>
-        <Champ label="Statut">
-          <Select value={v.statut} onChange={(e) => setV({ ...v, statut: e.target.value })} className={classeChamp}><option value="actif">En poste</option><option value="sorti">Sorti(e) de l'entreprise</option></Select>
-        </Champ>
         <Champ label="Motif du changement"><input value={v.motif} onChange={(e) => setV({ ...v, motif: e.target.value })} className={classeChamp} placeholder="Ex. promotion, changement de site…" /></Champ>
       </>)}
       {err && <p className="text-xs text-red-700 mb-2">{err}</p>}
@@ -606,6 +607,7 @@ function PiecesParRubrique({ siennes, referentiel, gestion, onToast, onNouvelleV
 function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, onRetour }) {
   const [depot, setDepot] = useState(null); // {} = nouvelle pièce ; pièce = nouvelle version
   const [modif, setModif] = useState(false);
+  const [sortie, setSortie] = useState(false);
   const [journal, setJournal] = useState(null);
   const jour = aujourdhui();
   const siennes = pieces.filter((p) => p.matricule === s.matricule);
@@ -623,8 +625,12 @@ function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, 
           <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold ${ETATS_CONTRAT[etatContrat(s.contrat || null, jour)]?.couleur || "bg-slate-100 text-slate-600"}`}><FileSignature className="w-3.5 h-3.5" />{s.communautaire && !s.contrat ? "Communautaire" : ETATS_CONTRAT[etatContrat(s.contrat || null, jour)]?.libelle}</span>
           {s.telephone && <a href={`tel:${s.telephone}`} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 text-teal-800 text-xs font-bold"><Phone className="w-3.5 h-3.5" />{s.telephone}</a>}
         </div>
-        <button onClick={() => setModif(true)} className="px-3 py-2 rounded-full bg-white border border-slate-200 shadow-sm hover:bg-slate-50 text-slate-700 text-xs font-bold">Modifier la fiche</button>
+        <div className="flex flex-wrap gap-1.5">
+          <button onClick={() => setModif(true)} className="px-3 py-2 rounded-full bg-white border border-slate-200 shadow-sm hover:bg-slate-50 text-slate-700 text-xs font-bold">Modifier la fiche</button>
+          {s.statut !== "sorti" && <button onClick={() => setSortie(true)} className="px-3 py-2 rounded-full bg-white border border-red-200 shadow-sm hover:bg-red-50 text-red-700 text-xs font-bold inline-flex items-center gap-1"><LogOut className="w-3.5 h-3.5" />Sortie de l'entreprise</button>}
+        </div>
       </EnTeteFiche>
+      {s.statut === "sorti" && <BlocSortie s={s} onToast={onToast} />}
       <BlocContrat s={s} onToast={onToast} />
       <Carte titre={`Pièces obligatoires : ${c.ok} / ${c.obligatoires}`} Icone={ClipboardCheck} classe={c.complet ? TEINTE.vert : TEINTE.orange}>
         <div className="flex items-center gap-3">
@@ -658,9 +664,87 @@ function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, 
         )}
       </Carte>
       {depot && <FenetrePiece matricule={s.matricule} referentiel={referentiel} gestion remplace={depot.id ? depot : null} onClose={() => setDepot(null)} onToast={onToast} />}
+      {sortie && <FenetreSortie s={s} onToast={onToast} onClose={() => setSortie(false)} />}
       {modif && <FenetreSalarie titre="Modifier la fiche" modification initial={{ ...s, motif: "" }} personnes={personnes} onClose={() => setModif(false)}
         onValider={(v) => lancer(onToast, "modifierSalarieRH", { ...v, matricule: s.matricule }, "Fiche modifiée")} />}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- Sortie de l'entreprise (v539)
+/** Bandeau d'une personne sortie : date, motif, ce qui a été fait ; « Réintégrer » */
+function BlocSortie({ s, onToast }) {
+  const so = s.sortie;
+  const [envoi, setEnvoi] = useState(false);
+  const reintegrer = async () => {
+    const motif = await demanderTexte(`Réintégrer ${s.nom} dans l'entreprise ? Il (elle) revient dans la liste du personnel et son compte de l'application est rouvert. L'entrée sur un site reste à faire.`,
+      { titre: "Réintégrer", ok: "Réintégrer", min: 3, placeholder: "Motif (ex. sortie saisie par erreur, retour)" });
+    if (!motif) return;
+    setEnvoi(true);
+    const r = await lancer(onToast, "reintegrerSalarieRH", { matricule: s.matricule, motif }, "Réintégré(e) dans l'entreprise");
+    setEnvoi(false);
+    return r;
+  };
+  return (
+    <Carte titre="Sorti(e) de l'entreprise" Icone={LogOut} classe={TEINTE.ardoise}>
+      {so ? (
+        <div className="text-sm space-y-1.5">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2"><div className="text-[10.5px] font-bold text-slate-500">Date de sortie</div><div className="font-bold text-slate-900">{formatJour(so.date)}</div></div>
+            <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2"><div className="text-[10.5px] font-bold text-slate-500">Motif</div><div className="font-bold text-slate-900 mot-entier">{libelleSortie(so)}</div></div>
+          </div>
+          {so.observation && <p className="rounded-xl bg-slate-50 border border-slate-100 border-l-4 border-l-slate-400 px-3 py-2 text-slate-700">{so.observation}</p>}
+          <p className="text-xs text-slate-500">Saisie par {so.par?.nom || "—"} le {formatDateHeure(so.at)}.
+            {" "}{[so.personnel?.length ? "retiré(e) de la liste du personnel" : "", so.planning ? "retiré(e) du planning" : "", so.affectation ? "affectation des Opérations close" : "", so.compte ? "compte de l'application fermé" : ""].filter(Boolean).join(", ")}{so.personnel?.length || so.planning || so.affectation || so.compte ? "." : ""}</p>
+        </div>
+      ) : <p className="text-sm text-slate-600">Sortie enregistrée avant la version 539 (sans date ni motif).</p>}
+      <button disabled={envoi} onClick={reintegrer} className="mt-2 w-full py-2.5 rounded-full bg-white border border-emerald-300 text-emerald-700 font-black text-sm flex items-center justify-center gap-2 disabled:opacity-50"><UserCheck className="w-4 h-4" />Réintégrer dans l'entreprise</button>
+    </Carte>
+  );
+}
+
+/** Fenêtre de sortie : ce qui va se passer (lu sur le serveur), date, motif, observation */
+function FenetreSortie({ s, onToast, onClose }) {
+  const [apercu, setApercu] = useState(null);
+  const [v, setV] = useState({ date: aujourdhui(), motif: "", precision: "", observation: "" });
+  const [envoi, setEnvoi] = useState(false);
+  useEffect(() => { commandeRH("sortieSalarieRH", { matricule: s.matricule, mode: "apercu" }).then((r) => setApercu(r.apercu)).catch((e) => setApercu({ erreur: messageErreur(e) })); }, [s.matricule]);
+  const err = controlerSortie(nettoyerSortie(v), { aujourdhui: aujourdhui(), dateEntree: s.dateEntree });
+  const effets = apercu && !apercu.erreur ? [
+    apercu.personnel.length ? `Retiré(e) de la liste du personnel : plus attendu(e) au pointage, plus proposé(e) dans les listes ni aux rations` : "Pas dans la liste du personnel",
+    apercu.planning ? `Retiré(e) du planning${apercu.planning.site ? ` (${apercu.planning.site})` : ""}` : "Pas inscrit(e) au planning",
+    apercu.affectation ? `Affectation des Opérations close (${apercu.affectation.site})` : "Aucune affectation des Opérations en cours",
+    apercu.compte ? (apercu.compte.protege ? "Compte de la Direction : il n'est pas fermé" : apercu.compte.actif ? `Compte de l'application « ${apercu.compte.nom} » fermé` : "Compte de l'application déjà fermé") : "Aucun compte de l'application",
+  ] : [];
+  const valider = async () => {
+    setEnvoi(true);
+    const r = await lancer(onToast, "sortieSalarieRH", { matricule: s.matricule, ...v }, `${s.nom} est sorti(e) de l'entreprise`);
+    setEnvoi(false);
+    if (r) onClose();
+  };
+  return (
+    <Fenetre titre="Sortie de l'entreprise" Icone={LogOut} sous={`${s.nom} · ${s.matricule}`} onClose={onClose}>
+      <div className="rounded-xl bg-red-50 border border-red-200 border-l-4 border-l-red-500 px-3 py-2 text-sm mb-3">
+        <div className="font-bold text-red-800 mb-1">Ce qui va se passer</div>
+        {!apercu ? <p className="text-slate-600">Lecture…</p> : apercu.erreur ? <p className="text-red-700">{apercu.erreur}</p> : (
+          <ul className="list-disc pl-5 space-y-0.5 text-slate-800">{effets.map((t) => <li key={t}>{t}</li>)}</ul>
+        )}
+        <p className="text-xs text-slate-600 mt-1.5">Rien ne s'efface : la fiche, les pièces et l'historique restent. Une erreur se corrige avec « Réintégrer ».</p>
+      </div>
+      <Champ label="Date de sortie" requis><input type="date" max={aujourdhui()} value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} className={classeChamp} /></Champ>
+      <Champ label="Motif" requis>
+        <Select value={v.motif} onChange={(e) => setV({ ...v, motif: e.target.value })} className={classeChamp}>
+          <option value="">— Choisir le motif —</option>{Object.entries(MOTIFS_SORTIE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </Select>
+      </Champ>
+      {v.motif && <Champ label={v.motif === "autre" ? "Précisez le motif" : "Précision (facultatif)"} requis={v.motif === "autre"}><input value={v.precision} onChange={(e) => setV({ ...v, precision: e.target.value })} className={classeChamp} /></Champ>}
+      <Champ label="Observation (facultatif)"><textarea rows={2} value={v.observation} onChange={(e) => setV({ ...v, observation: e.target.value })} className={classeChamp} placeholder="Ex. matériel rendu, solde de tout compte…" /></Champ>
+      {err && v.motif && <p className="text-xs text-red-700 mb-2">{err}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={onClose} className="py-3 rounded-full bg-white border border-slate-200 text-slate-700 font-bold text-sm">Annuler</button>
+        <button disabled={!!err || envoi || !apercu || !!apercu.erreur} onClick={valider} className="py-3 rounded-full bg-gradient-to-r from-red-600 to-red-500 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm">{envoi ? "Envoi…" : "Confirmer la sortie"}</button>
+      </div>
+    </Fenetre>
   );
 }
 

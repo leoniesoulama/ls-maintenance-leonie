@@ -77,6 +77,14 @@ vi.mock("firebase-admin/storage", () => ({
   getStorage: () => ({ bucket: () => ({ file: (p) => ({ exists: async () => [fichiers.has(p)], getSignedUrl: async () => [`https://signe/${p}`] }) }) }),
 }));
 vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
+const authAppels = [];
+vi.mock("firebase-admin/auth", () => ({
+  getAuth: () => ({
+    setCustomUserClaims: async (uid, c) => authAppels.push(["claims", uid, c]),
+    updateUser: async (uid, d) => authAppels.push(["user", uid, d]),
+    revokeRefreshTokens: async (uid) => authAppels.push(["revoke", uid]),
+  }),
+}));
 vi.mock("./code-personnel.js", () => ({ exigerDeverrouillage: async () => {} }));
 const { COMMANDES_RH_DOSSIERS: C, tournerAlertesRH } = await import("./rh-dossiers.js");
 const req = (uid, data, c = "SUP") => ({ auth: { uid, nom: uid.toUpperCase(), token: { actif: true, c } }, data });
@@ -84,7 +92,7 @@ const docs = (col) => dansCollection(col).map((k) => base.get(k).data);
 const fichier = (m) => { const p = `rh/dossiers/${m}/f${++compteur}.pdf`; fichiers.add(p); return { path: p, nom: "scan.pdf", pdf: true }; };
 
 beforeEach(() => {
-  base.clear(); envoyes.length = 0; fichiers.clear();
+  base.clear(); envoyes.length = 0; fichiers.clear(); authAppels.length = 0;
   ecrire("caisse_config/personnel", { personnel: [
     { nom: "KOUASSI JEAN", poste: "CHAUFFEUR POIDS LOURD", categorie: "CONDUITE POIDS LOURDS" },
     { nom: "TANO AXELLE", poste: "RAF", categorie: "ADMINISTRATION" },
@@ -222,5 +230,44 @@ describe("chiffre d'affaires d'un salarié (20/12/2026)", () => {
     const r = await C.chiffreAffairesSalarie(req("dg", { matricule: "LS-0001" }, "DG"));
     expect(r.total).toBe(180000);
     expect(r.lignes[0]).toMatchObject({ vehicule: "AA-100-AA01", site: "PFO Soubré", partage: 1 });
+  });
+});
+
+describe("Sortie de l'entreprise (v539)", () => {
+  beforeEach(async () => { await C.initialiserSalariesRH(req("oumou", {})); });
+  it("aperçu, puis sortie partout (personnel, planning, Opérations, compte) ; réintégration", async () => {
+    ecrire("planning/KOUASSI JEAN", { nom: "KOUASSI JEAN", site: "Tongon", retire: false });
+    ecrire("ops_affectations/P_KOUASSI_JEAN", { cle: "P_KOUASSI_JEAN", nom: "KOUASSI JEAN", contexte: "Tongon", statut: "actif", type: "personne" });
+    await expect(C.sortieSalarieRH(req("paul", { matricule: "LS-0001", mode: "apercu" }))).rejects.toMatchObject({ code: "permission-denied" });
+    const a = await C.sortieSalarieRH(req("oumou", { matricule: "LS-0001", mode: "apercu" }));
+    expect(a.apercu).toMatchObject({ personnel: ["KOUASSI JEAN"], planning: { site: "Tongon" }, affectation: { site: "Tongon" }, compte: { nom: "KOUASSI JEAN" } });
+    expect(base.get("rh_salaries/LS-0001").data.statut).toBe("actif");
+    await expect(C.sortieSalarieRH(req("oumou", { matricule: "LS-0001", date: "2099-01-01", motif: "demission" }))).rejects.toThrow(/futur/);
+    await expect(C.sortieSalarieRH(req("oumou", { matricule: "LS-0001", date: "2026-12-20" }))).rejects.toThrow(/motif/);
+    const r = await C.sortieSalarieRH(req("oumou", { matricule: "LS-0001", date: "2026-12-20", motif: "fin_contrat", observation: "Fin du CDD" }));
+    expect(r.fait).toEqual({ personnel: 1, planning: true, affectation: true, compte: true });
+    expect(base.get("rh_salaries/LS-0001").data).toMatchObject({ statut: "sorti", sortie: { date: "2026-12-20", motif: "fin_contrat", compte: "jean" } });
+    expect(base.get("caisse_config/personnel").data.personnel.map((p) => p.nom)).toEqual(["TANO AXELLE"]);
+    expect(base.get("planning/KOUASSI JEAN").data.retire).toBe(true);
+    expect(base.get("ops_affectations/P_KOUASSI_JEAN").data.statut).toBe("clos");
+    expect(base.get("utilisateurs/jean").data.actif).toBe(false);
+    expect(authAppels).toContainEqual(["user", "jean", { disabled: true }]);
+    await expect(C.sortieSalarieRH(req("oumou", { matricule: "LS-0001", date: "2026-12-20", motif: "demission" }))).rejects.toThrow(/déjà sortie/);
+    // La modification de la fiche ne change pas le statut
+    await C.modifierSalarieRH(req("oumou", { matricule: "LS-0001", poste: "Chauffeur", statut: "actif" }));
+    expect(base.get("rh_salaries/LS-0001").data.statut).toBe("sorti");
+    // Réintégration
+    await expect(C.reintegrerSalarieRH(req("oumou", { matricule: "LS-0001" }))).rejects.toThrow(/motif/);
+    const ri = await C.reintegrerSalarieRH(req("oumou", { matricule: "LS-0001", motif: "Sortie saisie par erreur" }));
+    expect(ri).toMatchObject({ personnel: 1, compte: true });
+    expect(base.get("rh_salaries/LS-0001").data).toMatchObject({ statut: "actif", sortie: null });
+    expect(base.get("caisse_config/personnel").data.personnel.map((p) => p.nom).sort()).toEqual(["KOUASSI JEAN", "TANO AXELLE"]);
+    expect(base.get("utilisateurs/jean").data.actif).toBe(true);
+  });
+  it("jamais le compte de la Direction", async () => {
+    ecrire("utilisateurs/raf", { nom: "TANO AXELLE", roleCaisse: "DG" });
+    const r = await C.sortieSalarieRH(req("oumou", { matricule: "LS-0002", date: "2026-12-20", motif: "autre", precision: "Essai" }));
+    expect(r.fait.compte).toBe(false);
+    expect(base.get("utilisateurs/raf").data.actif).toBeUndefined();
   });
 });
