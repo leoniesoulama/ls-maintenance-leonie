@@ -142,8 +142,19 @@ export default function RapportMois({ onOuvrirJour, onToast, onRapport }) {
           <span className="block">En moyenne <b className="font-chiffres">{F(v.caJour)}</b> par jour compté</span>
           {v.caLs < v.ca && <span className="block">Part revenant à LS : <b className="font-chiffres">{F(v.caLs)}</b></span>}
           {!site && t.projection > 0 && t.jours < t.joursDuMois && <span className="block">Au même rythme, fin de mois vers <b className="font-chiffres">{F(t.projection)}</b></span>}
+          {r.joursDrive > 0 && <span className="block text-white/80">{r.joursDrive} journée(s) d'après la saisie des superviseurs dans le Drive</span>}
         </span>
       </button>
+
+      {!site && r.facture && (
+        <div className="rounded-3xl bg-emerald-50 border border-emerald-200 p-3 sm:p-4 flex items-center justify-between gap-3">
+          <span className="text-sm text-emerald-900">
+            <b className="block">Facturé ce mois (comptabilité)</b>
+            <span className="text-[11.5px]">{r.facture.factures} facture(s){r.facture.avoirs ? `, ${r.facture.avoirs} avoir(s)` : ""} · une facture peut porter sur un mois précédent</span>
+          </span>
+          <span className="text-right shrink-0"><ValeurAjustee className="font-chiffres text-xl font-black text-emerald-800">{F(r.facture.ht)}</ValeurAjustee><span className="block text-[11px] text-emerald-700">HT · <span className="font-chiffres">{F(r.facture.ttc)}</span> TTC</span></span>
+        </div>
+      )}
 
       {!site && t.caPrevu100 > 0 && (
         <button onClick={() => voir("CA estimé et budget du mois, par centre de profit", lignesCentres(), "Pas de budget pour ce mois.")}

@@ -12,7 +12,12 @@
 // du véhicule ce jour-là, partagé à parts égales quand plusieurs chauffeurs ont pointé le même véhicule le même jour
 // (jour et nuit, changement de camion).
 // =============================================================
+// Depuis le 21/12/2026 (« le Drive partout ») : une journée saisie dans les tableaux de bord du Drive prend le CA de la
+// saisie du Drive pour ce véhicule (paramètre `drive`, données ca-jours du serveur) ; un véhicule absent de la saisie
+// du Drive ce jour-là n'a pas de CA ce jour-là.
+// =============================================================
 import { estimerCA } from "../operations/grille-ca.js";
+import { caVehiculeDrive, couvert } from "../drive/donnees.js";
 
 const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const mots = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
@@ -69,7 +74,8 @@ function totaux(lignes, nonChiffres, aujourdhui) {
   return {
     total: arrondi(total), partLs: arrondi(partLs), ceMois: arrondi(ceMois), joursChiffres,
     moyenneJour: joursChiffres ? arrondi(total / joursChiffres) : 0,
-    viaBons: lignes.filter((l) => l.source === "bon").length, viaMoyennes: lignes.filter((l) => l.source !== "bon").length,
+    viaBons: lignes.filter((l) => l.source === "bon").length, viaDrive: lignes.filter((l) => l.source === "drive").length,
+    viaMoyennes: lignes.filter((l) => l.source !== "bon" && l.source !== "drive").length,
     mois: [...mois.values()].map((m) => ({ ...m, montant: arrondi(m.montant), partLs: arrondi(m.partLs) })).sort((a, b) => b.mois.localeCompare(a.mois)),
     sites: [...sites.entries()].map(([site, montant]) => ({ site, montant: arrondi(montant) })).sort((a, b) => b.montant - a.montant),
     lignes: [...lignes].sort((a, b) => b.date.localeCompare(a.date)),
@@ -81,10 +87,18 @@ function totaux(lignes, nonChiffres, aujourdhui) {
  * CA d'un camion / engin sur ses jours travaillés (joursEngin du dossier : { date, site, conducteurs }).
  * @param engin { id } ; cles = clesEngin(engin)
  */
-export function caEngin({ engin, cles, jours = [], convois = [], flotte = [], cfg = {}, sousTraitant = "", aujourdhui = "" }) {
+export function caEngin({ engin, cles, jours = [], convois = [], flotte = [], cfg = {}, sousTraitant = "", aujourdhui = "", drive = null, depuis = "" }) {
   const lignes = []; const nonChiffres = [];
+  const k = cles || new Set([plate(engin.id)]);
+  const duDrive = drive ? caVehiculeDrive(drive, k) : new Map();
+  for (const x of duDrive.values()) {
+    if (x.date < depuis || (aujourdhui && x.date > aujourdhui)) continue;
+    const j = jours.find((y) => y?.date === x.date);
+    lignes.push({ date: x.date, site: x.site, montant: x.montant, partLs: x.partLs, libelle: x.libelle, source: "drive", calcul: x.calcul, manque: false, conducteurs: j?.conducteurs || [] });
+  }
   for (const j of jours) {
     if (!j?.date) continue;
+    if (drive && couvert(drive.couverture, j.date)) continue; // journée saisie dans le Drive : le Drive décide
     const r = caVehiculeJour({ vehicule: engin.id, cles, site: j.site, date: j.date, convois, flotte, cfg, sousTraitant });
     if (r.nonChiffre) { nonChiffres.push({ date: j.date, site: j.site || "", raison: r.nonChiffre }); continue; }
     lignes.push({ date: j.date, site: j.site || "", montant: r.montant, partLs: r.partLs, libelle: r.libelle, source: r.source, calcul: r.calcul,
@@ -162,13 +176,19 @@ function clesVehicule(vehicule, flotte) {
  * @param journees   journées de pointage de la personne
  * @param tous       journées de pointage de tous sur les mêmes véhicules (pour le partage)
  */
-export function caPersonne({ journees = [], tous = [], convois = [], noms = [], flotte = [], cfg = {}, depuis = "", aujourdhui = "" }) {
+export function caPersonne({ journees = [], tous = [], convois = [], noms = [], flotte = [], cfg = {}, depuis = "", aujourdhui = "", drive = null }) {
   const conduites = conduitesPersonne({ journees, convois, noms }).filter((c) => (!depuis || c.date >= depuis) && (!aujourdhui || c.date <= aujourdhui));
   const partage = chauffeursParVehiculeJour({ journees: [...journees, ...tous], convois });
   const lignes = []; const nonChiffres = [];
+  const parVehicule = new Map();
+  const duDrive = (v) => { const kv = [...v.cles].sort().join("|"); if (!parVehicule.has(kv)) parVehicule.set(kv, caVehiculeDrive(drive, v.cles)); return parVehicule.get(kv); };
   for (const c of conduites) {
     const v = clesVehicule(c.vehicule, flotte);
-    const r = caVehiculeJour({ vehicule: v.nom, cles: v.cles, site: c.site, date: c.date, convois, flotte, cfg });
+    let r;
+    if (drive && couvert(drive.couverture, c.date)) {
+      const x = duDrive(v).get(c.date);
+      r = x ? { montant: x.montant, partLs: x.partLs, libelle: x.libelle, source: "drive", calcul: x.calcul } : { nonChiffre: "Ce véhicule n'est pas dans la saisie du Drive ce jour-là" };
+    } else r = caVehiculeJour({ vehicule: v.nom, cles: v.cles, site: c.site, date: c.date, convois, flotte, cfg });
     if (r.nonChiffre) { nonChiffres.push({ date: c.date, site: c.site, vehicule: v.nom, raison: r.nonChiffre }); continue; }
     const n = Math.max(1, partage.get(`${c.date}|${plate(c.vehicule)}`) || 1);
     lignes.push({ date: c.date, site: c.site, vehicule: v.nom, part: Math.round((1 / n) * 100) / 100, partage: n,

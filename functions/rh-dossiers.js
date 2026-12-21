@@ -38,6 +38,7 @@ import { validerPersonnel } from "./shared/caisse/personnel.js";
 import { telephonesConnus, telValide } from "./shared/rh/telephones.js";
 import { comportementPersonne } from "./shared/suivi-convois/index.js";
 import { caPersonne, conduitesPersonne, voitCaSalarie, MESSAGE_CA_SALARIE } from "./shared/flotte/chiffre-affaires.js";
+import { donneesDrive } from "./donnees-drive.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { plateKey } from "./shared/maintenance/parc-base.js";
@@ -1016,7 +1017,7 @@ async function chiffreAffairesSalarie(request) {
     }
   }
   const autresJours = [...new Map(tous.map((p) => [`${p.date}_${p.cle}`, p])).values()].filter((p) => !journees.some((j) => j.date === p.date && j.cle === p.cle));
-  const ca = caPersonne({ journees, tous: autresJours, convois, noms, flotte, cfg: fusionnerConfigOps(cfgDoc), depuis, aujourdhui: jour });
+  const ca = caPersonne({ journees, tous: autresJours, convois, noms, flotte, cfg: fusionnerConfigOps(cfgDoc), depuis, aujourdhui: jour, drive: donneesDrive().ca });
   return { ok: true, nom: s.nom, depuis, aujourdhui: jour, ...ca, lignes: ca.lignes.slice(0, 400), nonChiffres: ca.nonChiffres.slice(0, 200) };
 }
 

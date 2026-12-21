@@ -21,6 +21,8 @@ import {
 } from "./shared/rapports/quotidien.js";
 import { calculerRapport } from "./rapports.js";
 import { caParPeriodes, moisDuCa } from "./shared/rapports/ca-periodes.js";
+import { joursDrive, rapportsAvecDrive, avecCaDrive, factureDuMois, SOURCE_CA_DRIVE, SOURCE_FACTURES_DRIVE } from "./shared/drive/donnees.js";
+import { donneesDrive } from "./donnees-drive.js";
 import { lireAnalyseImmobilisations } from "./immobilisations.js";
 import { prevenir } from "./arrivees.js";
 
@@ -112,6 +114,13 @@ export const rapportsActiviteQuotidiens = onSchedule({ schedule: "0 8,20 * * *",
 });
 
 // ---------------------------------------------------------------- Commandes
+/** « Le Drive partout » : CA du Drive pour les journées saisies dans ses tableaux de bord (sans rien réécrire en base) */
+function avecDrive(rapports, de, a) {
+  const jours = joursDrive(donneesDrive().ca, { depuis: de, jusqua: a });
+  return rapports.map((r) => (r && jours.has(r.date) ? avecCaDrive(r, jours.get(r.date)) : r));
+}
+const unAvecDrive = (r) => (r?.date ? avecDrive([r], r.date, r.date)[0] : r);
+
 async function listerRapportsQuotidiens(request) {
   await utilisateur(request);
   const maintenant = Date.now();
@@ -122,7 +131,7 @@ async function listerRapportsQuotidiens(request) {
   if (!(await refHier.get()).exists) await produireRapport(hier, "matin", { maintenant });
   const s = await db().collection(COLLECTION).where("date", ">=", ajouterJours(aujourdhui, -62))
     .select("date", "moment", "titre", "genereLe", "totaux").get();
-  const liste = s.docs.map((d) => resumeRapport({ ...d.data() }))
+  const liste = avecDrive(s.docs.map((d) => ({ ...d.data() })), ajouterJours(aujourdhui, -62), aujourdhui).map((r) => resumeRapport(r))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.moment === "soir") - (a.moment === "soir"));
   return { liste, aujourdhui, heure: Math.floor(horloge(maintenant).minutes / 60), attendu: dernierRapportAttendu(maintenant) };
 }
@@ -136,14 +145,14 @@ async function rapportQuotidienCmd(request) {
   const moment = v.moment === "matin" ? "matin" : "soir";
   if (v.direct === true || (date === aujourdhui && moment === "soir")) {
     const ref = await db().doc(`${COLLECTION}/${idRapportQuotidien(date, moment)}`).get();
-    if (ref.exists && v.direct !== true) return { rapport: ref.data() };
+    if (ref.exists && v.direct !== true) return { rapport: unAvecDrive(ref.data()) };
     if (date === aujourdhui) return { rapport: { ...(await calculerRapportQuotidien(date, "soir", maintenant)), direct: true, titre: "En direct — aujourd'hui" } };
   }
   const ref = db().doc(`${COLLECTION}/${idRapportQuotidien(date, moment)}`);
   const d = await ref.get();
-  if (d.exists) return { rapport: d.data() };
+  if (d.exists) return { rapport: unAvecDrive(d.data()) };
   if (date === aujourdhui && moment === "matin") refus("Le bilan d'aujourd'hui sera prêt demain à 8 h. Ouvrez le rapport en direct.");
-  return { rapport: await produireRapport(date, moment, { maintenant }) };
+  return { rapport: unAvecDrive(await produireRapport(date, moment, { maintenant })) };
 }
 
 async function genererRapportQuotidien(request) {
@@ -160,6 +169,8 @@ async function genererRapportQuotidien(request) {
 // ---------------------------------------------------------------- Rapport du mois (v514)
 /** Premier mois proposé (budget et grille de tarifs disponibles) */
 export const PREMIER_MOIS_RAPPORT = "2026-10";
+/** Chiffre d'affaires par mois : depuis janvier 2026 (facturé de la comptabilité ; CA du jour du Drive depuis juin) */
+export const PREMIER_MOIS_CA = "2026-01";
 const moisValide = (m, aujourdhui) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || "")) && m >= PREMIER_MOIS_RAPPORT && m <= aujourdhui.slice(0, 7);
 export function moisProposes(aujourdhui) {
   const l = []; let m = aujourdhui.slice(0, 7);
@@ -177,8 +188,13 @@ async function rapportMensuelActivite(request) {
   const v = request.data || {};
   const mois = moisValide(v.mois, aujourdhui) ? v.mois : aujourdhui.slice(0, 7);
   const s = await db().collection(COLLECTION).where("date", ">=", `${mois}-01`).where("date", "<=", `${mois}-31`).get();
-  const rapports = s.docs.map((d) => d.data());
-  return { rapport: rapportMensuel({ mois, rapports, aujourdhui }), mois, moisProposes: moisProposes(aujourdhui) };
+  // « Le Drive partout » : les journées saisies dans les tableaux de bord du Drive prennent le CA du Drive
+  const drive = donneesDrive();
+  const rapports = rapportsAvecDrive(s.docs.map((d) => d.data()), joursDrive(drive.ca, { depuis: `${mois}-01`, jusqua: aujourdhui < `${mois}-31` ? aujourdhui : `${mois}-31` }));
+  const rapport = rapportMensuel({ mois, rapports, aujourdhui });
+  rapport.facture = factureDuMois(drive.factures, mois);
+  rapport.joursDrive = rapports.filter((r) => r.drive && String(r.date).startsWith(`${mois}-`)).map((r) => r.date).filter((d, i, l) => l.indexOf(d) === i).length;
+  return { rapport, mois, moisProposes: moisProposes(aujourdhui) };
 }
 
 /** Calcule et garde le rapport d'une journée passée qui n'en a pas (sans notification) */
@@ -198,14 +214,16 @@ async function preparerJourRapport(request) {
 let directCache = { at: 0, date: "", r: null };
 async function caPeriodes(request) {
   await utilisateur(request);
+  const drive = donneesDrive();
   const maintenant = Date.now();
   const { date: aujourdhui } = horloge(maintenant);
   const v = request.data || {};
   const site = typeof v.site === "string" ? v.site.slice(0, 80) : "";
-  const plusAncien = moisDuCa(aujourdhui, PREMIER_MOIS_RAPPORT).slice(-1)[0];
+  const plusAncien = moisDuCa(aujourdhui, PREMIER_MOIS_CA).slice(-1)[0];
   const s = await db().collection(COLLECTION).where("date", ">=", `${plusAncien}-01`)
     .select("date", "moment", "totaux", "sites").get();
-  const rapports = s.docs.map((d) => d.data());
+  // « Le Drive partout » : une journée saisie dans les tableaux de bord du Drive prend le CA du Drive
+  const rapports = rapportsAvecDrive(s.docs.map((d) => d.data()), joursDrive(drive.ca, { depuis: `${plusAncien}-01`, jusqua: aujourdhui }));
   let direct = null;
   if (!rapports.some((r) => r.date === aujourdhui) && v.direct !== false) {
     if (directCache.date === aujourdhui && maintenant - directCache.at < 5 * 60 * 1000) direct = directCache.r;
@@ -217,7 +235,11 @@ async function caPeriodes(request) {
       } catch { direct = null; }
     }
   }
-  return { ...caParPeriodes({ rapports, direct, aujourdhui, site, premier: PREMIER_MOIS_RAPPORT }), directIndisponible: !direct && !rapports.some((r) => r.date === aujourdhui) };
+  return {
+    ...caParPeriodes({ rapports, direct, aujourdhui, site, premier: PREMIER_MOIS_CA, premierRapport: PREMIER_MOIS_RAPPORT, factures: drive.factures }),
+    directIndisponible: !direct && !rapports.some((r) => r.date === aujourdhui),
+    drive: { extrait: drive.ca.extrait || null, couverture: drive.ca.couverture || {}, sourceCa: SOURCE_CA_DRIVE, sourceFactures: SOURCE_FACTURES_DRIVE },
+  };
 }
 
 /** Dernier rapport attendu (pour l'écran) */

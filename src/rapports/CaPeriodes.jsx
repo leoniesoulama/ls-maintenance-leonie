@@ -6,7 +6,7 @@
 // Logique : functions/shared/rapports/ca-periodes.js. Réservé aux personnes du rapport d'activité (contrôle serveur).
 // =============================================================
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { TrendingUp, CalendarDays, CalendarRange, Sun, RefreshCw, Radio, ChevronRight } from "lucide-react";
+import { TrendingUp, CalendarDays, CalendarRange, Sun, RefreshCw, Radio, ChevronRight, FileText } from "lucide-react";
 import { Carte } from "../caisse/ui";
 import { ChargementZone, ValeurAjustee } from "../habillage";
 import Select from "../Select";
@@ -83,7 +83,10 @@ export default function CaPeriodes({ site = "", onOuvrirJour, onToast, auteur = 
   const maxMois = Math.max(1, ...(p?.mois || []).map((m) => m.ca || 0));
 
   if (refuse) return null; // pas autorisé à voir le chiffre d'affaires (contrôle serveur)
-  const ouvrirJour = (j) => { if (onOuvrirJour && !j.manque) onOuvrirJour(j); };
+  // Avant octobre 2026, l'application n'a pas de rapport d'activité : le montant vient du Drive, sans rapport à ouvrir
+  const avantRapports = (d) => !!p?.premierRapport && d < `${p.premierRapport}-01`;
+  const ouvrable = (j) => !!onOuvrirJour && !j.manque && !avantRapports(j.date);
+  const ouvrirJour = (j) => { if (ouvrable(j)) onOuvrirJour(j); };
 
   return (
     <Carte titre={titre} Icone={TrendingUp} classe="bg-ls-orange-100 text-ls-orange-700">
@@ -149,20 +152,20 @@ export default function CaPeriodes({ site = "", onOuvrirJour, onToast, auteur = 
                 </div>) : null; })()}
               <div className="space-y-1">
                 {[...joursDuMois].reverse().map((j) => (
-                  <button key={j.date} type="button" disabled={j.manque || !onOuvrirJour} onClick={() => ouvrirJour(j)}
+                  <button key={j.date} type="button" disabled={!ouvrable(j)} onClick={() => ouvrirJour(j)}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center gap-2.5 text-left disabled:cursor-default">
                     <span className="w-[74px] shrink-0">
                       <span className="block text-sm font-black text-[#0B1E45] font-chiffres">{fr(j.date).slice(0, 5)}</span>
                       <span className="block text-[11px] text-slate-500 first-letter:uppercase">{jourSemaine(j.date)}</span>
                     </span>
                     <span className="flex-1 min-w-0">
-                      {j.manque ? <span className="text-[11.5px] text-slate-400 italic">Pas encore calculé</span> : (
+                      {j.manque ? <span className="text-[11.5px] text-slate-400 italic">{avantRapports(j.date) ? "Pas de saisie journalière dans le Drive" : "Pas encore calculé"}</span> : (
                         <span className="block h-2.5 rounded-full bg-slate-100 overflow-hidden"><span className="block h-full rounded-full bg-ls-orange-500" style={{ width: `${Math.round(((j.ca || 0) / maxJour) * 100)}%` }} /></span>
                       )}
-                      {!j.manque && <span className="block text-[11px] text-slate-500 mt-0.5">{j.vehicules} camion(s) / engin(s){j.direct ? <span className="text-red-600 font-bold"> · <Radio className="inline w-3 h-3" /> en direct</span> : ""}</span>}
+                      {!j.manque && <span className="block text-[11px] text-slate-500 mt-0.5">{j.vehicules} camion(s) / engin(s){j.direct ? <span className="text-red-600 font-bold"> · <Radio className="inline w-3 h-3" /> en direct</span> : ""}{j.drive ? <span className="text-emerald-700 font-bold"> · Drive</span> : ""}</span>}
                     </span>
                     {!j.manque && <span className="font-chiffres text-sm font-black whitespace-nowrap text-[#0B1E45]">{F(j.ca)}</span>}
-                    {!j.manque && onOuvrirJour && <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />}
+                    {ouvrable(j) && <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />}
                   </button>
                 ))}
               </div>
@@ -180,9 +183,16 @@ export default function CaPeriodes({ site = "", onOuvrirJour, onToast, auteur = 
                   </span>
                   <span className="block mt-1 h-2.5 rounded-full bg-slate-100 overflow-hidden"><span className="block h-full rounded-full bg-ls-orange-500" style={{ width: `${Math.round(((m.ca || 0) / maxMois) * 100)}%` }} /></span>
                   <span className="block text-[11px] text-slate-500 mt-0.5">
-                    {m.jours} journée(s) comptée(s){m.manquants.length ? ` · ${m.manquants.length} pas encore calculée(s)` : ""} · moyenne {F(m.moyenne)}
+                    {m.jours ? <>{m.jours} journée(s) comptée(s){m.joursDrive ? ` dont ${m.joursDrive} du Drive` : ""} · moyenne {F(m.moyenne)}</> : "Pas de saisie journalière (Drive ou application)"}
+                    {m.manquants.length ? ` · ${m.manquants.length} pas encore calculée(s)` : ""}
                     {m.budget100 ? ` · budget ${F(m.budget100)}` : ""}
                   </span>
+                  {m.factureHt != null && (
+                    <span className="mt-1 flex items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-100 px-2 py-1 text-[11.5px] text-emerald-900">
+                      <span className="flex items-center gap-1"><FileText className="w-3.5 h-3.5 shrink-0" />Facturé (comptabilité) · {m.factures} facture(s){m.avoirs ? `, ${m.avoirs} avoir(s)` : ""}</span>
+                      <span className="text-right leading-tight"><b className="font-chiffres">{F(m.factureHt)}</b> HT<span className="block text-[10.5px] text-emerald-700 font-chiffres">{F(m.factureTtc)} TTC</span></span>
+                    </span>
+                  )}
                 </button>
               ))}
               <p className="text-[11px] text-slate-500">Touchez un mois pour le voir jour par jour.</p>
@@ -190,7 +200,7 @@ export default function CaPeriodes({ site = "", onOuvrirJour, onToast, auteur = 
           )}
 
           <BoutonsExport compact nom={`Chiffre_affaires_${site || "tous_sites"}_${p.aujourdhui}`} lignes={() => lignesExportCa(p)} auteur={auteur} rubrique="CHIFFRE D'AFFAIRES ESTIMÉ" onToast={onToast} />
-          <p className="text-[11px] text-slate-500">Estimation, pas une facture : chaque journée vient de son rapport d'activité (bilan de 8 h du lendemain, sinon point de 20 h) ; aujourd'hui est calculé en direct.</p>
+          <p className="text-[11px] text-slate-500">Estimation, pas une facture. Une journée saisie dans les tableaux de bord du Drive (superviseurs) prend le chiffre du Drive{p.drive?.couverture && Object.keys(p.drive.couverture).length ? ` (saisies jusqu'au ${fr(Object.values(p.drive.couverture).sort().at(-1))})` : ""} ; les autres journées viennent de leur rapport d'activité (bilan de 8 h du lendemain, sinon point de 20 h) ; aujourd'hui est calculé en direct. Le facturé vient de la comptabilité (Drive) : une facture d'un mois peut porter sur le travail d'un mois précédent.</p>
         </div>
       )}
     </Carte>

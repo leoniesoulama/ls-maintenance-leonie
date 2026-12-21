@@ -21,6 +21,9 @@ const base = {
 };
 vi.mock("firebase-admin/firestore", () => ({ getFirestore: () => base, FieldValue: {}, Timestamp: { fromMillis: (ms) => ({ ms }) } }));
 const { COMMANDES_FLOTTE } = await import("./dossier-engin.js");
+const { definirDonneesDrive } = await import("./donnees-drive.js");
+// Données du Drive vides par défaut : les tests qui les utilisent les posent eux-mêmes
+definirDonneesDrive({});
 
 Object.assign(donnees, {
   ops_config: { config: { coordinateurs: [{ uid: "coord", nom: "TRAORE" }] } },

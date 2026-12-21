@@ -24,13 +24,16 @@ import {
 import { responsablesAttendus, activiteDuJour } from "./shared/pilotage/activite.js";
 import { NOMS_PILOTAGE } from "./noms-acces.js";
 import { lireSitesConfig } from "./parametres.js";
+import { joursDrive, rapportsAvecDrive, chargesDrive, fusionnerCharges, couvert, factureDuMois, SOURCE_CA_DRIVE, SOURCE_CAISSE_DRIVE } from "./shared/drive/donnees.js";
+import { donneesDrive } from "./donnees-drive.js";
 
 const db = () => getFirestore();
 class Erreur extends Error { constructor(code, message) { super(message); this.code = code; } }
 const refus = (m, code = "failed-precondition") => { throw new Erreur(code, m); };
 const docs = (s) => s.docs.map((d) => ({ id: d.id, ...d.data() }));
 const vide = () => [];
-const PREMIER_MOIS = "2026-10";
+// Avril 2026 : premières dépenses de caisse du Drive (tableaux de bord de la caisse) ; CA du jour du Drive depuis juin
+const PREMIER_MOIS = "2026-04";
 const cache = new Map();
 const enCache = async (cle, duree, fn) => {
   const c = cache.get(cle);
@@ -173,7 +176,7 @@ async function lireDemandes(ids) {
 
 async function calculerRentabilite(periode, aujourdhui) {
   const mois = moisDePeriode(periode).filter((m) => m >= PREMIER_MOIS && m <= aujourdhui.slice(0, 7));
-  if (!mois.length) refus("Période invalide : un mois ou un trimestre depuis octobre 2026.");
+  if (!mois.length) refus("Période invalide : un mois ou un trimestre depuis avril 2026.");
   const de = Date.parse(`${mois[0]}-01T00:00:00Z`);
   const [an, mm] = mois.at(-1).split("-").map(Number);
   const a = Date.UTC(an, mm, 1) - 1;
@@ -184,11 +187,17 @@ async function calculerRentabilite(periode, aujourdhui) {
     db().doc("pilotage_config/objectifs").get().then((s) => s.data() || {}).catch(() => ({})),
     db().doc("mnt_config/parc").get().then((s) => s.data() || {}).catch(() => ({})),
   ]);
-  // Chiffre d'affaires : rapports quotidiens de chaque mois, additionnés (part revenant à LS)
-  const sites = new Map(); const vehicules = new Map(); const manquants = []; let jours = 0; let joursAttendus = 0;
+  // Chiffre d'affaires : rapports quotidiens de chaque mois, additionnés (part revenant à LS) ; « le Drive partout » :
+  // une journée saisie dans les tableaux de bord du Drive prend le CA du Drive
+  const drive = donneesDrive();
+  const fin = `${mois.at(-1)}-31` < aujourdhui ? `${mois.at(-1)}-31` : aujourdhui;
+  const rapportsDrive = rapportsAvecDrive(rapports, joursDrive(drive.ca, { depuis: `${mois[0]}-01`, jusqua: fin }));
+  const sites = new Map(); const vehicules = new Map(); const manquants = []; let jours = 0; let joursAttendus = 0; let joursDuDrive = 0;
   for (const m of mois) {
-    const r = rapportMensuel({ mois: m, rapports: rapports.filter((x) => String(x.date).startsWith(`${m}-`)), aujourdhui });
-    manquants.push(...r.manquants); jours += r.totaux.jours; joursAttendus += r.totaux.jours + r.manquants.length;
+    const r = rapportMensuel({ mois: m, rapports: rapportsDrive.filter((x) => String(x.date).startsWith(`${m}-`)), aujourdhui });
+    joursDuDrive += new Set(rapportsDrive.filter((x) => x.drive && String(x.date).startsWith(`${m}-`)).map((x) => x.date)).size;
+    // Avant octobre 2026, l'application n'a pas de rapports : une journée absente du Drive n'est pas « à calculer »
+    manquants.push(...r.manquants.filter((d) => d >= "2026-10-01")); jours += r.totaux.jours; joursAttendus += r.totaux.jours + r.manquants.length;
     for (const s of r.sites) { const x = sites.get(s.site) || { site: s.site, caLs: 0 }; x.caLs += s.caLs || 0; sites.set(s.site, x); }
     for (const v of r.vehicules) {
       const k = String(v.nom).toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -198,13 +207,24 @@ async function calculerRentabilite(periode, aujourdhui) {
   }
   const saisies = saisiesDocs.filter(Boolean).map((s) => ({ mois: s.mois, ...nettoyerSaisie(s) }));
   const salairesSaisis = saisies.some((s) => Object.keys(s.salaires).length);
-  const ids = new Set(mouvements.filter((x) => x.type === "paiement" && Number(x.montant) < 0 && x.demande?.id).map((x) => x.demande.id));
+  // Charges : sorties de caisse du Drive pour les journées qu'il couvre ; paiements de la Caisse de l'application ensuite
+  const jourDe = (at) => horloge(Number(at) || 0).date;
+  const mouvementsApp = mouvements.filter((x) => !couvert(drive.caisse.couverture, jourDe(x.at)));
+  const ids = new Set(mouvementsApp.filter((x) => x.type === "paiement" && Number(x.montant) < 0 && x.demande?.id).map((x) => x.demande.id));
   const demandes = await lireDemandes(ids);
-  const charges = chargesPeriode({ mouvements, demandes, salairesSaisis });
+  const chargesDuDrive = chargesDrive(drive.caisse, { de: `${mois[0]}-01`, a: fin, salairesSaisis });
+  const charges = fusionnerCharges(chargesPeriode({ mouvements: mouvementsApp, demandes, salairesSaisis }), chargesDuDrive);
+  const facturesMois = mois.map((m) => factureDuMois(drive.factures, m)).filter(Boolean);
   const objectifs = fusionnerObjectifs(objDoc);
   const r = coefficients({ ca: { sites: [...sites.values()], vehicules: [...vehicules.values()] }, charges, saisies, registre: fusionnerRegistre(regDoc.fiches || {}), objectifs });
   return {
     periode, titre: titrePeriode(periode), mois, jours, joursAttendus, manquants: manquants.slice(0, 120),
+    drive: {
+      joursCa: joursDuDrive, sourceCa: SOURCE_CA_DRIVE, sourceCaisse: SOURCE_CAISSE_DRIVE, chargesDrive: chargesDuDrive.total || 0,
+      couvertureCaisse: Object.fromEntries(mois.filter((m) => drive.caisse.couverture?.[m]).map((m) => [m, drive.caisse.couverture[m]])),
+      exclusDetail: chargesDuDrive.exclusDetail || [],
+    },
+    facture: facturesMois.length ? { ht: facturesMois.reduce((t, f) => t + f.ht, 0), ttc: facturesMois.reduce((t, f) => t + f.ttc, 0), mois: facturesMois.length } : null,
     saisies: saisies.map((s) => ({ mois: s.mois, sites: Object.keys(s.salaires).length, masse: Object.values(s.salaires).reduce((t, x) => t + x, 0), amortissements: s.amortissements, fraisStructure: s.fraisStructure })),
     ...r,
   };
@@ -240,7 +260,7 @@ async function enregistrerSaisiePilotage(request) {
   if (!peutSaisirPilotage(u)) refus("La masse salariale et les frais de structure sont saisis par la Direction ou Mme Tano.", "permission-denied");
   const { date: aujourdhui } = horloge(Date.now());
   const v = request.data || {};
-  if (!moisValide(v.mois) || v.mois < PREMIER_MOIS || v.mois > aujourdhui.slice(0, 7)) refus("Mois invalide : depuis octobre 2026, jamais un mois à venir.");
+  if (!moisValide(v.mois) || v.mois < PREMIER_MOIS || v.mois > aujourdhui.slice(0, 7)) refus("Mois invalide : depuis avril 2026, jamais un mois à venir.");
   const propre = nettoyerSaisie(v);
   const ref = db().doc(`pilotage_saisies/${v.mois}`);
   const avant = (await ref.get()).data() || {};

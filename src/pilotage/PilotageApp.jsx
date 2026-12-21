@@ -378,6 +378,18 @@ export function Rentabilite({ r, erreur, periode, setPeriode, recharger, onToast
         </div>
       </Carte>
 
+      {(r.drive || r.facture) && (
+        <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-3 sm:p-4 space-y-2 text-[12.5px] text-emerald-900">
+          <b className="block text-sm">Données reprises du Drive</b>
+          {r.drive?.joursCa > 0 && <span className="block">Chiffre d'affaires : {r.drive.joursCa} journée(s) d'après la saisie des superviseurs (tableaux de bord du Drive), qui remplace le calcul de l'application.</span>}
+          {r.drive?.chargesDrive > 0 && <span className="block">Charges : sorties de caisse du Drive{Object.keys(r.drive.couvertureCaisse || {}).length ? ` jusqu'au ${String(Object.values(r.drive.couvertureCaisse).sort().at(-1)).split("-").reverse().join("/")}` : ""} ({F(r.drive.chargesDrive)} au total), puis paiements de la Caisse de l'application.</span>}
+          {r.drive?.exclusDetail?.length > 0 && (
+            <button type="button" onClick={() => dt.ouvrir({ titre: "Sorties de caisse non comptées comme charges", sous: "Drive, sur la période", lignes: r.drive.exclusDetail.map((x, i) => ({ cle: `x${i}`, titre: x.raison, valeur: F(x.montant) })) })}
+              className="block text-left underline font-bold">Non comptées comme charges : {F(r.drive.exclusDetail.reduce((t, x) => t + x.montant, 0))} (avances, prêts, sous-traitance déjà déduite du CA, flux entre sociétés…)</button>
+          )}
+          {r.facture && <span className="block">Facturé sur la période (comptabilité) : <b className="font-chiffres">{F(r.facture.ht)}</b> HT · <span className="font-chiffres">{F(r.facture.ttc)}</span> TTC. Une facture peut porter sur le travail d'un mois précédent.</span>}
+        </div>
+      )}
       <EchelleAppreciation />
       <p className="text-[11.5px] text-slate-500 leading-relaxed">Chiffre d'affaires : estimation des rapports d'activité quotidiens (part revenant à LS : les sous-traitants sont comptés pour la part de LS). Charges : paiements de la Caisse de la période (acomptes compris), répartis par site et par immatriculation ; une demande sur plusieurs sites est partagée à parts égales. Les avances et prêts au personnel ne sont pas des charges.{r.salairesCaisseIgnores ? ` Salaires payés en Caisse non recomptés (masse salariale saisie) : ${F(r.salairesCaisseIgnores)}.` : ""}{r.sansDemande?.length ? ` ${r.sansDemande.length} paiement(s) sans demande retrouvée.` : ""}</p>
       {dt.fenetre}

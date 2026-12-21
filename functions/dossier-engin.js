@@ -17,6 +17,7 @@ import { kmDeLaJournee, kilometresEngin, relevesDuPointage, relevesDesSaisies, p
 import { joursEngin, casesDesLignes, casesEngin, totauxJours, debutFenetre, joursDuMois } from "./shared/jours-travailles.js";
 import { accesFlotte, ecrituresEngin, clesEngin, conduiteEngin, sitesEngin, depensesEngin } from "./shared/flotte/dossier.js";
 import { caEngin } from "./shared/flotte/chiffre-affaires.js";
+import { donneesDrive } from "./donnees-drive.js";
 import { accesRapportQuotidien } from "./shared/rapports/quotidien.js";
 import { NOMS_RAPPORT_QUOTIDIEN } from "./noms-acces.js";
 import { nettoyerDocument, controlerDocument, peutAjouterDocument, peutRetirerDocument, dossierDocument, DOSSIERS_SAISIE, fichiersFlotte } from "./shared/flotte/documents.js";
@@ -110,7 +111,7 @@ async function dossierEngin(request) {
   if (accesRapportQuotidien(u, NOMS_RAPPORT_QUOTIDIEN)) {
     try {
       const ficheCa = { nom: String(engin.id).toUpperCase(), cle: plateKey(engin.id), alias: (engin.alias || []).map(plateKey), famille: engin.famille || "" };
-      const ca = caEngin({ engin: { id: engin.id }, cles, jours: travailles, convois, flotte: [ficheCa], cfg: cfgOps, sousTraitant: affectation?.sousTraitant || "", aujourdhui: jourJ });
+      const ca = caEngin({ engin: { id: engin.id }, cles, jours: travailles, convois, flotte: [ficheCa], cfg: cfgOps, sousTraitant: affectation?.sousTraitant || "", aujourdhui: jourJ, drive: donneesDrive().ca, depuis: debutJours });
       chiffreAffaires = { ...ca, lignes: ca.lignes.slice(0, 400), nonChiffres: ca.nonChiffres.slice(0, 200), depuis: debutJours };
     } catch (e) { console.error("dossierEngin chiffre d'affaires :", e.message); manques.push("chiffre d'affaires"); }
   }

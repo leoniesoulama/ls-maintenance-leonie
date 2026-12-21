@@ -80,6 +80,9 @@ const notifs = [];
 vi.mock("./arrivees.js", () => ({ prevenir: async (uids, m, mod) => { notifs.push({ uids, m, mod }); return uids.length; } }));
 const { COMMANDES_RAPPORTS_QUOTIDIENS: C, tournerRapportsQuotidiens } = await import("./rapports-quotidiens.js");
 const { viderCacheRapports } = await import("./rapports.js");
+const { definirDonneesDrive } = await import("./donnees-drive.js");
+// Données du Drive vides par défaut : les tests qui les utilisent les posent eux-mêmes
+definirDonneesDrive({});
 const req = (uid, token = {}, data = {}) => ({ auth: { uid, token: { actif: true, ...token } }, data });
 
 beforeEach(() => {
@@ -164,7 +167,9 @@ describe("Rapport d'activité quotidien (serveur)", () => {
     await expect(C.caPeriodes(req("sup", { c: "SUP" }, {}))).rejects.toMatchObject({ code: "permission-denied" });
     await C.preparerJourRapport(req("raf", { c: "RAF" }, { date: "2026-12-18" }));
     const p = await C.caPeriodes(req("james", { c: "SUP" }, {}));
-    expect(p.mois.map((m) => m.mois)).toEqual(["2026-12", "2026-11", "2026-10"]);
+    // Depuis janvier 2026 (facturé de la comptabilité, CA du jour du Drive)
+    expect(p.mois.map((m) => m.mois)).toEqual(["2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05", "2026-04", "2026-03", "2026-02", "2026-01"]);
+    expect(p.mois.find((m) => m.mois === "2026-09").manquants).toEqual([]); // avant les rapports : rien à calculer
     expect(p.jours.find((j) => j.date === "2026-12-18")).toMatchObject({ ca: 300000, direct: false });
     // Aujourd'hui : en direct (pas encore de rapport gardé)
     expect(p.jours[0]).toMatchObject({ date: "2026-12-19", direct: true });
@@ -174,5 +179,39 @@ describe("Rapport d'activité quotidien (serveur)", () => {
     const autre = await C.caPeriodes(req("dg", { c: "DG" }, { site: "PFO Soubré" }));
     expect(autre.jours.find((j) => j.date === "2026-12-18").ca).toBe(0);
     vi.useRealTimers();
+  });
+
+  it("le Drive partout : une journée saisie dans le Drive prend son CA ; facturé par mois ; rapport du jour et du mois (21/12/2026)", async () => {
+    vi.setSystemTime(new Date("2026-12-19T10:00:00Z"));
+    definirDonneesDrive({
+      ca: { couverture: { "2026-12": "2026-12-18", "2026-09": "2026-09-30" }, lignes: [
+        { d: "2026-12-18", a: "TONGON FONONDARA-MINE", i: "AA-721-FZ01", m: "Tonnage", q: 44, t: 44, ca: 447128, ls: 447128, st: "" },
+        { d: "2026-12-18", a: "PFO - SOUBRE", i: "22827WWCI01", m: "Jour", q: 1, t: 0, ca: 180000, ls: 180000, st: "" },
+        { d: "2026-12-17", a: "PFO - SOUBRE", i: "22827WWCI01", m: "Jour", q: 1, t: 0, ca: 180000, ls: 180000, st: "" },
+        { d: "2026-09-10", a: "TENGRELA", i: "AA-721-FZ01", m: "Tonnage", q: 38, t: 38, ca: 266000, ls: 266000, st: "" },
+      ] },
+      factures: { mois: { "2026-12": { ht: 168707986, ttc: 196483423, factures: 7, avoirs: 0, clients: { SILO: 119022986 } } } },
+    });
+    try {
+      await C.preparerJourRapport(req("raf", { c: "RAF" }, { date: "2026-12-18" }));
+      const p = await C.caPeriodes(req("james", { c: "SUP" }, {}));
+      // 18/12 : rapport de l'application (300 000) remplacé par le Drive (627 128) ; 17/12 : seulement dans le Drive
+      expect(p.jours.find((j) => j.date === "2026-12-18")).toMatchObject({ ca: 627128, drive: true });
+      expect(p.jours.find((j) => j.date === "2026-12-17")).toMatchObject({ ca: 180000, drive: true });
+      expect(p.mois.find((m) => m.mois === "2026-09")).toMatchObject({ ca: 266000, joursDrive: 1 });
+      expect(p.mois.find((m) => m.mois === "2026-12")).toMatchObject({ factureHt: 168707986, factureTtc: 196483423 });
+      expect(p.drive.couverture["2026-12"]).toBe("2026-12-18");
+      const s = await C.caPeriodes(req("dg", { c: "DG" }, { site: "PFO Soubré" }));
+      expect(s.jours.find((j) => j.date === "2026-12-18").ca).toBe(180000);
+      // Rapport du jour : CA du Drive, le reste du rapport gardé
+      const j = await C.rapportQuotidien(req("dg", { c: "DG" }, { date: "2026-12-18", moment: "matin" }));
+      expect(j.rapport).toMatchObject({ drive: true, totaux: { ca: 627128, caApplication: 300000 } });
+      expect(j.rapport.ca.lignes.map((l) => l.source)).toEqual(["drive", "drive"]);
+      // Rapport du mois
+      const m = await C.rapportMensuelActivite(req("dg", { c: "DG" }, { mois: "2026-12" }));
+      expect(m.rapport.totaux.ca).toBe(627128 + 180000);
+      expect(m.rapport.joursDrive).toBe(2);
+      expect(m.rapport.facture.ht).toBe(168707986);
+    } finally { definirDonneesDrive({}); vi.useRealTimers(); }
   });
 });

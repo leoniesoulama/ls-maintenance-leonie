@@ -76,6 +76,9 @@ vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 vi.mock("./parametres.js", () => ({ lireSitesConfig: async () => {} }));
 const { COMMANDES_PILOTAGE_GENERAL: C } = await import("./pilotage-direction.js");
 const { journaliserAction } = await import("./journal-actions.js");
+const { definirDonneesDrive } = await import("./donnees-drive.js");
+// Données du Drive vides par défaut : les tests qui les utilisent les posent eux-mêmes
+definirDonneesDrive({});
 const req = (uid, token = {}, data = {}) => ({ auth: { uid, token: { actif: true, ...token } }, data });
 
 beforeEach(() => {
@@ -123,6 +126,38 @@ describe("Module Pilotage (serveur)", () => {
     expect(r.manquants.length).toBeGreaterThan(10);
     expect(r.trimestresProposes).toContain("2026-T4");
     expect(r.droits).toEqual({ saisie: true, objectifs: true });
+  });
+
+  it("le Drive partout : CA de la saisie des superviseurs et sorties de caisse du Drive ; Caisse de l'application après (21/12/2026)", async () => {
+    const { definirDonneesDrive } = await import("./donnees-drive.js");
+    (await import("./pilotage-direction.js")).oublierPilotage();
+    definirDonneesDrive({
+      ca: { couverture: { "2026-12": "2026-12-15" }, lignes: [
+        { d: "2026-12-10", a: "TONGON FONONDARA-MINE", i: "1792LR01", m: "Tonnage", q: 40, t: 40, ca: 8000000, ls: 8000000, st: "" },
+      ] },
+      caisse: { couverture: { "2026-12": "2026-12-15" }, lignes: [
+        { d: "2026-12-11", s: "TONGON", p: "Pièces détachées / réparations", mt: 400000, v: "1792LR01" },
+        { d: "2026-12-11", s: "TONGON", p: "Sous-traitance", mt: 900000 },
+      ] },
+      factures: { mois: { "2026-12": { ht: 168707986, ttc: 196483423, factures: 7 } } },
+    });
+    try {
+      // Rapport de l'application le même jour (remplacé par le Drive) ; paiement de la Caisse couvert par le Drive (ignoré)
+      ecrire("rapports_activite/2026-12-10_matin", { date: "2026-12-10", moment: "matin", totaux: { ca: 10000000, caLs: 10000000 }, sites: [{ site: "Tongon", ca: 10000000, caLs: 10000000 }] });
+      ecrire("demandes/p1", { num: "LS-1", type: "pieces", service: "Maintenance", sites: ["Tongon"], lignes: [{ lib: "Filtre", mt: 1000000, engin: "1792LR01" }] });
+      ecrire("caisse_mouvements/m1", { type: "paiement", montant: -1000000, at: Date.parse("2026-12-12T10:00:00Z"), demande: { id: "p1", num: "LS-1", site: "Tongon" } });
+      // Paiement après la dernière journée du Drive : compté
+      ecrire("demandes/p2", { num: "LS-2", type: "pieces", service: "Maintenance", sites: ["Tongon"], lignes: [{ lib: "Pneu", mt: 50000, engin: "1792LR01" }] });
+      ecrire("caisse_mouvements/m2", { type: "paiement", montant: -50000, at: Date.parse("2026-12-18T10:00:00Z"), demande: { id: "p2", num: "LS-2", site: "Tongon" } });
+      const r = await C.pilotageRentabilite(req("dg", { c: "DG" }, { periode: "2026-12" }));
+      const t = r.sites.find((s) => s.site === "Tongon");
+      expect(t.ca).toBe(8000000);
+      expect(t.maintenance + t.pneus).toBe(400000 + 50000);
+      expect(r.drive).toMatchObject({ joursCa: 1, chargesDrive: 1300000 });
+      expect(r.drive.exclusDetail[0]).toMatchObject({ montant: 900000 });
+      expect(r.facture.ht).toBe(168707986);
+      expect(r.moisProposes).toContain("2026-04");
+    } finally { definirDonneesDrive({}); (await import("./pilotage-direction.js")).oublierPilotage(); }
   });
 
   it("objectifs : Direction seulement, contrôlés", async () => {

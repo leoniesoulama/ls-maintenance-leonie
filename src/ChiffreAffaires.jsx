@@ -52,7 +52,7 @@ export function DetailCA({ ca, sorte = "engin", nom = "", auteur = "", onToast }
   const sousTraite = ca.partLs !== ca.total;
   const ligne = (l) => ({
     cle: `${l.date}-${l.vehicule || ""}`, titre: `${iso(l.date)}${sorte === "personne" ? ` · ${l.vehicule}` : ""} · ${l.site || "site ?"}`,
-    sous: [l.libelle, l.calcul, l.source === "bon" ? "d'après les bons du convoi" : "moyenne de l'activité (pas de bon saisi)",
+    sous: [l.libelle, l.calcul, l.source === "drive" ? "saisie des superviseurs (Drive)" : l.source === "bon" ? "d'après les bons du convoi" : "moyenne de l'activité (pas de bon saisi)",
       sorte === "personne" && l.partage > 1 ? `partagé entre ${l.partage} chauffeurs (CA du camion : ${fcfa(l.montantVehicule)})` : "",
       sorte === "engin" && l.conducteurs?.length ? `Conducteur(s) : ${l.conducteurs.join(", ")}` : ""].filter(Boolean).join(" — "),
     valeur: fcfa(l.montant), groupe: nomMois(l.date.slice(0, 7)), alerte: !!l.manque,
@@ -74,7 +74,7 @@ export function DetailCA({ ca, sorte = "engin", nom = "", auteur = "", onToast }
         <Tuile Icone={TrendingUp} teinte="orange" libelle="12 derniers mois" valeur={fcfa(ca.total)} onClick={() => ouvrir("Toutes les journées chiffrées", ca.lignes)} />
         <Tuile Icone={CalendarDays} teinte="bleu" libelle="Ce mois-ci" valeur={fcfa(ca.ceMois)} onClick={() => ouvrir("Ce mois-ci", ca.lignes.filter((l) => l.date.startsWith(new Date().toISOString().slice(0, 7))))} />
         <Tuile Icone={TrendingUp} teinte="vert" libelle={sousTraite ? "Part de LS (sous-traitant)" : "Jours chiffrés"} valeur={sousTraite ? fcfa(ca.partLs) : String(ca.joursChiffres)}
-          sous={`${ca.viaBons} d'après les bons · ${ca.viaMoyennes} moyenne(s)`} onClick={() => ouvrir("Toutes les journées chiffrées", ca.lignes)} />
+          sous={`${ca.viaDrive ? `${ca.viaDrive} du Drive · ` : ""}${ca.viaBons} d'après les bons · ${ca.viaMoyennes} moyenne(s)`} onClick={() => ouvrir("Toutes les journées chiffrées", ca.lignes)} />
         <Tuile Icone={AlertTriangle} teinte="ambre" libelle="Jours non chiffrés" valeur={String(ca.nonChiffres?.length || 0)} alerte={(ca.nonChiffres?.length || 0) > 0} onClick={nonChiffres} />
       </div>
 
@@ -133,7 +133,7 @@ export function DetailCA({ ca, sorte = "engin", nom = "", auteur = "", onToast }
             [`Chiffre d'affaires estimé${nom ? ` — ${nom}` : ""}`], ["12 derniers mois"], [],
             ["Mois", "CA estimé (F)", "Jours"], ...(ca.mois || []).map((m) => [nomMois(m.mois), Math.round(m.montant || 0), m.jours]), [],
             ["Jour", "Véhicule", "Site", "Activité", "Calcul", "Source", "CA estimé (F)"],
-            ...(ca.lignes || []).map((l) => [iso(l.date), l.vehicule || "", l.site || "", l.libelle || "", l.calcul || "", l.source === "bon" ? "Bons du convoi" : "Moyenne de l'activité", Math.round(l.montant || 0)]),
+            ...(ca.lignes || []).map((l) => [iso(l.date), l.vehicule || "", l.site || "", l.libelle || "", l.calcul || "", l.source === "drive" ? "Saisie du Drive" : l.source === "bon" ? "Bons du convoi" : "Moyenne de l'activité", Math.round(l.montant || 0)]),
           ]} />
         </div>
       </Carte>
@@ -170,7 +170,7 @@ function ListeJours({ lignes, ligne, vide }) {
               <div className="text-sm font-bold text-slate-900 mot-entier">{x.titre}</div>
               <div className="text-[11px] text-slate-500 mot-entier">{x.sous}</div>
             </div>
-            <span className={`font-chiffres text-sm font-black whitespace-nowrap ${l.source === "bon" ? "text-emerald-700" : "text-[#0B1E45]"}`}>{x.valeur}</span>
+            <span className={`font-chiffres text-sm font-black whitespace-nowrap ${l.source === "bon" || l.source === "drive" ? "text-emerald-700" : "text-[#0B1E45]"}`}>{x.valeur}</span>
           </div>
         );
       })}

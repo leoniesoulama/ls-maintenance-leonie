@@ -96,7 +96,7 @@ export default function RapportJour({ session, onMenu, onToast }) {
     sous: [x.num, x.benef, x.objet].filter(Boolean).join(" · "), valeur: F(x.montant) }));
   const lignesCa = () => r?.ca ? [
     ...(r.ca.lignes || []).filter(duSite).map((x, i) => ({ cle: `ca${i}`, titre: x.nom, groupe: x.site, Icone: x.type === "Engin" ? HardHat : Truck, alerte: x.manque,
-      sous: [x.libelle, x.calcul, x.source === "bon" ? "quantité du convoi" : "moyenne de l'activité", x.sousTraitant ? `sous-traitant ${x.sousTraitant} : part LS ${F(x.partLs)}` : ""].filter(Boolean).join(" · "), valeur: F(x.montant) })),
+      sous: [x.libelle, x.calcul, x.source === "drive" ? `saisie du Drive${x.tonnage ? ` : ${String(x.tonnage).replace(".", ",")} t` : ""}` : x.source === "bon" ? "quantité du convoi" : "moyenne de l'activité", x.sousTraitant ? `sous-traitant ${x.sousTraitant} : part LS ${F(x.partLs)}` : ""].filter(Boolean).join(" · "), valeur: F(x.montant) })),
     ...(r.ca.nonChiffres || []).filter(duSite).map((x, i) => ({ cle: `nc${i}`, titre: x.nom, groupe: "Non chiffrés", Icone: Truck, alerte: true, sous: `${x.site} · ${x.raison}` })),
   ] : (r?.sites || []).filter((s) => duSite(s) && (s.ca || s.convois)).map((s) => ({ cle: s.site, titre: s.site, Icone: MapPin,
     sous: `${s.convois} convoi(s) / journée(s) de production${s.tonnage ? ` · ${String(s.tonnage).replace(".", ",")} t` : ""}${s.caIncomplet ? " · tarif manquant" : ""}`, valeur: F(s.ca), onClick: () => setSite(s.site) }));
@@ -160,9 +160,15 @@ export default function RapportJour({ session, onMenu, onToast }) {
               <ValeurAjustee className="font-chiffres tabular-nums text-4xl sm:text-5xl font-black leading-tight mt-1">{F(v.ca)}</ValeurAjustee>
               {r.ca ? (
                 <span className="block text-xs text-white/90 mt-1 space-y-0.5">
-                  {v.caLs != null && v.caLs < v.ca && <span className="block">Part revenant à LS : <b className="font-chiffres">{F(v.caLs)}</b> (camions des sous-traitants à 31 %)</span>}
-                  <span className="block">{r.ca.viaMoyennes || 0} camion(s) / engin(s) à la moyenne de leur activité · {r.ca.viaBons || 0} d'après les quantités des convois{r.ca.nonChiffres?.length ? ` · ${r.ca.nonChiffres.length} non chiffré(s)` : ""}</span>
-                  <span className="block text-white/75">Tarifs : grille du tableau de bord de décembre (Drive), sauf tarif réglé dans Opérations &gt; Paramètres. Montants hors taxes.</span>
+                  {r.drive ? (<>
+                    {v.caLs != null && v.caLs < v.ca && <span className="block">Part revenant à LS : <b className="font-chiffres">{F(v.caLs)}</b> (part des sous-traitants déduite, comme dans le Drive)</span>}
+                    <span className="block">{r.ca.viaDrive || 0} camion(s) / engin(s) d'après la saisie des superviseurs dans le Drive (tableau de bord du mois)</span>
+                    {r.totaux?.caApplication > 0 && <span className="block text-white/75">Calcul de l'application ce jour-là : <span className="font-chiffres">{F(r.totaux.caApplication)}</span> (remplacé par le Drive)</span>}
+                  </>) : (<>
+                    {v.caLs != null && v.caLs < v.ca && <span className="block">Part revenant à LS : <b className="font-chiffres">{F(v.caLs)}</b> (camions des sous-traitants à 31 %)</span>}
+                    <span className="block">{r.ca.viaMoyennes || 0} camion(s) / engin(s) à la moyenne de leur activité · {r.ca.viaBons || 0} d'après les quantités des convois{r.ca.nonChiffres?.length ? ` · ${r.ca.nonChiffres.length} non chiffré(s)` : ""}</span>
+                    <span className="block text-white/75">Tarifs : grille du tableau de bord de décembre (Drive), sauf tarif réglé dans Opérations &gt; Paramètres. Montants hors taxes.</span>
+                  </>)}
                 </span>
               ) : (
                 <span className="block text-xs text-white/85 mt-1">
