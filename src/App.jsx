@@ -1372,7 +1372,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 536 — 21/12/2026`;
+  const VERSION = `VERSION 537 — 21/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1659,7 +1659,8 @@ export default function App() {
           : moduleActif === "caisse"
           ? <CaisseApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "rh" ? <RhApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCloche={() => setNotifsOuvert(true)}
-              onOuvrirDemande={modules.includes("caisse") ? (id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } choisirModule("caisse"); } : null} />
+              onOuvrirDemande={modules.includes("caisse") ? (id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } choisirModule("caisse"); } : null}
+              autresModules={["pointage", "planning"].filter((m) => modules.includes(m))} onModule={choisirModule} />
           : moduleActif === "financier" ? <FinancierApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "hse" ? <HseApp session={session} configRH={configRH} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "planning" ? <PlanningApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />

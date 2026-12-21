@@ -12,7 +12,7 @@ import TableauCommun from "../Tableau";
 import {
   User, Loader2, LayoutDashboard, CalendarX, CalendarDays, Users, Settings, AlertTriangle, Paperclip, Trash2, Check, X, ChevronLeft, FileText, FolderOpen, Flag, Wallet, DoorOpen,
   ChevronRight, Plus, HeartPulse, Stethoscope, ClipboardCheck,
-  Filter, ListChecks, Hourglass, CheckCircle2, BellRing, ShieldCheck, Clock, Tag, Inbox, RefreshCw, CalendarCheck, Sun, UserPlus } from "lucide-react";
+  Filter, ListChecks, Hourglass, CheckCircle2, BellRing, ShieldCheck, Clock, Tag, Inbox, RefreshCw, CalendarCheck, Sun, UserPlus, CalendarRange } from "lucide-react";
 import { Champ as ChampI, Bloc, ChoixBoutons, Tuile, Recherche } from "../hse/habillageHse";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import Logo from "../Logo";
@@ -95,7 +95,7 @@ function Chiffre({ valeur, libelle, Icone, ton, onClick }) {
 const dateLongue = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const Etiquette = ({ classe, children }) => <span className={`inline-block shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-bold ${classe}`}>{children}</span>;
 
-export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDemande }) {
+export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDemande, autresModules = [], onModule }) {
   const [config, setConfig] = useState(null);
   const [absences, setAbsences] = useState(null);
   const [conges, setConges] = useState([]);
@@ -137,15 +137,22 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
   const ctx = { u, config, agents, absences, conges, lignes, utilisateurs, onToast, ouvrirAgent, aller: setVue,
     ouvrirDossier: (m) => { setDossierOuvert(m); setVue("dossiers"); }, ouvrirParametres: peutParametrerRH(u) ? () => setVue("param") : null };
   const vueAffichee = vues.includes(vue) || vue === "param" ? vue : vues[0];
+  const ICONES_VUES = { aujourdhui: [Sun, "Aujourd’hui"], recrutement: [UserPlus, "Recrutement"], tableau: [LayoutDashboard, "Tableau"], rotation: [RefreshCw, "Rotation"], jours: [CalendarCheck, "Jours"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] };
+  const allerVue = (v) => { setVue(v); if (v === "agents") setFicheAgent(null); if (v === "dossiers") setDossierOuvert(null); if (v === "recrutement") setRecrut({}); window.scrollTo(0, 0); };
   const barre = ouvert && <BarreBas items={vues.map((v) => {
-    const [I, l] = { aujourdhui: [Sun, "Aujourd’hui"], recrutement: [UserPlus, "Recrutement"], tableau: [LayoutDashboard, "Tableau"], rotation: [RefreshCw, "Rotation"], jours: [CalendarCheck, "Jours"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] }[v];
-    return { id: v, Icone: I, libelle: l, actif: vueAffichee === v,
-      onClick: () => { setVue(v); if (v === "agents") setFicheAgent(null); if (v === "dossiers") setDossierOuvert(null); if (v === "recrutement") setRecrut({}); } };
+    const [I, l] = ICONES_VUES[v];
+    return { id: v, Icone: I, libelle: l, actif: vueAffichee === v, onClick: () => allerVue(v) };
   })} />;
+  // Onglets du module en tuiles sous le tableau de bord « RH aujourd'hui » (Mme SOULAMA, 21/12/2026), avec Pointage et Planning
+  const ecrans = [
+    ...autresModules.map((m) => ({ id: `module:${m}`, Icone: m === "pointage" ? Clock : CalendarRange, libelle: m === "pointage" ? "Pointage" : "Planning", teinte: m === "pointage" ? "vert" : "violet" })),
+    ...vues.filter((v) => v !== "aujourdhui").map((v) => ({ id: v, Icone: ICONES_VUES[v][0], libelle: ICONES_VUES[v][1] })),
+  ];
+  const ouvrirEcran = (id) => (id.startsWith("module:") ? onModule?.(id.slice(7)) : allerVue(id));
   // « RH aujourd'hui » : écran plein, avec son propre en-tête (maquette du 16/12/2026)
   if (ouvert && vueAffichee === "aujourdhui") {
     return (<>
-      <RhAujourdhui session={session} onMenu={onMenu} onCloche={onCloche} onToast={onToast} onAller={setVue}
+      <RhAujourdhui session={session} onMenu={onMenu} onCloche={onCloche} onToast={onToast} onAller={setVue} ecrans={ecrans} onEcran={ouvrirEcran}
         ouvrirDossier={complet ? ctx.ouvrirDossier : null} onOuvrirDemande={onOuvrirDemande}
         onRecrutement={(x) => { setRecrut(x || {}); setVue("recrutement"); }} />
       {barre}

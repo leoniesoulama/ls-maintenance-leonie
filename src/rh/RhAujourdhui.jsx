@@ -14,6 +14,7 @@ import Select from "../Select";
 import { Cloche } from "../accueils/Accueils";
 import { ChargementZone, FlecheRetour, BoutonAccueilTexte } from "../habillage";
 import { FriseCompacte } from "../caisse/ui";
+import { GrilleOnglets } from "../hse/habillageHse";
 import { appeler, messageErreur } from "../session";
 import { filtrerSite, STATUTS_POINTAGE } from "../../functions/shared/rh/aujourdhui.js";
 
@@ -57,7 +58,7 @@ function listes(data, site) {
   };
 }
 
-export default function RhAujourdhui({ session, onMenu, onCloche, onAller, ouvrirDossier, onOuvrirDemande, onRecrutement, onToast }) {
+export default function RhAujourdhui({ session, onMenu, onCloche, onAller, ouvrirDossier, onOuvrirDemande, onRecrutement, onToast, ecrans = [], onEcran }) {
   const depart = useMemo(() => lireEtat(), []);
   const [date, setDate] = useState(depart.date && depart.date <= aujourdhuiIso() ? depart.date : aujourdhuiIso());
   const [site, setSite] = useState(depart.site || "");
@@ -223,6 +224,13 @@ export default function RhAujourdhui({ session, onMenu, onCloche, onAller, ouvri
             <ATraiter actions={L.actions} passe={passe} onOuvrir={ouvrirAction} />
           </div>
         </>)}
+        {ecrans.length > 0 && onEcran && (
+          <section className="rounded-3xl bg-white border border-slate-200 shadow-sm p-3 sm:p-4">
+            <h3 className="text-[15px] font-black text-[#0B1E45] mb-0.5">Tous les écrans RH</h3>
+            <p className="text-xs text-slate-500 mb-3">Pointage, absences, congés, dossiers… : touchez pour ouvrir.</p>
+            <GrilleOnglets onglets={ecrans} actif={null} onChange={onEcran} colonnes={typeof window !== "undefined" && window.innerWidth >= 640 ? 6 : 3} />
+          </section>
+        )}
       </main>
       {fiche && <FicheLigne l={fiche} feuille={fiche.demande ? data?.feuilles?.[fiche.demande] : null} onClose={() => setFiche(null)} onOuvrirDemande={onOuvrirDemande} onAller={onAller} ouvrirDossier={ouvrirDossier} />}
     </div>
