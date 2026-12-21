@@ -4,7 +4,8 @@
 // convois si elle est saisie, sinon la moyenne de l'activité du site. Tout chiffre se touche et ouvre sa liste.
 // =============================================================
 import React, { useEffect, useMemo, useState } from "react";
-import { TrendingUp, CalendarDays, MapPin, AlertTriangle, RefreshCw, Lock } from "lucide-react";
+import { TrendingUp, CalendarDays, CalendarRange, Sun, MapPin, AlertTriangle, RefreshCw, Lock } from "lucide-react";
+import BoutonsExport from "./ExportRapport";
 import { Carte } from "./caisse/ui";
 import { ChargementZone, ValeurAjustee } from "./habillage";
 import { Tuile } from "./hse/habillageHse";
@@ -40,9 +41,12 @@ export function BandeauCA({ ca, onClick, actif = false, libelle = "Chiffre d'aff
 }
 
 /** Détail : tuiles, mois par mois (toucher = jours du mois), par site, jours non chiffrés */
-export function DetailCA({ ca, sorte = "engin" }) {
+export function DetailCA({ ca, sorte = "engin", nom = "", auteur = "", onToast }) {
   const dt = useDetail();
-  const [mois, setMois] = useState(ca?.mois?.[0]?.mois || "");
+  const ceMois = new Date().toISOString().slice(0, 7);
+  const [mois, setMois] = useState(ca?.mois?.[0]?.mois || ceMois);
+  // 21/12/2026 : « visible par jour et par mois, et pour le mois en cours »
+  const [onglet, setOnglet] = useState("courant");
   const lignesMois = useMemo(() => (ca?.lignes || []).filter((l) => !mois || l.date.startsWith(mois)), [ca, mois]);
   if (!ca) return null;
   const sousTraite = ca.partLs !== ca.total;
@@ -74,35 +78,65 @@ export function DetailCA({ ca, sorte = "engin" }) {
         <Tuile Icone={AlertTriangle} teinte="ambre" libelle="Jours non chiffrés" valeur={String(ca.nonChiffres?.length || 0)} alerte={(ca.nonChiffres?.length || 0) > 0} onClick={nonChiffres} />
       </div>
 
-      {ca.mois?.length > 0 && (
-        <Carte titre="Mois par mois" Icone={CalendarDays}>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {ca.mois.map((m) => (
-              <button key={m.mois} type="button" onClick={() => setMois(m.mois === mois ? "" : m.mois)}
-                className={`rounded-2xl border-2 p-2.5 text-center ${m.mois === mois ? "border-ls-orange-500 bg-ls-orange-50" : "border-slate-200 bg-white"}`}>
-                <div className="text-[11px] font-bold text-slate-500 first-letter:uppercase">{nomMois(m.mois)}</div>
-                <ValeurAjustee className="font-chiffres text-base font-black text-[#0B1E45]">{fcfa(m.montant)}</ValeurAjustee>
-                <div className="text-[11px] text-slate-500">{String(m.jours).replace(".", ",")} jour(s)</div>
-              </button>
-            ))}
+      <Carte titre="Par jour et par mois" Icone={CalendarDays}>
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-slate-100 mb-3">
+          {[["courant", "Mois en cours", Sun], ["jour", "Par jour", CalendarDays], ["mois", "Par mois", CalendarRange]].map(([k, l, I]) => (
+            <button key={k} type="button" onClick={() => { setOnglet(k); if (k === "courant") setMois(ceMois); }}
+              className={`py-2 rounded-full text-[12px] sm:text-sm font-black flex items-center justify-center gap-1 ${onglet === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-ls-blue-900"}`}>
+              <I className="w-4 h-4 shrink-0" /> <span className="mot-entier leading-tight">{l}</span>
+            </button>
+          ))}
+        </div>
+        {onglet === "courant" && (() => {
+          const lc = (ca.lignes || []).filter((l) => l.date.startsWith(ceMois));
+          const total = lc.reduce((x, l) => x + (l.montant || 0), 0);
+          const nj = new Set(lc.map((l) => l.date)).size;
+          return (
+            <div className="space-y-2">
+              <div className="rounded-2xl p-3 text-white bg-gradient-to-br from-ls-orange-500 to-ls-orange-600">
+                <div className="text-[12px] font-bold text-white/90 first-letter:uppercase">{nomMois(ceMois)} (mois en cours)</div>
+                <ValeurAjustee className="font-chiffres text-2xl font-black leading-tight">{fcfa(total)}</ValeurAjustee>
+                <div className="text-[11.5px] text-white/90">{nj} jour(s) chiffré(s){nj ? <> · <span className="font-chiffres">{fcfa(Math.round(total / nj))}</span> par jour</> : null}</div>
+              </div>
+              <ListeJours lignes={[...lc].sort((a, b) => b.date.localeCompare(a.date))} ligne={ligne} vide="Aucune journée chiffrée ce mois-ci." />
+            </div>
+          );
+        })()}
+        {onglet === "jour" && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              {(ca.mois?.length ? ca.mois : [{ mois: ceMois }]).map((m) => (
+                <button key={m.mois} type="button" onClick={() => setMois(m.mois)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold first-letter:uppercase ${m.mois === mois ? "bg-ls-orange-500 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>{nomMois(m.mois)}</button>
+              ))}
+            </div>
+            <div className="text-xs font-bold text-slate-600 first-letter:uppercase">{nomMois(mois)} : {fcfa(lignesMois.reduce((x, l) => x + (l.montant || 0), 0))} · {lignesMois.length} ligne(s)</div>
+            <ListeJours lignes={lignesMois} ligne={ligne} vide="Aucune journée chiffrée ce mois-là." />
           </div>
-          <div className="mt-3 space-y-1.5">
-            <div className="text-xs font-bold text-slate-600">{mois ? `Jours de ${nomMois(mois)}` : "Tous les jours"} ({lignesMois.length})</div>
-            {lignesMois.slice(0, 120).map((l) => {
-              const x = ligne(l);
-              return (
-                <div key={x.cle} className="rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-bold text-slate-900 mot-entier">{x.titre}</div>
-                    <div className="text-[11px] text-slate-500 mot-entier">{x.sous}</div>
-                  </div>
-                  <span className={`font-chiffres text-sm font-black whitespace-nowrap ${l.source === "bon" ? "text-emerald-700" : "text-[#0B1E45]"}`}>{x.valeur}</span>
-                </div>
-              );
-            })}
-          </div>
-        </Carte>
-      )}
+        )}
+        {onglet === "mois" && (
+          ca.mois?.length ? (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {ca.mois.map((m) => (
+                <button key={m.mois} type="button" onClick={() => { setMois(m.mois); setOnglet("jour"); }}
+                  className={`rounded-2xl border-2 p-2.5 text-center ${m.mois === ceMois ? "border-ls-orange-400 bg-ls-orange-50" : "border-slate-200 bg-white"}`}>
+                  <div className="text-[11px] font-bold text-slate-500 first-letter:uppercase">{nomMois(m.mois)}{m.mois === ceMois ? " · en cours" : ""}</div>
+                  <ValeurAjustee className="font-chiffres text-base font-black text-[#0B1E45]">{fcfa(m.montant)}</ValeurAjustee>
+                  <div className="text-[11px] text-slate-500">{String(m.jours).replace(".", ",")} jour(s)</div>
+                </button>
+              ))}
+            </div>
+          ) : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-3 text-center text-sm text-slate-500">Aucun mois chiffré.</p>
+        )}
+        <div className="mt-3">
+          <BoutonsExport compact nom={`Chiffre_affaires_${nom || sorte}`} auteur={auteur} rubrique="CHIFFRE D'AFFAIRES ESTIMÉ" onToast={onToast} lignes={() => [
+            [`Chiffre d'affaires estimé${nom ? ` — ${nom}` : ""}`], ["12 derniers mois"], [],
+            ["Mois", "CA estimé (F)", "Jours"], ...(ca.mois || []).map((m) => [nomMois(m.mois), Math.round(m.montant || 0), m.jours]), [],
+            ["Jour", "Véhicule", "Site", "Activité", "Calcul", "Source", "CA estimé (F)"],
+            ...(ca.lignes || []).map((l) => [iso(l.date), l.vehicule || "", l.site || "", l.libelle || "", l.calcul || "", l.source === "bon" ? "Bons du convoi" : "Moyenne de l'activité", Math.round(l.montant || 0)]),
+          ]} />
+        </div>
+      </Carte>
 
       {ca.sites?.length > 0 && (
         <Carte titre="Par site" Icone={MapPin}>
@@ -119,6 +153,27 @@ export function DetailCA({ ca, sorte = "engin" }) {
         </Carte>
       )}
       {dt.fenetre}
+    </div>
+  );
+}
+
+/** Liste des journées chiffrées (120 au plus à l'écran ; tout est dans le téléchargement) */
+function ListeJours({ lignes, ligne, vide }) {
+  if (!lignes.length) return <p className="rounded-2xl border-2 border-dashed border-slate-200 p-3 text-center text-sm text-slate-500">{vide}</p>;
+  return (
+    <div className="space-y-1.5">
+      {lignes.slice(0, 120).map((l) => {
+        const x = ligne(l);
+        return (
+          <div key={x.cle} className="rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold text-slate-900 mot-entier">{x.titre}</div>
+              <div className="text-[11px] text-slate-500 mot-entier">{x.sous}</div>
+            </div>
+            <span className={`font-chiffres text-sm font-black whitespace-nowrap ${l.source === "bon" ? "text-emerald-700" : "text-[#0B1E45]"}`}>{x.valeur}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -155,7 +210,7 @@ export function ChiffreAffairesSalarie({ u, matricule }) {
         <div className="space-y-3">
           <BandeauCA ca={res} actif={ouvert} onClick={() => setOuvert((o) => !o)} />
           {res.vehicules?.length > 0 && <p className="text-xs text-slate-500 mot-entier">Véhicules conduits : {res.vehicules.join(", ")}</p>}
-          {ouvert ? <DetailCA ca={res} sorte="personne" /> : <p className="text-xs text-slate-500">Touchez le montant pour le détail mois par mois.</p>}
+          {ouvert ? <DetailCA ca={res} sorte="personne" nom={matricule} auteur={u?.nom} /> : <p className="text-xs text-slate-500">Touchez le montant pour le détail mois par mois.</p>}
         </div>
       )}
     </Carte>

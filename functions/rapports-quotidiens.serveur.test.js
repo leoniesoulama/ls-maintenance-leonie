@@ -158,4 +158,21 @@ describe("Rapport d'activité quotidien (serveur)", () => {
     expect(m.rapport.totaux).toMatchObject({ jours: 1, ca: 300000 });
     vi.useRealTimers();
   });
+
+  it("chiffre d'affaires par jour, par mois et mois en cours (21/12/2026)", async () => {
+    vi.setSystemTime(new Date("2026-12-19T10:00:00Z"));
+    await expect(C.caPeriodes(req("sup", { c: "SUP" }, {}))).rejects.toMatchObject({ code: "permission-denied" });
+    await C.preparerJourRapport(req("raf", { c: "RAF" }, { date: "2026-12-18" }));
+    const p = await C.caPeriodes(req("james", { c: "SUP" }, {}));
+    expect(p.mois.map((m) => m.mois)).toEqual(["2026-12", "2026-11", "2026-10"]);
+    expect(p.jours.find((j) => j.date === "2026-12-18")).toMatchObject({ ca: 300000, direct: false });
+    // Aujourd'hui : en direct (pas encore de rapport gardé)
+    expect(p.jours[0]).toMatchObject({ date: "2026-12-19", direct: true });
+    expect(p.moisEnCours.ca).toBe(300000 + p.jours[0].ca);
+    const t = await C.caPeriodes(req("dg", { c: "DG" }, { site: "Tongon" }));
+    expect(t.jours.find((j) => j.date === "2026-12-18").ca).toBe(300000);
+    const autre = await C.caPeriodes(req("dg", { c: "DG" }, { site: "PFO Soubré" }));
+    expect(autre.jours.find((j) => j.date === "2026-12-18").ca).toBe(0);
+    vi.useRealTimers();
+  });
 });

@@ -20,6 +20,7 @@ import {
   momentDeLHeure, dernierAttendu, messageRapportPret, resumeRapport, rapportMensuel,
 } from "./shared/rapports/quotidien.js";
 import { calculerRapport } from "./rapports.js";
+import { caParPeriodes, moisDuCa } from "./shared/rapports/ca-periodes.js";
 import { lireAnalyseImmobilisations } from "./immobilisations.js";
 import { prevenir } from "./arrivees.js";
 
@@ -192,7 +193,34 @@ async function preparerJourRapport(request) {
   return { date, ca: r.totaux.ca };
 }
 
+// ---------------------------------------------------------------- CA par jour, par mois, mois en cours (21/12/2026)
+// Lu dans les rapports gardés ; aujourd'hui = rapport « en direct » (gardé 5 minutes en mémoire, il est long à calculer).
+let directCache = { at: 0, date: "", r: null };
+async function caPeriodes(request) {
+  await utilisateur(request);
+  const maintenant = Date.now();
+  const { date: aujourdhui } = horloge(maintenant);
+  const v = request.data || {};
+  const site = typeof v.site === "string" ? v.site.slice(0, 80) : "";
+  const plusAncien = moisDuCa(aujourdhui, PREMIER_MOIS_RAPPORT).slice(-1)[0];
+  const s = await db().collection(COLLECTION).where("date", ">=", `${plusAncien}-01`)
+    .select("date", "moment", "totaux", "sites").get();
+  const rapports = s.docs.map((d) => d.data());
+  let direct = null;
+  if (!rapports.some((r) => r.date === aujourdhui) && v.direct !== false) {
+    if (directCache.date === aujourdhui && maintenant - directCache.at < 5 * 60 * 1000) direct = directCache.r;
+    else {
+      try {
+        const r = await calculerRapportQuotidien(aujourdhui, "soir", maintenant);
+        direct = { date: r.date, moment: "soir", totaux: r.totaux, sites: r.sites };
+        directCache = { at: maintenant, date: aujourdhui, r: direct };
+      } catch { direct = null; }
+    }
+  }
+  return { ...caParPeriodes({ rapports, direct, aujourdhui, site, premier: PREMIER_MOIS_RAPPORT }), directIndisponible: !direct && !rapports.some((r) => r.date === aujourdhui) };
+}
+
 /** Dernier rapport attendu (pour l'écran) */
 export const dernierRapportAttendu = (maintenant = Date.now()) => { const h = horloge(maintenant); return dernierAttendu(h.date, Math.floor(h.minutes / 60)); };
 
-export const COMMANDES_RAPPORTS_QUOTIDIENS = { listerRapportsQuotidiens, rapportQuotidien: rapportQuotidienCmd, genererRapportQuotidien, rapportMensuelActivite, preparerJourRapport };
+export const COMMANDES_RAPPORTS_QUOTIDIENS = { listerRapportsQuotidiens, rapportQuotidien: rapportQuotidienCmd, genererRapportQuotidien, rapportMensuelActivite, preparerJourRapport, caPeriodes };

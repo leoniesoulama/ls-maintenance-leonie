@@ -6,14 +6,16 @@
 // comptabilité (contrôle côté serveur). Logique : functions/shared/pilotage ; serveur : functions/pilotage-direction.js.
 // =====================================================================
 import { ouvrirPanne } from "../ouvrirPanne";
+import BoutonsExport from "../ExportRapport";
+import CaPeriodes from "../rapports/CaPeriodes";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity, Gauge, Truck, Calculator, Target, Banknote, ChevronLeft, ChevronRight, AlertTriangle, CheckCircle2, Users, Wrench, Wallet,
-  Lightbulb, Download, RefreshCw, ShieldCheck, Clock, Bike, Landmark, Settings, UserX, BarChart3, Building2, MapPin, PenLine, Info,
+  Lightbulb, RefreshCw, ShieldCheck, Clock, Bike, Landmark, Settings, UserX, BarChart3, Building2, MapPin, PenLine, Info,
   Lock, CalendarDays, ExternalLink, TrendingUp,
 } from "lucide-react";
 import { EnTeteModule, EnTetePage, BarreBas, ChargementZone, ValeurAjustee } from "../habillage";
-import { Carte, Fenetre, telechargerCsv, classeChamp } from "../caisse/ui";
+import { Carte, Fenetre, classeChamp } from "../caisse/ui";
 import { Tuile, Champ, ChoixBoutons } from "../hse/habillageHse";
 import Select from "../Select";
 import Tableau from "../Tableau";
@@ -306,7 +308,7 @@ export function Rentabilite({ r, erreur, periode, setPeriode, recharger, onToast
   return (
     <>
       <EnTetePage Icone={Gauge} titre="Coefficients d'exploitation" sousTitre={`Charges directes sur le chiffre d'affaires HT : objectif ${o.objectifDirect} % au plus, marge directe ${o.margeDirecte} %`}
-        action={<button onClick={() => telechargerCsv(`Pilotage_${r.periode}.csv`, lignesExportPilotage(r, r.periode))} className="px-4 py-2 rounded-xl text-sm font-black text-white bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 inline-flex items-center gap-2"><Download className="w-4 h-4" /> Exporter (Excel)</button>} />
+        action={<BoutonsExport nom={`Pilotage_${r.periode}`} lignes={() => [[`Coefficients d'exploitation — ${titrePeriode(r.periode)}`], [], ...lignesExportPilotage(r, r.periode)]} rubrique="PILOTAGE · RENTABILITÉ" onToast={onToast} />} />
       <ChoixPeriode r={r} periode={periode} setPeriode={setPeriode} />
       <JoursManquants r={r} recharger={recharger} onToast={onToast} />
 
@@ -328,6 +330,8 @@ export function Rentabilite({ r, erreur, periode, setPeriode, recharger, onToast
       {!r.salairesSaisis && <div className="rounded-2xl border border-red-200 bg-red-50 text-red-800 text-sm p-3 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />Masse salariale de la période non saisie : le coefficient est incomplet. Onglet « Salaires ».</div>}
 
       <Points points={r.points} />
+      {/* 21/12/2026 : chiffre d'affaires par jour, par mois et pour le mois en cours */}
+      <CaPeriodes onToast={onToast} />
 
       <Carte titre="Charges directes par nature" Icone={Wallet}>
         <p className="text-xs text-slate-500 mb-3">Part de chaque charge dans le chiffre d'affaires, et son objectif (trait foncé). Toucher une ligne pour voir les dépenses.</p>
@@ -437,7 +441,7 @@ export function Engins({ r, erreur, periode, setPeriode, onOuvrir }) {
         </Select>
       </div>
       <Carte titre={`Camions et engins (${liste.length})`} Icone={Truck}>
-        <div className="flex justify-end mb-2"><button onClick={() => telechargerCsv(`Pilotage_engins_${r.periode}.csv`, lignesExportEngins({ engins: liste }, r.periode))} className="px-3 py-1.5 rounded-xl text-xs font-black text-white bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 inline-flex items-center gap-1.5"><Download className="w-3.5 h-3.5" /> Excel</button></div>
+        <div className="mb-2 max-w-md ml-auto"><BoutonsExport compact nom={`Pilotage_engins_${r.periode}`} lignes={() => [[`Ratio maintenance des engins — ${titrePeriode(r.periode)}`], [], ...lignesExportEngins({ engins: liste }, r.periode)]} rubrique="PILOTAGE · ENGINS" /></div>
         <Tableau lignes={liste} cle={(e) => e.cle} onLigne={voir} largeurMin={680} vide="Aucun camion ni engin pour ce filtre."
           colonnes={[
             { titre: "Immatriculation", rendu: (e) => <span className="font-mono font-bold text-[#0B1E45]">{e.nom}{onOuvrir && !e.horsRegistre && <button onClick={(ev) => { ev.stopPropagation(); onOuvrir({ module: "flotte", engin: e.nom }); }} className="ml-1.5 text-ls-blue-600 align-middle" title="Dossier de l'engin"><ExternalLink className="w-3.5 h-3.5 inline" /></button>}</span> },

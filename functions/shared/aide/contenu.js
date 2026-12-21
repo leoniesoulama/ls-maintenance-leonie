@@ -893,7 +893,7 @@ export const QUESTIONS = [
       { t: "Choisissez Journalier, Hebdomadaire ou Mensuel, puis la date avec les flèches. Le bandeau donne les camions et engins qui ont travaillé sur toute la flotte, et les salariés au travail sur ceux présents sur site.",
         img: { e: "RAPPORTS", t: "Rapports d'activité", b: [["choix", ["Journalier", "Hebdomadaire", "Mensuel"], 1], ["tuiles", ["Camions 42 / 60", "Salariés 120 / 140"]]], f: 0 } },
       { t: "Le tableau « Par site » compare chaque site à sa flotte. Touchez un site pour voir les camions qui ont travaillé, ceux restés sans travail et les salariés. « Télécharger (Excel) » donne tout le rapport.",
-        img: { e: "RAPPORTS", t: "Par site", b: [["carte", "Site A", "Camions 12 / 15 · salariés 30 / 34"], ["carte", "Site B", "Camions 8 / 10 · salariés 20 / 22"], ["bouton", "Télécharger (Excel)", "bleu"]], f: 0 } },
+        img: { e: "RAPPORTS", t: "Par site", b: [["carte", "Site A", "Camions 12 / 15 · salariés 30 / 34"], ["carte", "Site B", "Camions 8 / 10 · salariés 20 / 22"], ["bouton", "Télécharger en Excel", "vert"]], f: 0 } },
     ] },
   { id: "rapport-activite-jour", module: "rapports", q: "Où voir le rapport d'activité de 8 h et de 20 h (chiffre d'affaires, camions, pannes, dépenses) ?", mots: ["rapport", "activite", "8 h", "20 h", "chiffre d'affaires", "ca", "camion", "chauffeur", "personnes", "panne", "depenses", "bilan", "hier", "soir", "matin"], cible: { module: "rapport_jour", vue: "direct" },
     etapes: [
@@ -902,7 +902,7 @@ export const QUESTIONS = [
       { t: "Le chiffre d'affaires estimé est en grand en haut. Dessous : camions et engins au travail, chauffeurs, personnes au travail, camions en panne, dépenses payées et demandées. Touchez un chiffre pour voir la liste.",
         img: { e: "RAPPORT D'ACTIVITÉ", t: "Bilan d'hier", b: [["etat", "Chiffre d'affaires estimé : 4 500 000 F", "orange"], ["tuiles", ["Camions 42 / 60", "Chauffeurs 38", "En panne 5"]]], f: 0 } },
       { t: "Choisissez un autre rapport dans la liste (les deux derniers mois sont gardés) ou « En direct — aujourd'hui ». La liste « Site », ou une ligne du tableau « Par site », n'affiche que les chiffres d'un site. « Télécharger (Excel) » donne tout le rapport.",
-        img: { e: "RAPPORT D'ACTIVITÉ", t: "Par site", b: [["liste", ["Site A · 2 500 000 F · 12 / 15 camions · 1 en panne", "Site B · 2 000 000 F · 8 / 10 camions"]], ["bouton", "Télécharger (Excel)", "bleu"]], f: 0 } },
+        img: { e: "RAPPORT D'ACTIVITÉ", t: "Par site", b: [["liste", ["Site A · 2 500 000 F · 12 / 15 camions · 1 en panne", "Site B · 2 000 000 F · 8 / 10 camions"]], ["bouton", "Télécharger en Excel", "vert"]], f: 0 } },
     ] },
   { id: "rapport-activite-mois", module: "rapports", q: "Comment voir le rapport d'activité du mois (cumul des journées) ?", mots: ["rapport", "mois", "mensuel", "cumul", "chiffre d'affaires", "budget", "projection", "jour par jour", "camions", "rentabilite"], cible: { module: "rapport_jour", vue: "mois" },
     etapes: [
@@ -910,8 +910,24 @@ export const QUESTIONS = [
         img: { e: "RAPPORT D'ACTIVITÉ", t: "Rapport du mois", b: [["choix", ["Journalier", "Mensuel"], 1], ["alerte", "Calcul des journées manquantes : 5 / 12", "bleu"]], f: 0 } },
       { t: "Le chiffre d'affaires du mois est en grand, avec la moyenne par jour et la fin de mois prévue au même rythme. Dessous : le budget du mois, les camions et personnes au travail par jour en moyenne, les pannes et les dépenses du mois. Touchez un chiffre pour voir la liste.",
         img: { e: "RAPPORT D'ACTIVITÉ", t: "Décembre", b: [["etat", "Chiffre d'affaires du mois : 40 900 000 F", "orange"], ["tuiles", ["Camions 42 / 92", "Personnes 70", "Journées 18 / 31"]]], f: 0 } },
-      { t: "Le tableau « Jour par jour » donne chaque journée : touchez-en une pour ouvrir son rapport complet. « Par site » et « Les camions et engins qui ont le plus rapporté » complètent. « Télécharger (Excel) » donne tout le mois.",
-        img: { e: "RAPPORT D'ACTIVITÉ", t: "Jour par jour", b: [["liste", ["ven. 18 · 2 700 000 F · 44 / 92", "jeu. 17 · 2 650 000 F · 43 / 92"]], ["bouton", "Télécharger (Excel)", "bleu"]], f: 0 } },
+      { t: "Le tableau « Jour par jour » donne chaque journée : touchez-en une pour ouvrir son rapport complet. « Par site » et « Les camions et engins qui ont le plus rapporté » complètent. « Télécharger en PDF » ou « en Excel » donne tout le mois.",
+        img: { e: "RAPPORT D'ACTIVITÉ", t: "Jour par jour", b: [["liste", ["ven. 18 · 2 700 000 F · 44 / 92", "jeu. 17 · 2 650 000 F · 43 / 92"]], ["bouton", "Télécharger en Excel", "vert"]], f: 0 } },
+    ] },
+  { id: "ca-jour-mois", module: "rapports", q: "Comment voir le chiffre d'affaires par jour, par mois et pour le mois en cours ?", mots: ["chiffre", "affaires", "ca", "jour", "mois", "mois en cours", "cumul", "projection", "budget", "par jour", "par mois"], cible: { module: "rapport_jour", vue: "direct" },
+    etapes: [
+      { t: "Ouvrez le rapport d'activité (ou l'accueil des Opérations, ou le Pilotage). La carte « Chiffre d'affaires par jour et par mois » a trois onglets. « Mois en cours » donne le total du mois jusqu'à aujourd'hui, la moyenne par jour, la fin de mois prévue au même rythme et le budget à date.",
+        img: { e: "RAPPORT D'ACTIVITÉ", t: "Chiffre d'affaires", b: [["choix", ["Mois en cours", "Par jour", "Par mois"], 0], ["etat", "Décembre : 52 400 000 F", "orange"], ["tuiles", ["Aujourd'hui 2,6 M", "Projection 77 M"]]], f: 0 } },
+      { t: "« Par jour » montre chaque journée du mois choisi avec son montant ; touchez une journée pour ouvrir son rapport complet. « Par mois » compare les derniers mois ; touchez un mois pour voir ses jours.",
+        img: { e: "RAPPORT D'ACTIVITÉ", t: "Par jour", b: [["choix", ["Mois en cours", "Par jour", "Par mois"], 1], ["liste", ["20/12 · dim · 2 700 000 F", "19/12 · sam · 2 650 000 F"]]], f: 1 } },
+      { t: "Dans le dossier d'un camion ou d'un engin (Flotte) et dans le dossier d'un chauffeur, la même présentation existe : mois en cours, par jour, par mois. Les journées pas encore calculées le sont une par une à l'ouverture.",
+        img: { e: "FLOTTE", t: "Par jour et par mois", b: [["choix", ["Mois en cours", "Par jour", "Par mois"], 2], ["liste", ["Décembre 2026 · 3 200 000 F", "Novembre 2026 · 4 100 000 F"]]], f: 0 } },
+    ] },
+  { id: "telecharger-rapport", module: "rapports", q: "Comment télécharger le rapport d'exploitation en PDF ou en Excel ?", mots: ["telecharger", "pdf", "excel", "rapport", "exploitation", "imprimer", "envoyer", "fichier", "export", "activite"], cible: { module: "rapport_jour", vue: "direct" },
+    etapes: [
+      { t: "En haut du rapport d'activité (journalier ou mensuel), du rapport de la Maintenance, des rapports d'activité et du Pilotage, deux boutons : « Télécharger en PDF » (rouge) et « Télécharger en Excel » (vert). Le fichier contient ce que l'écran affiche.",
+        img: { e: "RAPPORT D'ACTIVITÉ", t: "Rapport d'activité", b: [["bouton", "Télécharger en PDF", "rouge"], ["bouton", "Télécharger en Excel", "vert"]], f: 0 } },
+      { t: "À l'accueil des Opérations, la carte « Rapport d'exploitation du jour » donne le jour et le site choisis en haut : chiffres, personnes, camions, convois, bons, alertes et, pour qui le voit, le chiffre d'affaires.",
+        img: { e: "OPÉRATIONS", t: "Exploitation du jour", b: [["etat", "Rapport d'exploitation du 21/12/2026", "bleu"], ["bouton", "Télécharger en PDF", "rouge"], ["bouton", "Télécharger en Excel", "vert"]], f: 1 } },
     ] },
   { id: "pilotage", module: "rapports", q: "Comment voir l'activité de toute l'entreprise et la rentabilité de chaque site (module Pilotage) ?", mots: ["pilotage", "coefficient", "exploitation", "rentabilite", "marge", "services", "rien fait", "inactif", "responsables", "charges", "salaires", "simulation", "objectifs", "2027", "maintenance", "ratio"], cible: { module: "pilotage", vue: "activite" },
     etapes: [
@@ -951,7 +967,7 @@ export const QUESTIONS = [
       { t: "Dessous, en tuiles : disponibilité de la flotte, pannes du jour, durée moyenne de réparation ; pièces et achats (à viser par M. Boris, bloqués à la RAF ou à la Caisse, payés pas reçus, reçus pas posés) ; préventif (vidanges, papiers, pneus) ; discipline de l'équipe ; coûts. Choisissez un site en haut pour n'afficher que ses chiffres.",
         img: { e: "RAPPORT MAINTENANCE", t: "Pièces et achats", b: [["tuiles", ["À viser 4", "Bloquées 2", "Payées pas reçues 3"]], ["champ", "Site", "Tous les sites"]], f: 0 } },
       { t: "L'onglet « Mensuel » additionne les journées du mois : pannes déclarées et clôturées, disponibilité moyenne, pièces payées, jour par jour (touchez un jour pour ouvrir son rapport) et les camions qui ont le plus coûté. « Télécharger (Excel) » donne tout le rapport.",
-        img: { e: "RAPPORT MAINTENANCE", t: "Décembre", b: [["tuiles", ["Dispo. 82 %", "Déclarées 46", "Pièces 3 200 000 F"]], ["bouton", "Télécharger (Excel)", "bleu"]], f: 0 } },
+        img: { e: "RAPPORT MAINTENANCE", t: "Décembre", b: [["tuiles", ["Dispo. 82 %", "Déclarées 46", "Pièces 3 200 000 F"]], ["bouton", "Télécharger en Excel", "vert"]], f: 0 } },
     ] },
   { id: "planification-preventive", module: "maintenance", q: "Comment voir ce qu'il faut faire avant la panne (vidanges, papiers, pneus) sur les 60 prochains jours ?", mots: ["planification", "preventif", "préventive", "vidange", "visite technique", "vt", "assurance", "carte de transport", "pneus", "echeance", "calendrier", "60 jours", "retard"], cible: { module: "rapport_maintenance", vue: "preventif" },
     etapes: [
@@ -1097,6 +1113,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-21", version: 540, titre: "Chiffre d'affaires par jour, par mois et mois en cours ; rapports en PDF ou Excel", texte: "Partout où le chiffre d'affaires s'affiche (rapport d'activité, accueil des Opérations, Pilotage, dossier d'un camion ou d'un chauffeur), trois onglets : « Mois en cours » (total à date, moyenne par jour, fin de mois prévue, budget à date), « Par jour » et « Par mois ». Les rapports (activité, exploitation du jour, Maintenance, Pilotage) se téléchargent en PDF ou en Excel.", question: "ca-jour-mois" },
   { date: "2026-12-21", version: 539, titre: "RH : sortie d'un salarié ; recrutement : notes sur 100, recrutée, retenue pour plus tard", texte: "Dans la fiche d'un salarié, « Sortie de l'entreprise » enregistre la date et le motif, et retire la personne partout (liste du personnel, planning, Opérations, compte de l'application) ; « Réintégrer » annule une erreur. Dans le recrutement, les notes se donnent sur 100 ; un candidat peut être marqué « Recrutée » (la date peut venir après) ou « Retenu pour plus tard », à recruter selon les besoins.", question: "sortie-salarie" },
   { date: "2026-12-21", version: 538, titre: "Recrutement : candidats retrouvés par nom ou CNI, notes des tests, tests vierges", texte: "Chaque candidat a son n° de CNI : on le retrouve en tapant son nom ou son n° de CNI, et l'application signale une personne déjà vue. Les notes des tests et de l'entretien sont enregistrées dans sa fiche, avec la moyenne sur 20. Les tests vierges se déposent et se téléchargent dans l'onglet « Tests vierges ».", question: "candidats-tests" },
   { date: "2026-12-21", version: 537, titre: "Module RH : tous les écrans sous le tableau de bord", texte: "Sous « RH aujourd'hui », une carte « Tous les écrans RH » regroupe en tuiles le Pointage, le Planning et les anciens onglets du module (tableau, rotation, jours, absences, congés, arrivées, recrutement, agents, dossiers, signalés, paiements). La barre du bas reste disponible." },

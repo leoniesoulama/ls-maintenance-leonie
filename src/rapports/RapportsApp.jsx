@@ -5,9 +5,10 @@
 // Logique : functions/shared/rapports ; serveur : functions/rapports.js (commande rapportActivite).
 // =====================================================================
 import React, { useEffect, useState } from "react";
-import { BarChart3, Truck, Users, CalendarDays, CalendarRange, Calendar, ChevronLeft, ChevronRight, Download, MapPin, RefreshCw } from "lucide-react";
+import { BarChart3, Truck, Users, CalendarDays, CalendarRange, Calendar, ChevronLeft, ChevronRight, MapPin, RefreshCw } from "lucide-react";
 import { EnTeteModule, EnTetePage, Bandeau, ChiffreBandeau, ChargementZone, BoutonRetour } from "../habillage";
-import { Carte, telechargerCsv, classeChamp } from "../caisse/ui";
+import { Carte, classeChamp } from "../caisse/ui";
+import BoutonsExport from "../ExportRapport";
 import Tableau, { Pastille } from "../Tableau";
 import { GrilleOnglets, Tuile } from "../hse/habillageHse";
 import { useVuePersistante } from "../vuePersistante";
@@ -115,11 +116,6 @@ export default function RapportsApp({ session, onMenu, onToast }) {
 
   const changerPeriode = (p) => { setPeriode(p); setSite(null); };
   const voisin = (sens) => { const d = datePeriodeVoisine(periode, r?.bornes?.date || date, sens); setDate(d > aujourdhui ? aujourdhui : d); setSite(null); };
-  const exporter = () => {
-    if (!r) return;
-    telechargerCsv(`Rapport_activite_${r.bornes.periode}_${r.bornes.debut}.csv`, lignesExportRapport(r, r.bornes));
-    onToast?.("Rapport téléchargé");
-  };
   const e = r?.ensemble;
   const dt = useDetail();
   const plus = (r?.nbJours || 1) > 1;
@@ -139,7 +135,7 @@ export default function RapportsApp({ session, onMenu, onToast }) {
         ) : (
           <>
             <EnTetePage Icone={BarChart3} titre="Rapports d'activité" sousTitre="Camions et salariés au travail, par rapport à la flotte et au personnel, pour toute l'entreprise et par site"
-              action={<button onClick={exporter} disabled={!r} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Download className="w-4 h-4" /> Télécharger (Excel)</button>} />
+              action={<BoutonsExport nom={r ? `Rapport_activite_${r.bornes.periode}_${r.bornes.debut}` : "Rapport"} lignes={r ? () => lignesExportRapport(r, r.bornes) : null} auteur={session?.nom} rubrique="RAPPORT D'ACTIVITÉ" onToast={onToast} />} />
             <GrilleOnglets colonnes={3} actif={periode} onChange={changerPeriode} onglets={[
               { id: "jour", libelle: "Journalier", Icone: CalendarDays, teinte: "bleu" },
               { id: "semaine", libelle: "Hebdomadaire", Icone: CalendarRange, teinte: "orange" },

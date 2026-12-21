@@ -7,14 +7,15 @@
 // urgences en tuiles, circuit des achats, coûts en barres) ; onglet « Préventif » (planification préventive sur 60 jours).
 // Logique : functions/shared/rapports/maintenance.js ; serveur : functions/rapports-maintenance.js.
 // =====================================================================
+import BoutonsExport from "../ExportRapport";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Wrench, AlertTriangle, Truck, Gauge, Package, CalendarClock, ClipboardCheck, Wallet, MapPin, Download, RefreshCw, Radio, Lightbulb, Clock,
+  Wrench, AlertTriangle, Truck, Gauge, Package, CalendarClock, ClipboardCheck, Wallet, MapPin, RefreshCw, Radio, Lightbulb, Clock,
   Sun, Moon, CalendarDays, ChevronRight, UserX, Timer, ShieldAlert, Repeat, FileWarning, Disc, Camera, Stethoscope, Hourglass, Boxes, ShoppingCart, Trophy,
   Users, ArrowRight, BarChart3, Info, Target, ListOrdered,
 } from "lucide-react";
 import { EnTeteModule, EnTetePage, ChargementZone, ValeurAjustee } from "../habillage";
-import { Carte, telechargerCsv } from "../caisse/ui";
+import { Carte } from "../caisse/ui";
 import { Tuile } from "../hse/habillageHse";
 import Select from "../Select";
 import Tableau from "../Tableau";
@@ -104,13 +105,9 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir,
     try { await appeler("genererRapportMaintenance", { date: r.date, moment: r.moment }); setTour((x) => x + 1); onToast?.("Rapport recalculé"); }
     catch (e) { onToast?.(messageErreur(e), "err"); }
   };
-  const exporter = () => {
-    if (onglet === "mois") { exportMois.current?.(); return; }
-    if (onglet === "preventif") { exportPrev.current?.(); return; }
-    if (!r) return;
-    telechargerCsv(`Rapport_maintenance_${r.date}_${r.moment}.csv`, lignesExportMaintenance(r));
-    onToast?.("Rapport téléchargé");
-  };
+  // Téléchargement PDF ou Excel (21/12/2026) : le rapport de l'onglet affiché
+  const exportSource = () => (onglet === "mois" ? exportMois.current : onglet === "preventif" ? exportPrev.current
+    : r ? { nom: `Rapport_maintenance_${r.date}_${r.moment}`, lignes: () => lignesExportMaintenance(r) } : null);
 
   const options = useMemo(() => {
     const l = (liste || []).map((x) => ({ id: x.id, titre: x.titre }));
@@ -219,7 +216,7 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir,
       <main className={integre ? "space-y-4" : "max-w-6xl mx-auto p-4 space-y-4"}>
         {haut}
         <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre={integre ? "Tableau de bord de la Maintenance" : "Rapport de la Maintenance"} sousTitre={integre ? "Camions qui peuvent travailler, urgences, pannes, pièces et préventif : touchez un chiffre pour voir le détail" : "Chaque jour à 7 h (urgences et bilan d'hier) et à 19 h (point du jour), le cumul du mois, et la planification préventive"}
-          action={<button onClick={exporter} disabled={onglet === "jour" && !r} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Download className="w-4 h-4" /> Télécharger (Excel)</button>} />
+          action={<BoutonsExport obtenir={exportSource} auteur={session?.nom} rubrique="MAINTENANCE" onToast={onToast} />} />
 
         <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-white border border-slate-200 shadow-sm">
           {[["jour", "Journalier", Sun], ["mois", "Mensuel", CalendarDays], ["preventif", "Préventif", CalendarClock]].map(([k, l, I]) => (
@@ -550,7 +547,7 @@ function MoisMaintenance({ onOuvrirJour, onToast, exportRef, onOuvrir }) {
     return () => { arrete = true; enCours.current = false; setAvance(null); };
   }, [r?.mois]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (exportRef) exportRef.current = r ? () => { telechargerCsv(`Rapport_maintenance_${r.mois}.csv`, lignesExportMoisMaintenance(r)); onToast?.("Rapport du mois téléchargé"); } : null;
+  if (exportRef) exportRef.current = r ? { nom: `Rapport_maintenance_${r.mois}`, lignes: () => lignesExportMoisMaintenance(r) } : null;
 
   if (erreur) {
     return (

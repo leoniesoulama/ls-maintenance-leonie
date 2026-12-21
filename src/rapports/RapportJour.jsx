@@ -5,17 +5,19 @@
 // et au coordinateur (contrôle côté serveur). Logique : functions/shared/rapports/quotidien.js ; serveur :
 // functions/rapports-quotidiens.js. Tout chiffre se touche (liste du détail).
 // =====================================================================
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, Truck, Users, Wrench, Wallet, MapPin, Download, RefreshCw, Radio, Lightbulb, Clock, HardHat, Banknote, ChevronRight, Sun, Moon, CalendarDays } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { BarChart3, Truck, Users, Wrench, Wallet, MapPin, RefreshCw, Radio, Lightbulb, Clock, HardHat, Banknote, ChevronRight, Sun, Moon, CalendarDays } from "lucide-react";
 import { EnTeteModule, EnTetePage, ChargementZone, ValeurAjustee } from "../habillage";
 import { ouvrirPanne } from "../ouvrirPanne";
-import { Carte, telechargerCsv } from "../caisse/ui";
+import { Carte } from "../caisse/ui";
 import { Tuile } from "../hse/habillageHse";
 import Select from "../Select";
 import Tableau from "../Tableau";
 import { appeler, messageErreur } from "../session";
 import { useDetail } from "../DetailChiffre";
-import { lignesExportQuotidien, titreRapport } from "../../functions/shared/rapports/quotidien.js";
+import { lignesExportQuotidien, lignesExportMensuel, titreRapport } from "../../functions/shared/rapports/quotidien.js";
+import BoutonsExport from "../ExportRapport";
+import CaPeriodes from "./CaPeriodes";
 import RapportMois from "./RapportMois";
 
 const F = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/[\u202F\u00A0]/g, " ")} F`;
@@ -38,7 +40,7 @@ export default function RapportJour({ session, onMenu, onToast }) {
   const dt = useDetail();
   // Journalier / Mensuel (v514) : le rapport du mois additionne les rapports de chaque journée
   const [onglet, setOnglet] = useState(vueDemandee === "mois" ? "mois" : "jour");
-  const exportMois = useRef(null);
+  const [rMois, setRMois] = useState(null);
   const direction = session?.roleCaisse === "DG" || session?.support;
 
   // Liste des rapports gardés (le bilan d'hier est calculé tout de suite s'il manque)
@@ -68,12 +70,9 @@ export default function RapportJour({ session, onMenu, onToast }) {
     try { const res = await appeler("genererRapportQuotidien", { date: r.date, moment: r.moment }); setR(res.rapport); onToast?.("Rapport recalculé"); }
     catch (e) { onToast?.(messageErreur(e), "err"); }
   };
-  const exporter = () => {
-    if (onglet === "mois") { exportMois.current?.(); return; }
-    if (!r) return;
-    telechargerCsv(`Rapport_activite_${r.date}_${r.moment}.csv`, lignesExportQuotidien(r));
-    onToast?.("Rapport téléchargé");
-  };
+  // Téléchargement PDF ou Excel (21/12/2026) : le rapport affiché, journalier ou du mois
+  const exportLignes = onglet === "mois" ? (rMois ? () => lignesExportMensuel(rMois) : null) : (r ? () => lignesExportQuotidien(r) : null);
+  const exportNom = onglet === "mois" ? `Rapport_activite_${rMois?.mois || ""}` : `Rapport_activite_${r?.date || ""}_${r?.moment || ""}`;
 
   const ligne = site ? r?.sites?.find((s) => s.site === site) : null;
   const t = r?.totaux || {};
@@ -116,7 +115,7 @@ export default function RapportJour({ session, onMenu, onToast }) {
       <EnTeteModule module="Rapport d'activité" session={session} onMenu={onMenu} cle="rapport_jour" recherche={false} />
       <main className="max-w-4xl mx-auto p-4 space-y-3">
         <EnTetePage Icone={BarChart3} titre="Rapport d'activité" sousTitre="Chaque jour à 8 h (bilan d'hier) et à 20 h (point du jour), et le cumul du mois : production, flotte, personnel, pannes et dépenses"
-          action={<button onClick={exporter} disabled={onglet === "jour" && !r} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Download className="w-4 h-4" /> Télécharger (Excel)</button>} />
+          action={<BoutonsExport nom={exportNom} lignes={exportLignes} auteur={session?.nom} rubrique="RAPPORT D'ACTIVITÉ" onToast={onToast} />} />
 
         <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-white border border-slate-200 shadow-sm">
           {[["jour", "Journalier", Sun], ["mois", "Mensuel", CalendarDays]].map(([k, l, I]) => (
@@ -126,7 +125,7 @@ export default function RapportJour({ session, onMenu, onToast }) {
           ))}
         </div>
 
-        {onglet === "mois" ? <RapportMois onToast={onToast} exportRef={exportMois} onOuvrirJour={(id) => { setChoix(id); setSite(TOUS); setOnglet("jour"); window.scrollTo(0, 0); }} /> : <>
+        {onglet === "mois" ? <RapportMois onToast={onToast} onRapport={setRMois} onOuvrirJour={(id) => { setChoix(id); setSite(TOUS); setOnglet("jour"); window.scrollTo(0, 0); }} /> : <>
         <div className="rounded-3xl bg-white border border-slate-200 shadow-sm p-3 space-y-2">
           <div className="grid sm:grid-cols-2 gap-2">
             <Select value={choix || ""} onChange={(e) => { setChoix(e.target.value); setSite(TOUS); }} aria-label="Rapport" titre="Rapport" icone={Clock} className="w-full">
@@ -180,6 +179,10 @@ export default function RapportJour({ session, onMenu, onToast }) {
                 <span className="block text-xs font-bold mt-1 text-ls-blue-900"><span className="font-chiffres">{String(v.taux ?? 0).replace(".", ",")} %</span> du budget à 100 % (activités prévues au budget)</span>
               </button>
             )}
+
+            {/* Chiffre d'affaires par jour, par mois et pour le mois en cours (21/12/2026) */}
+            <CaPeriodes site={site} auteur={session?.nom} onToast={onToast}
+              onOuvrirJour={(j) => { setChoix(j.direct ? "direct" : `${j.date}_${j.moment === "soir" ? "soir" : "matin"}`); window.scrollTo(0, 0); }} />
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <Tuile libelle="Camions et engins au travail" valeur={`${v.vehicules || 0} / ${v.flotte || 0}`} sous={`${v.camions || 0} camion(s) · ${v.engins || 0} engin(s)`} Icone={Truck} teinte="bleu"

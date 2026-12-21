@@ -210,7 +210,7 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
 
       {section === "ca" && blocDistant(() => (distant.chiffreAffaires ? (
         <Carte titre="Chiffre d'affaires estimé" Icone={TrendingUp} classe="bg-ls-orange-100 text-ls-orange-700">
-          <DetailCA ca={distant.chiffreAffaires} sorte="engin" />
+          <DetailCA ca={distant.chiffreAffaires} sorte="engin" nom={engin?.id || engin?.nom || ""} auteur={session?.nom} onToast={onToast} />
         </Carte>
       ) : <Vide>Le chiffre d'affaires est réservé à la Direction, aux finances et aux responsables des opérations.</Vide>))}
 

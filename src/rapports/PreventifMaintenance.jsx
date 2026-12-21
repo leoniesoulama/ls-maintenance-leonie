@@ -8,7 +8,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { CalendarClock, Droplets, FileText, ShieldCheck, CreditCard, Disc, MapPin, RefreshCw, Truck, ChevronRight, ChevronDown, Info, Wrench, PieChart } from "lucide-react";
 import { ChargementZone, ValeurAjustee } from "../habillage";
-import { Carte, telechargerCsv } from "../caisse/ui";
+import { Carte } from "../caisse/ui";
 import Select from "../Select";
 import Tableau from "../Tableau";
 import { appeler, messageErreur } from "../session";
@@ -56,7 +56,7 @@ export default function PreventifMaintenance({ onToast, onOuvrir, exportRef }) {
   const resumeSites = useMemo(() => resumePreventif(toutes.filter((t) => !groupe || TYPES_PREVENTIF[t.type]?.groupe === groupe)).sites, [toutes, groupe]);
   const sous = `${siteVu || "Tous les sites"}${groupe ? ` · ${GROUPES_PREVENTIF.find((g) => g.k === groupe)?.nom}` : ""} · 60 prochains jours`;
 
-  if (exportRef) exportRef.current = d ? () => { telechargerCsv(`Planification_preventive_${d.aujourdhui}.csv`, lignesExportPreventif(vues, sous)); onToast?.("Planification téléchargée"); } : null;
+  if (exportRef) exportRef.current = d ? { nom: `Planification_preventive_${d.aujourdhui}`, lignes: () => lignesExportPreventif(vues, sous) } : null;
 
   const ligneDetail = (t) => ({ cle: t.cle, titre: `${t.engin} · ${TYPES_PREVENTIF[t.type]?.nom || t.type}`, sous: [t.detail, t.date ? `prévu le ${fr(t.date)}` : ""].filter(Boolean).join(" · "),
     valeur: quand(t), groupe: siteVu ? PERIODES_PREVENTIF.find((p) => p.k === t.periode)?.nom : t.site || "Sans site", alerte: t.periode === "retard",

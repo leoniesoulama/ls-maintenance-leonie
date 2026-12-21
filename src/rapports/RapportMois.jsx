@@ -9,13 +9,13 @@ import { ouvrirPanne } from "../ouvrirPanne";
 import React, { useEffect, useRef, useState } from "react";
 import { Truck, Users, Wrench, Wallet, MapPin, Banknote, ChevronRight, CalendarDays, HardHat, Lightbulb, TrendingUp, RefreshCw, Trophy } from "lucide-react";
 import { ChargementZone, ValeurAjustee } from "../habillage";
-import { Carte, telechargerCsv } from "../caisse/ui";
+import { Carte } from "../caisse/ui";
 import { Tuile } from "../hse/habillageHse";
 import Select from "../Select";
 import Tableau from "../Tableau";
 import { appeler, messageErreur } from "../session";
 import { useDetail } from "../DetailChiffre";
-import { lignesExportMensuel, titreMois } from "../../functions/shared/rapports/quotidien.js";
+import { titreMois } from "../../functions/shared/rapports/quotidien.js";
 
 const F = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/[\u202F\u00A0]/g, " ")} F`;
 const fr = (d) => String(d || "").split("-").reverse().join("/");
@@ -23,7 +23,7 @@ const JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 const jourCourt = (d) => `${JOURS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${d.slice(8, 10)}`;
 const virgule = (n) => String(n ?? 0).replace(".", ",");
 
-export default function RapportMois({ onOuvrirJour, onToast, exportRef }) {
+export default function RapportMois({ onOuvrirJour, onToast, onRapport }) {
   const [mois, setMois] = useState("");
   const [proposes, setProposes] = useState([]);
   const [r, setR] = useState(null);
@@ -70,12 +70,8 @@ export default function RapportMois({ onOuvrirJour, onToast, exportRef }) {
     return () => { arrete = true; enCours.current = false; setAvance(null); };
   }, [r?.mois]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const exporter = () => {
-    if (!r) return;
-    telechargerCsv(`Rapport_activite_${r.mois}.csv`, lignesExportMensuel(r));
-    onToast?.("Rapport du mois téléchargé");
-  };
-  if (exportRef) exportRef.current = r ? exporter : null;
+  // Rapport affiché remonté à l'écran parent (téléchargement PDF / Excel, 21/12/2026)
+  useEffect(() => { onRapport?.(r); }, [r]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (erreur) {
     return (

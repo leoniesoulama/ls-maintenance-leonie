@@ -26,6 +26,9 @@ import { ouvrirModule } from "./AccueilOps";
 import AccueilOperations from "./AccueilOperations";
 import { indicateursAccueilOps } from "../../functions/shared/operations/indicateurs-accueil.js";
 import { estimerCA, caPrevuJour } from "../../functions/shared/operations/grille-ca.js";
+import { lignesExploitation } from "../../functions/shared/operations/export-exploitation.js";
+import CaPeriodes from "../rapports/CaPeriodes";
+import BoutonsExport from "../ExportRapport";
 import { voitRapportQuotidien } from "../../functions/shared/rapports/quotidien.js";
 import { flotteIntegrale } from "../../functions/shared/rapports/index.js";
 import { ENGINS } from "../data/parc";
@@ -297,6 +300,14 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
         ind={ind} choix={choix} onChoix={setChoix} onLigne={onLigne} cliquable={(k) => !["surplace", "autravail", "pasautravail"].includes(k)} piedDetail={piedDetail}
         apresCartes={carteCa}>
         {dtCa.fenetre}
+        {/* 21/12/2026 : CA par jour, par mois et pour le mois en cours ; rapport d'exploitation en PDF ou Excel */}
+        {voitCa && <CaPeriodes site={filtre.site || ""} auteur={ctx.u?.nom} onToast={ctx.onToast} />}
+        <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3 space-y-2">
+          <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><FileText className="w-5 h-5 text-ls-blue-600" />Rapport d'exploitation du {jj(date)}{filtre.site ? ` · ${filtre.site}` : ""}</h2>
+          <p className="text-[11.5px] text-slate-500">Les chiffres et les listes de cet écran{voitCa ? ", avec le chiffre d'affaires estimé" : ""}.</p>
+          <BoutonsExport compact nom={`Rapport_exploitation_${filtre.site || "tous_sites"}_${date}`} auteur={ctx.u?.nom} rubrique="OPÉRATIONS · EXPLOITATION" onToast={ctx.onToast}
+            lignes={() => lignesExploitation({ ind, site: filtre.site || "", date, ca })} />
+        </section>
         {!aFaire.length ? (
           <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
         ) : (
