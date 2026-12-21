@@ -3,6 +3,7 @@
 // d'absence, signaux rouges trimestriels) et liste des signaux rouges du tableau RH. Données calculées par le serveur
 // (rh_parcours, rh_alertes_rouges : functions/rh-tracabilite.js) ; un signal rouge = « dossier à examiner ».
 // =============================================================
+import { ouvrirPanne } from "../ouvrirPanne";
 import Select from "../Select";
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, RefreshCw, Download, Truck, Wrench, CircleDot, CalendarX, Siren, Inbox, Info, Route, CalendarRange } from "lucide-react";
@@ -106,7 +107,7 @@ export function VueTracabilite({ p, matricule }) {
             {l.map((i) => {
               const [lib, cls] = ATTRIBUTION[i.attribution.statut] || [i.attribution.statut, "bg-slate-100"];
               return (
-                <div key={i.id} className="py-1.5 border-b border-slate-100 last:border-0 text-xs">
+                <div key={i.id} role="button" tabIndex={0} onClick={() => ouvrirPanne({ id: i.id, numero: i.ot, immat: i.immatAffichee })} title="Voir la fiche" className="py-1.5 border-b border-slate-100 last:border-0 text-xs cursor-pointer hover:bg-slate-50">
                   <div className="flex items-center gap-2">
                     <span className="w-20 shrink-0 text-slate-500 tabular-nums">{dateMs(i.at)}</span>
                     <b className="w-24 shrink-0 font-mono">{i.immatAffichee}</b>
@@ -144,7 +145,7 @@ export function VueTracabilite({ p, matricule }) {
         <Carte Icone={Wrench} classe={TEINTE.sarcelle} titre={`Pannes prises en charge (maintenancier) (${(p.interventions || []).filter((x) => dans(new Date(x.at).toISOString().slice(0, 10))).length})`}>
           <p className="text-[11px] text-slate-500 mb-1">Trace des ordres de travail où la personne a été affectée. Ce n'est ni une sanction ni une présomption de responsabilité.</p>
           {(p.interventions || []).filter((x) => dans(new Date(x.at).toISOString().slice(0, 10))).map((x) => (
-            <div key={`${x.id}-${x.nom}`} className="py-1.5 border-b border-slate-100 last:border-0 text-xs">
+            <div key={`${x.id}-${x.nom}`} role="button" tabIndex={0} onClick={() => ouvrirPanne({ id: x.id, numero: x.ot, immat: x.immat })} title="Voir la fiche" className="py-1.5 border-b border-slate-100 last:border-0 text-xs cursor-pointer hover:bg-slate-50">
               <div className="flex items-center gap-2">
                 <span className="w-20 shrink-0 text-slate-500 tabular-nums">{dateMs(x.at)}</span>
                 <b className="w-24 shrink-0 font-mono">{x.immat}</b>

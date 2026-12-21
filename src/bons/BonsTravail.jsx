@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { ouvrirPanne } from "../ouvrirPanne";
 import { AlertTriangle, CheckCircle2, Clock, FileCheck2, FileWarning, Moon, Search, Send, Sun, Truck, User, XCircle, Inbox, Image as ImageIcon, Ban, UserPlus, ClipboardCheck } from "lucide-react";
 import { appeler } from "../session";
 import { Fenetre, Champ, TuileEtat, classeChamp, Visionneuse } from "../caisse/ui.jsx";
@@ -96,6 +97,8 @@ export default function BonsTravail({ session, onToast, finance = false, onRempl
                   <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold text-white shrink-0 bg-slate-400">Pas de bon</span>
                 </div>
                 <div className="text-xs font-bold text-slate-600 flex items-start gap-1.5 mot-entier"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />Journée non complète · {b.motif}</div>
+                {b.panne && <button type="button" onClick={() => ouvrirPanne({ immat: b.plaque, info: { site: b.site, cause: b.motif, depuis: b.date, chauffeur: (b.chauffeurs || []).join(", "), source: "Fin de journée du chauffeur" } })}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white border border-red-200 px-2 py-1 text-[11px] font-bold text-red-800 hover:bg-red-50"><AlertTriangle className="w-3.5 h-3.5" />Voir la panne ›</button>}
                 {(b.chauffeurs || []).length > 0 && <div className="text-xs flex items-center gap-1.5 mot-entier"><User className="w-3.5 h-3.5" />{b.chauffeurs.join(", ")}</div>}
                 {onRemplacer && !finance && b.panne && (b.chauffeurs || []).map((nom) => (
                   <div key={nom} className="flex justify-end"><button type="button" onClick={() => onRemplacer({ personne: { nom, site: b.site }, motif: "Panne qui a bloqué la journée", origine: "panne", origineRef: b.cle })}

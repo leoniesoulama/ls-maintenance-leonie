@@ -58,7 +58,7 @@ const TEINTES = {
   ardoise: ["bg-slate-50 border-slate-200", "text-slate-800"],
 };
 const teinteDe = (t, n) => (n ? TEINTES[t] || TEINTES.ardoise : ["bg-slate-50 border-slate-100", "text-slate-400"]);
-const ICONES_LIEN = { ticket: Wrench, engin: Truck, demande: ShoppingCart, stock: Boxes, lot: Disc, site: MapPin };
+const ICONES_LIEN = { ticket: Wrench, panne: Wrench, engin: Truck, demande: ShoppingCart, stock: Boxes, lot: Disc, site: MapPin };
 
 export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir, integre = false, haut = null }) {
   const [vueDemandee] = useState(() => {

@@ -4,6 +4,7 @@
 // Une porte ouvre la liste de ses écrans (une ligne d'explication et un compteur chacun). Rien n'est retiré : toutes les
 // vues de l'ancien accueil (16 tuiles, 10 chiffres, activité par site) restent accessibles depuis une porte.
 // =============================================================
+import { ouvrirPanne } from "../ouvrirPanne";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Route, ListChecks, FileText, LineChart, Fuel, Wallet, Users, Send, Flag, ArrowRightLeft, ShieldCheck, MapPinned, Truck, AlertTriangle,
@@ -175,6 +176,8 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
     const p = (donnees.pannes || []).filter((e) => e.type === "panne" && e.statut !== "termine" && cleMateriel(e.camion) === cleMateriel(l.nom))
       .sort((a, b) => String(b.ts || "").localeCompare(String(a.ts || "")))[0];
     if (p) { setFiche({ f: ficheEntree(p) }); return; }
+    // v535 : un camion immobilisé montre sa panne (ticket, ou ce que le pointage en dit), pas seulement son dossier
+    if (l.etat === "immobilise") { ouvrirPanne({ immat: l.nom, info: { site: l.site, cause: l.cause, depuis: l.depuis, jours: l.jours, chauffeur: l.chauffeur } }); return; }
     try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(l.nom)); } catch { /* rien */ }
     ouvrirModule("flotte");
   };
@@ -195,7 +198,9 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
             <p className="text-[11px] text-amber-900 mt-1">En panne pour la Maintenance, mais vus au travail depuis (pointage, convoi, clôture du superviseur, bennage ou planning du Drive) : la Maintenance doit remettre leur état à jour.</p>
             <div className="mt-1.5 space-y-1">
               {aVerifierSite.map((x) => (
-                <div key={`v-${x.site}-${x.immat}`} className="rounded-lg bg-white border border-amber-100 px-2 py-1.5 text-[12px]">
+                <div key={`v-${x.site}-${x.immat}`} role="button" tabIndex={0} title="Voir la panne"
+                  onClick={() => ouvrirPanne({ id: x.panne, immat: x.immat, info: { site: x.site, cause: x.cause, depuis: x.depuis, jours: x.jours, chauffeur: x.chauffeur, source: `Maintenance (vu au travail : ${x.preuve || "pointage"})` } })}
+                  className="rounded-lg bg-white border border-amber-100 px-2 py-1.5 text-[12px] cursor-pointer hover:bg-amber-50">
                   <b className="font-mono text-slate-900">{x.immat}</b>{!filtre.site && x.site ? <span className="text-slate-500"> · {x.site}</span> : null}
                   <span className="block text-slate-600 mot-entier">En panne depuis le {jj(x.depuis)} ({x.cause}) · au travail le {jj(x.dernierTravail)} ({(x.preuve || "pointage").toLowerCase()}){x.chauffeur ? ` · ${x.chauffeur}` : ""}</span>
                 </div>

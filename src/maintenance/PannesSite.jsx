@@ -10,6 +10,7 @@ import { AlertTriangle, Truck, Wrench, CheckCircle2, XCircle, User, Clock, FileT
 import { Carte, Fenetre, classeChamp } from "../caisse/ui";
 import { Champ } from "../hse/habillageHse";
 import { appeler, messageErreur } from "../session";
+import { ouvrirPanne } from "../ouvrirPanne";
 import { pannesDuSite, peutDeclarerRepare, etatReponse, STATUTS_REPARATION } from "../../functions/shared/maintenance/reparation.js";
 import { libelleRoulante, delaiDepasse } from "../../functions/shared/maintenance/panne-roulante.js";
 import { libellePoints, pointsDuTicket } from "../../functions/shared/pointage/securite.js";
@@ -49,7 +50,8 @@ function EnPanneAuTravail({ liste, site, peut, onToast, onFait }) {
       <div className="flex items-start gap-2 text-[13px] font-black text-amber-950"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
         {ici.length} camion{ici.length > 1 ? "s" : ""} en panne à la Maintenance mais vu{ici.length > 1 ? "s" : ""} au travail depuis</div>
       <ul className="space-y-1 text-[12px] text-amber-950">
-        {ici.map((x) => <li key={x.immat} className="mot-entier"><b className="font-mono">{x.immat}</b>{!site && x.site ? ` (${x.site})` : ""} : en panne depuis le {jj(x.depuis)}, au travail le {jj(x.dernierTravail)} ({(x.preuve || "pointage").toLowerCase()}){x.chauffeur ? ` · ${x.chauffeur}` : ""}</li>)}
+        {ici.map((x) => <li key={x.immat} className="mot-entier cursor-pointer underline decoration-dotted" title="Voir la panne"
+          onClick={() => ouvrirPanne({ id: x.panne, immat: x.immat, info: { site: x.site, cause: x.cause, depuis: x.depuis, jours: x.jours, chauffeur: x.chauffeur, source: `Maintenance (vu au travail : ${x.preuve || "pointage"})` } })}><b className="font-mono">{x.immat}</b>{!site && x.site ? ` (${x.site})` : ""} : en panne depuis le {jj(x.depuis)}, au travail le {jj(x.dernierTravail)} ({(x.preuve || "pointage").toLowerCase()}){x.chauffeur ? ` · ${x.chauffeur}` : ""}</li>)}
       </ul>
       {peut ? (
         <button onClick={regulariser} disabled={envoi} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 disabled:from-slate-300 disabled:to-slate-300 text-white text-sm font-black inline-flex items-center justify-center gap-1.5">
@@ -230,6 +232,11 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
   const [tour, setTour] = useState(0);
   const relire = () => { relireImmo(); setTour((x) => x + 1); };
   const lignes = useMemo(() => pannesDuSite({ entries, immobilisations, presences, site }), [entries, immobilisations, presences, site]);
+  // v535 : toucher une panne montre la panne (ticket, ou ce que le pointage en dit)
+  const voir = (l) => {
+    if (l.sorte === "ticket" && l.entree && onOuvrirEntree) { onOuvrirEntree(l.entree); return; }
+    ouvrirPanne({ id: l.entree?.id, immat: l.immat, info: { site: l.site, cause: l.description, depuis: l.depuis, jours: l.jours, chauffeur: (l.chauffeurs || []).join(", "), source: l.origine } });
+  };
   const peut = peutDeclarerRepare(session, cfgOps || {});
   return (
     <Carte titre={`Pannes en cours${site ? ` à ${site}` : ""} (${lignes.length})`} Icone={Siren} classe="bg-red-100 text-red-700">
@@ -242,7 +249,7 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
         <div className="space-y-2">
           {lignes.map((l) => (
             <div key={l.id} className={`rounded-2xl border border-slate-200 border-l-4 ${l.roule ? "border-l-amber-500" : "border-l-red-600"} bg-white shadow-sm p-3 space-y-2`}>
-              <div className="flex items-start gap-2.5">
+              <div role="button" tabIndex={0} onClick={() => voir(l)} onKeyDown={(ev) => { if (ev.key === "Enter") voir(l); }} className="flex items-start gap-2.5 cursor-pointer" title="Voir la panne">
                 <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">{l.type === "accident" ? <AlertTriangle className="w-5 h-5" /> : <Truck className="w-5 h-5" />}</span>
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -259,9 +266,9 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
                   {l.freinage && <SuiviFreinage f={l.freinage} />}
                 </div>
               </div>
-              {(l.sorte === "ticket" || peut) && (
+              {(
                 <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
-                  {l.sorte === "ticket" && onOuvrirEntree && <button onClick={() => onOuvrirEntree(l.entree)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200"><FileText className="w-3.5 h-3.5" />Voir la fiche</button>}
+                  {<button onClick={() => voir(l)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200"><FileText className="w-3.5 h-3.5" />Voir la fiche</button>}
                   {peut && l.freinage && <button onClick={() => setPasEncore(l)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-600 text-white text-xs font-black shadow-sm"><Clock className="w-3.5 h-3.5" />Pas encore réparé</button>}
                   {peut && <button onClick={() => setRepare(l)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 text-white text-xs font-black shadow-sm"><CheckCircle2 className="w-3.5 h-3.5" />Réparé</button>}
                 </div>

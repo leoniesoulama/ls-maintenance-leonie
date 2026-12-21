@@ -5,6 +5,7 @@
 // Logique : rapportMensuel (functions/shared/rapports/quotidien.js) ; serveur : rapportMensuelActivite, preparerJourRapport.
 // Tout chiffre se touche.
 // =====================================================================
+import { ouvrirPanne } from "../ouvrirPanne";
 import React, { useEffect, useRef, useState } from "react";
 import { Truck, Users, Wrench, Wallet, MapPin, Banknote, ChevronRight, CalendarDays, HardHat, Lightbulb, TrendingUp, RefreshCw, Trophy } from "lucide-react";
 import { ChargementZone, ValeurAjustee } from "../habillage";
@@ -105,7 +106,8 @@ export default function RapportMois({ onOuvrirJour, onToast, exportRef }) {
     valeur: cle === "ca" ? F(j.ca) : cle === "veh" ? String(j.vehicules) : cle === "pers" ? String(j.personnes) : F(j.depensesPayees),
     onClick: () => onOuvrirJour?.(j.id) }));
   const lignesPannes = () => (r.pannes || []).filter(duSite).map((x, i) => ({ cle: `n${i}`, titre: x.immat, groupe: x.site, Icone: Wrench, alerte: (x.jours || 0) > 7,
-    sous: [x.cause, x.source === "pointage" ? "Vu au pointage" : ""].filter(Boolean).join(" · "), valeur: x.jours ? `${x.jours} j` : undefined }));
+    sous: [x.cause, x.source === "pointage" ? "Vu au pointage" : ""].filter(Boolean).join(" · "), valeur: x.jours ? `${x.jours} j` : undefined,
+    onClick: () => ouvrirPanne({ id: x.panne, immat: x.immat, info: { site: x.site, cause: x.cause, depuis: x.depuis, jours: x.jours, chauffeur: x.chauffeur } })}));
   const lignesDepenses = () => (r.depenses || []).filter(duSite).map((x, i) => ({ cle: `d${i}`, titre: x.libelle, groupe: fr(x.date),
     sous: [x.num, x.site, x.benef, x.objet].filter(Boolean).join(" · "), valeur: F(x.montant) }));
   const lignesCentres = () => (r.centres || []).map((c) => ({ cle: c.centre, titre: c.libelle, Icone: Banknote, alerte: c.prevu100 > 0 && c.estime < c.prevu70,

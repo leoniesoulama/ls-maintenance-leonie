@@ -65,6 +65,9 @@ const PlanningApp = lazy(() => import("./planning/PlanningApp"));
 import { suivreMonPlanning } from "./planning/planning-service";
 import { estPneu, MESSAGE_PNEU, MESSAGE_ACHAT_PAR_DEMANDE } from "../functions/shared/maintenance/pieces.js";
 import { etatTicket, chronologie, ETAPES_CYCLE, intervenantsDe, peutAgirSurTache } from "../functions/shared/maintenance/cycle.js";
+import { trouverPanne } from "../functions/shared/maintenance/trouver-panne.js";
+import { cleMateriel } from "../functions/shared/maintenance/etats.js";
+import { EVT_PANNE, ouvrirPanne } from "./ouvrirPanne";
 import { StockGeneral, RAYONS, dansRayon } from "./maintenance/StockGeneral";
 import { OngletPneumatiques, ReprisePneus, BoutonReceptionLot, SeparerFiche } from "./maintenance/PneusStock";
 import Tableau, { Pastille } from "./Tableau";
@@ -75,7 +78,7 @@ import { habillageMouvementPneu } from "./maintenance/HabillagePneus";
 import { habillageSaisie } from "./maintenance/HabillageSaisie";
 import SyntheseNotifications, { estDirectionNotif } from "./SyntheseNotifications";
 import AlerteChargement from "./AlerteChargement";
-import { ficheEntree } from "./fiches";
+import { ficheEntree, dateLisible } from "./fiches";
 import { commandeMnt } from "./maintenance/maintenance-service";
 import { PNEU_CONFIGS, pneuConfigs, schemaPneus, TIRE_W, TIRE_H } from "../functions/shared/maintenance/schema-pneus.js";
 import { RapportsMaintenance } from "./maintenance/RapportsMaintenance";
@@ -693,6 +696,13 @@ export default function App() {
   const [editTarget, setEditTarget] = useState(null);
   // Fiche détaillée d'une activité (demande de Léonie du 18/10/2026)
   const [ficheId, setFicheId] = useState(null);
+  // Fiche d'une panne ouverte depuis n'importe quel écran (v535)
+  const [panneRef, setPanneRef] = useState(null);
+  useEffect(() => {
+    const f = (e) => { if (e?.detail) setPanneRef(e.detail); };
+    window.addEventListener(EVT_PANNE, f);
+    return () => window.removeEventListener(EVT_PANNE, f);
+  }, []);
   const [otTargetId, setOtTargetId] = useState(null);
   const [newPreset, setNewPreset] = useState(null);
   const [parcTab, setParcTab] = useState("compteurs");
@@ -1362,7 +1372,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 534 — 20/12/2026`;
+  const VERSION = `VERSION 535 — 21/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1484,6 +1494,7 @@ export default function App() {
   /** Rapport de la Maintenance (v515) : une ligne ouvre son ticket, son camion, sa demande d'achat, le stock ou le site */
   const ouvrirDepuisRapport = (lien) => {
     if (!lien?.id) return;
+    if (lien.sorte === "panne") { ouvrirPanne({ id: lien.entree, immat: lien.id, info: lien.info }); return; }
     const versMaintenance = (v) => { choisirModule("maintenance"); setView(v); window.scrollTo(0, 0); };
     if (lien.sorte === "ticket") {
       const e = entries.find((x) => x.id === lien.id);
@@ -1500,7 +1511,8 @@ export default function App() {
   const tableauNeuf = !!(modeComptes && session && voitRapportMaintenance(session));
   const ouvrirDansMaintenance = (lien) => {
     if (!lien?.id) return;
-    if (lien.sorte === "ticket") { if (entries.some((x) => x.id === lien.id)) setFicheId(lien.id); else setView("tickets"); }
+    if (lien.sorte === "panne") { ouvrirPanne({ id: lien.entree, immat: lien.id, info: lien.info }); return; }
+    if (lien.sorte === "ticket") { if (entries.some((x) => x.id === lien.id)) setFicheId(lien.id); else ouvrirPanne({ id: lien.id }); }
     else if (lien.sorte === "engin") {
       if (modules.includes("flotte")) ouvrirCible({ module: "flotte", engin: getEngin(lien.id)?.id || lien.id });
       else setView("dispo_sites");
@@ -1520,8 +1532,44 @@ export default function App() {
       habillage={habillageSaisie({ e, typeObj: EVENT_TYPES.find((t) => t.id === e.type), statut: STATUSES.find((x) => x.id === e.statut), etat: etatTicket(e) })}
       fiche={ficheEntree(e, { types: EVENT_TYPES, statuts: STATUSES, checklists: { maintenance_journaliere: DAILY_CHECKLIST, vidange: VIDANGE_CHECKLIST } })} />
   );
+  // v535 : la fiche de la panne, partout où un camion est dit en panne
+  const fichePanneGlobale = (() => {
+    if (!panneRef) return null;
+    const fermer = () => setPanneRef(null);
+    const { entree, recentes } = trouverPanne(entries, panneRef, (p) => cleMateriel(getEngin(p)?.id || p));
+    if (entree) return ficheSaisie(entree, fermer);
+    const i = panneRef.info || {};
+    const immat = getEngin(panneRef.immat)?.id || panneRef.immat || "";
+    const lib = (t) => EVENT_TYPES.find((x) => x.id === t)?.label || t;
+    const fiche = {
+      titre: `Panne — ${immat}`,
+      sousTitre: i.site || "",
+      rubrique: "MAINTENANCE",
+      nomFichier: `Panne ${immat}`,
+      sections: [
+        { titre: "Ce qui est connu", lignes: [
+          ["Camion ou engin", immat], ["Site", i.site], ["Cause", i.cause], ["Depuis", i.depuis ? dateLisible(i.depuis, false) : ""],
+          ["Immobilisé depuis", i.jours ? `${i.jours} jour(s)` : ""], ["Signalée par", i.source], ["Chauffeur", i.chauffeur],
+          ["Fiche de panne", "Aucune panne ouverte dans la Maintenance pour ce camion. Si la panne est réelle, la Maintenance doit la déclarer (Déclarer une panne) ; sinon, remettre l'état du camion à jour."],
+        ] },
+        recentes.length ? { titre: "Dernières pannes de ce camion", tableau: { head: ["Date", "N°", "Type", "Description", "État"],
+          body: recentes.map((e) => [dateLisible(e.ts, false), e.ticket_numero || e.ot_numero || "", lib(e.type), e.description || "", e.statut === "termine" ? "Fermée" : "Ouverte"]) } } : null,
+      ].filter(Boolean),
+    };
+    const pied = recentes.length ? (
+      <div className="flex flex-wrap gap-2">
+        {recentes.map((e) => (
+          <button key={e.id} onClick={() => ouvrirPanne({ id: e.id })} className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-ls-blue-700">
+            Voir {e.ticket_numero || e.ot_numero || lib(e.type)} du {dateLisible(e.ts, false)} ›
+          </button>
+        ))}
+      </div>
+    ) : null;
+    return <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={pied} fiche={fiche} />;
+  })();
   const fenetresAccueil = (
     <>
+      {fichePanneGlobale}
       <AlerteChargement actif={!!uidSession} />
       {menuOuvert && (
         <MenuUtilisateur session={session} poste={monCompte?.poste} motDePassePersonnel={annuaire?.find?.((p) => p.uid === session?.uid)?.motDePasse === "personnel"}
@@ -1658,6 +1706,7 @@ export default function App() {
         {notifsOuvert && session && (
           <SyntheseNotifications session={session} onToast={showToast} onClose={() => setNotifsOuvert(false)} />
         )}
+        {fichePanneGlobale}
         {refus !== null && <AvisRefus message={refus} onClose={() => setRefus(null)} />}
         <Toast toast={toast} />
       </>
@@ -1845,7 +1894,7 @@ export default function App() {
         {view === "alertes" && (
           <AlertesView alertes={alertes} notifStatut={notifStatut} onActiverNotif={activerNotifications}
             pushActif={!!pushToken} pushDispo={!!VAPID_PUBLIC_KEY} onActiverPush={activerPush} onDesactiverPush={desactiverPush}
-            onAction={(act) => setView(act?.view === "parc" ? ({ fiches: "administratif", compteurs: "entretien", pneus: "pneus" }[act.parcTab] || "entretien") : act?.view || "home")} />
+            onAction={(act) => act?.panne ? setFicheId(act.panne) : setView(act?.view === "parc" ? ({ fiches: "administratif", compteurs: "entretien", pneus: "pneus" }[act.parcTab] || "entretien") : act?.view || "home")} />
         )}
         {/* Ancien onglet « Parc » réparti en trois rubriques de l'accueil (demande du 17/10/2026) */}
         {["entretien", "pneus", "administratif"].includes(view) && (
@@ -1907,6 +1956,7 @@ export default function App() {
           onClose={() => setOtTargetId(null)} />
       )}
 
+      {fichePanneGlobale}
       {refus !== null && <AvisRefus message={refus} onClose={() => setRefus(null)} />}
       <Toast toast={toast} />
     </div>
@@ -6321,11 +6371,11 @@ function calculerAlertes({ entries, stock, pneus, journalPneus, isAdmin }) {
     if (e.type === "panne" && h <= PANNE_RECENTE_HEURES) {
       a.push({ id: `panne-${e.id}`, niveau: "rouge", groupe: "Pannes", ts: e.ts,
         titre: `Panne : ${engin(e.camion)}`, detail: [e.site, e.description].filter(Boolean).join(" — "),
-        action: { view: "open" } });
+        action: { view: "open", panne: e.id } });
     } else if (h > TACHE_LONGUE_JOURS * 24) {
       a.push({ id: `longue-${e.id}`, niveau: "orange", groupe: "Immobilisations", ts: e.ts,
         titre: `${label} ouverte depuis ${fmtDuration(now - new Date(e.ts).getTime())} : ${engin(e.camion)}`,
-        detail: e.description || "", action: { view: "open" } });
+        detail: e.description || "", action: { view: "open", panne: e.id } });
     }
   });
 

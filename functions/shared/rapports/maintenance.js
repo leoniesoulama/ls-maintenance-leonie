@@ -54,6 +54,10 @@ const site = (s) => siteActuel(s) || s || "";
 const formatF = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/[\u202F\u00A0]/g, " ")} F`;
 const lienTicket = (e) => ({ sorte: "ticket", id: e.id || null });
 const lienEngin = (immat) => ({ sorte: "engin", id: String(immat || "") });
+/** v535 : une ligne qui dit « en panne » ouvre la fiche de la panne (id = camion ; entree = la saisie si elle est connue) */
+const lienPanne = (immat, entree = null, x = null) => ({ sorte: "panne", id: String(immat || ""), entree: entree || null,
+  ...(x ? { info: { site: x.site || "", cause: x.cause || "", depuis: x.depuis || "", jours: x.jours || null, chauffeur: x.chauffeur || "",
+    source: (x.sources || []).includes("pointage") && !(x.sources || []).includes("maintenance") ? "Pointage du chauffeur" : x.preuve ? `Maintenance (vu au travail : ${x.preuve})` : "Maintenance" } } : {}) });
 const lienDemande = (d) => ({ sorte: "demande", id: d.id || null });
 const pluriel = (n, s, p = `${s}s`) => `${n} ${n > 1 ? p : s}`;
 
@@ -131,11 +135,11 @@ export function rapportMaintenance({
   mettre("immo_48h", "urgences", "Immobilisés depuis plus de 48 h",
     (immo.liste || []).filter((x) => (x.jours || 0) >= 3).map((x) => ({ cle: cle(x.immat), titre: x.immat, site: site(x.site),
       sous: [x.cause, x.sources?.includes("pointage") && !x.sources?.includes("maintenance") ? "vu au pointage" : "", x.chauffeur ? `chauffeur ${x.chauffeur}` : ""].filter(Boolean).join(" · "),
-      valeur: `${x.jours} j`, lien: lienEngin(x.immat) })), { alerte: true });
+      valeur: `${x.jours} j`, lien: lienPanne(x.immat, x.panne, x) })), { alerte: true });
   mettre("contestees", "urgences", "Réparations contestées",
     reparations.filter((r) => r.statut === "contestee").map((r) => ({ cle: r.id, titre: r.immat, site: site(r.site),
       sous: [r.chauffeur?.reponse === "non" ? `chauffeur : ${r.chauffeur.motif || "pas réparé"}` : "", r.superviseur?.reponse === "non" ? `superviseur : ${r.superviseur.motif || "pas réparé"}` : "", r.par?.nom ? `déclaré réparé par ${r.par.nom}` : ""].filter(Boolean).join(" · "),
-      lien: lienEngin(r.immat) })), { alerte: true });
+      lien: lienPanne(r.immat, r.entreeId) })), { alerte: true });
   const roulantes = entries.filter(estRoulante).map((e) => ({ e, j: jourRoulante(e, maintenant) }));
   mettre("roulantes", "urgences", `Roulent avec une panne (délai ${DELAI_ROULANTE_JOURS} j)`,
     roulantes.sort((x, y) => y.j - x.j).map(({ e, j }) => ({ ...ligneTicket(e, maintenant), valeur: `J${j}/${DELAI_ROULANTE_JOURS}`, alerte: delaiDepasse(e, maintenant) })), { alerte: true });
@@ -144,7 +148,7 @@ export function rapportMaintenance({
       valeur: b.depuis ? `${joursDepuis(b.depuis, maintenant) + 1} j` : undefined, lien: lienEngin(b.immat || b.cle) })), { alerte: true });
   mettre("a_mettre_a_jour", "urgences", "En panne à la Maintenance mais au travail",
     (immo.aVerifier || []).map((x) => ({ cle: cle(x.immat), titre: x.immat, site: site(x.site),
-      sous: `${x.cause || "En panne"} depuis le ${fr(x.depuis)} · au travail le ${fr(x.dernierTravail)}${x.preuve ? ` (${x.preuve})` : ""}`, lien: lienEngin(x.immat) })), { alerte: true });
+      sous: `${x.cause || "En panne"} depuis le ${fr(x.depuis)} · au travail le ${fr(x.dernierTravail)}${x.preuve ? ` (${x.preuve})` : ""}`, lien: lienPanne(x.immat, x.panne, x) })), { alerte: true });
 
   // ---------- 2. Disponibilité
   const immoCles = new Set((immo.liste || []).map((x) => cle(x.immat)));
@@ -152,7 +156,7 @@ export function rapportMaintenance({
   const indispo = flotteSites.filter((f) => immoCles.has(f.cle) || immoCles.has(cle(f.id || f.nom)) || (f.alias || []).some((x) => immoCles.has(cle(x))));
   const dispo = flotteSites.length - indispo.length;
   mettre("disponibilite", "disponibilite", "Camions et engins disponibles",
-    (immo.liste || []).map((x) => ({ cle: cle(x.immat), titre: x.immat, site: site(x.site), sous: `Indisponible · ${x.cause}`, valeur: `${x.jours} j`, lien: lienEngin(x.immat) })),
+    (immo.liste || []).map((x) => ({ cle: cle(x.immat), titre: x.immat, site: site(x.site), sous: `Indisponible · ${x.cause}`, valeur: `${x.jours} j`, lien: lienPanne(x.immat, x.panne, x) })),
     { valeur: flotteSites.length ? `${dispo} / ${flotteSites.length}` : "—", pct: flotteSites.length ? Math.round((dispo / flotteSites.length) * 1000) / 10 : null,
       parSite: Object.fromEntries([...new Set(flotteSites.map((f) => f.site))].map((s) => {
         const t = flotteSites.filter((f) => f.site === s).length; const i = indispo.filter((f) => f.site === s).length;
@@ -205,7 +209,7 @@ export function rapportMaintenance({
   mettre("attente_piece", "pieces", "Camions en attente de pièce",
     parc.filter((m) => !m.retire && m.etat === "attente_piece").map((m) => {
       const debut = Number(m.episode?.debut || m.depuis) || null;
-      return { cle: m.cle, titre: m.immat || m.cle, site: site(m.site), sous: m.motif || ETATS.attente_piece.nom, valeur: debut ? `${joursDepuis(debut, maintenant) + 1} j` : undefined, lien: lienEngin(m.immat || m.cle) };
+      return { cle: m.cle, titre: m.immat || m.cle, site: site(m.site), sous: m.motif || ETATS.attente_piece.nom, valeur: debut ? `${joursDepuis(debut, maintenant) + 1} j` : undefined, lien: lienPanne(m.immat || m.cle, m.panneActive) };
     }), { alerte: true });
   mettre("ecarts", "pieces", "Écarts de réception à traiter",
     demandes.flatMap((d) => ecartsOuverts(d).map((x, i) => ({ cle: `${d.id}-${i}`, titre: `${d.id} · ${d.lignes?.[x.ligne]?.designation || "ligne"}`, site: site(d.site),

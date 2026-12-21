@@ -4,6 +4,7 @@
 // dernière saisie, pannes, OT, pièces en attente, pneus sans série). Logique : shared/maintenance/relances.js ;
 // écritures : functions/maintenance-relances.js.
 // =============================================================
+import { ouvrirPanne } from "../ouvrirPanne";
 import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, CircleCheck, Plus, Settings, MapPinned, CalendarCheck, Clock, Wrench, SlidersHorizontal, Inbox } from "lucide-react";
@@ -165,7 +166,7 @@ export function ControleSites({ session, sites, entries, onBack, onToast }) {
         </Carte>
         <Carte titre={`Pannes ouvertes (${pannes.length})`}>
           {pannes.length > 0 && <div className="space-y-2">{pannes.slice(0, 60).map((p) => (
-            <div key={p.id} className="flex items-start gap-2.5 rounded-2xl border border-slate-100 bg-white p-2.5 shadow-sm">
+            <div key={p.id} role="button" tabIndex={0} onClick={() => ouvrirPanne({ id: p.id })} title="Voir la panne" className="flex items-start gap-2.5 rounded-2xl border border-slate-100 bg-white p-2.5 shadow-sm cursor-pointer hover:border-red-200">
               <span aria-hidden className="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0"><Wrench className="w-4 h-4" /></span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-x-1.5 gap-y-0.5 flex-wrap"><b className="text-[13px] text-[#0B1E45] whitespace-nowrap">{p.camion}</b><span className="text-[11px] text-slate-500">{[p.site, p.ticket_numero || p.ot_numero, GRAVITES[p.gravite || p.diag_gravite]].filter(Boolean).join(" · ")}</span></div>

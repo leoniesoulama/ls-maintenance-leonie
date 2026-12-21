@@ -131,7 +131,7 @@ export function rapportQuotidien({ date, moment, synth, accueil = {}, convois = 
   const typeDe = new Map(flotte.map((e) => [String(e.cle || "").toUpperCase(), e.type]));
   const pannes = immobilisations.map((m) => {
     const k = String(m.immat || m.cle || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    return { immat: m.immat || m.cle || "", site: siteActuel(m.site) || m.site || SANS_SITE, jours: m.jours || null, cause: m.cause || m.motif || "", source: m.source || "", type: typeDe.get(k) || "Camion", depuis: m.debut || m.depuis || "" };
+    return { immat: m.immat || m.cle || "", site: siteActuel(m.site) || m.site || SANS_SITE, jours: m.jours || null, cause: m.cause || m.motif || "", source: m.source || "", type: typeDe.get(k) || "Camion", depuis: m.debut || m.depuis || "", panne: m.panne || null, chauffeur: m.chauffeur || "" };
   }).sort((a, b) => (b.jours || 0) - (a.jours || 0));
   for (const p of pannes) ligne(p.site).enPanne++;
   for (const d of depenses.payees || []) ligne(d.site).depensesPayees += d.montant;

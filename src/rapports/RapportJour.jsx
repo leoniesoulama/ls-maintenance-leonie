@@ -8,6 +8,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, Truck, Users, Wrench, Wallet, MapPin, Download, RefreshCw, Radio, Lightbulb, Clock, HardHat, Banknote, ChevronRight, Sun, Moon, CalendarDays } from "lucide-react";
 import { EnTeteModule, EnTetePage, ChargementZone, ValeurAjustee } from "../habillage";
+import { ouvrirPanne } from "../ouvrirPanne";
 import { Carte, telechargerCsv } from "../caisse/ui";
 import { Tuile } from "../hse/habillageHse";
 import Select from "../Select";
@@ -90,7 +91,8 @@ export default function RapportJour({ session, onMenu, onToast }) {
     sous: [x.type, x.sousTraitant ? `Sous-traitant ${x.sousTraitant}` : x.horsFlotte ? "Hors registre" : ""].filter(Boolean).join(" · ") }));
   const lignesPersonnes = (src) => (src || []).filter(duSite).map((x, i) => ({ cle: `p${i}`, titre: x.nom, groupe: x.site, sous: x.fonction }));
   const lignesPannes = () => (r?.pannes || []).filter(duSite).map((x, i) => ({ cle: `n${i}`, titre: x.immat, groupe: x.site, Icone: Wrench, alerte: (x.jours || 0) > 7,
-    sous: [x.cause, x.source === "pointage" ? "Vu au pointage" : ""].filter(Boolean).join(" · "), valeur: x.jours ? `${x.jours} j` : undefined }));
+    sous: [x.cause, x.source === "pointage" ? "Vu au pointage" : ""].filter(Boolean).join(" · "), valeur: x.jours ? `${x.jours} j` : undefined,
+    onClick: () => ouvrirPanne({ id: x.panne, immat: x.immat, info: { site: x.site, cause: x.cause, depuis: x.depuis, jours: x.jours, chauffeur: x.chauffeur, source: x.source === "pointage" ? "Pointage du chauffeur" : "Maintenance" } }) }));
   const lignesDepenses = (src) => (src || []).filter(duSite).map((x, i) => ({ cle: `d${i}`, titre: x.libelle, groupe: x.site,
     sous: [x.num, x.benef, x.objet].filter(Boolean).join(" · "), valeur: F(x.montant) }));
   const lignesCa = () => r?.ca ? [

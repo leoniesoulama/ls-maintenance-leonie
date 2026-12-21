@@ -34,6 +34,7 @@ import { peutSortirDuSite } from "../../functions/shared/maintenance/registre.js
 import { parcDuJour, presencesDe, PAS_VU } from "../../functions/shared/maintenance/parc-jour.js";
 import { useVehiculesJour } from "../vehiculesJour";
 import PannesSite from "./PannesSite";
+import { ouvrirPanne } from "../ouvrirPanne";
 
 const aujourdhui = () => jourDe(Date.now());
 const jourFr = (iso) => (iso ? iso.split("-").reverse().join("/") : "—");
@@ -318,7 +319,8 @@ export function TableauDispo({ session, cfgOps, sites, entries, onBack, onToast,
   const voirMateriels = (titre, filtre) => dtDispo.ouvrir({ titre, sous: site || "Tous les sites", vide: "Aucun matériel.",
     lignes: comptes.flatMap((c) => c.materiels.filter(filtre).map((m) => ({ cle: `${c.site}-${m.cle || m.immat}`, groupe: c.site, titre: m.immat || m.cle,
       sous: [ETATS[m.etatAffiche]?.nom || m.etatAffiche, m.marque, m.sousTraitant ? `Sous-traitant ${m.sousTraitant}` : "", m.motif].filter(Boolean).join(" · "),
-      alerte: m.etatAffiche !== "operationnel", onClick: () => setDetail(c.site) }))) });
+      alerte: m.etatAffiche !== "operationnel",
+      onClick: estIndisponible(m.etat) ? () => ouvrirPanne({ id: m.panneActive, immat: m.immat || m.cle, info: { site: c.site, cause: m.motif, depuis: m.episode?.debut || m.depuis } }) : () => setDetail(c.site) }))) });
   const photosRouges = (s) => entries.filter((e) => (e.site || "") === s && statutPhotos(e, maintenant) === "rouge").length;
   const peutInit = session && (session.support || session.roleCaisse === "DG" || estResponsableMnt(session, cfgOps));
   const initialiser = async () => {
@@ -472,10 +474,16 @@ function DetailSite({ site, parc, sans = "Non affecté", presences, session, cfg
               </div>
             )}
             {panne && (
-              <button onClick={() => onOuvrirEntree?.(panne)} className="w-full flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-2.5 py-2 text-left text-[12px] font-bold text-red-800 hover:bg-red-100">
+              <button onClick={() => (onOuvrirEntree ? onOuvrirEntree(panne) : ouvrirPanne({ id: panne.id }))} className="w-full flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-2.5 py-2 text-left text-[12px] font-bold text-red-800 hover:bg-red-100">
                 <Stethoscope className="w-4 h-4 shrink-0" />
                 <span className="flex-1 min-w-0">Fiche panne{diagnosticComplet(panne) ? "" : " — diagnostic à compléter"}</span>
                 {["orange", "rouge"].includes(photos) && <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] ${photos === "rouge" ? "bg-red-600 text-white" : "bg-orange-100 text-orange-800"}`}><Camera className="w-3 h-3" />{LIBELLES_PHOTO[photos]}</span>}
+              </button>
+            )}
+            {!panne && estIndisponible(m.etat) && (
+              <button onClick={() => ouvrirPanne({ id: m.panneActive, immat: m.immat || m.cle, info: { site, cause: m.motif, depuis: m.episode?.debut || m.depuis } })}
+                className="w-full flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-2.5 py-2 text-left text-[12px] font-bold text-red-800 hover:bg-red-100">
+                <Stethoscope className="w-4 h-4 shrink-0" /><span className="flex-1 min-w-0">Voir la panne</span>
               </button>
             )}
             {attestations && (

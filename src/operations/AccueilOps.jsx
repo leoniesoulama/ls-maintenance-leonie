@@ -4,6 +4,7 @@
 // vues des tuiles qui n'existaient pas encore (suivi des camions, BL, maintenance, HSE, stock, dépenses, carburant).
 // Chiffres : functions/shared/operations/accueil.js (sources existantes, rien n'est ressaisi).
 // =============================================================
+import { ouvrirPanne } from "../ouvrirPanne";
 import { estDemandeEntrainement } from "../../functions/shared/caisse/entrainement.js";
 import { useVuePersistante } from "../vuePersistante";
 import { correspondRecherche } from "../../functions/shared/caisse/outils.js";
@@ -364,6 +365,7 @@ export function MaintenanceOps({ ctx, filtre, donnees, onRetour, onPanne, onAnom
       <div id="ops-immo" className="scroll-mt-4" />
       <Carte titre={`Matériels immobilisés (${immobilises.length})`}>
         <Tableau lignes={immobilises} cle={(m) => m.cle} vide="Aucun matériel immobilisé." largeurMin={420}
+          onLigne={(m) => ouvrirPanne({ id: m.panneActive, immat: m.immat || m.cle, info: { site: m.site, cause: m.motif, depuis: m.episode?.debut || m.depuis } })}
           colonnes={[
             { titre: "Matériel", rendu: (m) => <b>{m.immat}</b> },
             { titre: "Site", rendu: (m) => m.site || "?" },
@@ -408,7 +410,7 @@ export function HseOps({ ctx, filtre, donnees, onRetour, onEquipes }) {
       <div id="ops-incidents" className="scroll-mt-4" />
       <Carte titre={`Accidents et incidents du mois (${incidents.length})`}>
         <div className="space-y-2">{incidents.map((p) => (
-          <div key={p.id} className={`flex items-start gap-2.5 rounded-xl border border-l-4 p-2.5 bg-white ${p.type === "accident" ? "border-red-200 border-l-red-600" : "border-slate-200 border-l-slate-400"}`}>
+          <div key={p.id} role="button" tabIndex={0} onClick={() => ouvrirPanne({ id: p.id })} title="Voir la fiche" className={`flex items-start gap-2.5 rounded-xl border border-l-4 p-2.5 bg-white cursor-pointer ${p.type === "accident" ? "border-red-200 border-l-red-600" : "border-slate-200 border-l-slate-400"}`}>
             <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${p.type === "accident" ? "bg-red-100 text-red-700" : "bg-slate-200 text-slate-700"}`}>{p.type === "accident" ? <Siren className="w-4 h-4" /> : <Truck className="w-4 h-4" />}</span>
             <div className="min-w-0 text-sm"><b>{p.type === "accident" ? "Accident" : "Incident pneu"} – {p.camion}</b>
               <div className="text-xs text-slate-500">{p.site} · {fmt(msDe(p.ts))}{p.accident_gravite || p.gravite ? ` · ${p.accident_gravite || p.gravite}` : ""}</div>

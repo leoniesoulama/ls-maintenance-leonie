@@ -2,6 +2,7 @@
 // Module Pointage (étape 1, sans argent) : situation du jour de chaque salarié, pointage assisté par
 // le responsable, équipe du jour, réglages de la Direction. Règles : functions/shared/pointage/.
 // =============================================================
+import { ouvrirPanne } from "../ouvrirPanne";
 import { useVuePersistante } from "../vuePersistante";
 import { usePlanning, useCasesPlanning } from "../planning/planning-service";
 import { ecartPlanning, localisationManquante, MESSAGE_LOCALISATION_ECART } from "../../functions/shared/pointage/compteur.js";
@@ -449,7 +450,7 @@ export function MaJournee({ session, config, sites, administratif = false, super
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-sm text-slate-700">{jour.soir?.etat === "declaree" ? resumeJour(jour) : "Pas encore pointée"}</span>
             <EtatSoir etat={etatSoir} />
-            <PastilleJournee journee={jour.soir?.journee} />
+            <PastilleJournee journee={jour.soir?.journee} vehicule={jour.soir?.changement?.vehicule || jour.details?.vehicule} site={jour.site} chauffeur={jour.nom} />
           </div>
           {etatSoir !== "declaree" || modifierSoir ? (
             <FormFinDeJournee uid={session.uid} jour={jour} donnees={{ cle }} onToast={onToast} onFini={() => setModifierSoir(false)} onTransport={onTransport} />
@@ -476,8 +477,17 @@ export function MaJournee({ session, config, sites, administratif = false, super
 
 /** Étiquette de l'état du pointage du soir */
 /** Journée complète confirmée le soir (15/12/2026) : bon attendu, ou journée non complète avec son motif */
-function PastilleJournee({ journee }) {
+function PastilleJournee({ journee, vehicule = "", site = "", chauffeur = "" }) {
   if (!journee) return null;
+  // v535 : une panne signalée en fin de journée se touche pour voir la panne
+  if (!journee.complete && journee.panne && vehicule) {
+    return (
+      <button type="button" onClick={() => ouvrirPanne({ immat: vehicule, info: { site, cause: journee.motif === "Autre (à préciser)" ? journee.precision : journee.motif, chauffeur, source: "Fin de journée du chauffeur" } })}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-800 border border-red-200 mot-entier hover:bg-red-100">
+        <AlertTriangle className="w-3 h-3" />Pas de bon · panne : {journee.motif === "Autre (à préciser)" ? journee.precision : journee.motif} · voir la panne ›
+      </button>
+    );
+  }
   return journee.complete
     ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"><Check className="w-3 h-3" />Journée complète · bon attendu</span>
     : <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 mot-entier"><AlertTriangle className="w-3 h-3" />Pas de bon · {journee.panne ? "panne" : "arrêt"} : {journee.motif === "Autre (à préciser)" ? journee.precision : journee.motif}</span>;
@@ -1312,7 +1322,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                 {soirAttendu(j) && (
                   <div className="flex items-center gap-2 text-xs">
                     <EtatSoir etat={j.soir?.etat || "attendu"} />
-                    <PastilleJournee journee={j.soir?.journee} />
+                    <PastilleJournee journee={j.soir?.journee} vehicule={j.soir?.changement?.vehicule || j.details?.vehicule} site={j.site} chauffeur={j.nom} />
                     {j.soir?.photo?.url && <button onClick={() => setZoom(j.soir.photo.url)} className="underline text-ls-blue-700">photo{j.soir.photo.galerie ? " (galerie)" : ""}</button>}
                     {ecartCompteur(j) !== null && <span className="text-slate-600">{ecartCompteur(j)} {j.details?.unite === "h" ? "h" : "km"}</span>}
                   </div>

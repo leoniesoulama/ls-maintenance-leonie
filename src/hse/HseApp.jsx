@@ -8,6 +8,7 @@
 // voient tout le module (synthèse par poste, seuil du tableau des dépenses) et y créent aussi des demandes (décision de David
 // du 04/11/2026). Chauffeur concerné exigé sur toute demande HSE.
 // =============================================================
+import { ouvrirPanne } from "../ouvrirPanne";
 import { useVuePersistante } from "../vuePersistante";
 import React, { useEffect, useMemo, useState } from "react";
 import { IllustrationHse } from "../IllustrationsModules";
@@ -116,7 +117,7 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
     else if (l.sorte === "epi" && stocks) a("stocks");
     else if (l.sorte === "formation" && stocks) a("formations");
     else if (l.sorte === "engin" && c.modules?.includes("flotte")) c.ouvrir?.({ module: "flotte", engin: l.id });
-    else if (l.sorte === "ticket" && c.modules?.includes("maintenance")) c.ouvrir?.({ module: "maintenance", vue: "tickets" });
+    else if (l.sorte === "ticket") ouvrirPanne({ id: l.id });
     else if (l.sorte === "suivi" && c.modules?.includes("operations")) c.ouvrir?.({ module: "operations" });
   };
   const stocks = voitStocksHse(session, configRH);

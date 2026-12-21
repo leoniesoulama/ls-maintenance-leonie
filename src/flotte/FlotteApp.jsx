@@ -7,6 +7,7 @@
 // Lecture : saisies, stock et pneus déjà chargés par l'application ; conduite, sites et dépenses par la commande
 // serveur `dossierEngin` (functions/dossier-engin.js). Logique : functions/shared/flotte/dossier.js.
 // =============================================================
+import { ouvrirPanne } from "../ouvrirPanne";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Truck, FileText, Users, MapPin, AlertTriangle, Wrench, Droplets, CircleDot, Package, Wallet, Gauge, CalendarDays,
@@ -525,16 +526,23 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
                   const m = etatDe.get(cleMateriel(e.id));
                   const p = presenceDe(e);
                   return (
-                    <button key={e.cle} onClick={() => setEnginId(e.id)} className="text-left rounded-2xl bg-white border border-slate-200 shadow-sm p-3 hover:border-ls-blue-200 flex items-center gap-3">
+                    <div key={e.cle} role="button" tabIndex={0} onClick={() => setEnginId(e.id)} onKeyDown={(ev) => { if (ev.key === "Enter") setEnginId(e.id); }}
+                      className="text-left rounded-2xl bg-white border border-slate-200 shadow-sm p-3 hover:border-ls-blue-200 flex items-center gap-3 cursor-pointer">
                       <span className="w-11 h-11 rounded-xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center shrink-0"><Truck className="w-5 h-5" /></span>
                       <span className="flex-1 min-w-0">
                         <span className="block font-mono font-black text-[#0B1E45]">{e.id}</span>
                         <span className="block text-xs text-slate-600 mot-entier">{e.marque || "—"} · {familleDe(e.famille)}</span>
                         <span className="flex flex-wrap items-center gap-1 mt-1 text-[11px] text-slate-500"><MapPin className="w-3 h-3" />{parJour ? (p?.site || "Sur aucun site ce jour-là") : (m?.site || "Non affecté")}{m?.etat && <EtatPastille etat={m.etat} />}</span>
                         {p?.preuves?.length > 0 && <span className="block text-[11px] text-emerald-700 mot-entier">{p.preuves.slice(0, 2).join(" · ")}</span>}
+                        {immobilise(e) && (
+                          <button onClick={(ev) => { ev.stopPropagation(); ouvrirPanne({ id: m?.panneActive, immat: e.id, info: { site: p?.site || m?.site, cause: m?.motif || p?.cause, depuis: m?.episode?.debut || m?.depuis } }); }}
+                            className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-red-50 border border-red-200 px-2 py-1 text-[11px] font-bold text-red-800 hover:bg-red-100">
+                            <AlertTriangle className="w-3.5 h-3.5" />Voir la panne
+                          </button>
+                        )}
                       </span>
                       <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
-                    </button>
+                    </div>
                   );
                 })}
                 {horsLignes.map((v) => (

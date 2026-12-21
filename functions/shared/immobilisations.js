@@ -140,7 +140,7 @@ export function analyseImmobilisations({ parc = [], jours = [], aujourdhui, reti
     if (retires.has(cle)) continue;
     const debut = m.episode?.debut || m.depuis;
     const depuis = typeof debut === "number" ? jourDe(debut) : String(debut || aujourdhui).slice(0, 10);
-    const x = { immat: m.immat || cle, site: m.site || "", depuis, cause: m.motif || ETATS[m.etat]?.nom || "Indisponible", etat: m.etat, sources: ["maintenance"], chauffeur: "" };
+    const x = { immat: m.immat || cle, site: m.site || "", depuis, cause: m.motif || ETATS[m.etat]?.nom || "Indisponible", etat: m.etat, sources: ["maintenance"], chauffeur: "", panne: m.panneActive || null };
     const t = travaux.get(cle);
     if (t && t.date > depuis && !pannesPointage.has(cle)) {
       aVerifier.push({ ...x, jours: joursDepuis(depuis, aujourdhui), dernierTravail: t.date, preuve: t.source || "Pointage du chauffeur", chauffeur: t.chauffeur, site: x.site || t.site });
