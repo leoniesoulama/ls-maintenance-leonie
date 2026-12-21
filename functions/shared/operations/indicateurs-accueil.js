@@ -174,7 +174,7 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
   for (const b of bonsLisibles ? bonsTravail : []) {
     if (!b || b.statut === "annule" || (b.date && b.date !== date) || !surSite(b.site)) continue;
     const ligne = { cle: `bt|${b.cle}`, bl: b.numero || "", convoi: "", convoiObj: null, immat: b.plaque, site: siteActuel(b.site || "") || b.site || "", photo: b.photo || "",
-      quantite: "", source: "pointage", statut: b.statut, service: b.service, chauffeurs: b.chauffeurs || [], motif: b.motif || "", bon: b };
+      quantite: "", source: "pointage", statut: b.statut, date: b.date || date, service: b.service, chauffeurs: b.chauffeurs || [], motif: b.motif || "", bon: b };
     if (b.statut === "non_produit") { nonProduits.push(ligne); continue; }
     bons.push(ligne);
     const k = cleVehiculeOps(b.plaque);
@@ -192,7 +192,7 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
         Object.assign(bt, { bl: bt.bl || bl, convoi: r.id, convoiObj: r.convoi, photo: bt.photo || l.blPhoto?.url || "", quantite: quantiteBon(l) });
         continue;
       }
-      bons.push({ cle: k, bl, convoi: r.id, convoiObj: r.convoi, immat: l.immat, site: r.site, photo: l.blPhoto?.url || "", quantite: quantiteBon(l), source: "convoi", statut: "bl" });
+      bons.push({ cle: k, bl, convoi: r.id, convoiObj: r.convoi, immat: l.immat, site: r.site, photo: l.blPhoto?.url || "", quantite: quantiteBon(l), source: "convoi", statut: "bl", date: r.convoi.date || date });
     }
   }
   const ordreBon = { attendu: 0, remis: 1, bl: 2, recu: 3 };

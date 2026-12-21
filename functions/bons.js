@@ -268,7 +268,7 @@ async function bonsDuJour(request) {
       cle: b.cle, plaque: b.plaque || "", date: b.date, service: b.service === "nuit" ? "nuit" : "jour", site: siteActuel(b.site || "") || b.site || "",
       statut: b.statut || "attendu", numero: b.remise?.numero || "", photo: b.remise?.photo?.url || "", chauffeurs: (b.chauffeurs || []).slice(0, 6),
       motif: b.motif || "", superviseurs: (b.superviseurs || []).slice(0, 4), confirmeLe: Number(b.confirmeLe) || null, recuLe: Number(b.recuLe) || null,
-      duree: b.duree || b.cloture?.duree || null,
+      duree: b.duree || b.cloture?.duree || null, remisLe: Number(b.remise?.at) || null, superviseurUids: (b.superviseurUids || []).slice(0, 20),
     }));
   return { date, bons };
 }

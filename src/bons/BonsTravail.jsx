@@ -162,7 +162,7 @@ export default function BonsTravail({ session, onToast, finance = false, onRempl
   );
 }
 
-function FenetreRemise({ bon, onClose, onFait, onToast }) {
+export function FenetreRemise({ bon, onClose, onFait, onToast }) {
   const [numero, setNumero] = useState("");
   const [fichier, setFichier] = useState(null);
   const [galerie, setGalerie] = useState(false);

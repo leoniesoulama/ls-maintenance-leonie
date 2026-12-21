@@ -217,6 +217,8 @@ export const QUESTIONS = [
         img: { e: "POINTAGE", t: "Bon AA-000-XX01", b: [["champ", "N° du bon", "1245"], ["photo", "Photo du bon"], ["bouton", "Remis", "orange"]], f: 2 } },
       { t: "Un bon non remis 7 jours après la journée déclenche une alerte, puis la Direction est prévenue.",
         img: { e: "POINTAGE", t: "Bons", b: [["alerte", "Bon en retard : 7 jours", "rouge"]] } },
+      { t: "Vous pouvez aussi l'ajouter depuis l'accueil des Opérations : touchez « Bons de livraison », chaque bon montre sa date et depuis quand il est attendu ; touchez « Ajouter le bon ».",
+        img: { e: "OPÉRATIONS", t: "Bons de livraison", b: [["liste", ["AA-000-XX01 · 20/12 · attendu depuis 1 j", "AA-000-XX02 · 20/12 · attendu depuis 1 j"], "Ajouter le bon"], ["bouton", "Ajouter le bon", "orange"]], f: 1 } },
     ] },
   { id: "remplacer", module: "pointage", q: "Comment désigner un remplaçant ?", mots: ["remplacer", "remplacant", "rotation", "relève", "releve", "repos"], cible: { module: "pointage", vue: "remplacements" },
     etapes: [
@@ -1185,6 +1187,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-21", version: 553, titre: "Bons de livraison : la date et « Ajouter le bon » à l'accueil des Opérations", texte: "Dans la liste des bons de l'accueil des Opérations, chaque bon montre sa date (jour ou nuit), depuis quand il est attendu, et la date de remise ou de réception. Un bon attendu s'ajoute sur place : « Ajouter le bon », numéro et photo.", question: "bons-travail" },
   { date: "2026-12-21", version: 551, titre: "Délais de validation : l'heure et le temps de chaque valideur, alerte à la Direction", texte: "Chaque validation d'une demande de paiement indique son heure et le temps que la personne a mis. Une demande qui attend plus de 24 h chez quelqu'un (validation ou paiement) apparaît en rouge, la personne reçoit un rappel et la Direction une alerte, puis toutes les 24 h. Bouton « Délais de validation » dans la Caisse pour la Direction et la RAF.", question: "delais-validation" },
   { date: "2026-12-21", version: 550, titre: "Pannes sans réparateur : chaque superviseur choisit le maintenancier dans une liste", texte: "Ceux qui ont fermé des pannes sans indiquer quel maintenancier a réparé reçoivent une notification chaque jour tant que ce n'est pas fait. En touchant la notification (ou « Pannes sans réparateur » sur l'accueil), ils choisissent le maintenancier dans une liste déroulante. À Tongon, les personnes désignées par la Direction peuvent de nouveau pointer à la place d'un chauffeur.", question: "qui-a-repare" },
   { date: "2026-12-21", version: 549, titre: "Qui a réparé : jamais le nom du superviseur qui a fermé", texte: "Sur les anciennes pannes, le nom de la personne qui avait fermé la panne (souvent le superviseur) apparaissait comme réparateur. Désormais : « Fermée … par … · réparateur non indiqué », et « Corriger qui a réparé » sur la fiche de la panne. Dans « Qui a réparé ? », seuls les maintenanciers sont proposés.", question: "qui-a-repare" },

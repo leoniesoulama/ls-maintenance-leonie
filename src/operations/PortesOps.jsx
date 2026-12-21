@@ -39,6 +39,8 @@ import { useVuePersistante } from "../vuePersistante";
 import FicheActivite from "../FicheActivite";
 import { ficheConvoi, ficheEntree, ficheBonTravail } from "../fiches";
 import { habillageConvoi } from "./HabillageConvoi";
+import { FenetreRemise } from "../bons/BonsTravail";
+import { peutRemettreBon } from "../../functions/shared/bons/index.js";
 
 export const PORTES_OPS = {
   convois: { titre: "Convois et bons", sous: "Convois, journées, BL et production", Icone: Route, degrade: "from-emerald-600 to-emerald-500", clair: "bg-emerald-50 text-emerald-600" },
@@ -168,14 +170,18 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
   }, [date]);
   // Bons de travail du jour (19/12/2026) : comptés avec les BL des convois (undefined = en lecture, null = illisibles)
   const [bonsTravail, setBonsTravail] = useState(undefined);
+  const [tourBons, setTourBons] = useState(0);
+  const [remiseBon, setRemiseBon] = useState(null);
+  useEffect(() => { setBonsTravail(undefined); }, [date]);
   useEffect(() => {
     let vivant = true;
-    setBonsTravail(undefined);
     const lire = () => commandeOps("bonsDuJour", { date }).then((r) => vivant && setBonsTravail(r.bons || [])).catch(() => vivant && setBonsTravail(null));
     lire();
     const t = setInterval(lire, 5 * 60 * 1000);
     return () => { vivant = false; clearInterval(t); };
-  }, [date]);
+  }, [date, tourBons]);
+  // 21/12/2026 (Mme SOULAMA) : ajouter le bon directement depuis la liste des bons de l'accueil
+  const actionBon = { peut: (l) => !!l.bon && peutRemettreBon(ctx.u, l.bon, ctx.cfg || {}), ajouter: (l) => setRemiseBon(l.bon) };
   const ind = useMemo(() => indicateursAccueilOps({ site: filtre.site, date, aujourdhui, actives: ctx.actives, personnes: ctx.personnes, jours: ctx.joursPointage,
     parc: donnees.parc || [], convois: ctx.convois, alertes: ctx.alertes, immobilisations: immo === undefined ? null : immo, camionsJour, bonsTravail }),
   [filtre.site, date, aujourdhui, ctx.actives, ctx.personnes, ctx.joursPointage, donnees.parc, ctx.convois, ctx.alertes, immo, camionsJour, bonsTravail]);
@@ -297,9 +303,10 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
     <>
       <AccueilOperations site={filtre.site} sites={ctx.contextes || []} onSite={(s) => onFiltre({ site: s })}
         date={date} aujourdhui={aujourdhui} onDate={(d) => onFiltre(d === aujourdhui ? { periode: "jour", date: "" } : { periode: "date", date: d })}
-        ind={ind} choix={choix} onChoix={setChoix} onLigne={onLigne} cliquable={(k) => !["surplace", "autravail", "pasautravail"].includes(k)} piedDetail={piedDetail}
+        ind={ind} choix={choix} onChoix={setChoix} onLigne={onLigne} cliquable={(k) => !["surplace", "autravail", "pasautravail"].includes(k)} piedDetail={piedDetail} actionBon={actionBon}
         apresCartes={carteCa}>
         {dtCa.fenetre}
+        {remiseBon && <FenetreRemise bon={remiseBon} onClose={() => setRemiseBon(null)} onFait={() => { setRemiseBon(null); setTourBons((n) => n + 1); }} onToast={ctx.onToast} />}
         {/* 21/12/2026 : CA par jour, par mois et pour le mois en cours ; rapport d'exploitation en PDF ou Excel */}
         {voitCa && <CaPeriodes site={filtre.site || ""} auteur={ctx.u?.nom} onToast={ctx.onToast} />}
         <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3 space-y-2">

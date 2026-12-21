@@ -5,10 +5,11 @@
 // (functions/shared/operations/indicateurs-accueil.js), qui calcule les deux ensemble (chiffre = nombre de lignes).
 // =============================================================
 import React, { useEffect, useRef, useState } from "react";
-import { Users, Truck, Bell, ChevronRight, ChevronLeft, CalendarDays, Bus, Info, Loader2, AlertTriangle } from "lucide-react";
+import { Users, Truck, Bell, ChevronRight, ChevronLeft, CalendarDays, Bus, Info, Loader2, AlertTriangle, Plus } from "lucide-react";
 import Logo from "../Logo";
 import Select from "../Select";
 import { INDICATEURS_OPS, STATUTS_POINTAGE_OPS, texteSuperviseur } from "../../functions/shared/operations/indicateurs-accueil.js";
+import { joursAttente, JOURS_URGENT } from "../../functions/shared/bons/index.js";
 
 const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -131,7 +132,10 @@ const COUL_POINTAGE = { confirme: "bg-emerald-100 text-emerald-800", attente: "b
 const ETATS_VEH = { immobilise: ["Immobilisé", "bg-[#fbd3b6] text-[#b2470c]"], travail: ["Au travail", "bg-emerald-100 text-emerald-800"], disponible: ["Disponible", "bg-ls-blue-100 text-ls-blue-800"] };
 
 /** Colonnes du tableau de détail, selon l'indicateur */
-function colonnes(k, tousSites) {
+const jjmm = (d) => (d ? String(d).split("-").reverse().join("/") : "—");
+const leJour = (ms) => (ms ? new Date(ms).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
+
+function colonnes(k, tousSites, actionBon) {
   const site = tousSites ? [{ titre: "Site", rendu: (l) => <span className="mot-entier">{l.site || "—"}</span> }] : [];
   const nom = { titre: "Nom", rendu: (l) => <b className="mot-entier text-[#0B1E45]">{l.nom}</b> };
   const fonction = { titre: "Fonction", rendu: (l) => <span className="mot-entier text-slate-700">{l.fonction || "—"}</span> };
@@ -162,7 +166,22 @@ function colonnes(k, tousSites) {
     disponibles: [vehicule, { titre: "Type", rendu: (l) => l.type }, ...site, etatVeh],
     convois: [{ titre: "Référence", rendu: (l) => <b className="font-mono text-[#0B1E45]">{l.id}</b> }, ...site, { titre: "Trajet", rendu: (l) => <span className="mot-entier">{l.trajet}</span> },
       { titre: "Véhicule", rendu: (l) => <span className="font-mono text-[12px] mot-entier">{l.vehicules.join(", ") || "—"}</span> }],
-    bons: [{ titre: "N° du bon", rendu: (l) => (l.bl ? <b className="font-mono text-[#0B1E45]">{l.bl}</b> : <span className="text-slate-400 text-[12px] sm:text-[14px]">Pas encore remis</span>) },
+    bons: [{ titre: "N° du bon", rendu: (l) => (l.bl ? <b className="font-mono text-[#0B1E45]">{l.bl}</b>
+        : l.statut === "attendu" && actionBon?.peut(l) ? (
+          <button type="button" onClick={(e) => { e.stopPropagation(); actionBon.ajouter(l); }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white text-[12px] sm:text-[13px] font-black shadow-sm whitespace-nowrap">
+            <Plus className="w-4 h-4" />Ajouter le bon</button>)
+        : <span className="text-slate-400 text-[12px] sm:text-[14px]">Pas encore remis</span>) },
+      { titre: "Date", rendu: (l) => {
+        const j = l.statut === "attendu" ? joursAttente(l.bon) : 0;
+        return (
+          <span className="block whitespace-nowrap">
+            <b className="font-chiffres text-[#0B1E45]">{jjmm(l.date)}</b>{l.service === "nuit" ? <span className="text-slate-500"> · nuit</span> : null}
+            {l.statut === "attendu" && l.bon?.confirmeLe ? <span className={`block text-[11px] sm:text-[12px] font-bold ${j >= JOURS_URGENT ? "text-red-700" : "text-slate-500"}`}>attendu depuis {j ? `${j} j` : "aujourd'hui"}</span> : null}
+            {l.bon?.remisLe ? <span className="block text-[11px] sm:text-[12px] text-slate-500">remis le {leJour(l.bon.remisLe)}</span> : null}
+            {l.statut === "recu" && l.bon?.recuLe ? <span className="block text-[11px] sm:text-[12px] text-emerald-700">reçu le {leJour(l.bon.recuLe)}</span> : null}
+          </span>);
+      } },
       { titre: "Véhicule", rendu: (l) => (
         <span className="block"><b className="font-mono text-[#0B1E45]">{l.immat}</b>{l.service === "nuit" ? <span className="text-slate-500"> · nuit</span> : null}
           {tousSites && l.site ? <span className="block text-[11.5px] sm:text-[12.5px] text-slate-500 mot-entier">{l.site}</span> : null}
@@ -204,7 +223,7 @@ function TableDetail({ colonnes: cols, lignes, vide, onLigne }) {
 }
 
 /** Détail de l'indicateur choisi, juste sous les cartes */
-function Detail({ k, x, tousSites, onLigne, pied }) {
+function Detail({ k, x, tousSites, onLigne, pied, actionBon }) {
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [k, x?.nombre]);
   const def = INDICATEURS_OPS[k];
@@ -228,7 +247,7 @@ function Detail({ k, x, tousSites, onLigne, pied }) {
         ) : x.indisponible ? (
           <div className="rounded-2xl border-2 border-dashed border-red-200 bg-red-50/50 p-6 text-center text-sm font-bold text-red-800 flex items-center justify-center gap-2"><AlertTriangle className="w-4 h-4" />Donnée indisponible</div>
         ) : (
-          <TableDetail colonnes={colonnes(k, tousSites)} lignes={vues} vide={def.vide} onLigne={onLigne} />
+          <TableDetail colonnes={colonnes(k, tousSites, actionBon)} lignes={vues} vide={def.vide} onLigne={onLigne} />
         )}
       </div>
       {pages > 1 && (
@@ -248,7 +267,7 @@ function Detail({ k, x, tousSites, onLigne, pied }) {
  * ind = résultat de indicateursAccueilOps ; choix / onChoix = indicateur ouvert ; onLigne(k, ligne) ; cliquable(k) ;
  * piedDetail(k) = actions sous le détail ; demo = aperçu de la maquette (mention « Données de démonstration »).
  */
-export default function AccueilOperations({ site, sites, onSite, date, aujourdhui, onDate, ind, choix, onChoix, onLigne, cliquable = () => false, piedDetail, demo = false, apresCartes = null, children }) {
+export default function AccueilOperations({ site, sites, onSite, date, aujourdhui, onDate, ind, choix, onChoix, onLigne, cliquable = () => false, piedDetail, actionBon = null, demo = false, apresCartes = null, children }) {
   const refDetail = useRef(null);
   const choisir = (k) => {
     onChoix(k);
@@ -265,7 +284,7 @@ export default function AccueilOperations({ site, sites, onSite, date, aujourdhu
       {apresCartes}
       <div ref={refDetail} className="scroll-mt-4">
         {choix && INDICATEURS_OPS[choix] && (
-          <Detail k={choix} x={ind?.[choix]} tousSites={!site} onLigne={cliquable(choix) ? (l) => onLigne(choix, l) : undefined} pied={piedDetail ? piedDetail(choix) : null} />
+          <Detail k={choix} x={ind?.[choix]} tousSites={!site} onLigne={cliquable(choix) ? (l) => onLigne(choix, l) : undefined} pied={piedDetail ? piedDetail(choix) : null} actionBon={actionBon} />
         )}
       </div>
       {children}
