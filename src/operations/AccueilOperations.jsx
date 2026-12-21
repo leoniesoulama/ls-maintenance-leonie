@@ -246,7 +246,7 @@ function Detail({ k, x, tousSites, onLigne, pied }) {
  * ind = résultat de indicateursAccueilOps ; choix / onChoix = indicateur ouvert ; onLigne(k, ligne) ; cliquable(k) ;
  * piedDetail(k) = actions sous le détail ; demo = aperçu de la maquette (mention « Données de démonstration »).
  */
-export default function AccueilOperations({ site, sites, onSite, date, aujourdhui, onDate, ind, choix, onChoix, onLigne, cliquable = () => false, piedDetail, demo = false, children }) {
+export default function AccueilOperations({ site, sites, onSite, date, aujourdhui, onDate, ind, choix, onChoix, onLigne, cliquable = () => false, piedDetail, demo = false, apresCartes = null, children }) {
   const refDetail = useRef(null);
   const choisir = (k) => {
     onChoix(k);
@@ -260,6 +260,7 @@ export default function AccueilOperations({ site, sites, onSite, date, aujourdhu
       <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
         {CARTES_OPS.map((c) => <CarteIndicateurs key={c.id} carte={c} ind={ind} choix={choix} onChoix={choisir} />)}
       </div>
+      {apresCartes}
       <div ref={refDetail} className="scroll-mt-4">
         {choix && INDICATEURS_OPS[choix] && (
           <Detail k={choix} x={ind?.[choix]} tousSites={!site} onLigne={cliquable(choix) ? (l) => onLigne(choix, l) : undefined} pied={piedDetail ? piedDetail(choix) : null} />

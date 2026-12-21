@@ -12,7 +12,7 @@ import { ouvrirPanne } from "../ouvrirPanne";
 import { useVuePersistante } from "../vuePersistante";
 import React, { useEffect, useMemo, useState } from "react";
 import { IllustrationHse } from "../IllustrationsModules";
-import { LayoutDashboard, User, ShieldCheck, Wallet, Package, GraduationCap, PieChart, CalendarDays, ClipboardCheck, FileText, ListChecks } from "lucide-react";
+import { LayoutDashboard, User, ShieldCheck, Wallet, Package, GraduationCap, PieChart, CalendarDays, ClipboardCheck, ClipboardPen, FileText, ListChecks } from "lucide-react";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { EnTetePage, EnTeteModule, BarreBas } from "../habillage";
 import SignalementsEpi from "./SignalementsEpi";
@@ -25,7 +25,7 @@ import { Carte } from "../caisse/ui";
 import PaiementsRH from "../rh/PaiementsRH";
 import StocksHse from "./StocksHse";
 import FormationsHse from "./FormationsHse";
-import InspectionsHse from "./InspectionsHse";
+import InspectionsHse, { FicheTechniqueHse } from "./InspectionsHse";
 import QuestionInspections from "./QuestionInspections";
 import RapportJourHse from "./RapportJourHse";
 import TableauHse from "./TableauHse";
@@ -132,6 +132,8 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
           ? <EnTetePage Icone={FileText} decor={<IllustrationHse />} titre={agent ? "Mon rapport du jour" : "Rapport journalier HSE"} sousTitre="Activités, contrôles des chauffeurs et inspections du jour, visés par le responsable HSE" />
           : vue === "inspections"
           ? <EnTetePage Icone={ClipboardCheck} decor={<IllustrationHse />} titre="Inspection des véhicules" sousTitre="Fiche quotidienne de chaque camion et engin, et accord pour travailler" />
+          : vue === "fiche"
+          ? <EnTetePage Icone={ClipboardPen} decor={<IllustrationHse />} titre="Fiche technique d'un véhicule" sousTitre="Choisissez le site, le camion et le chauffeur dans les listes, cochez chaque point, puis dites s'il peut travailler" />
           : vue === "stocks" && stocks
           ? <EnTetePage Icone={Package} decor={<IllustrationHse />} titre="Stocks et dotations HSE" sousTitre="Équipements en stock et remis au personnel" />
           : vue === "formations" && stocks
@@ -151,6 +153,8 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
           <RapportJourHse session={session} onToast={onToast} onInspections={() => { setVue("inspections"); window.scrollTo(0, 0); }} />
         ) : accesHse(session, configRH) && vue === "inspections" ? (
           <InspectionsHse session={session} onToast={onToast} />
+        ) : accesHse(session, configRH) && vue === "fiche" ? (
+          <FicheTechniqueHse session={session} onToast={onToast} />
         ) : accesHse(session, configRH) && stocks && vue === "stocks" ? (
           <StocksHse session={session} gere={gereStocksHse(session, configRH)} onToast={onToast} />
         ) : accesHse(session, configRH) && stocks && vue === "formations" ? (
@@ -170,14 +174,16 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
             : { id: "tableau", Icone: LayoutDashboard, libelle: "Tableau de bord", actif: vue === "tableau", onClick: () => setVue("tableau") },
           // Inspection quotidienne des véhicules (13/12/2026)
           { id: "inspections", Icone: ClipboardCheck, libelle: "Inspections", actif: vue === "inspections", onClick: () => setVue("inspections") },
+          // Fiche technique saisie à la main (21/12/2026) : un onglet, listes déroulantes et points à cocher
+          { id: "fiche", Icone: ClipboardPen, libelle: "Fiche technique", actif: vue === "fiche", onClick: () => { setVue("fiche"); window.scrollTo(0, 0); } },
           // Rapport journalier HSE (20/12/2026) : à la place du rapport envoyé sur WhatsApp ; l'agent arrive sur son site
           { id: "rapport", Icone: FileText, libelle: agent ? "Mon rapport" : "Rapport du jour", actif: vue === "rapport", onClick: () => (agent ? allerRapport() : setVue("rapport")) },
-          { id: "demandes", Icone: Wallet, libelle: "Demandes de paiement", actif: !["stocks", "formations", "inspections", "rapport", "tableau", "journee"].includes(vue), onClick: () => setVue("demandes") },
+          { id: "demandes", Icone: Wallet, libelle: "Demandes de paiement", actif: !["stocks", "formations", "inspections", "fiche", "rapport", "tableau", "journee"].includes(vue), onClick: () => setVue("demandes") },
           stocks && { id: "stocks", Icone: Package, libelle: "Stocks et dotations", actif: vue === "stocks", onClick: () => setVue("stocks") },
           stocks && { id: "formations", Icone: GraduationCap, libelle: "Formations", actif: vue === "formations", onClick: () => setVue("formations") },
         ].filter(Boolean)} />
       )}
-      {accesHse(session, configRH) && !["inspections", "journee"].includes(vue) && <QuestionInspections session={session} onOui={() => setVue("inspections")} />}
+      {accesHse(session, configRH) && !["inspections", "fiche", "journee"].includes(vue) && <QuestionInspections session={session} onOui={() => setVue("inspections")} />}
     </div>
   );
 }

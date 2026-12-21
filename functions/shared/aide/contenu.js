@@ -980,6 +980,20 @@ export const QUESTIONS = [
       { t: "Une pièce achetée sur place ou livrée directement au site passe tout de suite à la question « arrivée ? ». Les frais d'envoi se demandent dans la Caisse depuis la fiche de la pièce : la demande est préremplie et rattachée à la pièce.",
         img: { e: "SUIVI DES PIÈCES", t: "Pièce PDR-2026-000040", b: [["frise", ["Achetée", "Envoyée", "Arrivée", "Reçue", "Posée"], 2], ["bouton", "Frais d'envoi (Caisse)"]], f: 1 } },
     ] },
+  { id: "fiche-technique-hse", module: "hse", q: "Comment remplir à la main la fiche technique d'un véhicule (HSE) ?", mots: ["fiche technique", "inspection", "hse", "cocher", "vehicule", "camion", "engin", "liste", "manuel", "grille"], cible: { module: "hse", vue: "fiche" },
+    etapes: [
+      { t: "Module HSE, onglet « Fiche technique » en bas. Choisissez le jour, puis dans les listes le site, le camion ou l'engin (ceux du site aujourd'hui en premier) et le chauffeur.",
+        img: { e: "HSE", t: "Fiche technique d'un véhicule", b: [["liste", "Site : Tongon"], ["liste", "Camion ou engin : AA-000-XX01"], ["liste", "Chauffeur : KONE ALI"]], f: 1 } },
+      { t: "Touchez « Tout cocher Bon », puis changez seulement ce qui ne va pas (Mauvais, Corrigé, Non concerné). Choisissez le résultat, répondez « peut-il travailler ? » et enregistrez. La fiche part dans les inspections du jour.",
+        img: { e: "HSE", t: "Fiche technique d'un véhicule", b: [["bouton", "Tout cocher « Bon »"], ["choix", ["Oui", "Non"], 0], ["bouton", "Enregistrer l'inspection"]], f: 0 } },
+    ] },
+  { id: "ca-accueil-operations", module: "operations", q: "Où voir le chiffre d'affaires du jour et les bons des camions qui ont travaillé ?", mots: ["chiffre d'affaires", "ca", "bons", "bon de travail", "camion", "travail", "accueil", "operations", "estime"], cible: { module: "operations" },
+    etapes: [
+      { t: "Accueil des Opérations, sous les 4 cartes : « Chiffre d'affaires estimé » du site et du jour choisis (Direction, finance, responsable des opérations, coordinateur). Touchez-le pour voir chaque camion et son calcul.",
+        img: { e: "Opérations", t: "Accueil Opérations", b: [["carte", "Chiffre d'affaires estimé : 1 260 000 F"], ["carte", "7 camion(s) et engin(s) au travail"]], f: 0 } },
+      { t: "Un camion qui a un bon de travail ce jour-là (journée complète confirmée par le chauffeur le soir, ou validée par le superviseur) est compté au travail, même si le superviseur avait annoncé le contraire le matin : il entre dans le chiffre d'affaires et dans le rapport d'activité.",
+        img: { e: "Opérations", t: "Camions et engins", b: [["carte", "AA-000-XX01 · Bon de travail attendu · Au travail"]], f: 0 } },
+    ] },
   { id: "voir-une-panne", module: "maintenance", q: "Comment voir le détail d'une panne quand un camion est dit « en panne » ou « immobilisé » ?", mots: ["panne", "immobilise", "immobilisation", "voir", "fiche", "detail", "cause", "camion", "tableau de bord", "ticket"], cible: { module: "maintenance", vue: "dispo" },
     etapes: [
       { t: "Partout où un camion est dit en panne ou immobilisé (tableau de bord de la Maintenance, accueil des Opérations, Flotte, rapport d'activité, Pilotage, bons, pointage), touchez la ligne du camion : la fiche de la panne s'ouvre, avec sa description, son n° de ticket, le chauffeur, les photos et le suivi.",
@@ -1054,6 +1068,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-21", version: 536, titre: "Bons comptés, chiffre d'affaires à l'accueil des Opérations, fiche technique HSE", texte: "Un camion qui a un bon de travail (journée complète) est désormais compté au travail partout : accueil des Opérations, rapport d'activité et chiffre d'affaires. Le chiffre d'affaires estimé du jour s'affiche à l'accueil des Opérations. Le module HSE a un onglet « Fiche technique » pour remplir à la main la grille d'un véhicule, avec des listes et des cases.", question: "ca-accueil-operations" },
   { date: "2026-12-21", version: 535, titre: "Toucher une panne montre la panne, partout", texte: "Partout où un camion est dit en panne ou immobilisé (tableaux de bord de la Maintenance et des Opérations, Flotte, rapports d'activité, Pilotage, bons, pointage, alertes, HSE, RH), toucher la ligne ouvre la fiche de la panne. Sans fiche dans la Maintenance, ce qui est connu et les dernières pannes du camion s'affichent.", question: "voir-une-panne" },
   { date: "2026-12-20", version: 533, titre: "Rations à rétablir : le chauffeur coche, le superviseur confirme", texte: "Chaque chauffeur dont une journée sans camion a été payée 0 F depuis le 1er décembre reçoit une notification : il coche, jour par jour, ce qu'il faisait sur le site. Le superviseur du site confirme, corrige ou refuse ; la journée confirmée revient dans Pointage > Rations à son montant et part en Caisse comme d'habitude.", question: "rations-a-retablir" },
   { date: "2026-12-20", version: 532, titre: "Rations : plus de chauffeur sur site à zéro", texte: "Toute personne sur le site a une ration, seul le montant change : un chauffeur sans son camion touche au moins 2 500 F (5 000 F pour le bennage, les courses d'un superviseur ou une exception validée). Le superviseur du site corrige lui-même les pointages de son site, et une fiche PDF à cocher aide à vérifier chaque chauffeur, jour par jour.", question: "ration-sans-camion" },

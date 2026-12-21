@@ -46,15 +46,17 @@ function utilisateur(request) {
 export async function lireVehiculesSurSites(date) {
   await lireSitesConfig().catch(() => {});
   const aujourdhui = horloge().date;
-  const [jours, convois, actives, parc, camionsJour, immobilisations] = await Promise.all([
+  const [jours, convois, actives, parc, camionsJour, immobilisations, bonsTravail] = await Promise.all([
     db().collection("pointage_jours").where("date", "==", date).get().then((s) => s.docs.map((d) => d.data())),
     db().collection("ops_convois").where("date", "==", date).get().then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []),
     db().collection("ops_affectations").where("type", "==", "vehicule").get().then((s) => s.docs.map((d) => ({ cle: d.id, ...d.data() }))).catch(() => []),
     db().collection("mnt_parc").get().then((s) => s.docs.map((d) => ({ cle: d.id, ...d.data() }))),
     lireCamionsJour(date).catch(() => null),
     lireImmobilisations(aujourdhui).catch(() => null),
+    // Bons de travail du jour (21/12/2026) : un bon attendu = le camion a travaillé
+    db().collection("bons").where("date", "==", date).get().then((s) => s.docs.map((d) => ({ cle: d.id, ...d.data() }))).catch(() => null),
   ]);
-  const r = indicateursAccueilOps({ site: "", date, aujourdhui, actives, personnes: [], jours, parc, convois, alertes: [], immobilisations, camionsJour });
+  const r = indicateursAccueilOps({ site: "", date, aujourdhui, actives, personnes: [], jours, parc, convois, alertes: [], immobilisations, camionsJour, bonsTravail });
   return r.vehicules.lignes.map((v) => ({ cle: v.cle, nom: v.nom, site: v.site, etat: v.etat, type: v.type, sousTraitant: v.sousTraitant || "", preuves: v.preuves || [],
     affecteAilleurs: v.affecteAilleurs || "", etatMaintenance: v.etatMaintenance || "", cause: v.cause || "", jours: v.jours ?? null, ecartMaintenance: !!v.ecartMaintenance }));
 }

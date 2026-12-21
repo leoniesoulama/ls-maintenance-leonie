@@ -87,11 +87,24 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
   }
   // Ce que le superviseur a dit (Mme SOULAMA, 16/12/2026) : la clôture du soir, sinon l'annonce du matin
   const dits = superviseurDit(camionsJour);
+  // Bons de travail du jour (21/12/2026, Mme SOULAMA : « les bons de camions qui ont travaillé ne sont pas comptabilisés ») :
+  // un bon attendu, remis ou reçu = le camion a travaillé (journée complète confirmée par le chauffeur le soir, ou validée
+  // par le superviseur à la clôture, qui l'emporte déjà dans le bon) ; il passe avant l'annonce du matin. « Pas de bon »
+  // (journée non complète) = pas de travail.
+  const bonsJour = new Map(); // plaque normalisée → { produit, bon }
+  for (const b of Array.isArray(bonsTravail) ? bonsTravail : []) {
+    if (!b || b.statut === "annule" || (b.date && b.date !== date)) continue;
+    const k = cleMateriel(b.plaque);
+    if (!k) continue;
+    const produit = b.statut !== "non_produit";
+    const prev = bonsJour.get(k);
+    if (!prev || (produit && !prev.produit)) bonsJour.set(k, { produit, bon: b });
+  }
   // Sur le site (Mme SOULAMA, 16/12/2026 : même logique que les personnes) : un camion n'est compté sur un site que s'il y a
   // une preuve ce jour-là : pointé par un chauffeur, annoncé le matin ou confirmé le soir par le superviseur, parti en convoi
   // de ce site, ou immobilisé sur ce site (liste du serveur). Une affectation seule ne compte pas.
   const presences = new Map(); // plaque normalisée → { site, force, preuves: [] }
-  const FORCE = { cloture: 5, annonce: 4, pointage: 3, convoi: 2, immobilisation: 1 };
+  const FORCE = { bon: 6, cloture: 5, annonce: 4, pointage: 3, convoi: 2, immobilisation: 1 };
   const noter = (plaque, siteP, sorte, texte, extra = {}) => {
     const k = cleMateriel(plaque);
     const sp = siteActuel(siteP || "") || siteP || "";
@@ -110,6 +123,9 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
   for (const c of partis) for (const l of c.vehicules || []) if (l.immat) noter(l.immat, c.contexte, "convoi", c.mode === "journee" ? "Camion journalier" : `Convoi ${c.id}`);
   for (const an of camionsJour?.annonces || []) for (const v of an.vehicules || []) noter(v.plaque, an.site, "annonce", `Annoncé ce matin${an.par ? ` par ${an.par}` : ""}`, { type: v.type });
   for (const cl of camionsJour?.clotures || []) for (const v of cl.vehicules || []) noter(v.plaque, cl.site, "cloture", `Confirmé le soir${cl.par ? ` par ${cl.par}` : ""}`, { type: v.type });
+  for (const { produit, bon } of bonsJour.values()) {
+    noter(bon.plaque, bon.site, produit ? "bon" : "pointage", produit ? `Bon de travail ${bon.service === "nuit" ? "de nuit " : ""}attendu (journée complète)` : `Pas de bon : ${bon.motif || "journée non complète"}`);
+  }
   for (const x of Array.isArray(immobilisations) ? immobilisations : []) noter(x.immat, x.site, "immobilisation", "Immobilisé sur le site");
   // Liste du serveur indisponible : état de la Maintenance avec son site
   if (!Array.isArray(immobilisations)) for (const m of parc) if (estIndisponible(m.etat) && m.site) noter(m.immat || m.cle, m.site, "immobilisation", "Immobilisé (Maintenance)");
@@ -124,13 +140,16 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
     const immobilise = immo ? !!x : !!(m && estIndisponible(m.etat));
     const cle = a?.cle || cleVehiculeOps(p.nom);
     const dit = dits.get(k) || null;
-    // Le superviseur l'emporte : « au travail » ou « n'a pas travaillé » ; sans lui, convois et pointage des chauffeurs
-    const travail = dit ? dit.travail : enConvoi.has(cle) || auPointage.has(cle);
+    const bj = bonsJour.get(k) || null;
+    // Le bon du jour l'emporte (il tient déjà compte de la clôture du superviseur), puis le superviseur (« au travail » ou
+    // « n'a pas travaillé »), puis les convois et le pointage des chauffeurs
+    const travail = bj ? bj.produit : dit ? dit.travail : enConvoi.has(cle) || auPointage.has(cle);
+    const ditTravail = bj ? bj.produit : !!dit?.travail;
     vehicules.push({ cle: k, nom: a?.nom || p.nom, type: (a?.nature || p.type) === "engin" ? "Engin" : "Camion", sousTraitant: a?.sousTraitant || "", site: p.site,
-      etat: dit?.travail ? "travail" : immobilise ? "immobilise" : travail ? "travail" : "disponible",
-      source: dit ? "superviseur" : travail ? (enConvoi.has(cle) ? "convoi" : "pointage") : "", superviseur: dit, preuves: p.preuves,
+      etat: ditTravail ? "travail" : immobilise ? "immobilise" : travail ? "travail" : "disponible",
+      source: bj ? "bon" : dit ? "superviseur" : travail ? (enConvoi.has(cle) ? "convoi" : "pointage") : "", superviseur: dit, bonTravail: bj ? { produit: bj.produit, statut: bj.bon.statut, motif: bj.bon.motif || "" } : null, preuves: p.preuves,
       affecteAilleurs: a && a.contexte && siteActuel(a.contexte) !== p.site ? a.contexte : "",
-      ecartMaintenance: !!(dit?.travail && immobilise),
+      ecartMaintenance: !!(ditTravail && immobilise),
       etatMaintenance: m?.etat || "", jours: x?.jours ?? null, depuis: x?.depuis || "", cause: x?.cause || m?.motif || "", chauffeur: x?.chauffeur || "", sources: x?.sources || (immobilise ? ["maintenance"] : []) });
   }
   const ordre = { immobilise: 0, travail: 1, disponible: 2 };

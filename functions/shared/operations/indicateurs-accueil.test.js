@@ -145,3 +145,20 @@ describe("l'accueil montre ce que le superviseur a dit", () => {
     expect(r.immobilises.nombre + r.disponibles.nombre).toBe(r.vehicules.nombre);
   });
 });
+
+describe("un bon de travail du jour = le camion a travaillé (21/12/2026)", () => {
+  it("bon attendu : au travail même si le superviseur a annoncé « pas de travail » le matin ; « Pas de bon » : sans travail", () => {
+    const r = indicateursAccueilOps({ ...base, camionsJour: { annonces: [{ site: "Tongon", par: "SUP", vehicules: [
+      { plaque: "AA-002-AA01", travail: false, motif: "Arrêt demandé par le client" }] }], clotures: [] },
+      bonsTravail: [
+        { cle: "AA002AA01_2026-12-16_jour", plaque: "AA-002-AA01", date: "2026-12-16", service: "jour", site: "Tongon", statut: "attendu" },
+        { cle: "AA005AA01_2026-12-16_jour", plaque: "AA-005-AA01", date: "2026-12-16", service: "jour", site: "Tongon", statut: "attendu" },
+        { cle: "AA006AA01_2026-12-16_jour", plaque: "AA-006-AA01", date: "2026-12-16", service: "jour", site: "Tongon", statut: "non_produit", motif: "Superviseur : Panne" },
+      ] });
+    const v = Object.fromEntries(r.vehicules.lignes.map((x) => [x.nom, x]));
+    expect(v["AA-002-AA01"]).toMatchObject({ etat: "travail", source: "bon" });
+    expect(v["AA-005-AA01"]).toMatchObject({ etat: "travail", source: "bon", site: "Tongon" });
+    expect(v["AA-006-AA01"]).toMatchObject({ etat: "disponible", source: "bon" });
+    expect(r.bons.nombre).toBeGreaterThanOrEqual(2);
+  });
+});

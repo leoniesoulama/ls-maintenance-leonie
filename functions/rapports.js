@@ -40,7 +40,7 @@ export async function calculerRapport(periode, date, maintenant = Date.now()) {
   const k = `${bornes.periode}|${bornes.debut}|${bornes.finLue}`;
   const vu = cache.get(k);
   if (vu && maintenant - vu.at < 120000) return vu.r;
-  const [jours, convois, annonces, clotures, actives, parc, regDoc, personnelDoc] = await Promise.all([
+  const [jours, convois, annonces, clotures, actives, parc, regDoc, personnelDoc, bons] = await Promise.all([
     entre("pointage_jours", bornes.debut, bornes.finLue),
     entre("ops_convois", bornes.debut, bornes.finLue),
     entre("pointage_annonces", bornes.debut, bornes.finLue),
@@ -49,6 +49,8 @@ export async function calculerRapport(periode, date, maintenant = Date.now()) {
     db().collection("mnt_parc").get().then((s) => s.docs.map((d) => ({ cle: d.id, ...d.data() }))).catch(() => []),
     lire(db().doc("mnt_config/parc")),
     lire(db().doc("caisse_config/personnel")),
+    // Bons de travail (21/12/2026) : un bon attendu, remis ou reçu = le camion a travaillé ce jour-là
+    entre("bons", bornes.debut, bornes.finLue),
   ]);
   const flotte = flotteIntegrale(fusionnerRegistre(regDoc.fiches || {}), parc);
   const parJour = {};
@@ -59,7 +61,7 @@ export async function calculerRapport(periode, date, maintenant = Date.now()) {
     };
     // Immobilisations : liste vide (seul le travail compte ici ; l'état d'un jour passé n'est pas gardé)
     const r = indicateursAccueilOps({ site: "", date: d, aujourdhui, actives, personnes: [], jours: jours.filter((j) => j.date === d), parc,
-      convois: convois.filter((c) => c.date === d), alertes: [], immobilisations: [], camionsJour });
+      convois: convois.filter((c) => c.date === d), alertes: [], immobilisations: [], camionsJour, bonsTravail: bons.filter((b) => b.date === d) });
     parJour[d] = {
       vehicules: r.vehicules.lignes.map((v) => ({ cle: v.cle, nom: v.nom, site: v.site, etat: v.etat, type: v.type, sousTraitant: v.sousTraitant || "" })),
       personnes: r.surplace.lignes.map((p) => ({ cle: p.cle, nom: p.nom, fonction: p.fonction, site: p.site, travail: p.travail })),

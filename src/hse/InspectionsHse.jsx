@@ -11,6 +11,7 @@ import {
   ShieldCheck, Lock, Unlock, Plus, Sun, Moon, ChevronLeft, ChevronRight, ClipboardList, Hammer, FileText, Cog, Siren, Droplets, Footprints, Disc3,
 } from "lucide-react";
 import { appeler, suivreSitesAjoutes } from "../session";
+import { suivrePersonnel } from "../caisse/caisse-service";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   GROUPES_INSPECTION, NOTES_INSPECTION, RESULTATS_INSPECTION, STATUTS_INSPECTION, nettoyerInspection, controlerInspection, scoreInspection,
@@ -83,7 +84,7 @@ function PointGrille({ libelle, note, commentaire, onNote, onCommentaire }) {
 }
 
 /** Fiche d'inspection à remplir (grille de la fiche papier + question finale) */
-function FormulaireInspection({ vehicule, date, sites, onFermer, onToast }) {
+function FormulaireInspection({ vehicule, date, sites, onFermer, onToast, pleinePage = false, vehiculesDuJour = [], personnes = [] }) {
   const [v, setV] = useState(() => ({
     date, site: vehicule?.site || "", immat: vehicule?.immat || "", chauffeur: vehicule?.chauffeurs?.[0] || "", poste: "jour",
     compteur: "", unite: "km", dommage: false, dommageTexte: "", notes: {}, commentaires: {}, resultat: "", travail: null, observations: "",
@@ -107,28 +108,56 @@ function FormulaireInspection({ vehicule, date, sites, onFermer, onToast }) {
     } catch (e) { onToast?.(e.message, "err"); } finally { setEnvoi(false); }
   };
   const vehicules = useMemo(() => ENGINS.filter((e) => !e.attelage).map((e) => e.id), []);
-  return (
-    <Fenetre titre={`Inspection ${v.immat || "d'un véhicule"}`} Icone={ClipboardCheck} sous={`${jour(v.date)}${v.site ? ` · ${v.site}` : ""}`} onClose={() => onFermer(false)}>
-      <div className="space-y-3">
+  // Fiche technique saisie à la main (21/12/2026) : listes déroulantes du jour (véhicules du site, chauffeurs)
+  const duJourSite = vehiculesDuJour.filter((x) => !v.site || x.site === v.site);
+  const choisirVehicule = (immat) => {
+    const x = vehiculesDuJour.find((y) => y.immat === immat);
+    maj({ immat, site: v.site || x?.site || "", chauffeur: v.chauffeur || x?.chauffeurs?.[0] || "" });
+  };
+  const chauffeursVeh = vehiculesDuJour.find((y) => y.immat === v.immat)?.chauffeurs || vehicule?.chauffeurs || [];
+  const autresChauffeurs = personnes.filter((p) => !chauffeursVeh.includes(p));
+  const toutBon = () => maj({ notes: Object.fromEntries(GROUPES_INSPECTION.flatMap((g) => g.items.map(([k]) => [k, v.notes[k] && v.notes[k] !== "G" ? v.notes[k] : "G"]))) });
+  const corps = (
+    <>
         <Bloc Icone={Truck} titre="Véhicule et conducteur" teinte="bleu">
+          {pleinePage && (
+            <Champ label="Jour de l'inspection" Icone={CalendarDays}>
+              <ChoixBoutons value={v.date} onChange={(x) => maj({ date: x })}
+                options={[[aujourdhui(), "Aujourd'hui"], [decaler(aujourdhui(), -1), "Hier"], [decaler(aujourdhui(), -2), `Le ${jour(decaler(aujourdhui(), -2))}`]]} />
+            </Champ>
+          )}
           {!vehicule && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <Champ label="Camion ou engin" requis>
-                <Select value={v.immat} onChange={(e) => maj({ immat: e.target.value })} recherche aria-label="Camion ou engin">
-                  <option value="">— Choisir —</option>
-                  {vehicules.map((x) => <option key={x} value={x}>{x}</option>)}
-                </Select>
-              </Champ>
               <Champ label="Site" requis>
                 <Select value={v.site} onChange={(e) => maj({ site: e.target.value })} recherche aria-label="Site">
                   <option value="">— Choisir —</option>
                   {sites.filter((s) => s !== "Hors site").map((s) => <option key={s} value={s}>{s}</option>)}
                 </Select>
               </Champ>
+              <Champ label="Camion ou engin" requis>
+                <Select value={v.immat} onChange={(e) => choisirVehicule(e.target.value)} recherche aria-label="Camion ou engin">
+                  <option value="">— Choisir —</option>
+                  {duJourSite.length > 0 && (
+                    <optgroup label={`Sur ${v.site || "les sites"} aujourd'hui`}>
+                      {duJourSite.map((x) => <option key={`j-${x.immat}`} value={x.immat}>{x.immat}{!v.site && x.site ? ` — ${x.site}` : ""}{x.inspection ? " — déjà inspecté" : ""}</option>)}
+                    </optgroup>
+                  )}
+                  <optgroup label="Tous les camions et engins">
+                    {vehicules.filter((x) => !duJourSite.some((y) => y.immat === x)).map((x) => <option key={x} value={x}>{x}</option>)}
+                  </optgroup>
+                </Select>
+              </Champ>
             </div>
           )}
           <Champ label="Chauffeur / opérateur" Icone={User}>
-            <input value={v.chauffeur} onChange={(e) => maj({ chauffeur: e.target.value })} placeholder="Nom du conducteur" className={classeChamp} />
+            {personnes.length > 0 ? (
+              <Select value={v.chauffeur} onChange={(e) => maj({ chauffeur: e.target.value })} recherche aria-label="Chauffeur / opérateur">
+                <option value="">— Choisir le conducteur —</option>
+                {chauffeursVeh.length > 0 && <optgroup label="Pointé(s) sur ce véhicule">{chauffeursVeh.map((c) => <option key={`v-${c}`} value={c}>{c}</option>)}</optgroup>}
+                <optgroup label="Chauffeurs et opérateurs">{autresChauffeurs.map((c) => <option key={c} value={c}>{c}</option>)}</optgroup>
+                {v.chauffeur && !personnes.includes(v.chauffeur) && !chauffeursVeh.includes(v.chauffeur) && <option value={v.chauffeur}>{v.chauffeur}</option>}
+              </Select>
+            ) : <input value={v.chauffeur} onChange={(e) => maj({ chauffeur: e.target.value })} placeholder="Nom du conducteur" className={classeChamp} />}
             {(vehicule?.chauffeurs || []).length > 1 && (
               <div className="flex flex-wrap gap-1.5">{vehicule.chauffeurs.map((c) => <button key={c} type="button" onClick={() => maj({ chauffeur: c })} className="px-2 py-1 rounded-full bg-ls-blue-50 text-ls-blue-700 text-[11px] font-bold">{c}</button>)}</div>
             )}
@@ -150,6 +179,10 @@ function FormulaireInspection({ vehicule, date, sites, onFermer, onToast }) {
           </Champ>
         </Bloc>
 
+        <button type="button" onClick={toutBon}
+          className="w-full min-h-[44px] rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-sm font-black shadow-sm flex items-center justify-center gap-2">
+          <CheckCircle2 className="w-5 h-5" />Tout cocher « Bon » (puis changer ce qui ne va pas)
+        </button>
         <div className="rounded-2xl bg-slate-100 px-3 py-2 text-xs text-slate-700 flex flex-wrap gap-x-3 gap-y-1 items-center">
           <b>{reponses} / {total} points</b>
           <span>Score : <b>{score.pourcent} %</b></span>
@@ -206,8 +239,66 @@ function FormulaireInspection({ vehicule, date, sites, onFermer, onToast }) {
           className="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none flex items-center justify-center gap-2">
           <ClipboardCheck className="w-5 h-5" />{envoi ? "Envoi…" : "Enregistrer l'inspection"}
         </button>
-      </div>
+    </>
+  );
+  return pleinePage ? <div className="space-y-3">{corps}</div> : (
+    <Fenetre titre={`Inspection ${v.immat || "d'un véhicule"}`} Icone={ClipboardCheck} sous={`${jour(v.date)}${v.site ? ` · ${v.site}` : ""}`} onClose={() => onFermer(false)}>
+      <div className="space-y-3">{corps}</div>
     </Fenetre>
+  );
+}
+
+/**
+ * Onglet « Fiche technique » (21/12/2026, Mme SOULAMA : « un onglet où on clique pour faire la fiche technique
+ * manuellement en cochant et avec des menus déroulants ») : la grille d'inspection sur une page, site, véhicule et
+ * chauffeur choisis dans des listes, points à cocher ; les fiches du jour en dessous.
+ */
+export function FicheTechniqueHse({ session, onToast }) {
+  const [donnees, setDonnees] = useState(null);
+  const [sitesAjoutes, setSitesAjoutes] = useState([]);
+  const [personnel, setPersonnel] = useState(null);
+  const [n, setN] = useState(0);
+  const [fiche, setFiche] = useState(null);
+  useEffect(() => suivreSitesAjoutes(setSitesAjoutes), []);
+  useEffect(() => suivrePersonnel(setPersonnel), []);
+  const sites = useMemo(() => tousLesSites(sitesAjoutes), [sitesAjoutes]);
+  useEffect(() => {
+    let vivant = true;
+    appeler("listerInspectionsHse", { date: aujourdhui() }).then((r) => vivant && setDonnees(r)).catch((e) => vivant && setDonnees({ erreur: e.message }));
+    return () => { vivant = false; };
+  }, [n]);
+  const personnes = useMemo(() => [...new Set((personnel?.personnel || [])
+    .filter((p) => /CHAUFF|CONDUC|OPERAT|OPÉRAT|CONDUITE/i.test(`${p.poste || ""} ${p.categorie || ""}`)).map((p) => String(p.nom || "").trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "fr")), [personnel]);
+  if (!donnees) return <ChargementZone texte="Chargement…" />;
+  if (donnees.erreur) return <Carte titre="Fiche technique"><p className="text-sm text-red-700">{donnees.erreur}</p></Carte>;
+  const faites = (donnees.vehicules || []).filter((x) => x.inspection);
+  return (
+    <div className="space-y-3">
+      {donnees.droits?.inspecter === false ? (
+        <Carte titre="Fiche technique" Icone={ClipboardCheck}><p className="text-sm text-slate-700">Seuls les comptes HSE remplissent la fiche technique. Vous pouvez consulter les fiches du jour ci-dessous.</p></Carte>
+      ) : (
+        <FormulaireInspection key={n} pleinePage vehicule={null} date={aujourdhui()} sites={sites} onToast={onToast}
+          vehiculesDuJour={donnees.vehicules || []} personnes={personnes}
+          onFermer={(ok) => { if (ok) { setN((x) => x + 1); window.scrollTo(0, 0); } }} />
+      )}
+      <Carte titre={`Fiches techniques du jour (${faites.length})`} Icone={ClipboardList}>
+        {!faites.length ? <p className="text-sm text-slate-500">Aucune fiche enregistrée aujourd'hui.</p> : (
+          <ul className="space-y-1.5">
+            {faites.map((x) => (
+              <li key={x.cle}>
+                <button type="button" onClick={() => setFiche(x.inspection)} className="w-full text-left rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-ls-blue-600 shrink-0" />
+                  <span className="flex-1 min-w-0"><b className="font-mono">{x.immat}</b> <span className="text-xs text-slate-500">· {x.site}{x.inspection.par?.nom ? ` · ${x.inspection.par.nom}` : ""}</span></span>
+                  <PastilleInspection statut={x.inspection.statut} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Carte>
+      {fiche && <FicheActivite fiche={ficheInspection(fiche)} auteur={session?.nom} onClose={() => setFiche(null)} />}
+    </div>
   );
 }
 

@@ -10,7 +10,7 @@ import {
   Route, ListChecks, FileText, LineChart, Fuel, Wallet, Users, Send, Flag, ArrowRightLeft, ShieldCheck, MapPinned, Truck, AlertTriangle,
   Wrench, ShoppingCart, Boxes, LayoutDashboard, BarChart3, Bell, Settings, ClipboardList, Check, FolderOpen, CalendarDays, DoorOpen,
   HardHat, Bed, Thermometer, Plane, HelpCircle, UserX, CircleCheck, MapPin,
-  Cctv,
+  Cctv, ChevronRight, Banknote as IconeCa,
 } from "lucide-react";
 import { BoutonRetour } from "../habillage";
 import { HORS_SITE } from "../../functions/shared/operations/index.js";
@@ -25,6 +25,12 @@ import { nonLues } from "./ControleOps";
 import { ouvrirModule } from "./AccueilOps";
 import AccueilOperations from "./AccueilOperations";
 import { indicateursAccueilOps } from "../../functions/shared/operations/indicateurs-accueil.js";
+import { estimerCA, caPrevuJour } from "../../functions/shared/operations/grille-ca.js";
+import { voitRapportQuotidien } from "../../functions/shared/rapports/quotidien.js";
+import { flotteIntegrale } from "../../functions/shared/rapports/index.js";
+import { ENGINS } from "../data/parc";
+import { useDetail } from "../DetailChiffre";
+import { ValeurAjustee } from "../habillage";
 import { cleMateriel } from "../../functions/shared/maintenance/etats.js";
 import { useVuePersistante } from "../vuePersistante";
 import FicheActivite from "../FicheActivite";
@@ -242,6 +248,39 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
     );
     return null;
   };
+  // Chiffre d'affaires estimé du jour (21/12/2026, Mme SOULAMA : « le chiffre d'affaires est visible nulle part ») :
+  // camions et engins au travail (bon de travail, superviseur, convoi, pointage) × grille du Drive, comme le rapport d'activité
+  const voitCa = voitRapportQuotidien(ctx.u, ctx.cfg || {});
+  const ca = useMemo(() => {
+    if (!voitCa) return null;
+    const lignes = ind?.vehicules?.lignes || [];
+    const auTravail = lignes.filter((v) => v.etat === "travail");
+    const convoisJour = (ctx.convois || []).filter((cv) => cv.date === date && (!filtre.site || cv.contexte === filtre.site));
+    const est = estimerCA({ vehicules: auTravail.map((v) => ({ nom: v.nom, cle: v.cle, type: v.type, site: v.site, sousTraitant: v.sousTraitant || "" })),
+      convois: convoisJour, flotte: flotteIntegrale(ENGINS, donnees.parc || []), cfg: ctx.cfg || {} });
+    return { ...est, auTravail: auTravail.length, prevu: filtre.site ? null : caPrevuJour(date, est.parCentre) };
+  }, [voitCa, ind, ctx.convois, ctx.cfg, date, filtre.site, donnees.parc]);
+  const dtCa = useDetail();
+  const F = (n) => `${new Intl.NumberFormat("fr-FR").format(Math.round(Number(n) || 0))} F`;
+  const carteCa = ca && (
+    <button type="button" onClick={() => dtCa.ouvrir({ titre: "Chiffre d'affaires estimé", sous: `${filtre.site || "Tous les sites"} · ${date.split("-").reverse().join("/")}`, unite: "F",
+      vide: "Aucun camion ni engin au travail ce jour-là.",
+      sens: "Chaque camion ou engin au travail (bon de travail, superviseur, convoi ou pointage) × le tarif de son activité (grille du Drive) ; quantité réelle du convoi quand elle est saisie.",
+      lignes: [...ca.lignes.map((l, i) => ({ cle: `l${i}`, groupe: l.site, titre: l.nom, sous: [l.libelle, l.calcul, l.sousTraitant ? `sous-traitant ${l.sousTraitant}, part LS ${F(l.partLs)}` : ""].filter(Boolean).join(" · "), valeur: F(l.montant) })),
+        ...ca.nonChiffres.map((n, i) => ({ cle: `n${i}`, groupe: "Pas chiffrés", titre: n.nom, sous: `${n.site} · ${n.raison}`, alerte: true }))] })}
+      className="w-full text-left rounded-3xl shadow-sm overflow-hidden text-white" style={{ background: "linear-gradient(60deg,#a83a00 0%,#c95112 45%,#e8701f 100%)" }}>
+      <div className="px-4 py-3.5 flex items-center gap-3">
+        <span className="w-11 h-11 rounded-2xl bg-white/20 flex items-center justify-center shrink-0"><IconeCa className="w-6 h-6" /></span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[13px] font-bold text-white/90">Chiffre d'affaires estimé{filtre.site ? ` · ${filtre.site}` : ""}</div>
+          <ValeurAjustee className="font-chiffres font-black text-[28px] leading-tight">{F(ca.total)}</ValeurAjustee>
+          <div className="text-[11.5px] text-white/85 mot-entier">{ca.auTravail} camion(s) et engin(s) au travail{ca.partSousTraitants ? ` · part LS ${F(ca.partLs)}` : ""}{ca.nonChiffres.length ? ` · ${ca.nonChiffres.length} pas chiffré(s)` : ""}</div>
+          {ca.prevu?.total100 ? <div className="text-[11.5px] text-white/85">Budget du jour : {F(ca.prevu.total100)} · réalisé {Math.round((ca.total / ca.prevu.total100) * 1000) / 10} %</div> : null}
+        </div>
+        <ChevronRight className="w-5 h-5 text-white/80 shrink-0" />
+      </div>
+    </button>
+  );
   const aFaire = [
     c.refusees > 0 && ["refus", "Affectations refusées (7 derniers jours)", AlertTriangle, () => onVue("alertes"), c.refusees, "red"],
     c.arrivees > 0 && ["arrivees", "Arrivées à confirmer sur vos sites", Flag, () => onVue("arrivees"), c.arrivees, "purple"],
@@ -255,7 +294,9 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
     <>
       <AccueilOperations site={filtre.site} sites={ctx.contextes || []} onSite={(s) => onFiltre({ site: s })}
         date={date} aujourdhui={aujourdhui} onDate={(d) => onFiltre(d === aujourdhui ? { periode: "jour", date: "" } : { periode: "date", date: d })}
-        ind={ind} choix={choix} onChoix={setChoix} onLigne={onLigne} cliquable={(k) => !["surplace", "autravail", "pasautravail"].includes(k)} piedDetail={piedDetail}>
+        ind={ind} choix={choix} onChoix={setChoix} onLigne={onLigne} cliquable={(k) => !["surplace", "autravail", "pasautravail"].includes(k)} piedDetail={piedDetail}
+        apresCartes={carteCa}>
+        {dtCa.fenetre}
         {!aFaire.length ? (
           <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
         ) : (

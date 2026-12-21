@@ -115,6 +115,7 @@ export const ECRANS_MODULES = {
     ["tableau", "Tableau de bord", "urgences de sécurité, véhicules inspectés, refus, bloqués, alcool, accidents, situation par site, ÉPI, rapports"],
     ["demandes", "Demandes de paiement", "demandes HSE"],
     ["inspections", "Inspections", "sécurité avant départ, fiche du jour, accepter, refuser un véhicule"],
+    ["fiche", "Fiche technique", "remplir à la main la grille d'un véhicule, cocher, listes déroulantes, site, camion, chauffeur"],
     ["stocks", "Stocks et dotations", "ÉPI, point des ÉPI, entrées, sorties, retours"],
     ["formations", "Formations", "sessions, participants"],
     ["rapport", "Rapport du jour", "rapport journalier HSE, alcootest, fatigue, quart d'heure sécurité, réunion du soir, feuille de présence, visa"],
