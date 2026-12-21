@@ -98,3 +98,22 @@ describe("Confirmation de la réparation (16/12/2026)", () => {
     expect(() => appliquerReponseReparation(a, { role: "superviseur", reponse: "oui", par: { uid: "x" }, at: 1 })).toThrow(/déjà/);
   });
 });
+
+describe("Fermeture d'une panne (21/12/2026)", async () => {
+  const R = await import("./reparation.js");
+  const now = Date.parse("2026-12-21T15:00:00Z");
+  it("Loïc peut affecter et fermer", () => {
+    expect(R.peutAffecterPanne({ nom: "Bouandzi Isaac Loïc Kevane (Assistant)" })).toBe(true);
+    expect(R.peutAffecterPanne({ nom: "KONE ALI", roleCaisse: "SUP" })).toBe(false);
+  });
+  it("qui, quand, complète ou non", () => {
+    const ok = { note: "Démarreur changé", reparateurs: ["A"], date: "2026-12-21T14:00", complete: true };
+    expect(R.controlerFermeture(ok, { maintenant: now })).toBeNull();
+    expect(R.controlerFermeture({ ...ok, date: "2026-12-22T14:00" }, { maintenant: now })).toMatch(/futur/);
+    expect(R.controlerFermeture({ ...ok, date: "2026-12-20T14:00" }, { maintenant: now, debut: Date.parse("2026-12-21T08:00:00Z") })).toMatch(/avant la déclaration/);
+    expect(R.controlerFermeture({ ...ok, complete: undefined }, { maintenant: now })).toMatch(/toute la panne/);
+    expect(R.controlerFermeture({ ...ok, complete: false, reste: "Alternateur" }, { maintenant: now })).toMatch(/en attendant/);
+    expect(R.controlerFermeture({ ...ok, complete: false, reste: "Alternateur", roule: false }, { maintenant: now })).toBeNull();
+    expect(R.nettoyerReparateurs(["A (Mécanicien)", "A", " "])).toEqual(["A"]);
+  });
+});

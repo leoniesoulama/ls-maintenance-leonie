@@ -203,3 +203,44 @@ describe("« Réparé » (serveur, 16/12/2026)", () => {
     expect(base.get("mnt_parc/AA1").data.etat).toBe("operationnel");
   });
 });
+
+describe("Affecter et fermer une panne : Loïc (21/12/2026)", () => {
+  const loic = (data) => req("loic", { nom: "BOUANDZI ISAAC LOIC KEVANE" }, data);
+  it("Loïc affecte un maintenancier ; un superviseur ne peut pas", async () => {
+    await expect(C.affecterPanne(req("sup", { c: "SUP", nom: "OUATTARA IBRAHIMA" }, { entreeId: "p1", intervenants: ["SAMBLE MOHAMED"] }))).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(C.affecterPanne(loic({ entreeId: "p1", intervenants: [] }))).rejects.toThrow(/au moins un/);
+    const r = await C.affecterPanne(loic({ entreeId: "p1", intervenants: ["SAMBLE MOHAMED (Mécanicien)"] }));
+    expect(r.intervenants).toEqual(["SAMBLE MOHAMED"]);
+    expect(base.get("entries/p1").data).toMatchObject({ ot_intervenants: ["SAMBLE MOHAMED (Mécanicien)"], affecte_par: "BOUANDZI ISAAC LOIC KEVANE" });
+  });
+  it("fermeture complète : qui a réparé, date définitive, panne close", async () => {
+    const hier = new Date(Date.now() - 3600000).toISOString().slice(0, 16);
+    await expect(C.declarerRepare(loic({ entreeId: "p1", note: "Démarreur changé", reparateurs: [], date: hier, complete: true }))).rejects.toThrow(/qui a réparé/);
+    const demain = new Date(Date.now() + 86400000).toISOString().slice(0, 16);
+    await expect(C.declarerRepare(loic({ entreeId: "p1", note: "Démarreur changé", reparateurs: ["SAMBLE MOHAMED"], date: demain, complete: true }))).rejects.toThrow(/futur/);
+    const r = await C.declarerRepare(loic({ entreeId: "p1", note: "Démarreur changé", reparateurs: ["SAMBLE MOHAMED"], date: hier, complete: true }));
+    expect(r).toMatchObject({ ok: true, etat: "operationnel" });
+    const e = base.get("entries/p1").data;
+    expect(e).toMatchObject({ statut: "termine", reparateurs: ["SAMBLE MOHAMED"], closed_at: `${hier}:00.000Z` });
+    expect(e.repare).toMatchObject({ complete: true, reparateurs: ["SAMBLE MOHAMED"] });
+    expect(e.ot_intervenants).toEqual(["SAMBLE MOHAMED"]);
+    expect(base.get(`mnt_reparations/${r.reparation}`).data).toMatchObject({ reparateurs: ["SAMBLE MOHAMED"], complete: true });
+  });
+  it("réparation partielle, le camion travaille en attendant : panne ouverte, camion remis en service avec la panne", async () => {
+    const f = { entreeId: "p1", note: "Courroie changée", reparateurs: ["SAMBLE MOHAMED"], date: Date.now(), complete: false };
+    await expect(C.declarerRepare(loic(f))).rejects.toThrow(/reste à réparer/);
+    await expect(C.declarerRepare(loic({ ...f, reste: "Alternateur à changer" }))).rejects.toThrow(/travailler en attendant/);
+    const r = await C.declarerRepare(loic({ ...f, reste: "Alternateur à changer", roule: true }));
+    expect(r).toMatchObject({ ok: true, partielle: true, etat: "operationnel" });
+    const e = base.get("entries/p1").data;
+    expect(e.statut).toBe("en_cours");
+    expect(e.roule).toBe(true);
+    expect(e.reparations_partielles[0]).toMatchObject({ reste: "Alternateur à changer", roule: true, complete: false });
+    expect(base.get("mnt_parc/AA1").data).toMatchObject({ etat: "operationnel", panneActive: "p1", panneRoulante: { id: "p1" } });
+  });
+  it("réparation partielle, camion immobilisé : panne ouverte, camion toujours en panne", async () => {
+    const r = await C.declarerRepare(loic({ entreeId: "p1", note: "Diagnostic fait", reparateurs: ["SAMBLE MOHAMED"], date: Date.now(), complete: false, reste: "Pièce à recevoir", roule: false }));
+    expect(r).toMatchObject({ partielle: true, etat: "panne" });
+    expect(base.get("entries/p1").data.statut).toBe("en_cours");
+  });
+});

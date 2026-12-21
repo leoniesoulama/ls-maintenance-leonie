@@ -15,6 +15,7 @@ import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { EnTetePage, Bandeau, ChiffreBandeau, BoutonRetour } from "../habillage";
 import { useDetail } from "../DetailChiffre";
 import { PanneauFiche, BoutonEnTete, CarteFiche, GrilleInfos, TableauFiche } from "../vuesFiche";
+import { BoutonsPanne } from "./ActionsPanne";
 import Select from "../Select";
 import Tableau from "../Tableau";
 import { classeChamp } from "../caisse/ui";
@@ -123,7 +124,7 @@ function ParcoursTicket({ chrono, termine }) {
   );
 }
 
-export function FicheTicket({ ticket, entries = [], demandes = [], session, onClose, onOuvrirDemande }) {
+export function FicheTicket({ ticket, entries = [], demandes = [], session, cfgOps, onClose, onOuvrirDemande }) {
   const r = resumeTicket(ticket);
   const c = piecesEtCoutsTicket(ticket, demandes, entries);
   const liees = demandesDuTicket(ticket, demandes);
@@ -191,6 +192,7 @@ export function FicheTicket({ ticket, entries = [], demandes = [], session, onCl
               ))}
             </div>
             {c.engage > 0 && <div className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-2 py-1 text-[11px] font-bold"><Hourglass className="w-3.5 h-3.5" />Engagé (demandes en cours) : {formatF(c.engage)}</div>}
+            <BoutonsPanne e={ticket} session={session} cfgOps={cfgOps} />
             </div>
           </section>
         );
@@ -261,7 +263,7 @@ export function FicheTicket({ ticket, entries = [], demandes = [], session, onCl
 }
 
 // ---------------------------------------------------------------- Liste des tickets (tuile de l'accueil)
-export function ListeTickets({ session, entries = [], sites = [], onBack }) {
+export function ListeTickets({ session, cfgOps, entries = [], sites = [], onBack }) {
   const demandes = useDemandesPieces() || [];
   const [f, setF] = useState({ q: "", type: "", site: "", du: "", au: "" });
   const [ouvert, setOuvert] = useState(null);
@@ -296,7 +298,7 @@ export function ListeTickets({ session, entries = [], sites = [], onBack }) {
           { titre: "État", rendu: (e) => <PastilleTicket statut={resumeTicket(e).statut} /> },
           { titre: "Coût", classe: "text-right", rendu: (e) => formatF(piecesEtCoutsTicket(e, demandes, entries).total) },
         ]} />
-      {ticket && <FicheTicket ticket={ticket} entries={entries} demandes={demandes} session={session} onClose={() => setOuvert(null)} />}
+      {ticket && <FicheTicket ticket={ticket} entries={entries} demandes={demandes} session={session} cfgOps={cfgOps} onClose={() => setOuvert(null)} />}
     </div>
   );
 }

@@ -33,6 +33,7 @@ import { PhotoBL } from "./ExploitationOps";
 import { libelleFacturation } from "../../functions/shared/operations/index.js";
 import PannesSite from "../maintenance/PannesSite";
 import FicheActivite from "../FicheActivite";
+import { BoutonsPanne } from "../maintenance/ActionsPanne";
 import { ficheConvoi, ficheEntree, ficheDemandeAchat } from "../fiches";
 import { habillageConvoi } from "./HabillageConvoi";
 
@@ -373,7 +374,7 @@ export function MaintenanceOps({ ctx, filtre, donnees, onRetour, onPanne, onAnom
             { titre: "Depuis", classe: "text-right", rendu: (m) => (m.episode?.debut ? `J${jours(m.episode.debut) + 1}` : "—") },
           ]} />
       </Carte>
-      {fiche && <FicheActivite fiche={ficheEntree(fiche)} auteur={ctx.u?.nom} onClose={() => setFiche(null)} />}
+      {fiche && <FicheActivite fiche={ficheEntree(fiche)} auteur={ctx.u?.nom} onClose={() => setFiche(null)} pied={<BoutonsPanne e={fiche} session={ctx.u} cfgOps={ctx.cfg} />} />}
       {/* Pannes en cours du site et « Réparé » (Mme SOULAMA, 16/12/2026) */}
       <div id="ops-pannes" className="scroll-mt-4" />
       <PannesSite site={site} entries={donnees.pannes || []} session={ctx.u} cfgOps={ctx.cfg} onToast={ctx.onToast || (() => {})} onOuvrirEntree={setFiche} />

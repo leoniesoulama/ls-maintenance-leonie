@@ -77,6 +77,9 @@ import Tableau, { Pastille } from "./Tableau";
 import { plusieursSeries, extraireSeries, MESSAGE_UNE_SERIE } from "../functions/shared/caisse/pneus.js";
 import { CarteJournee, ControleSites } from "./maintenance/JourneeSites";
 import FicheActivite from "./FicheActivite";
+import { HoteActionsPanne, BoutonsPanne, panneOuverte } from "./maintenance/ActionsPanne";
+import { ouvrirActionPanne } from "./ouvrirPanne";
+import { peutAffecterPanne, estSuppleantMaintenance } from "../functions/shared/maintenance/reparation.js";
 import { habillageMouvementPneu } from "./maintenance/HabillagePneus";
 import { habillageSaisie } from "./maintenance/HabillageSaisie";
 import SyntheseNotifications, { estDirectionNotif } from "./SyntheseNotifications";
@@ -346,7 +349,7 @@ const EVENT_TYPES = [
 // Types d'intervention qui reçoivent un ordre de travail (OT) numéroté
 const OT_TYPES = ["panne", "reparation", "vidange"];
 
-const TachesContexte = createContext({ peutAgir: () => true, onModifier: null, onDetail: null });
+const TachesContexte = createContext({ peutAgir: () => true, onModifier: null, onDetail: null, gerePanne: false });
 /** Toucher une carte ouvre sa fiche détaillée, sauf sur un bouton, un lien ou un champ de la carte */
 /** v506 : lignes du détail d'un chiffre (une saisie de la Maintenance → sa fiche) */
 const ligneSaisieDetail = (e, onDetail) => ({
@@ -1204,8 +1207,16 @@ export default function App() {
   // Mise à jour d'une entrée existante (ex. ajout d'une dépense sur un OT)
   // Fermeture et modification d'une tâche ouverte : réservées à son auteur (peutAgirSurTache)
   const refusTache = (entry) => showToast(`🔒 Seul(e) ${String(entry.maintenancier || "l'auteur").split(" (")[0]} (qui a ouvert la tâche) peut la modifier ou la fermer.`, "err");
-  const setCloseTarget = (entry) => { if (entry && !peutAgirSurTache(entry, me, isAdmin)) { refusTache(entry); return; } setCloseTargetBrut(entry); };
-  const ouvrirModification = (entry) => { if (!peutAgirSurTache(entry, me, isAdmin)) { refusTache(entry); return; } setEditTarget(entry); };
+  // 21/12/2026 : Loïc (suppléant de M. Boris) agit sur toutes les tâches ; une panne se ferme par « Fermer la panne »
+  // (qui a réparé, date définitive, réparation complète ou non)
+  const responsableTaches = isAdmin || estSuppleantMaintenance({ nom: me });
+  const gerePanne = peutAffecterPanne(session, configOps || {});
+  const setCloseTarget = (entry) => {
+    if (entry && panneOuverte(entry) && gerePanne) { ouvrirActionPanne({ action: "fermer", id: entry.id }); return; }
+    if (entry && !peutAgirSurTache(entry, me, responsableTaches)) { refusTache(entry); return; }
+    setCloseTargetBrut(entry);
+  };
+  const ouvrirModification = (entry) => { if (!peutAgirSurTache(entry, me, responsableTaches)) { refusTache(entry); return; } setEditTarget(entry); };
   const handleUpdateEntry = async (entry) => {
     try {
       await saveEntryFS(entry);
@@ -1244,7 +1255,7 @@ export default function App() {
   };
 
   const handleClose = async (entry, closeData) => {
-    if (!peutAgirSurTache(entry, me, isAdmin)) { refusTache(entry); return; }
+    if (!peutAgirSurTache(entry, me, responsableTaches)) { refusTache(entry); return; }
     closeData = await corrigerChamps(closeData, ["resolution_note"]);
     const updated = {
       ...entry,
@@ -1392,7 +1403,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 544 — 21/12/2026`;
+  const VERSION = `VERSION 545 — 21/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1553,8 +1564,9 @@ export default function App() {
     </Suspense>
   );
   definirContexteAide({ modules, engins: ENGINS, personnes: (annuaire || []).filter((p) => p.actif !== false), sites: SITES, espace, ouvrir: ouvrirCible, session });
+  const piedPanne = (e) => (panneOuverte(e) ? <BoutonsPanne e={e} session={session} cfgOps={configOps} /> : null);
   const ficheSaisie = (e, fermer, pied = null) => (
-    <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={pied}
+    <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={pied ?? piedPanne(e)}
       habillage={habillageSaisie({ e, typeObj: EVENT_TYPES.find((t) => t.id === e.type), statut: STATUSES.find((x) => x.id === e.statut), etat: etatTicket(e) })}
       fiche={ficheEntree(e, { types: EVENT_TYPES, statuts: STATUSES, checklists: { maintenance_journaliere: DAILY_CHECKLIST, vidange: VIDANGE_CHECKLIST } })} />
   );
@@ -1593,9 +1605,12 @@ export default function App() {
     ) : null;
     return <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={pied} fiche={fiche} />;
   })();
+  // 21/12/2026 : affecter un maintenancier / fermer une panne, depuis tous les écrans
+  const hotePanne = <HoteActionsPanne entries={entries} groupes={MAINTENANCIERS_GROUPES} session={session} cfgOps={configOps} onToast={showToast} />;
   const fenetresAccueil = (
     <>
       {fichePanneGlobale}
+      {hotePanne}
       <AlerteChargement actif={!!uidSession} />
       {menuOuvert && (
         <MenuUtilisateur session={session} poste={monCompte?.poste} motDePassePersonnel={annuaire?.find?.((p) => p.uid === session?.uid)?.motDePasse === "personnel"}
@@ -1714,7 +1729,7 @@ export default function App() {
           : moduleActif === "parametres" ? <ParametresApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "flotte" ? <FlotteApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} entries={entries} pneus={pneus} journalPneus={journalPneus}
               rendreFiche={(e, fermer) => (
-                <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer}
+                <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={piedPanne(e)}
                   habillage={habillageSaisie({ e, typeObj: EVENT_TYPES.find((t) => t.id === e.type), statut: STATUSES.find((x) => x.id === e.statut), etat: etatTicket(e) })}
                   fiche={ficheEntree(e, { types: EVENT_TYPES, statuts: STATUSES, checklists: { maintenance_journaliere: DAILY_CHECKLIST, vidange: VIDANGE_CHECKLIST } })} />
               )}
@@ -1737,6 +1752,7 @@ export default function App() {
           <SyntheseNotifications session={session} onToast={showToast} onClose={() => setNotifsOuvert(false)} />
         )}
         {fichePanneGlobale}
+        {hotePanne}
         {refus !== null && <AvisRefus message={refus} onClose={() => setRefus(null)} />}
         <Toast toast={toast} />
       </>
@@ -1779,7 +1795,7 @@ export default function App() {
       )}
 
 
-      <TachesContexte.Provider value={{ peutAgir: (e) => peutAgirSurTache(e, me, isAdmin), onModifier: ouvrirModification, onDetail: (e) => setFicheId(e.id) }}>
+      <TachesContexte.Provider value={{ peutAgir: (e) => peutAgirSurTache(e, me, responsableTaches) || (panneOuverte(e) && gerePanne), onModifier: ouvrirModification, onDetail: (e) => setFicheId(e.id), gerePanne, peutModifier: (e) => peutAgirSurTache(e, me, responsableTaches) }}>
       <main className="pb-24 max-w-5xl mx-auto">
         {view === "home" && (
           <Home entries={entries} me={me}
@@ -1910,7 +1926,7 @@ export default function App() {
         {view === "direction_pieces" && <PiecesDirection session={session || {}} entries={entries} stock={stock} sites={SITES} onBack={() => setView("home")} onToast={showToast} />}
         {view === "flotte" && <FlotteParc session={session || {}} cfgOps={configOps} onBack={() => setView("home")} onToast={showToast}
           onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
-        {view === "tickets" && <ListeTickets session={session || {}} entries={entries} sites={SITES} onBack={() => setView("home")} />}
+        {view === "tickets" && <ListeTickets session={session || {}} cfgOps={configOps} entries={entries} sites={SITES} onBack={() => setView("home")} />}
         {view === "sites" && <ControleSites session={session || {}} sites={SITES} entries={entries} onBack={() => setView("home")} onToast={showToast} />}
         {view === "pieces" && <DemandesPieces key={piecesPreset ? JSON.stringify(piecesPreset) : piecesReferentiel ? "referentiel" : "liste"} session={session} cfgOps={configOps} sites={SITES} entries={entries} stock={stock} preset={piecesPreset} ouvrir={piecesOuvrir} referentielDirect={piecesReferentiel}
           onBack={() => { setPiecesPreset(null); setPiecesOuvrir(null); setPiecesReferentiel(false); setView("home"); if (retourAtelier) { setRetourAtelier(false); choisirModule(null); } }} onToast={showToast} />}
@@ -1953,7 +1969,7 @@ export default function App() {
       </main>
       </TachesContexte.Provider>
       {ficheId && entries.find((x) => x.id === ficheId) && (
-        <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={() => setFicheId(null)}
+        <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={() => setFicheId(null)} pied={piedPanne(entries.find((x) => x.id === ficheId))}
           habillage={(() => { const e = entries.find((x) => x.id === ficheId); return habillageSaisie({ e, typeObj: EVENT_TYPES.find((t) => t.id === e.type), statut: STATUSES.find((s) => s.id === e.statut), etat: etatTicket(e) }); })()}
           fiche={ficheEntree(entries.find((x) => x.id === ficheId), { types: EVENT_TYPES, statuts: STATUSES, checklists: { maintenance_journaliere: DAILY_CHECKLIST, vidange: VIDANGE_CHECKLIST } })} />
       )}
@@ -1987,6 +2003,7 @@ export default function App() {
       )}
 
       {fichePanneGlobale}
+      {hotePanne}
       {refus !== null && <AvisRefus message={refus} onClose={() => setRefus(null)} />}
       <Toast toast={toast} />
     </div>
@@ -2393,8 +2410,9 @@ function EmptyState() {
 // OPEN TASK CARD — version compacte avec compteur de durée
 // =====================================================================
 function OpenTaskCard({ entry, onClose, dim }) {
-  const { peutAgir, onModifier, onDetail } = useContext(TachesContexte);
+  const { peutAgir, onModifier, onDetail, gerePanne, peutModifier } = useContext(TachesContexte);
   const autorise = peutAgir(entry);
+  const estPanne = panneOuverte(entry) && gerePanne;
   const type = EVENT_TYPES.find((t) => t.id === entry.type);
   const Icon = type?.icon || AlertTriangle;
   const elapsed = elapsedSince(entry.ts);
@@ -2440,7 +2458,8 @@ function OpenTaskCard({ entry, onClose, dim }) {
             <Lock className="w-4 h-4" />
             Fermer
           </button>
-          {onModifier && <button onClick={() => onModifier(entry)} className="px-3 py-1 rounded-xl bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold">Modifier</button>}
+          {estPanne && <button onClick={() => ouvrirActionPanne({ action: "affecter", id: entry.id })} className="px-3 py-1 rounded-xl bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold inline-flex items-center justify-center gap-1"><Users className="w-3.5 h-3.5" />Affecter</button>}
+          {onModifier && (!peutModifier || peutModifier(entry)) && <button onClick={() => onModifier(entry)} className="px-3 py-1 rounded-xl bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold">Modifier</button>}
         </div>
       ) : (
         <span className="shrink-0 text-[11px] text-slate-500 text-right max-w-[7.5rem] rounded-xl bg-slate-50 border border-slate-200 px-2 py-1">🔒 Fermeture par {String(entry.maintenancier || "l'auteur").split(" (")[0]}</span>
@@ -2931,9 +2950,10 @@ function EntryCard({ entry, compact, onDelete, onCloseTask, isAdmin, onOpenOt, o
               <div className="mt-2 flex gap-1.5">
                 <button onClick={() => onCloseTask(entry)}
                   className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
-                  <Lock className="w-3 h-3" /> Fermer la tâche
+                  <Lock className="w-3 h-3" /> {panneOuverte(entry) && tache.gerePanne ? "Fermer la panne" : "Fermer la tâche"}
                 </button>
-                {tache.onModifier && <button onClick={() => tache.onModifier(entry)} className="px-3.5 py-1.5 rounded-full bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold">Modifier</button>}
+                {panneOuverte(entry) && tache.gerePanne && <button onClick={() => ouvrirActionPanne({ action: "affecter", id: entry.id })} className="px-3.5 py-1.5 rounded-full bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold inline-flex items-center gap-1"><Users className="w-3 h-3" />Affecter</button>}
+                {tache.onModifier && (!tache.peutModifier || tache.peutModifier(entry)) && <button onClick={() => tache.onModifier(entry)} className="px-3.5 py-1.5 rounded-full bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold">Modifier</button>}
               </div>
             )}
             {open && onCloseTask && !tache.peutAgir(entry) && (

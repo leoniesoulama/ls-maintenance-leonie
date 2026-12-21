@@ -27,7 +27,7 @@ const LIBELLES_AUTRES = { cout_incident: "Coût de l'incident", date_prevue: "Da
   stock_site: "Magasin", gravite: "Gravité", declarant: "Déclaré par", indisponible: "Matériel indisponible", diagnostic_a_completer: "Diagnostic à compléter" };
 // Champs techniques jamais montés dans la fiche
 const TECHNIQUES = new Set(["id", "ts", "type", "photoURL", "photoPending", "signature", "signature_fermeture", "cycle", "t0", "_enAttente", "updatedAt", "createdAt", "checklist", "appoints",
-  "ot_depenses", "ot_intervenants", "modifications", "caisse", "signalements", "stockId", "journal", "photos", "photoRouge", "maj_par", "affecte_par", "doublon_de"]);
+  "ot_depenses", "ot_intervenants", "modifications", "caisse", "signalements", "stockId", "journal", "photos", "photoRouge", "maj_par", "affecte_par", "doublon_de", "repare", "reparateurs", "reparations_partielles", "affecte_le"]);
 
 const TYPES_SECOURS = { panne: "Panne", reparation: "Réparation", vidange: "Vidange", maintenance_journaliere: "Maintenance journalière", accident: "Accident / incident",
   incident_pneu: "Incident pneu", lavage: "Lavage", attente_piece: "En attente de pièces", piece_changee: "Pièce changée", piece_recue: "Pièce reçue", rebut: "Mise au rebut", achat: "Achat" };
@@ -71,7 +71,15 @@ export function ficheEntree(e, { types = [], statuts = [], checklists = {} } = {
     L("mode_paiement", "Mode de paiement"), L("paye_par", "Payé par"), L("ancienne_piece", "Ancienne pièce"),
     L("validation", "Validation de la sortie"), L("validation_achat", "Validation de l'achat"), L("pdr", "Demande d'achat"),
   ] });
-  sections.push({ titre: "Ordre de travail", lignes: [L("ot_nature", "Nature"), L("ot_priorite", "Priorité"), ["Intervenants", intervenantsDe(e).join(", ")]] });
+  sections.push({ titre: "Ordre de travail", lignes: [L("ot_nature", "Nature"), L("ot_priorite", "Priorité"), ["Intervenants", intervenantsDe(e).join(", ")], ["Affecté par", e.affecte_par || ""]] });
+  // Fermeture de la panne (21/12/2026) : qui a réparé, date définitive, réparation complète ou partielle
+  if (e.repare?.reparateurs || e.reparateurs) {
+    const r = e.repare || {};
+    sections.push({ titre: "Réparation", lignes: [["Réparé par", (r.reparateurs || e.reparateurs || []).join(", ")], ["Date de la réparation définitive", r.date ? dateLisible(new Date(r.date).toISOString()) : ""],
+      ["Toute la panne réparée", r.complete === false ? "Non (réparation partielle)" : "Oui"], ["Ce qui a été réparé", r.note || ""], ["Fermée par", r.par?.nom || ""]] });
+  }
+  if (Array.isArray(e.reparations_partielles) && e.reparations_partielles.length) sections.push({ titre: "Réparations partielles", tableau: { head: ["Date", "Réparé par", "Fait", "Reste à faire", "Le camion"],
+    body: e.reparations_partielles.map((x) => [x.date ? dateLisible(new Date(x.date).toISOString()) : "", (x.reparateurs || []).join(", "), x.note || "", x.reste || "", x.roule ? "Travaille en attendant" : "Immobilisé"]) } });
   if (Array.isArray(e.ot_depenses) && e.ot_depenses.length) sections.push({ titre: "Dépenses de l'OT", tableau: { head: ["Libellé", "Catégorie", "Montant", "Par", "Date"], body: e.ot_depenses.map((d) => [d.libelle, d.categorie, F(d.montant), nom(d.par), dateLisible(d.date, false)]) } });
   sections.push({ titre: "Diagnostic", lignes: Object.keys(e).filter((k) => k.startsWith("diag_")).map((k) => {
     const libelles = { diag_systeme: "Système", diag_sous_systeme: "Sous-système", diag_composant: "Composant", diag_symptome: "Symptôme", diag_gravite: "Gravité", diag_cause: "Cause", diag_action: "Action" };

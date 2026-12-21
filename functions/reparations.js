@@ -11,9 +11,10 @@ import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { indicateursAccueilOps } from "./shared/operations/indicateurs-accueil.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { cleMateriel, jourDe } from "./shared/maintenance/etats.js";
-import { etapeCycle } from "./shared/maintenance/cycle.js";
+import { etapeCycle, intervenantsDe } from "./shared/maintenance/cycle.js";
 import {
   peutDeclarerRepare, MESSAGE_REPARE_RESERVE, controlerRepare, chauffeursDeLaPanne, estOuverte, messageRepare,
+  peutAffecterPanne, MESSAGE_AFFECTER_RESERVE, controlerFermeture, nettoyerReparateurs, dateReparation, texteReparation,
   reparationsPourPointage, controlerReponsesChauffeur, appliquerReponseReparation,
   ETATS_BLOQUANTS, messageCamionEnPanne, panneAnnoncee, MOTIF_PANNE_ANNONCE,
 } from "./shared/maintenance/reparation.js";
@@ -81,6 +82,35 @@ async function uidsDesNoms(noms) {
  * « Réparé » : { entreeId } pour un ticket de panne, ou { immat, chauffeurs } pour un camion immobilisé vu seulement au
  * pointage ; `note` = ce qui a été fait (obligatoire).
  */
+const msTs = (t) => (typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : typeof t?.toMillis === "function" ? t.toMillis() : t?.seconds ? t.seconds * 1000 : 0) || 0;
+
+/**
+ * Affecter un ou plusieurs maintenanciers à une panne ouverte (Loïc, la Maintenance, la Direction ; 21/12/2026).
+ * { entreeId, intervenants: [noms] } — remplace la liste. Le cycle du ticket et la notification aux maintenanciers
+ * suivent par le déclencheur de la Maintenance (suivreTicket).
+ */
+async function affecterPanne(request) {
+  const u = utilisateur(request);
+  const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  if (!peutAffecterPanne(u, cfg)) refus(MESSAGE_AFFECTER_RESERVE, "permission-denied");
+  const v = request.data || {};
+  const intervenants = (Array.isArray(v.intervenants) ? v.intervenants : []).map((n) => texte(n, 120)).filter(Boolean).slice(0, 10);
+  if (!intervenants.length) refus("Choisissez au moins un maintenancier.");
+  const ref = db().doc(`entries/${texte(v.entreeId, 80)}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Panne introuvable.", "not-found");
+  const e = s.data();
+  if (!estOuverte({ id: s.id, ...e }) && !(e.type === "panne" && e.statut !== "termine")) refus("Cette panne est déjà fermée.");
+  await ref.update({ ot_intervenants: [...new Set(intervenants)], affecte_par: u.nom, affecte_le: Date.now(), maj_par: u.nom });
+  return { ok: true, intervenants: [...new Set(intervenants)].map((n) => n.split(" (")[0]) };
+}
+
+/**
+ * « Réparé » : { entreeId } pour un ticket de panne, ou { immat, chauffeurs } pour un camion vu seulement au pointage.
+ * note = ce qui a été fait. Fermeture (21/12/2026) : reparateurs (qui a réparé), date (réparation définitive), complete
+ * (toute la panne réparée ?) ; si non : reste (ce qui reste à faire) et roule (le camion travaille en attendant).
+ * Sans ces champs (anciennes versions de l'application) : réparé par l'auteur, maintenant, réparation complète.
+ */
 async function declarerRepare(request) {
   const u = utilisateur(request);
   const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
@@ -89,8 +119,19 @@ async function declarerRepare(request) {
   const note = texte(v.note, 250);
   const erreur = controlerRepare({ note });
   if (erreur) refus(erreur);
-  const at = Date.now();
+  const maintenant = Date.now();
+  const reparateurs = v.reparateurs ? nettoyerReparateurs(v.reparateurs) : [u.nom].filter(Boolean);
+  const complete = v.complete === false ? false : true;
+  const reste = texte(v.reste, 250);
+  const roule = v.roule === true;
+  const dateRep = v.date ? dateReparation(v.date) : maintenant;
+  if (v.reparateurs || v.date || v.complete === false) {
+    const e2 = controlerFermeture({ note, reparateurs, date: dateRep, complete, reste, roule: complete ? undefined : (v.roule === true || v.roule === false ? v.roule : undefined) }, { maintenant });
+    if (e2) refus(e2);
+  }
+  const at = maintenant;
   const par = { uid: u.uid, nom: u.nom };
+  const fiche = { reparateurs, date: dateRep, complete, ...(complete ? {} : { reste, roule }) };
   let immat = texte(v.immat, 30).toUpperCase();
   let chauffeurs = { noms: (Array.isArray(v.chauffeurs) ? v.chauffeurs : []).slice(0, 5).map((n) => texte(n, 80)).filter(Boolean), uids: [] };
   let entree = null;
@@ -102,8 +143,14 @@ async function declarerRepare(request) {
     if (!estOuverte(entree)) refus("Cette panne est déjà fermée.");
     immat = String(entree.camion || "").toUpperCase();
     chauffeurs = chauffeursDeLaPanne(entree);
+    const debut = msTs(entree.ts);
+    if (debut && dateRep < debut - 60000) refus("La date de la réparation ne peut pas être avant la déclaration de la panne.");
   }
   if (!cleMateriel(immat)) refus("Camion manquant.");
+  if (!complete) {
+    if (!entree) refus("Une réparation partielle se note sur la fiche de la panne.");
+    return reparationPartielle({ u, cfg, entree, immat, note, fiche, at });
+  }
   // Le camion : remis en service, sauf si une autre panne est encore ouverte sur lui
   const m = (await db().doc(`mnt_parc/${cleMateriel(immat)}`).get()).data();
   const autrePanne = m?.panneActive && (!entree || m.panneActive !== entree.id);
@@ -115,10 +162,13 @@ async function declarerRepare(request) {
   if (entree) {
     const t = entree.ts;
     const debut = (typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : typeof t?.toMillis === "function" ? t.toMillis() : t?.seconds ? t.seconds * 1000 : 0) || at;
+    const deja = new Set(intervenantsDe(entree).map(cleSansOrdre));
+    const ajouts = reparateurs.filter((n) => !deja.has(cleSansOrdre(n)));
     await db().doc(`entries/${entree.id}`).update({
-      statut: "termine", closed_at: new Date(at).toISOString(), closed_by: u.nom, resolution_note: note, duration_ms: Math.max(0, at - debut),
-      repare: { par, at, note },
-      cycle: FieldValue.arrayUnion(etapeCycle("reparation", { at, par, note }), ...(autrePanne ? [] : [etapeCycle("cloture", { at: at + 1000, par, note: "Remis en service : déclaré réparé" })])),
+      statut: "termine", closed_at: new Date(dateRep).toISOString(), closed_by: u.nom, resolution_note: note, duration_ms: Math.max(0, dateRep - debut),
+      repare: { par, at, note, ...fiche }, reparateurs,
+      ...(ajouts.length ? { ot_intervenants: [...(Array.isArray(entree.ot_intervenants) ? entree.ot_intervenants : []), ...ajouts] } : {}),
+      cycle: FieldValue.arrayUnion(etapeCycle("reparation", { at, par, note: `${texteReparation(fiche)} : ${note}` }), ...(autrePanne ? [] : [etapeCycle("cloture", { at: at + 1000, par, note: "Remis en service : déclaré réparé" })])),
     });
   }
   await db().collection("mnt_activite").doc(`repare_${cleMateriel(immat)}_${at}`).set({ site: m?.site || entree?.site || "Non affecté", nature: "mise_a_jour", materiel: cleMateriel(immat), at, cle: `repare_${cleMateriel(immat)}_${at}`, par });
@@ -127,13 +177,13 @@ async function declarerRepare(request) {
   let reparation = null;
   if (!autrePanne) {
     reparation = { id: `${cleMateriel(immat)}_${at}`, cle: cleMateriel(immat), immat, site, entreeId: entree?.id || null, numero: entree?.ticket_numero || entree?.ot_numero || "",
-      panne: entree?.description || "", par, at, note, roulante: entree?.roule === true, freinage: !!entree?.freinage, ...(entree?.freinage ? { points: pointsDuTicket(entree.freinage) } : {}), chauffeurs: chauffeurs.noms, chauffeursUids: chauffeurs.uids, chauffeursCles: chauffeurs.noms.map(cleSansOrdre),
+      panne: entree?.description || "", par, at, note, ...fiche, roulante: entree?.roule === true, freinage: !!entree?.freinage, ...(entree?.freinage ? { points: pointsDuTicket(entree.freinage) } : {}), chauffeurs: chauffeurs.noms, chauffeursUids: chauffeurs.uids, chauffeursCles: chauffeurs.noms.map(cleSansOrdre),
       statut: "a_confirmer", superviseur: null, chauffeur: null };
     await db().doc(`mnt_reparations/${reparation.id}`).set(reparation);
     await db().doc(`mnt_parc/${cleMateriel(immat)}`).set({ reparationAConfirmer: reparation.id }, { merge: true });
   }
   const uids = [...new Set([...chauffeurs.uids, ...(await uidsDesNoms(chauffeurs.noms))])].filter((x) => x !== u.uid);
-  const msg = messageRepare(immat, u.nom, note);
+  const msg = messageRepare(immat, reparateurs.join(", ") || u.nom, note);
   if (!autrePanne) {
     await envoyer(uids, { titre: msg.titre, corps: couperAuMot(`${msg.corps} À votre pointage, confirmez qu'il est bien réparé.`, 300), tag: `repare-${cleMateriel(immat)}-${jourDe(at)}` }).catch(() => 0);
     await prevenir(superviseursEtResponsables(cfg, site).filter((x) => x !== u.uid), {
@@ -141,6 +191,41 @@ async function declarerRepare(request) {
       tag: `repare-conf-${reparation.id}` }, "/?module=operations").catch(() => 0);
   }
   return { ok: true, immat, etat, autrePanne: !!autrePanne, chauffeurs: chauffeurs.noms, prevenus: autrePanne ? 0 : uids.length, reparation: reparation?.id || null };
+}
+
+/** Réparation partielle : la panne reste ouverte ; le camion travaille en attendant ou reste immobilisé */
+async function reparationPartielle({ u, cfg, entree, immat, note, fiche, at }) {
+  const par = { uid: u.uid, nom: u.nom };
+  const deja = new Set(intervenantsDe(entree).map(cleSansOrdre));
+  const ajouts = fiche.reparateurs.filter((n) => !deja.has(cleSansOrdre(n)));
+  const ligne = { at, par, note, ...fiche };
+  const maj = {
+    reparations_partielles: FieldValue.arrayUnion(ligne), maj_par: u.nom,
+    ...(ajouts.length ? { ot_intervenants: [...(Array.isArray(entree.ot_intervenants) ? entree.ot_intervenants : []), ...ajouts], affecte_par: u.nom } : {}),
+    cycle: FieldValue.arrayUnion(etapeCycle("intervention", { at, par, note: `${texteReparation(fiche)} : ${note}. Reste : ${fiche.reste}` })),
+  };
+  const cle = cleMateriel(immat);
+  const m = (await db().doc(`mnt_parc/${cle}`).get()).data();
+  let etat = m?.etat || null;
+  if (fiche.roule) {
+    // Le camion peut travailler en attendant : panne roulante (le ticket reste ouvert, délai de 7 jours)
+    if (entree.roule !== true) Object.assign(maj, { roule: true, roule_depuis: at });
+    const autrePanne = m?.panneActive && m.panneActive !== entree.id && m.panneRoulante?.id !== m.panneActive;
+    if (!autrePanne) {
+      const r = await changerEtat(immat, { repare: { par, at, note: `Réparation partielle : ${note}`, source: "reparation_partielle" }, site: m?.site || entree.site || null,
+        panneActive: entree.id, panneRoulante: { id: entree.id, depuis: at, motif: fiche.reste } });
+      etat = r.apres.etat;
+    }
+  } else if (entree.roule === true) {
+    maj.roule = false; // le déclencheur de la Maintenance immobilise le camion
+  }
+  await db().doc(`entries/${entree.id}`).update(maj);
+  const site = siteActuel(m?.site || entree.site || "") || m?.site || entree.site || "";
+  await prevenir([...superviseursEtResponsables(cfg, site), ...await uidsDirectionEtMaintenance(cfg)].filter((x) => x && x !== u.uid), {
+    titre: `🔧 ${immat} : réparation partielle`,
+    corps: couperAuMot(`${site || "Site ?"} · ${texteReparation(fiche)} : ${note}. Reste : ${fiche.reste}. ${fiche.roule ? "Le camion travaille en attendant." : "Le camion reste immobilisé."}`, 300),
+    tag: `repare-partiel-${entree.id}-${at}` }, "/?vue=dispo").catch(() => 0);
+  return { ok: true, partielle: true, immat, etat, roule: fiche.roule };
 }
 
 // ---------------------------------------------------------------- Confirmation de la réparation
@@ -384,4 +469,4 @@ export async function enregistrerReparationsPointage(liste, reponses, par) {
   return res;
 }
 
-export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };
+export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };

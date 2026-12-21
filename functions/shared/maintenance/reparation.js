@@ -11,6 +11,7 @@
 // =============================================================
 import { estIndisponible, cleMateriel } from "./etats.js";
 import { siteActuel } from "../sites.js";
+import { SUPPLEANTS_VALIDATION, cleNom } from "./pieces.js";
 
 const msDe = (t) => (typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) || 0 : typeof t?.toMillis === "function" ? t.toMillis()
   : typeof t?.seconds === "number" ? t.seconds * 1000 : typeof t?._seconds === "number" ? t._seconds * 1000 : 0);
@@ -44,12 +45,62 @@ export function chauffeursDeLaPanne(e) {
   return { noms: [...new Set(noms.map((n) => String(n || "").trim()).filter(Boolean))], uids: [...new Set(uids.filter(Boolean))] };
 }
 
-/** Maintenanciers et responsables qui peuvent dire « Réparé » */
+/** Loïc (suppléant de M. Boris, 21/12/2026) : affecte et ferme toute panne */
+export const estSuppleantMaintenance = (u) => !!u && SUPPLEANTS_VALIDATION.some((n) => cleNom(n) === cleNom(u.nom));
+
+/** Maintenanciers et responsables qui peuvent dire « Réparé » (et affecter un maintenancier à une panne) */
 export function peutDeclarerRepare(u, cfgOps = {}) {
   if (!u) return false;
   if (u.support || ["DG", "TECH"].includes(u.roleCaisse)) return true;
   if (["responsable", "saisie"].includes(u.roleMaintenance)) return true;
+  if (estSuppleantMaintenance(u)) return true;
   return (cfgOps.maintenance || []).some((x) => x.uid === u.uid);
+}
+export const peutAffecterPanne = peutDeclarerRepare;
+export const MESSAGE_AFFECTER_RESERVE = "Affecter un maintenancier est réservé à la Maintenance, à Loïc et à la Direction.";
+
+// ---------------------------------------------------------------- Fermeture complète ou partielle (21/12/2026)
+// Mme SOULAMA : « fermer une panne en confirmant qui a réparé, la date de réparation définitive et si l'intégralité a
+// été réparée ». Réparation complète : la panne est fermée. Réparation partielle : la panne reste ouverte (ce qui reste
+// à faire est noté) ; le camion travaille en attendant ou reste immobilisé, selon la réponse.
+export const MAX_REPARATEURS = 10;
+export const nettoyerReparateurs = (l) => [...new Set((Array.isArray(l) ? l : []).map((n) => String(n || "").split(" (")[0].replace(/\s+/g, " ").trim().slice(0, 80)).filter(Boolean))].slice(0, MAX_REPARATEURS);
+
+/** Date de réparation : « AAAA-MM-JJTHH:MM » (heure d'Abidjan = UTC) ou millisecondes → millisecondes, sinon null */
+export function dateReparation(v) {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  const s = String(v || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Date.parse(`${s}T12:00:00Z`) || null;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z?$/.test(s)) return Date.parse(s.endsWith("Z") ? s : `${s}Z`) || null;
+  return null;
+}
+
+/**
+ * Contrôle de la fermeture.
+ * @param v { reparateurs, date, complete, reste, roule, note }
+ * @param debut début de la panne (ms), maintenant (ms)
+ */
+export function controlerFermeture(v = {}, { debut = 0, maintenant = Date.now() } = {}) {
+  const note = controlerRepare({ note: v.note });
+  if (note) return note;
+  if (!nettoyerReparateurs(v.reparateurs).length) return "Indiquez qui a réparé (au moins un maintenancier).";
+  const at = dateReparation(v.date);
+  if (!at) return "Indiquez la date de la réparation.";
+  if (at > maintenant + 5 * 60000) return "La date de la réparation ne peut pas être dans le futur.";
+  if (debut && at < debut - 60000) return "La date de la réparation ne peut pas être avant la déclaration de la panne.";
+  if (v.complete !== true && v.complete !== false) return "Dites si toute la panne a été réparée.";
+  if (v.complete === false) {
+    if (String(v.reste || "").replace(/\s+/g, " ").trim().length < 3) return "Indiquez ce qu'il reste à réparer.";
+    if (v.roule !== true && v.roule !== false) return "Dites si le camion peut travailler en attendant.";
+  }
+  return null;
+}
+
+/** Texte court d'une réparation : « Réparé par A, B le 21/12/2026 à 14 h 05 (complète) » */
+export function texteReparation(r = {}) {
+  const d = r.date ? new Date(r.date) : null;
+  const quand = d ? ` le ${d.toISOString().slice(0, 10).split("-").reverse().join("/")} à ${String(d.getUTCHours()).padStart(2, "0")} h ${String(d.getUTCMinutes()).padStart(2, "0")}` : "";
+  return `Réparé par ${(r.reparateurs || []).join(", ") || r.par?.nom || "?"}${quand} (${r.complete === false ? "réparation partielle" : "réparation complète"})`;
 }
 export const MESSAGE_REPARE_RESERVE = "« Réparé » est réservé aux maintenanciers, au responsable de la Maintenance et à la Direction.";
 

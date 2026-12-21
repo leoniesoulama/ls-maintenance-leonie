@@ -215,7 +215,8 @@ async function suivreTicket(id, avant, apres) {
   if (JSON.stringify(intervenantsDe(avant)) !== JSON.stringify(intervenantsDe(apres)) && intervenantsDe(apres).length) {
     await ajouterEtape(id, "affectation", { par: { nom: apres.affecte_par || par.nom }, note: intervenantsDe(apres).join(", ") });
     const deja = new Set(intervenantsDe(avant).map(cleMotsTries));
-    await prevenirIntervenants(id, apres, intervenantsDe(apres).filter((n) => !deja.has(cleMotsTries(n))), apres.affecte_par || par.nom).catch((er) => console.error("Notification intervention :", er.message));
+    // Réparateurs ajoutés à la fermeture de la panne (21/12/2026) : pas d'« intervention attribuée » après coup
+    if (apres.statut !== "termine") await prevenirIntervenants(id, apres, intervenantsDe(apres).filter((n) => !deja.has(cleMotsTries(n))), apres.affecte_par || par.nom).catch((er) => console.error("Notification intervention :", er.message));
   }
   if (!avant.diagnostic?.at && apres.diagnostic?.at) await ajouterEtape(id, "diagnostic", { at: Date.parse(apres.diagnostic.at) || Date.now(), par: { nom: apres.diagnostic.par || "" } });
   if (avant.statut !== "termine" && apres.statut === "termine") await ajouterEtape(id, "reparation", { par: { nom: apres.closed_by || "" }, note: apres.resolution_note || "" });

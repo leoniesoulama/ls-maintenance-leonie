@@ -6,11 +6,11 @@
 // Logique : functions/shared/maintenance/reparation.js ; serveur : functions/reparations.js (declarerRepare).
 // =============================================================
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Truck, Wrench, CheckCircle2, XCircle, User, Clock, FileText, Siren, Inbox, Loader2, Smartphone, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Truck, Wrench, CheckCircle2, XCircle, User, Users, Clock, FileText, Siren, Inbox, Loader2, ShieldCheck } from "lucide-react";
 import { Carte, Fenetre, classeChamp } from "../caisse/ui";
 import { Champ } from "../hse/habillageHse";
 import { appeler, messageErreur } from "../session";
-import { ouvrirPanne } from "../ouvrirPanne";
+import { ouvrirPanne, ouvrirActionPanne } from "../ouvrirPanne";
 import { pannesDuSite, peutDeclarerRepare, etatReponse, STATUTS_REPARATION } from "../../functions/shared/maintenance/reparation.js";
 import { libelleRoulante, delaiDepasse } from "../../functions/shared/maintenance/panne-roulante.js";
 import { libellePoints, pointsDuTicket } from "../../functions/shared/pointage/securite.js";
@@ -59,44 +59,6 @@ function EnPanneAuTravail({ liste, site, peut, onToast, onFait }) {
         </button>
       ) : <p className="text-[11px] text-amber-900">La Direction, M. Boris ou le responsable de la Maintenance peuvent les remettre en service.</p>}
     </div>
-  );
-}
-
-function FenetreRepare({ ligne, onToast, onClose, onFait }) {
-  const [note, setNote] = useState("");
-  const [envoi, setEnvoi] = useState(false);
-  const chauffeurs = ligne.chauffeurs || [];
-  const valider = async () => {
-    setEnvoi(true);
-    try {
-      const r = await appeler("declarerRepare", ligne.sorte === "ticket" ? { entreeId: ligne.id, note } : { immat: ligne.immat, chauffeurs, note });
-      onToast(r.autrePanne
-        ? `✅ Panne fermée. ${ligne.immat} a encore une autre panne ouverte : il reste immobilisé.`
-        : `✅ ${ligne.immat} réparé et de nouveau opérationnel${r.chauffeurs?.length ? ` : ${r.chauffeurs.join(", ")} prévenu(s), il(s) peu${r.chauffeurs.length > 1 ? "vent" : "t"} reprendre le travail` : ""}.`);
-      onFait?.();
-      onClose();
-    } catch (e) { onToast("❌ " + messageErreur(e), "err"); setEnvoi(false); }
-  };
-  return (
-    <Fenetre titre={`${ligne.immat} réparé`} Icone={CheckCircle2} sous={ligne.numero || ligne.origine} onClose={onClose}>
-      <div className="space-y-3">
-        {ligne.description && <div className="rounded-xl bg-red-50 border border-red-100 px-3 py-2 text-sm text-red-900 mot-entier"><b>Panne : </b>{ligne.description}</div>}
-        <Champ label="Ce qui a été réparé" requis Icone={Wrench} teinte="vert">
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={250} className={classeChamp} placeholder="Ex. démarreur changé, essai fait sur 5 km" />
-        </Champ>
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[12.5px] text-emerald-900 flex gap-2">
-          <Smartphone className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>Le camion redevient opérationnel tout de suite.{chauffeurs.length ? ` ${chauffeurs.join(", ")} ${chauffeurs.length > 1 ? "sont prévenus qu'ils peuvent" : "est prévenu qu'il peut"} reprendre le travail ; il confirmera la réparation à son pointage (ou le chauffeur qui pointera sur ce camion).` : " Le chauffeur n'est pas connu : celui qui pointera sur ce camion confirmera la réparation."} Le superviseur et le responsable des opérations confirment aussi. Si l'un d'eux répond non, le camion repasse en panne et la Direction est prévenue.</span>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <button onClick={onClose} className="py-3 rounded-xl bg-white border border-slate-200 font-bold text-sm text-slate-700">Annuler</button>
-          <button onClick={valider} disabled={envoi || note.trim().length < 3}
-            className="py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-black text-sm shadow-md inline-flex items-center justify-center gap-1.5">
-            {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}Réparé
-          </button>
-        </div>
-      </div>
-    </Fenetre>
   );
 }
 
@@ -227,7 +189,6 @@ function ReparationsAConfirmer({ site, onToast, demo, cle }) {
 export default function PannesSite({ site = "", entries = [], presences = null, session, cfgOps, onToast, onOuvrirEntree, immobilisations: immoDemo, reparations: repDemo }) {
   const { liste: immobilisations, aVerifier, relire: relireImmo } = useImmobilisationsPointage(immoDemo);
   const peutRegul = !!session && (session.support || ["DG", "TECH"].includes(session.roleCaisse) || session.roleMaintenance === "responsable" || (cfgOps?.maintenance || []).some((x) => x.uid === session.uid));
-  const [repare, setRepare] = useState(null);
   const [pasEncore, setPasEncore] = useState(null);
   const [tour, setTour] = useState(0);
   const relire = () => { relireImmo(); setTour((x) => x + 1); };
@@ -263,6 +224,8 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
                   {l.description && <div className="text-sm font-bold text-slate-900 mot-entier mt-0.5">{l.description}</div>}
                   <div className="text-[11px] text-slate-500 mt-0.5 mot-entier">{l.origine}{l.declarant ? ` · ${l.declarant}` : ""} · {jjh(l.depuis)}{l.signalements ? ` · ${l.signalements} signalement(s)` : ""}{l.sorte === "pointage" ? " · pas encore de ticket" : ""}</div>
                   {l.chauffeurs.length > 0 && <div className="text-[11px] text-slate-600 mt-0.5 inline-flex items-center gap-1"><User className="w-3 h-3" />Chauffeur : {l.chauffeurs.join(", ")}</div>}
+                  {l.sorte === "ticket" && <div className={`text-[11px] mt-0.5 flex items-center gap-1 mot-entier ${(l.entree?.ot_intervenants || []).length ? "text-ls-blue-700" : "text-red-700 font-bold"}`}><Users className="w-3 h-3 shrink-0" />{(l.entree?.ot_intervenants || []).length ? `Maintenancier : ${l.entree.ot_intervenants.map((n) => String(n).split(" (")[0]).join(", ")}` : "Aucun maintenancier affecté"}</div>}
+                  {(l.entree?.reparations_partielles || []).length > 0 && <div className="text-[11px] mt-0.5 text-amber-800 mot-entier">🔧 Réparation partielle · reste : {l.entree.reparations_partielles.at(-1).reste}</div>}
                   {l.freinage && <SuiviFreinage f={l.freinage} />}
                 </div>
               </div>
@@ -270,7 +233,8 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
                 <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
                   {<button onClick={() => voir(l)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200"><FileText className="w-3.5 h-3.5" />Voir la fiche</button>}
                   {peut && l.freinage && <button onClick={() => setPasEncore(l)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-600 text-white text-xs font-black shadow-sm"><Clock className="w-3.5 h-3.5" />Pas encore réparé</button>}
-                  {peut && <button onClick={() => setRepare(l)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 text-white text-xs font-black shadow-sm"><CheckCircle2 className="w-3.5 h-3.5" />Réparé</button>}
+                  {peut && l.sorte === "ticket" && <button onClick={() => ouvrirActionPanne({ action: "affecter", id: l.id, entree: l.entree, onFait: relire })} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white text-xs font-black shadow-sm"><Users className="w-3.5 h-3.5" />Affecter</button>}
+                  {peut && <button onClick={() => ouvrirActionPanne(l.sorte === "ticket" ? { action: "fermer", id: l.id, entree: l.entree, onFait: relire } : { action: "fermer", ligne: l, onFait: relire })} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 text-white text-xs font-black shadow-sm"><CheckCircle2 className="w-3.5 h-3.5" />Réparé / fermer</button>}
                 </div>
               )}
             </div>
@@ -278,7 +242,6 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
         </div>
       )}
       {pasEncore && <FenetrePasEncore ligne={pasEncore} onToast={onToast} onClose={() => setPasEncore(null)} onFait={relire} />}
-      {repare && <FenetreRepare ligne={repare} onToast={onToast} onClose={() => setRepare(null)} onFait={relire} />}
     </Carte>
   );
 }
