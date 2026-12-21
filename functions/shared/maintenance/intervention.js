@@ -6,6 +6,7 @@
 // =============================================================
 
 import { GRAVITES as LIBELLES_GRAVITE } from "./etats.js";
+import { textePiecesFermeture } from "./pieces-fermeture.js";
 
 const msDe = (t) => (typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) || null : typeof t?.toMillis === "function" ? t.toMillis()
   : typeof t?.seconds === "number" ? t.seconds * 1000 : typeof t?._seconds === "number" ? t._seconds * 1000 : null);
@@ -82,6 +83,13 @@ export function texteIntervention(e) {
  * Le détail d'une panne en quelques lignes { cle, libelle, valeur } : constat, diagnostic, cause, action, ce qui a été
  * réparé, ce qui reste à faire. Les lignes vides sont retirées.
  */
+/** Pièces notées à la fermeture (complète et partielles), 21/12/2026 */
+export function textePieces(e) {
+  const f = [...(Array.isArray(e?.reparations_partielles) ? e.reparations_partielles.map((x) => x?.pieces) : []), e?.pieces_fermeture].filter(Boolean);
+  const avec = f.filter((x) => x.achat);
+  if (avec.length) return avec.map(textePiecesFermeture).filter(Boolean).join(" ; ");
+  return f.some((x) => x.achat === false) ? "Aucune pièce achetée ni changée" : "";
+}
 export function detailsPanne(e) {
   if (!e) return [];
   const r = resumeIntervention(e);
@@ -98,6 +106,7 @@ export function detailsPanne(e) {
     { cle: "depannage", libelle: "Dépannage", valeur: depannage },
     { cle: "action", libelle: "Action prévue", valeur: r.ferme ? "" : String(e.diag_action || "").trim() },
     { cle: "travaux", libelle: r.ferme ? "Travaux réalisés" : "Déjà réparé", valeur: String(travaux).trim() },
+    { cle: "pieces", libelle: "Pièces", valeur: textePieces(e) },
     { cle: "reste", libelle: "Reste à faire", valeur: String(reste).trim() },
   ];
   return lignes.filter((l) => l.valeur);

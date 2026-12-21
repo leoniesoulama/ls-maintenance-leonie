@@ -244,3 +244,62 @@ describe("Affecter et fermer une panne : Loïc (21/12/2026)", () => {
     expect(base.get("entries/p1").data.statut).toBe("en_cours");
   });
 });
+
+describe("Pièces à la fermeture d'une panne (21/12/2026)", () => {
+  const loic = (data) => req("loic", { nom: "BOUANDZI ISAAC LOIC KEVANE" }, data);
+  const fiche = { entreeId: "p1", note: "Filtres et joint changés", reparateurs: ["SAMBLE MOHAMED"], date: Date.now(), complete: true };
+  beforeEach(() => {
+    ecrire("mnt_demandes/PDR-2026-000040", { statut: "recue", lien: "p1", site: "Tongon", immat: "AA-1", demandeur: { uid: "meca", nom: "SAMBLE MOHAMED" }, paiement: { at: 1 }, receptions: [],
+      lignes: [{ designation: "Filtre à gasoil", qte: 2, recue: 2, montee: 0 }, { designation: "Courroie", qte: 1, recue: 1, montee: 0 }, { designation: "Alternateur", qte: 1, recue: 0, montee: 0 }] });
+    ecrire("mnt_demandes/PDR-2026-000041", { statut: "a_valider", lien: "p1", site: "Tongon", lignes: [{ designation: "Démarreur", qte: 1, recue: 0, montee: 0 }] });
+    ecrire("stock/a1", { site: "Tongon", part: "Filtre a gasoil", quantity: 5 });
+  });
+  it("propose les pièces des demandes d'achat de la panne (achat autorisé seulement)", async () => {
+    const r = await C.piecesDeLaPanne(loic({ entreeId: "p1" }));
+    expect(r.lignes.map((l) => l.designation)).toEqual(["Filtre à gasoil", "Courroie", "Alternateur"]);
+    await expect(C.piecesDeLaPanne(req("sup", { c: "SUP" }, { entreeId: "p1" }))).rejects.toMatchObject({ code: "permission-denied" });
+  });
+  it("la question est obligatoire ; une pièce posée exige le devenir de l'ancienne", async () => {
+    await expect(C.declarerRepare(loic({ ...fiche, pieces: {} }))).rejects.toThrow(/achetée ou changée/);
+    await expect(C.declarerRepare(loic({ ...fiche, pieces: { achat: true, pieces: [{ source: "demande", pdr: "PDR-2026-000040", index: 0, designation: "Filtre à gasoil", qte: 2, nouvelle: "posee" }] } })))
+      .rejects.toThrow(/ancienne pièce/);
+    await expect(C.declarerRepare(loic({ ...fiche, pieces: { achat: true, pieces: [{ source: "demande", pdr: "PDR-2026-000041", index: 0, designation: "Démarreur", qte: 1, nouvelle: "stock" }] } })))
+      .rejects.toThrow(/pas dans une demande d'achat de cette panne/);
+    expect(base.get("entries/p1").data.statut).toBe("en_cours");
+  });
+  it("posée, remise en stock, pas encore reçue, prise du stock : tout est enregistré", async () => {
+    const pieces = { achat: true, pieces: [
+      { source: "demande", pdr: "PDR-2026-000040", index: 0, designation: "Filtre à gasoil", qte: 2, nouvelle: "posee", ancienne: "rebut" },
+      { source: "demande", pdr: "PDR-2026-000040", index: 1, designation: "Courroie", qte: 1, nouvelle: "stock" },
+      { source: "demande", pdr: "PDR-2026-000040", index: 2, designation: "Alternateur", qte: 1, nouvelle: "posee", ancienne: "garantie" },
+      { source: "stock", designation: "Joint de culasse", qte: 1, ancienne: "conservee" },
+    ] };
+    const r = await C.declarerRepare(loic({ ...fiche, pieces }));
+    expect(r.ok).toBe(true);
+    const d = base.get("mnt_demandes/PDR-2026-000040").data;
+    expect(d.lignes[0].montee).toBe(2);
+    expect(d.lignes[1].remisEnStock).toBe(1);
+    expect(d.lignes[2].montee).toBe(0);
+    expect(base.get("stock/a1").data.quantity).toBe(3);
+    const changees = dansCollection("entries").map((k) => base.get(k).data).filter((x) => x.type === "piece_changee");
+    expect(changees.find((x) => x.pdr === "PDR-2026-000040")).toMatchObject({ piece: "Filtre à gasoil", quantite: 2, ancienne_piece: "rebut", ticket_lie: "p1" });
+    expect(changees.find((x) => x.provenance === "stock")).toMatchObject({ piece: "Joint de culasse", ancienne_piece: "conservee", origine: "fermeture_panne", camion: "AA-1" });
+    expect(changees.find((x) => x.provenance === "stock").validation).toBeUndefined();
+    const e = base.get("entries/p1").data;
+    expect(e.statut).toBe("termine");
+    expect(e.pieces_fermeture.achat).toBe(true);
+    expect(e.pieces_fermeture.pieces.map((p) => p.rapprochee)).toEqual([true, true, false, true]);
+    expect(e.pieces_fermeture.pieces[2].fait).toMatch(/suivi des pièces/);
+  });
+  it("« pas encore posée » refusée sur une réparation complète, acceptée sur une partielle", async () => {
+    const pieces = { achat: true, pieces: [{ source: "demande", pdr: "PDR-2026-000040", index: 2, designation: "Alternateur", qte: 1, nouvelle: "attente" }] };
+    await expect(C.declarerRepare(loic({ ...fiche, pieces }))).rejects.toThrow(/pas complète/);
+    await C.declarerRepare(loic({ ...fiche, complete: false, reste: "Alternateur à poser", roule: false, pieces }));
+    expect(base.get("entries/p1").data.reparations_partielles[0].pieces.pieces[0]).toMatchObject({ nouvelle: "attente", fait: "À poser plus tard" });
+  });
+  it("« Non » : aucune pièce, rien ne bouge dans les demandes", async () => {
+    await C.declarerRepare(loic({ ...fiche, pieces: { achat: false } }));
+    expect(base.get("entries/p1").data.pieces_fermeture).toMatchObject({ achat: false, pieces: [] });
+    expect(base.get("mnt_demandes/PDR-2026-000040").data.lignes[0].montee).toBe(0);
+  });
+});

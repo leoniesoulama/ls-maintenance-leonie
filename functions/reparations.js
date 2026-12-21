@@ -31,6 +31,10 @@ import { changerEtat } from "./maintenance-parc.js";
 import { journaliser } from "./journal-notifications.js";
 import { getMessaging } from "firebase-admin/messaging";
 import { envoyer } from "./pointage.js";
+import { montageTx } from "./maintenance-pieces.js";
+import { syncAvecDemande } from "./shared/maintenance/suivi-pieces.js";
+import { peutCloturer } from "./shared/maintenance/pieces.js";
+import { nettoyerPiecesFermeture, controlerPiecesFermeture, lignesProposees, recuNonPose, textePiecesFermeture, libelleNouvelle } from "./shared/maintenance/pieces-fermeture.js";
 
 const db = () => getFirestore();
 class ErreurRep extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -147,10 +151,18 @@ async function declarerRepare(request) {
     if (debut && dateRep < debut - 60000) refus("La date de la réparation ne peut pas être avant la déclaration de la panne.");
   }
   if (!cleMateriel(immat)) refus("Camion manquant.");
-  if (!complete) {
-    if (!entree) refus("Une réparation partielle se note sur la fiche de la panne.");
-    return reparationPartielle({ u, cfg, entree, immat, note, fiche, at });
+  if (!complete && !entree) refus("Une réparation partielle se note sur la fiche de la panne.");
+  // Pièces (21/12/2026) : posée ou remise en stock, et ce que devient l'ancienne ; contrôlées avant toute écriture
+  let piecesFiche = null;
+  if (v.pieces !== undefined) {
+    piecesFiche = nettoyerPiecesFermeture(v.pieces);
+    const demandes = entree ? await demandesDeLaPanne(entree.id) : [];
+    const disponibles = Object.fromEntries(lignesProposees(demandes).map((l) => [`${l.pdr}#${l.index}`, l.reste]));
+    const pb = controlerPiecesFermeture(piecesFiche, { complete, disponibles });
+    if (pb) refus(pb);
+    piecesFiche = { achat: piecesFiche.achat, pieces: await appliquerPieces({ u, entree, immat, pieces: piecesFiche, fiche, at }), at, par: { uid: u.uid, nom: u.nom } };
   }
+  if (!complete) return reparationPartielle({ u, cfg, entree, immat, note, fiche, at, pieces: piecesFiche });
   // Le camion : remis en service, sauf si une autre panne est encore ouverte sur lui
   const m = (await db().doc(`mnt_parc/${cleMateriel(immat)}`).get()).data();
   const autrePanne = m?.panneActive && (!entree || m.panneActive !== entree.id);
@@ -166,9 +178,9 @@ async function declarerRepare(request) {
     const ajouts = reparateurs.filter((n) => !deja.has(cleSansOrdre(n)));
     await db().doc(`entries/${entree.id}`).update({
       statut: "termine", closed_at: new Date(dateRep).toISOString(), closed_by: u.nom, resolution_note: note, duration_ms: Math.max(0, dateRep - debut),
-      repare: { par, at, note, ...fiche }, reparateurs,
+      repare: { par, at, note, ...fiche }, reparateurs, ...(piecesFiche ? { pieces_fermeture: piecesFiche } : {}),
       ...(ajouts.length ? { ot_intervenants: [...(Array.isArray(entree.ot_intervenants) ? entree.ot_intervenants : []), ...ajouts] } : {}),
-      cycle: FieldValue.arrayUnion(etapeCycle("reparation", { at, par, note: `${texteReparation(fiche)} : ${note}` }), ...(autrePanne ? [] : [etapeCycle("cloture", { at: at + 1000, par, note: "Remis en service : déclaré réparé" })])),
+      cycle: FieldValue.arrayUnion(etapeCycle("reparation", { at, par, note: `${texteReparation(fiche)} : ${note}${piecesFiche ? `. Pièces : ${textePiecesFermeture(piecesFiche)}` : ""}` }), ...(autrePanne ? [] : [etapeCycle("cloture", { at: at + 1000, par, note: "Remis en service : déclaré réparé" })])),
     });
   }
   await db().collection("mnt_activite").doc(`repare_${cleMateriel(immat)}_${at}`).set({ site: m?.site || entree?.site || "Non affecté", nature: "mise_a_jour", materiel: cleMateriel(immat), at, cle: `repare_${cleMateriel(immat)}_${at}`, par });
@@ -178,7 +190,7 @@ async function declarerRepare(request) {
   if (!autrePanne) {
     reparation = { id: `${cleMateriel(immat)}_${at}`, cle: cleMateriel(immat), immat, site, entreeId: entree?.id || null, numero: entree?.ticket_numero || entree?.ot_numero || "",
       panne: entree?.description || "", par, at, note, ...fiche, roulante: entree?.roule === true, freinage: !!entree?.freinage, ...(entree?.freinage ? { points: pointsDuTicket(entree.freinage) } : {}), chauffeurs: chauffeurs.noms, chauffeursUids: chauffeurs.uids, chauffeursCles: chauffeurs.noms.map(cleSansOrdre),
-      statut: "a_confirmer", superviseur: null, chauffeur: null };
+      statut: "a_confirmer", superviseur: null, chauffeur: null, ...(piecesFiche ? { pieces: piecesFiche } : {}) };
     await db().doc(`mnt_reparations/${reparation.id}`).set(reparation);
     await db().doc(`mnt_parc/${cleMateriel(immat)}`).set({ reparationAConfirmer: reparation.id }, { merge: true });
   }
@@ -193,16 +205,105 @@ async function declarerRepare(request) {
   return { ok: true, immat, etat, autrePanne: !!autrePanne, chauffeurs: chauffeurs.noms, prevenus: autrePanne ? 0 : uids.length, reparation: reparation?.id || null };
 }
 
+// ---------------------------------------------------------------- Pièces à la fermeture (21/12/2026)
+const STATUTS_ACHAT = ["approuvee", "commandee", "en_livraison", "recue_partielle", "recue", "montee", "cloturee"];
+/** Demandes d'achat de pièces liées à la panne (achat autorisé ou plus loin) */
+async function demandesDeLaPanne(id) {
+  const snap = await db().collection("mnt_demandes").where("lien", "==", id).get();
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((d) => STATUTS_ACHAT.includes(d.statut) && d.typeDemande !== "prestation");
+}
+/** Pièces proposées à la fermeture d'une panne (lignes des demandes d'achat encore à poser ou à ranger) */
+async function piecesDeLaPanne(request) {
+  const u = utilisateur(request);
+  const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  if (!peutAffecterPanne(u, cfg)) refus(MESSAGE_AFFECTER_RESERVE, "permission-denied");
+  const id = texte(request.data?.entreeId, 80);
+  if (!id) return { lignes: [] };
+  return { lignes: lignesProposees(await demandesDeLaPanne(id)) };
+}
+/**
+ * Applique les pièces : pièce achetée posée et déjà reçue → montage dans la demande (sortie du stock du site, saisie
+ * « pièce changée », pièce déposée) ; pas encore reçue → notée, la pose se confirmera dans le suivi des pièces ;
+ * remise en stock → la ligne est rangée (plus de question « posée ? ») ; pièce du stock posée → saisie « pièce
+ * changée » à valider (sortie de stock). Une erreur sur une demande ne bloque pas la fermeture : elle est notée.
+ */
+async function appliquerPieces({ u, entree, immat, pieces, fiche, at }) {
+  if (!pieces?.achat) return [];
+  const technicien = fiche.reparateurs?.[0] || u.nom;
+  const ot = entree?.ticket_numero || entree?.ot_numero || "";
+  const datePose = new Date(fiche.date || at).toISOString().slice(0, 10);
+  const site = entree?.site || "";
+  const resultat = pieces.pieces.map((p) => ({ ...p }));
+  const parPdr = {};
+  resultat.forEach((p) => { if (p.source === "demande") (parPdr[p.pdr] ||= []).push(p); });
+  for (const [pdr, liste] of Object.entries(parPdr)) {
+    const ref = db().doc(`mnt_demandes/${pdr}`);
+    const sRef = db().doc(`mnt_suivi_pieces/${pdr}`);
+    try {
+      await db().runTransaction(async (tx) => {
+        const suivi = await tx.get(sRef);
+        const s = await tx.get(ref);
+        const d = { id: pdr, ...s.data() };
+        const montages = [];
+        const stock = {};
+        const pris = {};
+        for (const p of liste) {
+          const l = d.lignes?.[p.index] || {};
+          if (p.nouvelle === "posee") {
+            const libre = recuNonPose(l) - (pris[p.index] || 0);
+            if (libre + 1e-9 >= p.qte) {
+              montages.push({ index: p.index, qte: p.qte, technicien, ot, note: `Fermeture de la panne ${ot}`.trim(), pose: { immat, datePose, deposee: { etat: p.ancienne } } });
+              pris[p.index] = (pris[p.index] || 0) + p.qte;
+              p.fait = "Posée : sortie de la demande d'achat et du stock du site";
+            } else p.fait = "Pas encore reçue dans la demande : la réception et la pose se confirment dans le suivi des pièces";
+          } else if (p.nouvelle === "stock") {
+            stock[p.index] = (stock[p.index] || 0) + p.qte;
+            p.fait = (Number(l.recue) || 0) > (Number(l.montee) || 0) ? "Rangée dans le stock du site" : "Ira dans le stock du site à sa réception";
+          } else p.fait = "À poser plus tard";
+        }
+        let fin = montages.length ? await montageTx(tx, { ref, id: pdr, u, montages, now: at }) : d;
+        if (Object.keys(stock).length) {
+          const lignes = fin.lignes.map((x, i) => (stock[i] ? { ...x, remisEnStock: (Number(x.remisEnStock) || 0) + stock[i] } : x));
+          const toutFini = lignes.every((x) => x.montee + (x.abandonnee || 0) + (x.remisEnStock || 0) >= x.qte) && lignes.every((x) => (Number(x.recue) || 0) + (x.abandonnee || 0) >= x.qte);
+          let statut = fin.statut;
+          if (toutFini && ["recue", "recue_partielle", "montee"].includes(statut)) statut = "montee";
+          const n = { ...fin, lignes, statut };
+          if (statut === "montee" && peutCloturer(n)) n.statut = "cloturee";
+          tx.update(ref, { lignes, statut: n.statut, ...(n.statut === "cloturee" ? { clotureeLe: at } : {}), majLe: at,
+            histo: FieldValue.arrayUnion({ at: at + 50, par: { uid: u.uid, nom: u.nom }, action: `Remis en stock : ${Object.entries(stock).map(([i, q]) => `${q} × ${d.lignes?.[i]?.designation || "?"}`).join(", ")}`, note: `Fermeture de la panne ${ot}`.trim() }) });
+          fin = n;
+        }
+        if (suivi.exists) {
+          const sy = syncAvecDemande(suivi.data(), fin, u, at);
+          if (sy) tx.set(sRef, sy);
+        }
+      });
+      liste.forEach((p) => { p.rapprochee = !/^Pas encore reçue/.test(p.fait || ""); });
+    } catch (er) {
+      liste.forEach((p) => { p.rapprochee = false; p.fait = `Non enregistrée dans la demande : ${texte(er?.message, 150)}`; });
+    }
+  }
+  // Pièce prise dans le stock du site et posée : saisie « pièce changée » à valider (sortie du stock comme d'habitude)
+  for (const p of resultat.filter((x) => x.source === "stock")) {
+    await db().collection("entries").add({ ts: Timestamp.fromMillis(at), type: "piece_changee", maintenancier: technicien, statut: "termine", site, camion: immat,
+      piece: p.designation, quantite: p.qte, provenance: "stock", ancienne_piece: p.ancienne, ticket_lie: entree?.id || null, ot_numero: ot || null,
+      origine: "fermeture_panne", description: `Posée à la fermeture de la panne ${ot}`.trim() + (p.note ? ` · ${p.note}` : ""), saisi_par: u.nom });
+    p.fait = "Sortie du stock à valider (Contrôle)";
+    p.rapprochee = true;
+  }
+  return resultat.map((p) => ({ ...p, libelle: libelleNouvelle(p.nouvelle) }));
+}
+
 /** Réparation partielle : la panne reste ouverte ; le camion travaille en attendant ou reste immobilisé */
-async function reparationPartielle({ u, cfg, entree, immat, note, fiche, at }) {
+async function reparationPartielle({ u, cfg, entree, immat, note, fiche, at, pieces = null }) {
   const par = { uid: u.uid, nom: u.nom };
   const deja = new Set(intervenantsDe(entree).map(cleSansOrdre));
   const ajouts = fiche.reparateurs.filter((n) => !deja.has(cleSansOrdre(n)));
-  const ligne = { at, par, note, ...fiche };
+  const ligne = { at, par, note, ...fiche, ...(pieces ? { pieces } : {}) };
   const maj = {
     reparations_partielles: FieldValue.arrayUnion(ligne), maj_par: u.nom,
     ...(ajouts.length ? { ot_intervenants: [...(Array.isArray(entree.ot_intervenants) ? entree.ot_intervenants : []), ...ajouts], affecte_par: u.nom } : {}),
-    cycle: FieldValue.arrayUnion(etapeCycle("intervention", { at, par, note: `${texteReparation(fiche)} : ${note}. Reste : ${fiche.reste}` })),
+    cycle: FieldValue.arrayUnion(etapeCycle("intervention", { at, par, note: `${texteReparation(fiche)} : ${note}. Reste : ${fiche.reste}${pieces ? `. Pièces : ${textePiecesFermeture(pieces)}` : ""}` })),
   };
   const cle = cleMateriel(immat);
   const m = (await db().doc(`mnt_parc/${cle}`).get()).data();
@@ -469,4 +570,4 @@ export async function enregistrerReparationsPointage(liste, reponses, par) {
   return res;
 }
 
-export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };
+export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, piecesDeLaPanne, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };

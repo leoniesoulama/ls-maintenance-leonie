@@ -62,11 +62,11 @@ export function suiviDepuisDemande(d, now = Date.now()) {
 export function lignesDepuisDemande(s, d) {
   return (s.lignes || []).map((x) => {
     const l = d?.lignes?.[x.index] || {};
-    return { ...x, recue: Number(l.recue) || 0, montee: Number(l.montee) || 0, abandonnee: Number(l.abandonnee) || 0 };
+    return { ...x, recue: Number(l.recue) || 0, montee: Number(l.montee) || 0, abandonnee: Number(l.abandonnee) || 0, ...(l.remisEnStock ? { remisEnStock: Number(l.remisEnStock) || 0 } : {}) };
   });
 }
 export const resteAAttendre = (l) => Math.max(0, l.qte - l.recue - (l.abandonnee || 0));
-export const resteAPoser = (l) => (l.pneu ? 0 : Math.max(0, l.recue - l.montee));
+export const resteAPoser = (l) => (l.pneu ? 0 : Math.max(0, l.recue - l.montee - (l.remisEnStock || 0))); // remisEnStock : rangée à la fermeture d'une panne
 export const aPoser = (s) => (s?.pourStock ? [] : (s?.lignes || []).filter((l) => resteAPoser(l) > 0));
 export const dernierEnvoi = (s) => (s?.envois || []).at(-1) || null;
 export const resume = (s) => (s?.lignes || []).map((l) => `${l.qte} × ${l.designation}`).join(", ");

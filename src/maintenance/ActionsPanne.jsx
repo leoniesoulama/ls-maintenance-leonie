@@ -6,13 +6,15 @@
 // Serveur : functions/reparations.js (affecterPanne, declarerRepare) ; règles : shared/maintenance/reparation.js.
 // =============================================================
 import React, { useEffect, useMemo, useState } from "react";
-import { Users, CheckCircle2, Wrench, CalendarClock, Loader2, Truck, Hourglass, XCircle } from "lucide-react";
+import { Users, CheckCircle2, Wrench, CalendarClock, Loader2, Truck, Hourglass, XCircle, Package, Plus, Trash2, Recycle } from "lucide-react";
+import Select from "../Select";
 import { Fenetre, classeChamp } from "../caisse/ui";
 import { Champ } from "../hse/habillageHse";
 import ListeCoches from "../ListeCoches";
 import { appeler, messageErreur } from "../session";
 import { EVT_ACTION_PANNE, ouvrirActionPanne } from "../ouvrirPanne";
 import { peutAffecterPanne, controlerFermeture, nettoyerReparateurs, TYPES_REPARABLES } from "../../functions/shared/maintenance/reparation.js";
+import { QUESTION_PIECES, DEVENIR_NOUVELLE, DEVENIR_ANCIENNE, controlerPiecesFermeture } from "../../functions/shared/maintenance/pieces-fermeture.js";
 
 const nomSeul = (s) => String(s || "").split(" (")[0].trim();
 const msDe = (t) => (typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) || 0 : t?.seconds ? t.seconds * 1000 : 0);
@@ -108,6 +110,127 @@ function OuiNon({ valeur, onChange, oui, non }) {
   return <div className="grid grid-cols-2 gap-2">{b(true, oui, valeur === true)}{b(false, non, valeur === false)}</div>;
 }
 
+// ---------------------------------------------------------------- Pièces (21/12/2026)
+// « Si pièce achetée : placée ou remise en stock ? Qu'en est-il de l'ancienne pièce et de la nouvelle ? »
+const cleLigne = (l) => `${l.pdr}#${l.index}`;
+function ChoixNouvelle({ valeur, onChange, complete }) {
+  const options = Object.entries(DEVENIR_NOUVELLE).filter(([k]) => k !== "attente" || complete === false);
+  const teinte = { posee: "border-emerald-500 bg-emerald-50 text-emerald-800", stock: "border-ls-blue-500 bg-ls-blue-50 text-ls-blue-800", attente: "border-amber-500 bg-amber-50 text-amber-900" };
+  return (
+    <div className={`grid gap-1.5 ${options.length > 2 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"}`}>
+      {options.map(([k, txt]) => (
+        <button key={k} type="button" onClick={() => onChange(k)}
+          className={`py-2 px-2 rounded-xl border-2 text-[12.5px] font-bold leading-tight ${valeur === k ? teinte[k] : "border-slate-200 bg-white text-slate-600"}`}>{txt}</button>
+      ))}
+    </div>
+  );
+}
+function ChoixAncienne({ valeur, onChange }) {
+  return (
+    <Select value={valeur || ""} onChange={(ev) => onChange(ev.target.value)} aria-label="L'ancienne pièce" className={classeChamp}>
+      <option value="">Qu'est devenue l'ancienne pièce ?</option>
+      {Object.entries(DEVENIR_ANCIENNE).map(([k, txt]) => <option key={k} value={k}>{txt}</option>)}
+    </Select>
+  );
+}
+function Quantite({ valeur, onChange, max }) {
+  return (
+    <input type="number" inputMode="decimal" min="0" step="1" max={max || undefined} value={valeur} onChange={(ev) => onChange(ev.target.value)}
+      className={`${classeChamp} w-24 text-center`} aria-label="Quantité" />
+  );
+}
+
+/** Bloc « Pièces » de la fermeture : renvoie { achat, pieces } par onChange */
+function BlocPieces({ e, complete, valeur, onChange }) {
+  const [lignes, setLignes] = useState(e ? null : []);
+  const [erreurLecture, setErreurLecture] = useState("");
+  useEffect(() => {
+    if (!e?.id) return;
+    let vivant = true;
+    appeler("piecesDeLaPanne", { entreeId: e.id })
+      .then((r) => { if (vivant) setLignes(r?.lignes || []); })
+      .catch((er) => { if (vivant) { setLignes([]); setErreurLecture(messageErreur(er)); } });
+    return () => { vivant = false; };
+  }, [e?.id]);
+  const { achat = null, choix = {}, libres = [] } = valeur || {};
+  const maj = (x) => onChange({ achat, choix, libres, ...x });
+  const majChoix = (k, x) => maj({ choix: { ...choix, [k]: { ...(choix[k] || {}), ...x } } });
+  const majLibre = (i, x) => maj({ libres: libres.map((l, j) => (j === i ? { ...l, ...x } : l)) });
+  return (
+    <Champ label={QUESTION_PIECES} requis Icone={Package} teinte="orange">
+      <OuiNon valeur={achat} onChange={(v) => maj({ achat: v })} oui="Oui" non="Non, aucune pièce" />
+      {achat && (
+        <div className="mt-3 space-y-2.5">
+          {lignes === null && <div className="flex items-center gap-2 text-xs text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Recherche des pièces achetées pour cette panne…</div>}
+          {erreurLecture && <p className="text-xs text-red-600">Pièces achetées illisibles : {erreurLecture}</p>}
+          {lignes && lignes.length > 0 && (
+            <p className="text-[12px] font-bold text-slate-700">Pièces achetées pour cette panne (demandes d'achat) : cochez celles qui concernent cette réparation.</p>
+          )}
+          {lignes && lignes.length === 0 && !erreurLecture && e && (
+            <p className="text-[12px] text-slate-500 rounded-xl border border-dashed border-slate-300 px-3 py-2">Aucune demande d'achat de pièces n'est liée à cette panne. Si une pièce a été prise dans le stock, ajoutez-la ci-dessous.</p>
+          )}
+          {(lignes || []).map((l) => {
+            const k = cleLigne(l);
+            const c = choix[k] || {};
+            return (
+              <div key={k} className={`rounded-2xl border px-3 py-2.5 space-y-2 ${c.coche ? "border-ls-orange-300 bg-ls-orange-50/40" : "border-slate-200 bg-white"}`}>
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input type="checkbox" checked={!!c.coche} onChange={(ev) => majChoix(k, { coche: ev.target.checked, designation: l.designation, qte: c.qte ?? String(l.reste) })} className="mt-1 w-4 h-4" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-black text-slate-900 mot-entier">{l.designation}{l.ref ? <span className="font-mono text-[11px] text-slate-500"> · {l.ref}</span> : null}</span>
+                    <span className="block text-[11.5px] text-slate-500"><span className="font-mono">{l.pdr}</span> · commandé {l.qte} · reçu {l.recue} · déjà posé {l.montee}</span>
+                  </span>
+                </label>
+                {c.coche && (
+                  <>
+                    <div className="flex items-center gap-2 text-[12.5px] font-bold text-slate-700">Quantité <Quantite valeur={c.qte ?? ""} onChange={(q) => majChoix(k, { qte: q })} max={l.reste} /><span className="text-[11px] font-normal text-slate-500">({l.reste} au plus)</span></div>
+                    <div className="text-[12.5px] font-bold text-slate-700">La nouvelle pièce :</div>
+                    <ChoixNouvelle valeur={c.nouvelle} onChange={(v) => majChoix(k, { nouvelle: v })} complete={complete} />
+                    {c.nouvelle === "posee" && (
+                      <>
+                        <div className="text-[12.5px] font-bold text-slate-700">L'ancienne pièce :</div>
+                        <ChoixAncienne valeur={c.ancienne} onChange={(v) => majChoix(k, { ancienne: v })} />
+                        {l.recuNonPose < (Number(c.qte) || 0) && <p className="text-[11.5px] text-amber-800">Pas encore reçue dans la demande : la pose sera aussi à confirmer dans le suivi des pièces à son arrivée.</p>}
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+          {libres.map((l, i) => (
+            <div key={i} className="rounded-2xl border border-ls-blue-200 bg-ls-blue-50/40 px-3 py-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-black text-ls-blue-800">Pièce prise dans le stock du site et posée</span>
+                <button type="button" onClick={() => maj({ libres: libres.filter((_, j) => j !== i) })} className="p-1.5 rounded-lg text-red-500 hover:bg-red-50" aria-label="Retirer"><Trash2 className="w-4 h-4" /></button>
+              </div>
+              <input value={l.designation || ""} onChange={(ev) => majLibre(i, { designation: ev.target.value })} maxLength={120} className={classeChamp} placeholder="Nom de la pièce (ex. joint de culasse)" />
+              <div className="flex items-center gap-2 text-[12.5px] font-bold text-slate-700">Quantité <Quantite valeur={l.qte ?? ""} onChange={(q) => majLibre(i, { qte: q })} /></div>
+              <div className="text-[12.5px] font-bold text-slate-700">L'ancienne pièce :</div>
+              <ChoixAncienne valeur={l.ancienne} onChange={(v) => majLibre(i, { ancienne: v })} />
+            </div>
+          ))}
+          <button type="button" onClick={() => maj({ libres: [...libres, { designation: "", qte: "1", ancienne: "" }] })}
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl border-2 border-dashed border-ls-blue-300 text-ls-blue-700 text-sm font-bold bg-white"><Plus className="w-4 h-4" />Ajouter une pièce prise dans le stock</button>
+          <p className="text-[11px] text-slate-500 flex items-start gap-1.5"><Recycle className="w-3.5 h-3.5 mt-0.5 shrink-0" />Pièce posée : elle sort du stock du site. Remise en stock : elle reste dans le magasin du site. Pièce prise dans le stock : la sortie passe par la validation habituelle (Contrôle).</p>
+        </div>
+      )}
+    </Champ>
+  );
+}
+/** Ce que la fenêtre envoie au serveur */
+function piecesAEnvoyer(v) {
+  if (!v || v.achat !== true) return { achat: v?.achat ?? null, pieces: [] };
+  const pieces = [];
+  for (const [k, c] of Object.entries(v.choix || {})) {
+    if (!c.coche) continue;
+    const [pdr, index] = k.split("#");
+    pieces.push({ source: "demande", pdr, index: Number(index), designation: c.designation || "", qte: c.qte, nouvelle: c.nouvelle || "", ancienne: c.ancienne || "" });
+  }
+  for (const l of v.libres || []) pieces.push({ source: "stock", designation: l.designation, qte: l.qte, ancienne: l.ancienne || "" });
+  return { achat: true, pieces };
+}
+
 export function FenetreFermerPanne({ e, ligne, groupes, onToast, onClose, onFait }) {
   const intervenants = (Array.isArray(e?.ot_intervenants) ? e.ot_intervenants : []).map(nomSeul).filter(Boolean);
   const [reparateurs, setReparateurs] = useState(intervenants);
@@ -117,14 +240,17 @@ export function FenetreFermerPanne({ e, ligne, groupes, onToast, onClose, onFait
   const [reste, setReste] = useState("");
   const [roule, setRoule] = useState(null);
   const [envoi, setEnvoi] = useState(false);
+  const [pieces, setPieces] = useState({ achat: null, choix: {}, libres: [] });
   const immat = String(e?.camion || ligne?.immat || "").toUpperCase();
   const chauffeurs = ligne?.chauffeurs || [];
   const debut = msDe(e?.ts);
-  const erreur = controlerFermeture({ note, reparateurs, date, complete, reste, roule: complete === false ? roule : undefined }, { debut, maintenant: Date.now() });
+  const piecesEnvoi = piecesAEnvoyer(pieces);
+  const erreurPieces = controlerPiecesFermeture(piecesEnvoi, { complete: complete !== false });
+  const erreur = controlerFermeture({ note, reparateurs, date, complete, reste, roule: complete === false ? roule : undefined }, { debut, maintenant: Date.now() }) || erreurPieces;
   const valider = async () => {
     setEnvoi(true);
     try {
-      const fiche = { note, reparateurs: nettoyerReparateurs(reparateurs), date, complete, ...(complete === false ? { reste, roule } : {}) };
+      const fiche = { note, reparateurs: nettoyerReparateurs(reparateurs), date, complete, ...(complete === false ? { reste, roule } : {}), pieces: piecesEnvoi };
       const r = await appeler("declarerRepare", e ? { entreeId: e.id, ...fiche } : { immat: ligne.immat, chauffeurs, ...fiche });
       onToast(r.partielle
         ? `🔧 Réparation partielle notée : la panne reste ouverte. ${r.roule ? `${immat} travaille en attendant.` : `${immat} reste immobilisé.`}`
@@ -162,12 +288,13 @@ export function FenetreFermerPanne({ e, ligne, groupes, onToast, onClose, onFait
             </Champ>
           </>
         )}
+        <BlocPieces e={e} complete={complete} valeur={pieces} onChange={setPieces} />
         <div className={`rounded-xl px-3 py-2 text-[12.5px] ${complete === false ? "bg-amber-50 border border-amber-200 text-amber-900" : "bg-emerald-50 border border-emerald-200 text-emerald-900"}`}>
           {complete === false
             ? `La panne reste ouverte avec ce qui reste à faire. ${roule === true ? "Le camion travaille en attendant (7 jours au plus, la Maintenance et les Opérations sont relancées chaque jour)." : roule === false ? "Le camion reste immobilisé." : ""}`
             : `La panne est fermée et ${immat || "le camion"} redevient opérationnel. ${chauffeurs.length || e ? "Le chauffeur est prévenu qu'il peut reprendre ; il confirmera la réparation à son pointage. " : ""}Le superviseur et le responsable des opérations confirment aussi.`}
         </div>
-        {erreur && (note || reparateurs.length) ? <p className="text-xs font-bold text-red-600">{erreur}</p> : null}
+        {erreur && (note || reparateurs.length || pieces.achat !== null) ? <p className="text-xs font-bold text-red-600">{erreur}</p> : null}
         <div className="grid grid-cols-2 gap-2">
           <button onClick={onClose} className="py-3 rounded-xl bg-white border border-slate-200 font-bold text-sm text-slate-700">Annuler</button>
           <button onClick={valider} disabled={envoi || !!erreur}

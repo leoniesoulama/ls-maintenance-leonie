@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resumeIntervention, texteIntervention, detailsPanne, maintenanciersPanne } from "./intervention.js";
+import { resumeIntervention, texteIntervention, detailsPanne, maintenanciersPanne, textePieces } from "./intervention.js";
 
 const T = Date.UTC(2026, 11, 20, 10, 0);
 describe("Qui est intervenu sur une panne (21/12/2026)", () => {
@@ -29,5 +29,16 @@ describe("Qui est intervenu sur une panne (21/12/2026)", () => {
     const d = detailsPanne(e);
     expect(d.map((l) => l.cle)).toEqual(["constat", "diagnostic", "travaux", "reste"]);
     expect(d[1].valeur).toBe("Moteur › Joint");
+  });
+});
+
+describe("Pièces notées à la fermeture (21/12/2026)", () => {
+  const details = detailsPanne;
+  it("résumé des pièces dans le détail de la panne", () => {
+    const e = { type: "panne", statut: "termine", description: "Fuite", pieces_fermeture: { achat: true, pieces: [{ designation: "Joint", qte: 1, nouvelle: "posee", ancienne: "rebut" }] } };
+    expect(textePieces(e)).toBe("1 × Joint : posée sur le camion (ancienne pièce : mise au rebut)");
+    expect(details(e).find((l) => l.cle === "pieces").valeur).toMatch(/Joint/);
+    expect(textePieces({ pieces_fermeture: { achat: false } })).toBe("Aucune pièce achetée ni changée");
+    expect(textePieces({})).toBe("");
   });
 });

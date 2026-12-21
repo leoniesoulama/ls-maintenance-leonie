@@ -5,6 +5,7 @@
 // =============================================================
 import { chronologie, ETAPES_CYCLE, etatTicket, intervenantsDe } from "../functions/shared/maintenance/cycle.js";
 import { TYPES_ACCIDENT, GRAVITES, SYSTEMES } from "../functions/shared/maintenance/etats.js";
+import { libelleNouvelle, libelleAncienne } from "../functions/shared/maintenance/pieces-fermeture.js";
 import { STATUTS as STATUTS_PDR, ORIGINES, NATURES, URGENCES, ETAPES, visasValables, totalLigne, totalDemande, FAMILLES_PIECES, libelleMateriel, materielsDe } from "../functions/shared/maintenance/pieces.js";
 import { STATUTS_CONVOI, conducteurDe, libelleFacturation, formatDuree } from "../functions/shared/operations/index.js";
 import { STATUTS_BON } from "../functions/shared/bons/index.js";
@@ -27,7 +28,7 @@ const LIBELLES_AUTRES = { cout_incident: "Coût de l'incident", date_prevue: "Da
   stock_site: "Magasin", gravite: "Gravité", declarant: "Déclaré par", indisponible: "Matériel indisponible", diagnostic_a_completer: "Diagnostic à compléter" };
 // Champs techniques jamais montés dans la fiche
 const TECHNIQUES = new Set(["id", "ts", "type", "photoURL", "photoPending", "signature", "signature_fermeture", "cycle", "t0", "_enAttente", "updatedAt", "createdAt", "checklist", "appoints",
-  "ot_depenses", "ot_intervenants", "modifications", "caisse", "signalements", "stockId", "journal", "photos", "photoRouge", "maj_par", "affecte_par", "doublon_de", "repare", "reparateurs", "reparations_partielles", "affecte_le"]);
+  "ot_depenses", "ot_intervenants", "modifications", "caisse", "signalements", "stockId", "journal", "photos", "photoRouge", "maj_par", "affecte_par", "doublon_de", "repare", "reparateurs", "reparations_partielles", "affecte_le", "pieces_fermeture"]);
 
 const TYPES_SECOURS = { panne: "Panne", reparation: "Réparation", vidange: "Vidange", maintenance_journaliere: "Maintenance journalière", accident: "Accident / incident",
   incident_pneu: "Incident pneu", lavage: "Lavage", attente_piece: "En attente de pièces", piece_changee: "Pièce changée", piece_recue: "Pièce reçue", rebut: "Mise au rebut", achat: "Achat" };
@@ -80,6 +81,12 @@ export function ficheEntree(e, { types = [], statuts = [], checklists = {} } = {
   }
   if (Array.isArray(e.reparations_partielles) && e.reparations_partielles.length) sections.push({ titre: "Réparations partielles", tableau: { head: ["Date", "Réparé par", "Fait", "Reste à faire", "Le camion"],
     body: e.reparations_partielles.map((x) => [x.date ? dateLisible(new Date(x.date).toISOString()) : "", (x.reparateurs || []).join(", "), x.note || "", x.reste || "", x.roule ? "Travaille en attendant" : "Immobilisé"]) } });
+  // Pièces à la fermeture (21/12/2026) : nouvelle pièce posée ou remise en stock, ce que devient l'ancienne
+  const piecesF = [e.pieces_fermeture, ...(e.reparations_partielles || []).map((x) => x.pieces)].filter(Boolean);
+  if (piecesF.some((f) => f.achat === false) && !piecesF.some((f) => f.achat)) sections.push({ titre: "Pièces", lignes: [["Pièce achetée ou changée", "Aucune"]] });
+  const lignesP = piecesF.flatMap((f) => (f.achat ? f.pieces || [] : []));
+  if (lignesP.length) sections.push({ titre: "Pièces", tableau: { head: ["Pièce", "Qté", "Provenance", "Nouvelle pièce", "Ancienne pièce", "Suite"],
+    body: lignesP.map((p) => [p.designation, String(p.qte), p.source === "stock" ? "Stock du site" : `Achat ${p.pdr || ""}`.trim(), libelleNouvelle(p.nouvelle), p.nouvelle === "posee" ? libelleAncienne(p.ancienne) : "—", p.fait || ""]) } });
   if (Array.isArray(e.ot_depenses) && e.ot_depenses.length) sections.push({ titre: "Dépenses de l'OT", tableau: { head: ["Libellé", "Catégorie", "Montant", "Par", "Date"], body: e.ot_depenses.map((d) => [d.libelle, d.categorie, F(d.montant), nom(d.par), dateLisible(d.date, false)]) } });
   sections.push({ titre: "Diagnostic", lignes: Object.keys(e).filter((k) => k.startsWith("diag_")).map((k) => {
     const libelles = { diag_systeme: "Système", diag_sous_systeme: "Sous-système", diag_composant: "Composant", diag_symptome: "Symptôme", diag_gravite: "Gravité", diag_cause: "Cause", diag_action: "Action" };

@@ -21,7 +21,7 @@ export function MaintenancierPanne({ e, className = "", masquerAucun = false }) 
 }
 
 /** Détail de la panne : constat, diagnostic, cause, travaux, reste à faire (sans le constat si déjà affiché) */
-export function DetailsPanne({ e, sansConstat = false, sans = [], max = 6, className = "" }) {
+export function DetailsPanne({ e, sansConstat = false, sans = [], max = 8, className = "" }) {
   const lignes = detailsPanne(e).filter((l) => !(sansConstat && l.cle === "constat") && !sans.includes(l.cle)).slice(0, max);
   if (!lignes.length) return null;
   return (

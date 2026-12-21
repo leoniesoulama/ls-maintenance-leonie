@@ -325,7 +325,7 @@ export function monter(d, { index, qte, technicien, ot = "", at, par, pose = {} 
   if (l.montee + q > l.recue) throw new Error("On ne peut monter que des pièces reçues conformes.");
   if (!texte(technicien)) throw new Error("Indiquer le technicien.");
   const lignes = d.lignes.map((x, i) => (i === index ? { ...x, montee: x.montee + q, montages: [...(x.montages || []), { ...pose, qte: q, technicien: texte(technicien, 80), ot: texte(ot, 30), at, par, immat: pose.immat || d.immat }] } : x));
-  const toutMonte = lignes.every((x) => x.montee + (x.abandonnee || 0) >= x.qte);
+  const toutMonte = lignes.every((x) => x.montee + (x.abandonnee || 0) + (x.remisEnStock || 0) >= x.qte); // remisEnStock : rangée à la fermeture d'une panne (21/12/2026)
   return { ...d, lignes, statut: toutMonte ? "montee" : d.statut, ...(toutMonte ? { monteeLe: at } : {}) };
 }
 /** Clôture : tout monté (ou abandonné), payé dans la Caisse, et aucun écart de réception non traité (lot P4, annexe B) */
