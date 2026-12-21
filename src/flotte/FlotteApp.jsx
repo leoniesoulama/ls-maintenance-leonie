@@ -23,6 +23,9 @@ import Tableau, { Pastille } from "../Tableau";
 import { Carte, classeChamp } from "../caisse/ui";
 import { GrilleOnglets, Tuile, Recherche, initiales } from "../hse/habillageHse";
 import DocumentsEngin from "./DocumentsEngin";
+import { MaintenancierPanne, DetailsPanne, estPanneAffichable } from "../maintenance/InfosPanne";
+import { resumeIntervention } from "../../functions/shared/maintenance/intervention.js";
+import { trouverPanne } from "../../functions/shared/maintenance/trouver-panne.js";
 import FichiersFlotte from "./FichiersFlotte";
 import { DetailJoursTravailles } from "../JoursTravailles";
 import { BandeauCA, DetailCA } from "../ChiffreAffaires";
@@ -30,7 +33,7 @@ import { useVuePersistante } from "../vuePersistante";
 import { sitePrefere, retenirSite } from "../sitePrefere";
 import { siteActuel } from "../../functions/shared/sites.js";
 import { appeler, messageErreur } from "../session";
-import { REGISTRE, FAMILLES, surChangementParc } from "../data/parc";
+import { REGISTRE, FAMILLES, surChangementParc, getEngin } from "../data/parc";
 import fichesInitiales from "../data/fiches-engins-initial.json";
 import { suivreParc } from "../maintenance/maintenance-service";
 import { useVehiculesJour } from "../vehiculesJour";
@@ -81,12 +84,13 @@ function EtatPastille({ etat }) {
 }
 
 /** Liste de saisies de la Maintenance : une carte par saisie, qui ouvre sa fiche complète */
-function ListeSaisies({ lignes, vide, onOuvrir }) {
+function ListeSaisies({ lignes, vide, onOuvrir, reparations = false }) {
   if (!lignes.length) return <Vide>{vide}</Vide>;
   return (
     <div className="space-y-2">
       {lignes.map((e) => {
-        const ouverte = ["panne", "reparation", "attente_piece"].includes(e.type) && e.statut !== "termine" && !e.closed_at;
+        const ouverte = ["panne", "accident", "reparation", "attente_piece"].includes(e.type) && e.statut !== "termine" && !e.closed_at;
+        const intervention = INTERVENTIONS.includes(e.type);
         return (
           <button key={e.id} onClick={() => onOuvrir(e)} className="w-full text-left rounded-2xl bg-white border border-slate-200 shadow-sm p-3 hover:border-ls-blue-200 flex gap-3">
             <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${ouverte ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"}`}>
@@ -94,12 +98,14 @@ function ListeSaisies({ lignes, vide, onOuvrir }) {
             </span>
             <span className="flex-1 min-w-0">
               <span className="flex flex-wrap items-center gap-1.5">
-                <b className="text-sm text-[#0B1E45]">{TYPES[e.type] || e.type}</b>
+                <b className="text-sm text-[#0B1E45]">{reparations && estPanneAffichable(e) ? `Réparation · ${TYPES[e.type] || e.type}` : TYPES[e.type] || e.type}</b>
                 {(e.ticket_numero || e.ot_numero) && <span className="font-mono text-[11px] font-bold text-ls-blue-700">{e.ticket_numero || e.ot_numero}</span>}
                 {ouverte && <Pastille classe="bg-red-100 text-red-700">En cours</Pastille>}
               </span>
               {(e.description || e.piece) && <span className="block text-sm text-slate-800 mot-entier">{e.piece ? `${e.quantite ? `${e.quantite} × ` : ""}${e.piece}` : ""}{e.piece && e.description ? " — " : ""}{e.description || ""}</span>}
-              <span className="block text-[11px] text-slate-500 mt-0.5">{jjh(e.ts)} · {e.site || "—"} · {String(e.maintenancier || "").split(" (")[0]}{(e.km ?? e.heures) != null ? ` · ${nombre(e.km ?? e.heures)} ${e.km != null ? "km" : "h"}` : ""}{e.closed_at ? ` · fermée le ${jj(e.closed_at)}` : ""}</span>
+              {intervention && <MaintenancierPanne e={e} className="mt-0.5" />}
+              {intervention && <DetailsPanne e={e} sansConstat={!!e.description} max={5} />}
+              <span className="block text-[11px] text-slate-500 mt-0.5">{jjh(e.ts)} · {e.site || "—"} · {intervention ? "déclarée par " : ""}{String(e.maintenancier || "").split(" (")[0]}{(e.km ?? e.heures) != null ? ` · ${nombre(e.km ?? e.heures)} ${e.km != null ? "km" : "h"}` : ""}{e.closed_at ? ` · fermée le ${jj(e.closed_at)}` : ""}</span>
             </span>
             <ChevronRight className="w-4 h-4 text-slate-300 self-center shrink-0" />
           </button>
@@ -108,6 +114,11 @@ function ListeSaisies({ lignes, vide, onOuvrir }) {
     </div>
   );
 }
+
+// Saisies où un maintenancier intervient : son nom et le détail sont affichés (21/12/2026)
+const msUn = (t) => (typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) || 0 : t?.seconds ? t.seconds * 1000 : 0);
+const msSaisie = (e) => msUn(e.closed_at) || msUn(e.ts);
+const INTERVENTIONS = ["panne", "accident", "incident_pneu", "reparation", "attente_piece"];
 
 export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreFiche, session, peutAjouter, onToast, onRetour, demo = null }) {
   const [sectionGardee, setSection] = useVuePersistante("flotte-section", demo?.section || "documents");
@@ -129,6 +140,11 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
   }, [engin.id, charge]);
 
   const saisies = useMemo(() => saisiesEngin(entries, cles), [entries, cles]);
+  // Réparations : saisies de réparation + pannes réparées (en tout ou en partie), avec qui a réparé (21/12/2026)
+  const reparationsDossier = useMemo(() => [...saisies.reparations, ...saisies.pannes.filter((p) => {
+    const r = resumeIntervention(p);
+    return (r.ferme && !p.doublon_de) || r.partielles.length;
+  })].sort((a, b) => msSaisie(b) - msSaisie(a)), [saisies]);
   const conduite = distant?.conduite || [];
   const resume = resumeEngin({ saisies, conduite });
   const compteur = dernierCompteur({ entries, conduite, cles });
@@ -338,7 +354,7 @@ export function Dossier({ engin, etatParc, entries, pneus, journalPneus, rendreF
       )}
 
       {section === "pannes" && <Carte titre={`Pannes et incidents (${saisies.pannes.length})`} Icone={AlertTriangle}><ListeSaisies lignes={saisies.pannes} onOuvrir={setFicheOuverte} vide="Aucune panne ni incident enregistré." /></Carte>}
-      {section === "reparations" && <Carte titre={`Réparations (${saisies.reparations.length})`} Icone={Wrench}><ListeSaisies lignes={saisies.reparations} onOuvrir={setFicheOuverte} vide="Aucune réparation enregistrée." /></Carte>}
+      {section === "reparations" && <Carte titre={`Réparations (${reparationsDossier.length})`} Icone={Wrench}><ListeSaisies reparations lignes={reparationsDossier} onOuvrir={setFicheOuverte} vide="Aucune réparation enregistrée." /></Carte>}
       {section === "entretien" && (
         <>
           <Carte titre={`Vidanges, journalières et lavages (${saisies.entretien.length})`} Icone={Droplets}><ListeSaisies lignes={saisies.entretien} onOuvrir={setFicheOuverte} vide="Aucun entretien enregistré." /></Carte>
@@ -540,6 +556,11 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
                             <AlertTriangle className="w-3.5 h-3.5" />Voir la panne
                           </button>
                         )}
+                        {immobilise(e) && (() => {
+                          // Qui intervient sur la panne et ce qu'elle est (21/12/2026)
+                          const pa = trouverPanne(entries, { id: m?.panneActive, immat: e.id }, (x) => cleMateriel(getEngin(x)?.id || x)).entree;
+                          return pa ? <span className="block mt-1"><MaintenancierPanne e={pa} />{pa.description && <span className="block text-[11px] text-slate-700 mot-entier">{pa.description}</span>}</span> : null;
+                        })()}
                       </span>
                       <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
                     </div>

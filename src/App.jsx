@@ -77,6 +77,7 @@ import Tableau, { Pastille } from "./Tableau";
 import { plusieursSeries, extraireSeries, MESSAGE_UNE_SERIE } from "../functions/shared/caisse/pneus.js";
 import { CarteJournee, ControleSites } from "./maintenance/JourneeSites";
 import FicheActivite from "./FicheActivite";
+import { MaintenancierPanne, DetailsPanne } from "./maintenance/InfosPanne";
 import { HoteActionsPanne, BoutonsPanne, panneOuverte } from "./maintenance/ActionsPanne";
 import { ouvrirActionPanne } from "./ouvrirPanne";
 import { peutAffecterPanne, estSuppleantMaintenance } from "../functions/shared/maintenance/reparation.js";
@@ -1403,7 +1404,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 545 — 21/12/2026`;
+  const VERSION = `VERSION 546 — 21/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -2409,6 +2410,9 @@ function EmptyState() {
 // =====================================================================
 // OPEN TASK CARD — version compacte avec compteur de durée
 // =====================================================================
+// Saisies où l'on montre qui intervient et le détail de la panne (21/12/2026)
+const INTERVENTIONS_PANNE = ["panne", "accident", "incident_pneu", "reparation", "attente_piece"];
+
 function OpenTaskCard({ entry, onClose, dim }) {
   const { peutAgir, onModifier, onDetail, gerePanne, peutModifier } = useContext(TachesContexte);
   const autorise = peutAgir(entry);
@@ -2450,6 +2454,7 @@ function OpenTaskCard({ entry, onClose, dim }) {
           {entry.maintenancier && <span className="flex items-center gap-1"><User className="w-3 h-3 text-slate-400" />{entry.maintenancier.split(" (")[0]}</span>}
         </div>
         {entry.description && <p className="text-sm font-bold text-slate-900 mt-1 line-clamp-1">{entry.description}</p>}
+        {INTERVENTIONS_PANNE.includes(entry.type) && <MaintenancierPanne e={entry} className="mt-0.5" />}
       </div>
       {autorise ? (
         <div className="shrink-0 flex flex-col gap-1">
@@ -2793,6 +2798,12 @@ function EntryCard({ entry, compact, onDelete, onCloseTask, isAdmin, onOpenOt, o
             )}
             {entry.description && (
               <div className="text-sm font-bold text-slate-900 mt-1.5 line-clamp-2 rounded-xl bg-slate-50 border-l-[3px] border-violet-300 px-2.5 py-1.5">{entry.description}</div>
+            )}
+            {INTERVENTIONS_PANNE.includes(entry.type) && !entry.doublon_de && (
+              <div className="mt-1.5">
+                <MaintenancierPanne e={entry} masquerAucun={entry.type === "panne"} />
+                <DetailsPanne e={entry} sans={["constat", ...(entry.resolution_note ? ["travaux"] : [])]} max={5} />
+              </div>
             )}
             {entry.resolution_note && (
               <div className="text-sm text-emerald-800 mt-1.5 line-clamp-2 rounded-xl bg-emerald-50 border-l-[3px] border-emerald-400 px-2.5 py-1.5">

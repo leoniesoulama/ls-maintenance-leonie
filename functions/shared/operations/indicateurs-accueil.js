@@ -150,7 +150,9 @@ export function indicateursAccueilOps({ site = "", date, aujourdhui, actives = [
       source: bj ? "bon" : dit ? "superviseur" : travail ? (enConvoi.has(cle) ? "convoi" : "pointage") : "", superviseur: dit, bonTravail: bj ? { produit: bj.produit, statut: bj.bon.statut, motif: bj.bon.motif || "" } : null, preuves: p.preuves,
       affecteAilleurs: a && a.contexte && siteActuel(a.contexte) !== p.site ? a.contexte : "",
       ecartMaintenance: !!(ditTravail && immobilise),
-      etatMaintenance: m?.etat || "", jours: x?.jours ?? null, depuis: x?.depuis || "", cause: x?.cause || m?.motif || "", chauffeur: x?.chauffeur || "", sources: x?.sources || (immobilise ? ["maintenance"] : []) });
+      etatMaintenance: m?.etat || "", jours: x?.jours ?? null, depuis: x?.depuis || "", cause: x?.cause || m?.motif || "", chauffeur: x?.chauffeur || "", sources: x?.sources || (immobilise ? ["maintenance"] : []),
+      // Panne et maintenancier qui intervient (21/12/2026)
+      panne: x?.panne || m?.panneActive || null, maintenancier: x?.maintenancier || "", aucunMaintenancier: !!x?.aucunMaintenancier, detailPanne: x?.detailPanne || "" });
   }
   const ordre = { immobilise: 0, travail: 1, disponible: 2 };
   vehicules.sort((x, y) => ordre[x.etat] - ordre[y.etat] || String(x.nom).localeCompare(String(y.nom)));

@@ -10,6 +10,7 @@
 // =============================================================
 import { estOuverte as panneOuverte } from "../maintenance/reparation.js";
 import { intervenantsDe } from "../maintenance/cycle.js";
+import { texteIntervention } from "../maintenance/intervention.js";
 import { estRoulante, jourRoulante, delaiDepasse, DELAI_ROULANTE_JOURS } from "../maintenance/panne-roulante.js";
 import { estIndisponible, statutPhotos, diagnosticComplet, ETATS } from "../maintenance/etats.js";
 import { msDe, numeroTicket } from "../maintenance/tickets.js";
@@ -66,7 +67,7 @@ function ligneTicket(e, maintenant, extra = "") {
   const j = joursDepuis(msDe(e.ts), maintenant);
   return {
     cle: e.id, titre: `${numeroTicket(e)} · ${String(e.camion || "Sans engin").toUpperCase()}`, site: site(e.site),
-    sous: [e.description, extra, e.chauffeur_nom ? `chauffeur ${e.chauffeur_nom}` : ""].filter(Boolean).join(" · "),
+    sous: [e.description, extra, e.chauffeur_nom ? `chauffeur ${e.chauffeur_nom}` : "", texteIntervention(e).texte].filter(Boolean).join(" · "),
     valeur: j != null ? `J${j + 1}` : undefined, lien: lienTicket(e),
   };
 }
@@ -134,7 +135,7 @@ export function rapportMaintenance({
     ouverts.filter((e) => !intervenantsDe(e).length).sort((x, y) => (msDe(x.ts) || 0) - (msDe(y.ts) || 0)).map((e) => ligneTicket(e, maintenant)), { alerte: true });
   mettre("immo_48h", "urgences", "Immobilisés depuis plus de 48 h",
     (immo.liste || []).filter((x) => (x.jours || 0) >= 3).map((x) => ({ cle: cle(x.immat), titre: x.immat, site: site(x.site),
-      sous: [x.cause, x.sources?.includes("pointage") && !x.sources?.includes("maintenance") ? "vu au pointage" : "", x.chauffeur ? `chauffeur ${x.chauffeur}` : ""].filter(Boolean).join(" · "),
+      sous: [x.cause, x.sources?.includes("pointage") && !x.sources?.includes("maintenance") ? "vu au pointage" : "", x.chauffeur ? `chauffeur ${x.chauffeur}` : "", x.maintenancier || ""].filter(Boolean).join(" · "),
       valeur: `${x.jours} j`, lien: lienPanne(x.immat, x.panne, x) })), { alerte: true });
   mettre("contestees", "urgences", "Réparations contestées",
     reparations.filter((r) => r.statut === "contestee").map((r) => ({ cle: r.id, titre: r.immat, site: site(r.site),
@@ -156,7 +157,7 @@ export function rapportMaintenance({
   const indispo = flotteSites.filter((f) => immoCles.has(f.cle) || immoCles.has(cle(f.id || f.nom)) || (f.alias || []).some((x) => immoCles.has(cle(x))));
   const dispo = flotteSites.length - indispo.length;
   mettre("disponibilite", "disponibilite", "Camions et engins disponibles",
-    (immo.liste || []).map((x) => ({ cle: cle(x.immat), titre: x.immat, site: site(x.site), sous: `Indisponible · ${x.cause}`, valeur: `${x.jours} j`, lien: lienPanne(x.immat, x.panne, x) })),
+    (immo.liste || []).map((x) => ({ cle: cle(x.immat), titre: x.immat, site: site(x.site), sous: `Indisponible · ${x.cause}${x.maintenancier ? ` · ${x.maintenancier}` : ""}`, valeur: `${x.jours} j`, lien: lienPanne(x.immat, x.panne, x) })),
     { valeur: flotteSites.length ? `${dispo} / ${flotteSites.length}` : "—", pct: flotteSites.length ? Math.round((dispo / flotteSites.length) * 1000) / 10 : null,
       parSite: Object.fromEntries([...new Set(flotteSites.map((f) => f.site))].map((s) => {
         const t = flotteSites.filter((f) => f.site === s).length; const i = indispo.filter((f) => f.site === s).length;

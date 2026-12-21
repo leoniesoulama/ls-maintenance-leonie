@@ -5,6 +5,7 @@
 // opérationnel et le chauffeur est prévenu qu'il peut reprendre le travail.
 // Logique : functions/shared/maintenance/reparation.js ; serveur : functions/reparations.js (declarerRepare).
 // =============================================================
+import { MaintenancierPanne, DetailsPanne } from "./InfosPanne";
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Truck, Wrench, CheckCircle2, XCircle, User, Users, Clock, FileText, Siren, Inbox, Loader2, ShieldCheck } from "lucide-react";
 import { Carte, Fenetre, classeChamp } from "../caisse/ui";
@@ -224,8 +225,8 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
                   {l.description && <div className="text-sm font-bold text-slate-900 mot-entier mt-0.5">{l.description}</div>}
                   <div className="text-[11px] text-slate-500 mt-0.5 mot-entier">{l.origine}{l.declarant ? ` · ${l.declarant}` : ""} · {jjh(l.depuis)}{l.signalements ? ` · ${l.signalements} signalement(s)` : ""}{l.sorte === "pointage" ? " · pas encore de ticket" : ""}</div>
                   {l.chauffeurs.length > 0 && <div className="text-[11px] text-slate-600 mt-0.5 inline-flex items-center gap-1"><User className="w-3 h-3" />Chauffeur : {l.chauffeurs.join(", ")}</div>}
-                  {l.sorte === "ticket" && <div className={`text-[11px] mt-0.5 flex items-center gap-1 mot-entier ${(l.entree?.ot_intervenants || []).length ? "text-ls-blue-700" : "text-red-700 font-bold"}`}><Users className="w-3 h-3 shrink-0" />{(l.entree?.ot_intervenants || []).length ? `Maintenancier : ${l.entree.ot_intervenants.map((n) => String(n).split(" (")[0]).join(", ")}` : "Aucun maintenancier affecté"}</div>}
-                  {(l.entree?.reparations_partielles || []).length > 0 && <div className="text-[11px] mt-0.5 text-amber-800 mot-entier">🔧 Réparation partielle · reste : {l.entree.reparations_partielles.at(-1).reste}</div>}
+                  {l.sorte === "ticket" && l.entree && <MaintenancierPanne e={l.entree} className="mt-0.5" />}
+                  {l.sorte === "ticket" && l.entree && <DetailsPanne e={l.entree} sansConstat={!!l.description} max={5} />}
                   {l.freinage && <SuiviFreinage f={l.freinage} />}
                 </div>
               </div>

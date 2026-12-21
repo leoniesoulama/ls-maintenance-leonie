@@ -5,6 +5,8 @@
 // double comptage, demandes liées et leurs corrections de lien), liste des tickets (tuile de l'accueil Maintenance).
 // Logique : functions/shared/maintenance/tickets.js.
 // =============================================================
+import { MaintenancierPanne } from "./InfosPanne";
+import { resumeIntervention, detailsPanne } from "../../functions/shared/maintenance/intervention.js";
 import React, { useState } from "react";
 import { ChevronLeft, Search, Download, Ticket, Info, Inbox } from "lucide-react";
 import {
@@ -86,12 +88,15 @@ const ICONES_TYPE_TICKET = { panne: [AlertTriangle, "#C00000"], incident_pneu: [
 const DECO_SECTIONS = {
   "Événement": D(Info, "bleu"), "Suivi du ticket": D(ListChecks, "indigo"), "Coûts": D(Banknote, "vert"),
   "Demandes d'achat liées": D(ShoppingCart, "violet"), "Interventions rattachées": D(Wrench, "sarcelle"),
+  "Intervention et détail de la panne": D(Users, "vert"),
 };
 const decoSection = (t) => DECO_SECTIONS[t] || (t.startsWith("Pièces") ? D(Package, "orange") : {});
 const DECO_LIGNES = {
   "N° de ticket": D(Hash, "bleu"), "N° d'OT": D(ClipboardList, "indigo"), "Type": D(Tag, "violet"), "Site": D(MapPin, "sarcelle"), "Matériel": D(Truck, "bleu"),
   "Date et heure": D(CalendarClock, "ciel"), "Déclaré par": D(User, "ardoise"), "Module d'origine": D(Layers, "indigo"), "Description": D(MessageSquare, "ardoise"),
   "État": D(Activity, "vert"), "Immobilisation": D(Clock, "rose"),
+  "Maintenancier(s) affecté(s)": D(Users, "bleu"), "Affecté par": D(User, "ardoise"), "Réparé par": D(Wrench, "vert"),
+  "Date de la réparation": D(CalendarClock, "vert"), "Réparation": D(Activity, "vert"), "Reste à faire": D(Clock, "orange"),
   "Achats payés": D(Banknote, "vert"), "Sorties du stock": D(Package, "orange"), "Total imputé au ticket": D(Sigma, "bleu"), "Engagé (demandes en cours)": D(Hourglass, "ambre"),
 };
 // Informations déjà dans l'en-tête de la fiche : pas répétées dans « Événement »
@@ -131,10 +136,21 @@ export function FicheTicket({ ticket, entries = [], demandes = [], session, cfgO
   const inter = interventionsTicket(ticket, entries);
   const chrono = chronologie(ticket);
   const duree = dureeTicketHeures(ticket);
+  const iv = resumeIntervention(ticket);
   const sections = [
     { titre: "Événement", lignes: [["N° de ticket", r.numero], ["N° d'OT", ticket.ot_numero], ["Type", r.typeNom], ["Site", r.site], ["Matériel", r.immat], ["Date et heure", dh(r.at)],
       ["Déclaré par", ticket.declarant?.nom || String(ticket.maintenancier || "").split(" (")[0]], ["Module d'origine", ticket.origine || "Maintenance"], ["Description", ticket.description],
       ["État", r.statut.nom], ["Immobilisation", duree != null ? `${Math.floor(duree / 24)} j ${duree % 24} h${ticket.statut === "termine" ? "" : " (en cours)"}` : ""]] },
+    // Qui est intervenu et le détail de la panne (21/12/2026)
+    { titre: "Intervention et détail de la panne", lignes: [
+      ["Maintenancier(s) affecté(s)", iv.affectes.join(", ") || (iv.ferme ? "" : "Aucun maintenancier affecté")],
+      ["Affecté par", iv.affectePar],
+      ["Réparé par", iv.reparateurs.join(", ") || (iv.repare?.par || "")],
+      ["Date de la réparation", iv.repare?.date ? dh(iv.repare.date) : ""],
+      ["Réparation", iv.repare ? (iv.repare.complete ? "Complète" : "Partielle") : iv.partielles.length ? "Partielle (panne encore ouverte)" : ""],
+      ...detailsPanne(ticket).filter((l) => l.cle !== "constat").map((l) => [l.libelle, l.valeur]),
+      ...iv.partielles.map((p, i) => [`Réparation partielle ${i + 1}`, `${p.at ? dh(p.at) : ""} · ${p.reparateurs.join(", ")} · ${p.note}${p.reste ? ` · reste : ${p.reste}` : ""}`]),
+    ].filter(([, v]) => v) },
     { titre: "Suivi du ticket", tableau: { head: ["Date", "Étape", "Par", "Note"], body: chrono.map((x) => [dh(x.at), ETAPES_CYCLE[x.etape] || x.etape, x.par?.nom, x.note]) } },
     { titre: "Pièces (demandées, commandées, reçues, posées) et coûts", tableau: { head: ["Source", "Pièce", "Demandée", "Commandée", "Reçue", "Posée", "Prix unitaire", "Coût"],
       body: c.lignes.map((l) => [l.source === "stock" ? "Stock" : l.demande, `${l.designation}${l.code ? ` (${l.code})` : ""}`, l.source === "stock" ? "" : l.qte, l.commandee || "", l.recue || "", l.montee || "", formatF(l.pu), formatF(l.cout)]) } },
@@ -174,8 +190,9 @@ export function FicheTicket({ ticket, entries = [], demandes = [], session, cfgO
               {(ticket.declarant?.nom || ticket.maintenancier) && <span className={puce}><User className="w-3.5 h-3.5" />{ticket.declarant?.nom || String(ticket.maintenancier || "").split(" (")[0]}</span>}
               {ticket.origine && <span className={`${puce} !bg-indigo-50 !text-indigo-800`}><Layers className="w-3.5 h-3.5" />Déclaré depuis : {ticket.origine}</span>}
               {ticket.chauffeur_nom && <span className={`${puce} !bg-teal-50 !text-teal-800`}><User className="w-3.5 h-3.5" />Chauffeur : {ticket.chauffeur_nom}</span>}
-              {(ticket.ot_intervenants || []).length > 0 && <span className={`${puce} !bg-emerald-50 !text-emerald-800`}><Users className="w-3.5 h-3.5" />{ticket.ot_intervenants.map((x) => String(x?.nom || x).split(" (")[0]).join(", ")}</span>}
+              {iv.tous.length > 0 && <span className={`${puce} !bg-emerald-50 !text-emerald-800`}><Users className="w-3.5 h-3.5" />Maintenancier : {iv.tous.join(", ")}</span>}
             </div>
+            <div className="rounded-xl bg-white/80 border border-slate-200 px-2.5 py-1.5"><MaintenancierPanne e={ticket} /></div>
             {ticket.description && (
               <div className="rounded-2xl bg-violet-50/60 border border-violet-100 border-l-4 border-l-violet-400 px-3 py-2.5">
                 <div className="flex items-center gap-1.5 text-[10.5px] font-black text-violet-700"><MessageSquare className="w-3.5 h-3.5" />Description</div>
@@ -295,6 +312,7 @@ export function ListeTickets({ session, cfgOps, entries = [], sites = [], onBack
           { titre: "Type", rendu: (e) => TYPES_TICKET[e.type]?.nom },
           { titre: "Matériel", rendu: (e) => <span className="font-mono text-xs">{e.camion}</span> },
           { titre: "Description", rendu: (e) => <span className="text-xs">{String(e.description || "").slice(0, 60)}</span> },
+          { titre: "Maintenancier", rendu: (e) => <MaintenancierPanne e={e} /> },
           { titre: "État", rendu: (e) => <PastilleTicket statut={resumeTicket(e).statut} /> },
           { titre: "Coût", classe: "text-right", rendu: (e) => formatF(piecesEtCoutsTicket(e, demandes, entries).total) },
         ]} />

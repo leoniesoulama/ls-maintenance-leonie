@@ -3,6 +3,7 @@
 // multi-sites, journal quotidien (« Enregistrer la journée »), remise en service à deux attestations, fiche de
 // diagnostic d'une panne. Logique : functions/shared/maintenance/etats.js ; écritures : functions/maintenance-parc.js.
 // =============================================================
+import { MaintenancierPanne, DetailsPanne } from "./InfosPanne";
 import { sitePrefere, retenirSite } from "../sitePrefere";
 import Select from "../Select";
 import { voitPannesChauffeurs } from "../../functions/shared/maintenance/pannes-chauffeurs.js";
@@ -479,6 +480,12 @@ function DetailSite({ site, parc, sans = "Non affecté", presences, session, cfg
                 <span className="flex-1 min-w-0">Fiche panne{diagnosticComplet(panne) ? "" : " — diagnostic à compléter"}</span>
                 {["orange", "rouge"].includes(photos) && <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] ${photos === "rouge" ? "bg-red-600 text-white" : "bg-orange-100 text-orange-800"}`}><Camera className="w-3 h-3" />{LIBELLES_PHOTO[photos]}</span>}
               </button>
+            )}
+            {panne && (
+              <div className="rounded-xl bg-white border border-slate-200 px-2.5 py-1.5">
+                <MaintenancierPanne e={panne} />
+                <DetailsPanne e={panne} sansConstat={!!m.motif && m.motif === panne.description} max={4} className="!mt-1 !bg-transparent !border-0 !p-0" />
+              </div>
             )}
             {!panne && estIndisponible(m.etat) && (
               <button onClick={() => ouvrirPanne({ id: m.panneActive, immat: m.immat || m.cle, info: { site, cause: m.motif, depuis: m.episode?.debut || m.depuis } })}

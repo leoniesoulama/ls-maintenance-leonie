@@ -102,7 +102,7 @@ export default function RapportMois({ onOuvrirJour, onToast, onRapport }) {
     valeur: cle === "ca" ? F(j.ca) : cle === "veh" ? String(j.vehicules) : cle === "pers" ? String(j.personnes) : F(j.depensesPayees),
     onClick: () => onOuvrirJour?.(j.id) }));
   const lignesPannes = () => (r.pannes || []).filter(duSite).map((x, i) => ({ cle: `n${i}`, titre: x.immat, groupe: x.site, Icone: Wrench, alerte: (x.jours || 0) > 7,
-    sous: [x.cause, x.source === "pointage" ? "Vu au pointage" : ""].filter(Boolean).join(" · "), valeur: x.jours ? `${x.jours} j` : undefined,
+    sous: [x.cause, x.source === "pointage" ? "Vu au pointage" : "", x.maintenancier].filter(Boolean).join(" · "), valeur: x.jours ? `${x.jours} j` : undefined,
     onClick: () => ouvrirPanne({ id: x.panne, immat: x.immat, info: { site: x.site, cause: x.cause, depuis: x.depuis, jours: x.jours, chauffeur: x.chauffeur } })}));
   const lignesDepenses = () => (r.depenses || []).filter(duSite).map((x, i) => ({ cle: `d${i}`, titre: x.libelle, groupe: fr(x.date),
     sous: [x.num, x.site, x.benef, x.objet].filter(Boolean).join(" · "), valeur: F(x.montant) }));

@@ -5,6 +5,8 @@
 // Uniquement l'apparence : le contenu vient de ficheEntree (fiches.js) et le PDF ne change pas.
 // Utilisé seulement par la Maintenance (les autres modules gardent la fiche simple).
 // =============================================================
+import { MaintenancierPanne, DetailsPanne } from "./InfosPanne";
+import { resumeIntervention } from "../../functions/shared/maintenance/intervention.js";
 import React from "react";
 import {
   Activity, Banknote, Calendar, CalendarClock, Camera, CheckCircle2, CircleDot, ClipboardCheck, ClipboardList, Droplet, FileText,
@@ -68,7 +70,10 @@ export function EnTeteSaisie({ e, typeObj, statut, etat }) {
   const Icone = typeObj?.icon || Wrench;
   const ouverte = !!typeObj?.requiresClosure && !e.closed_at && e.statut !== "termine";
   const duree = e.duration_ms || (e.closed_at ? Date.parse(e.closed_at) - Date.parse(e.ts) : ouverte ? Date.now() - Date.parse(e.ts) : 0);
-  const intervenants = (Array.isArray(e.ot_intervenants) ? e.ot_intervenants : []).map(nom).filter(Boolean);
+  // Qui est intervenu : affectés, ceux qui ont réparé, réparations partielles (21/12/2026)
+  const iv = resumeIntervention(e);
+  const intervenants = iv.tous;
+  const panne = ["panne", "accident", "incident_pneu", "reparation", "attente_piece"].includes(e.type);
   const chiffres = [
     (ouverte || duree > 0) && { Icone: Timer, teinte: ouverte ? "rose" : "vert", libelle: ouverte ? "Ouverte depuis" : "Durée", valeur: dureeLisible(duree) || "—",
       accent: ouverte ? "bg-red-50 border-red-200" : "bg-emerald-50 border-emerald-200" },
@@ -105,7 +110,7 @@ export function EnTeteSaisie({ e, typeObj, statut, etat }) {
           {e.ot_priorite && <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold ${e.ot_priorite === "Urgente" ? "bg-red-600 text-white" : "bg-indigo-50 text-indigo-800"}`}><Flag className="w-3 h-3" />{e.ot_priorite}</span>}
           {e.site && <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 text-rose-800 text-xs font-bold"><MapPin className="w-3 h-3" />{e.site}{e.lieu ? ` · ${e.lieu}` : ""}</span>}
           <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 text-sky-800 text-xs font-bold"><Calendar className="w-3 h-3" />{dateLisible(e.ts)}</span>
-          {e.maintenancier && <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold"><User className="w-3 h-3" />{nom(e.maintenancier)}</span>}
+          {e.maintenancier && <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold"><User className="w-3 h-3" />{panne ? "Déclarée par " : ""}{nom(e.maintenancier)}</span>}
           {e.chauffeur_nom && <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 text-teal-800 text-xs font-bold"><UserCheck className="w-3 h-3" />Chauffeur : {e.chauffeur_nom}</span>}
         </div>
         {chiffres.length > 0 && (
@@ -117,6 +122,18 @@ export function EnTeteSaisie({ e, typeObj, statut, etat }) {
           <div className="rounded-2xl bg-violet-50/60 border border-violet-100 border-l-4 border-l-violet-400 px-3 py-2.5">
             <div className="flex items-center gap-1.5 text-[10.5px] font-black text-violet-700"><FileText className="w-3.5 h-3.5" />{typeObj?.requiresClosure || e.type === "panne" ? "Constat / travaux demandés" : "Description"}</div>
             <p className="mt-1 text-sm text-slate-800 whitespace-pre-wrap break-words">{e.description}</p>
+          </div>
+        )}
+        {panne && (
+          <div className="rounded-2xl bg-ls-blue-50/60 border border-ls-blue-100 border-l-4 border-l-ls-blue-500 px-3 py-2.5 space-y-1">
+            <div className="flex items-center gap-1.5 text-[10.5px] font-black text-ls-blue-700"><Users className="w-3.5 h-3.5" />Maintenancier(s) intervenu(s)</div>
+            <MaintenancierPanne e={e} className="!text-sm" />
+            {iv.affectes.length > 0 && <p className="text-xs text-slate-700">Affecté(s) : <b>{iv.affectes.join(", ")}</b>{iv.affectePar ? ` · par ${iv.affectePar}` : ""}</p>}
+            {iv.repare && iv.reparateurs.length > 0 && <p className="text-xs text-slate-700">Réparé par : <b>{iv.reparateurs.join(", ")}</b>{iv.repare.date ? ` · le ${dateLisible(iv.repare.date)}` : ""} · {iv.repare.complete ? "réparation complète" : "réparation partielle"}</p>}
+            {iv.partielles.map((p, i) => (
+              <p key={i} className="text-xs text-amber-800 mot-entier">Réparation partielle{p.at ? ` du ${dateLisible(p.at)}` : ""} · {p.reparateurs.join(", ")} : {p.note}{p.reste ? ` — reste à faire : ${p.reste}` : ""}</p>
+            ))}
+            <DetailsPanne e={e} sans={["constat", "travaux", "reste"]} />
           </div>
         )}
         {(e.closed_at || e.resolution_note) && (

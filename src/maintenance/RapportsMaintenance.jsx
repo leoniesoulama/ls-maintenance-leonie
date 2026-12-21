@@ -4,6 +4,7 @@
 // avec exports PDF / tableur ; bloc « anomalies OPÉRATIONS » de la Direction sur le tableau de bord.
 // Logique : functions/shared/maintenance/rapports.js.
 // =============================================================
+import { texteIntervention } from "../../functions/shared/maintenance/intervention.js";
 import { useVuePersistante } from "../vuePersistante";
 import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
@@ -32,7 +33,7 @@ import { categorieAchat } from "../../functions/shared/maintenance/tickets.js";
 const msDe = (t) => (typeof t === "number" ? t : t?.toMillis ? t.toMillis() : t?.seconds ? t.seconds * 1000 : Date.parse(t) || null);
 const LIBELLES_TYPE = { panne: "Panne", reparation: "Réparation", maintenance_journaliere: "Maintenance journalière", vidange: "Vidange", lavage: "Lavage", accident: "Accident / incident", incident_pneu: "Incident pneu" };
 const ligneEntree = (e, onDetail) => ({ cle: e.id, titre: `${LIBELLES_TYPE[e.type] || e.type}${e.camion ? ` · ${e.camion}` : ""}`,
-  sous: [formatDateHeure(msDe(e.ts)), e.site, String(e.maintenancier || "").split(" (")[0], e.description].filter(Boolean).join(" · "), onClick: onDetail ? () => onDetail(e) : undefined });
+  sous: [formatDateHeure(msDe(e.ts)), e.site, String(e.maintenancier || "").split(" (")[0], e.description, ["panne", "accident", "incident_pneu", "reparation"].includes(e.type) ? texteIntervention(e).texte : ""].filter(Boolean).join(" · "), onClick: onDetail ? () => onDetail(e) : undefined });
 
 const aujourdhui = () => jourDe(Date.now());
 const jourFr = (iso) => (iso ? iso.split("-").reverse().join("/") : "");

@@ -3,6 +3,7 @@
 // pannes sur la période (jour, semaine, mois) ; chaque total s'ouvre sur les pannes concernées (fiche de l'activité).
 // Responsable Maintenance, comptabilité et Direction (voitPannesChauffeurs).
 // =============================================================
+import { MaintenancierPanne } from "./InfosPanne";
 import { useVuePersistante } from "../vuePersistante";
 import React, { useMemo, useState } from "react";
 import { ChevronLeft, ChevronDown, ChevronRight, UserCog, Inbox, Info, Wrench, ShoppingCart } from "lucide-react";
@@ -120,6 +121,7 @@ export function PannesChauffeurs({ entries, sites, onBack, onDetail, onOuvrirDem
                         { titre: "Matériel", rendu: (e) => <span className="font-mono text-xs">{e.camion}</span> },
                         { titre: "Site", rendu: (e) => e.site },
                         { titre: "Panne", rendu: (e) => <span className="line-clamp-2">{e.description}</span> },
+                        { titre: "Maintenancier", rendu: (e) => <MaintenancierPanne e={e} /> },
                       ]} />
                   </div>
                 )}

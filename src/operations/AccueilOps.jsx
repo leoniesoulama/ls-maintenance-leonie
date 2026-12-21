@@ -25,6 +25,10 @@ import { HORS_SITE, conducteurDe , productionRenseignee, FACTURATIONS, libelleQu
 import { syntheseAccueil, vehiculesDuPointage, bornesAccueil, tarifSite } from "../../functions/shared/operations/accueil.js";
 import { ETATS, estIndisponible, cleMateriel } from "../../functions/shared/maintenance/etats.js";
 import { etatTicket } from "../../functions/shared/maintenance/cycle.js";
+import { texteIntervention } from "../../functions/shared/maintenance/intervention.js";
+import { trouverPanne } from "../../functions/shared/maintenance/trouver-panne.js";
+import { MaintenancierPanne } from "../maintenance/InfosPanne";
+import { getEngin } from "../data/parc";
 import { STATUTS as STATUTS_PDR } from "../../functions/shared/maintenance/pieces.js";
 import { NATURES_ANOMALIE } from "../../functions/shared/maintenance/rapports.js";
 import { fmt, lancer, CarteOps as Carte, BoutonValider } from "./ui-ops";
@@ -186,7 +190,7 @@ function lignesTransactions({ convois, journal }, { pannes = [], demandesAchat =
   for (const p of pannes) {
     if (p.type !== "panne" || !duSite(p.site)) continue;
     const e = etatTicket(p);
-    l.push({ id: `p-${p.id}`, fiche: () => ficheEntree(p), at: msDe(p.ts), I: Wrench, fond: "bg-red-600", titre: `Panne – ${p.camion}`, sous: `Site : ${p.site || "?"}${p.ot_numero ? ` | ${p.ot_numero}` : ""}`,
+    l.push({ id: `p-${p.id}`, fiche: () => ficheEntree(p), at: msDe(p.ts), I: Wrench, fond: "bg-red-600", titre: `Panne – ${p.camion}`, sous: `Site : ${p.site || "?"}${p.ot_numero ? ` | ${p.ot_numero}` : ""} | ${texteIntervention(p).texte}`,
       badge: p.statut === "termine" ? ["Réparée", "bg-emerald-50 text-emerald-700 border-emerald-200"] : [e?.cle === "attente_affectation" ? "À affecter" : "Ouverte", "bg-red-50 text-red-700 border-red-200"] });
   }
   for (const d of demandesAchat) {
@@ -350,6 +354,8 @@ export function MaintenanceOps({ ctx, filtre, donnees, onRetour, onPanne, onAnom
   const pannes = (donnees.pannes || []).filter((p) => p.type === "panne" && p.statut !== "termine" && !p.doublon_de && (!site || p.site === site)).sort((a, b) => msDe(a.ts) - msDe(b.ts));
   const anomalies = (donnees.anomalies || []).filter((a) => !a.resoluLe && (!site || a.site === site));
   const jours = (t) => Math.floor((Date.now() - msDe(t)) / 86400000);
+  // Panne du matériel immobilisé : qui intervient (21/12/2026)
+  const panneDe = (m) => trouverPanne(donnees.pannes || [], { id: m.panneActive, immat: m.immat || m.cle }, (x) => cleMateriel(getEngin(x)?.id || x)).entree;
   const [fiche, setFiche] = useState(null);
   return (
     <div className="space-y-3">
@@ -371,6 +377,7 @@ export function MaintenanceOps({ ctx, filtre, donnees, onRetour, onPanne, onAnom
             { titre: "Matériel", rendu: (m) => <b>{m.immat}</b> },
             { titre: "Site", rendu: (m) => m.site || "?" },
             { titre: "État", rendu: (m) => <Pastille classe="bg-red-100 text-red-700">{ETATS[m.etat]?.nom}</Pastille> },
+            { titre: "Maintenancier", rendu: (m) => { const pa = panneDe(m); return pa ? <MaintenancierPanne e={pa} /> : <span className="text-[11px] text-slate-400">—</span>; } },
             { titre: "Depuis", classe: "text-right", rendu: (m) => (m.episode?.debut ? `J${jours(m.episode.debut) + 1}` : "—") },
           ]} />
       </Carte>
@@ -415,7 +422,8 @@ export function HseOps({ ctx, filtre, donnees, onRetour, onEquipes }) {
             <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${p.type === "accident" ? "bg-red-100 text-red-700" : "bg-slate-200 text-slate-700"}`}>{p.type === "accident" ? <Siren className="w-4 h-4" /> : <Truck className="w-4 h-4" />}</span>
             <div className="min-w-0 text-sm"><b>{p.type === "accident" ? "Accident" : "Incident pneu"} – {p.camion}</b>
               <div className="text-xs text-slate-500">{p.site} · {fmt(msDe(p.ts))}{p.accident_gravite || p.gravite ? ` · ${p.accident_gravite || p.gravite}` : ""}</div>
-              <div className="text-xs text-slate-600 break-words">{p.description}</div></div>
+              <div className="text-xs text-slate-600 break-words">{p.description}</div>
+              <MaintenancierPanne e={p} className="mt-0.5" /></div>
           </div>
         ))}</div>
         {!incidents.length && <p className="text-sm text-slate-500">Aucun accident ni incident ce mois.</p>}

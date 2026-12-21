@@ -131,7 +131,7 @@ export function rapportQuotidien({ date, moment, synth, accueil = {}, convois = 
   const typeDe = new Map(flotte.map((e) => [String(e.cle || "").toUpperCase(), e.type]));
   const pannes = immobilisations.map((m) => {
     const k = String(m.immat || m.cle || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    return { immat: m.immat || m.cle || "", site: siteActuel(m.site) || m.site || SANS_SITE, jours: m.jours || null, cause: m.cause || m.motif || "", source: m.source || "", type: typeDe.get(k) || "Camion", depuis: m.debut || m.depuis || "", panne: m.panne || null, chauffeur: m.chauffeur || "" };
+    return { immat: m.immat || m.cle || "", site: siteActuel(m.site) || m.site || SANS_SITE, jours: m.jours || null, cause: m.cause || m.motif || "", source: m.source || "", type: typeDe.get(k) || "Camion", depuis: m.debut || m.depuis || "", panne: m.panne || null, chauffeur: m.chauffeur || "", maintenancier: m.maintenancier || "" };
   }).sort((a, b) => (b.jours || 0) - (a.jours || 0));
   for (const p of pannes) ligne(p.site).enPanne++;
   for (const d of depenses.payees || []) ligne(d.site).depensesPayees += d.montant;
@@ -215,7 +215,7 @@ export function lignesExportQuotidien(r) {
     ["Tous les sites", t.ca, t.camionsTravail, t.enginsTravail, t.flotte, t.chauffeurs, t.personnes, t.surSite, t.enPanne, t.depensesPayees, t.depensesEngagees], [],
     ["Site", "CA estimé (F)", "Camions au travail", "Engins au travail", "Flotte du site", "Chauffeurs / opérateurs", "Personnes au travail", "En panne", "Dépenses payées (F)", "Dépenses demandées (F)"],
     ...r.sites.map((s) => [s.site, s.ca, s.camionsTravail, s.enginsTravail, s.flotte, s.chauffeurs, s.personnes, s.enPanne, s.depensesPayees, s.depensesEngagees]), [],
-    ["En panne", "Site", "Depuis (jours)", "Cause"], ...r.pannes.map((p) => [p.immat, p.site, p.jours ?? "", p.cause]), [],
+    ["En panne", "Site", "Depuis (jours)", "Cause", "Maintenancier"], ...r.pannes.map((p) => [p.immat, p.site, p.jours ?? "", p.cause, p.maintenancier || ""]), [],
     ["Dépenses payées", "N°", "Site", "Bénéficiaire", "Montant (F)"], ...r.depenses.payees.map((d) => [d.libelle, d.num, d.site, d.benef, d.montant]),
     ...(r.ca ? [[], ["Chiffre d'affaires par camion / engin", "Site", "Activité", "Calcul", "Source", "Sous-traitant", "CA (F)", "Part LS (F)"],
       ...r.ca.lignes.map((l) => [l.nom, l.site, l.libelle, l.calcul, l.source === "bon" ? "Quantité du convoi" : "Moyenne de l'activité", l.sousTraitant, l.montant, l.partLs]),

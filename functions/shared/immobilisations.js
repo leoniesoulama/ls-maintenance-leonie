@@ -178,5 +178,5 @@ export function texteAVerifier(liste = []) {
 /** Texte de la notification : une ligne par camion « AA-123-BB (Tongon) : 5 j · cause » */
 export function texteImmobilisations(liste = []) {
   if (!liste.length) return "Aucun camion immobilisé.";
-  return liste.map((x) => `${x.immat}${x.site ? ` (${x.site})` : ""} : ${x.jours} j · ${x.cause}${x.sources.length === 1 && x.sources[0] === "pointage" ? " [pointage]" : ""}`).join(" ; ");
+  return liste.map((x) => `${x.immat}${x.site ? ` (${x.site})` : ""} : ${x.jours} j · ${x.cause}${x.sources.length === 1 && x.sources[0] === "pointage" ? " [pointage]" : ""}${x.maintenancier ? ` · ${x.maintenancier}` : ""}`).join(" ; ");
 }

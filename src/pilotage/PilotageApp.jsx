@@ -183,7 +183,7 @@ function Activite({ onOuvrir }) {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <Tuile libelle="Camions et engins au travail" valeur={`${t.vehiculesTravail || 0} / ${t.flotte || 0}`} Icone={Truck} teinte="bleu" onClick={() => voirSites("Camions et engins au travail par site", "camionsTravail")} />
                 <Tuile libelle="Personnes au travail" valeur={t.personnes || 0} Icone={Users} teinte="violet" onClick={() => voirSites("Personnes au travail par site", "personnes")} />
-                <Tuile libelle="En panne" valeur={t.enPanne || 0} Icone={Wrench} teinte="rose" alerte={(t.enPanne || 0) > 0} onClick={() => dt.ouvrir({ titre: "Camions et engins en panne", lignes: (r.rapport.pannes || []).map((p, i) => ({ cle: i, titre: p.immat, sous: [p.site, p.cause].filter(Boolean).join(" · "), valeur: p.jours ? `${p.jours} j` : "", Icone: Wrench, alerte: true,
+                <Tuile libelle="En panne" valeur={t.enPanne || 0} Icone={Wrench} teinte="rose" alerte={(t.enPanne || 0) > 0} onClick={() => dt.ouvrir({ titre: "Camions et engins en panne", lignes: (r.rapport.pannes || []).map((p, i) => ({ cle: i, titre: p.immat, sous: [p.site, p.cause, p.maintenancier].filter(Boolean).join(" · "), valeur: p.jours ? `${p.jours} j` : "", Icone: Wrench, alerte: true,
                   onClick: () => ouvrirPanne({ id: p.panne, immat: p.immat, info: { site: p.site, cause: p.cause, depuis: p.depuis, jours: p.jours, chauffeur: p.chauffeur } }) })), vide: "Aucune panne." })} />
                 <Tuile libelle="Dépenses payées" valeur={F(t.depensesPayees)} Icone={Wallet} teinte="vert" onClick={() => voirSites("Dépenses payées par site", "depensesPayees", F)} />
               </div>

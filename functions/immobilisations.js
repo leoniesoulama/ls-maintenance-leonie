@@ -7,6 +7,7 @@
 // - immobilisationsQuotidiennes : chaque jour à partir de 7 h, et une première fois dès la mise en service ;
 // - onPointageCamionEnPanne : un chauffeur pointe le matin « sans camion : Camion en panne » → prévenus tout de suite.
 // =============================================================
+import { texteIntervention, detailsPanne } from "./shared/maintenance/intervention.js";
 import { getFirestore } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
@@ -73,7 +74,17 @@ export async function lireAnalyseImmobilisations(aujourdhui = horloge().date, { 
   const preuves = preuvesTravail({ convois, clotures, bennages, lignesPlanning, aujourdhui });
   const retires = new Set(registre.filter((e) => e.retire).map((e) => e.cle));
   const { liste: immo, aVerifier } = analyseImmobilisations({ parc, jours, aujourdhui, retires, preuves, joursVehicules });
-  const site = (x) => ({ ...x, site: siteActuel(x.site) || x.site });
+  // Qui intervient sur la panne et son détail (Mme SOULAMA, 21/12/2026)
+  const ids = [...new Set([...immo, ...aVerifier].map((x) => x.panne).filter(Boolean))];
+  const pannes = new Map((await Promise.all(ids.map((id) => db().doc(`entries/${id}`).get().then((d) => (d.exists ? [id, d.data()] : null)).catch(() => null)))).filter(Boolean));
+  const avecPanne = (x) => {
+    const e = x.panne ? pannes.get(x.panne) : null;
+    if (!e) return x;
+    const t = texteIntervention(e);
+    const detail = detailsPanne(e).filter((l) => l.cle !== "constat").slice(0, 3).map((l) => `${l.libelle} : ${l.valeur}`).join(" · ");
+    return { ...x, maintenancier: t.texte, aucunMaintenancier: t.aucun, detailPanne: detail, description: String(e.description || "").slice(0, 300), numero: e.ticket_numero || e.ot_numero || "" };
+  };
+  const site = (x) => ({ ...avecPanne(x), site: siteActuel(x.site) || x.site });
   const valeur = { liste: immo.map(site), aVerifier: aVerifier.map(site) };
   cache = { cle: aujourdhui, at: Date.now(), valeur };
   return valeur;
