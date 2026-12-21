@@ -3,7 +3,7 @@ import { definirContexteAide } from "./aide/store";
 import { noterPas, enregistrerSetter } from "./navigation";
 import { DELAI_ROULANTE_JOURS, estRoulante, libelleRoulante, delaiDepasse } from "../functions/shared/maintenance/panne-roulante.js";
 import Select from "./Select";
-import { LIEN_ENTRANT } from "./lienEntrant";
+import { LIEN_ENTRANT, consommerLien } from "./lienEntrant";
 import { useVuePersistante } from "./vuePersistante";
 import { corrigerChamps } from "./correction.js";
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
@@ -84,7 +84,7 @@ import { ouvrirActionPanne } from "./ouvrirPanne";
 import { peutAffecterPanne, estSuppleantMaintenance } from "../functions/shared/maintenance/reparation.js";
 import { habillageMouvementPneu } from "./maintenance/HabillagePneus";
 import { habillageSaisie } from "./maintenance/HabillageSaisie";
-import SyntheseNotifications, { estDirectionNotif } from "./SyntheseNotifications";
+import SyntheseNotifications, { estDirectionNotif, ouvrirNotificationsFiltre } from "./SyntheseNotifications";
 import AlerteChargement from "./AlerteChargement";
 import { ficheEntree, dateLisible } from "./fiches";
 import { commandeMnt } from "./maintenance/maintenance-service";
@@ -763,6 +763,13 @@ export default function App() {
   const [menuOuvert, setMenuOuvert] = useState(false);
   // Synthèse des notifications (demande de Mme SOULAMA du 21/10/2026)
   const [notifsOuvert, setNotifsOuvert] = useState(false);
+  // Lien d'une notification « /?notifications=retard » (lecture au bout de 24 h, 21/12/2026) : ouvre la synthèse filtrée
+  const sessionPrete = !!session;
+  useEffect(() => {
+    if (!sessionPrete) return;
+    const f = consommerLien("notifications");
+    if (f) { ouvrirNotificationsFiltre(f); setNotifsOuvert(true); }
+  }, [sessionPrete]);
   const [pendingPhotos, setPendingPhotos] = useState(0);
   const [notifStatut, setNotifStatut] = useState(() =>
     typeof Notification === "undefined" ? "unsupported" : Notification.permission);
@@ -1410,7 +1417,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 555 — 21/12/2026`;
+  const VERSION = `VERSION 556 — 21/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);

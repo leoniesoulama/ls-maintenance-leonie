@@ -1184,6 +1184,15 @@ export const QUESTIONS = [
       { t: "Touchez une photo pour lui écrire une légende et cocher « Bonne pour les réseaux sociaux ». Toutes ces photos se retrouvent dans « Photos pour les réseaux sociaux » (en haut des rapports du jour) : on les ouvre, on les enregistre et on copie la légende pour la publication.",
         img: { e: "HSE", t: "Photos HSE pour la communication", b: [["liste", ["Tongon · Port des ÉPI", "Gabiadji · Arrosage des pistes"]], ["bouton", "Copier la légende"]], f: 1 } },
     ] },
+  { id: "lecture-notifications", module: "general", q: "Pourquoi dois-je cocher « J'ai lu » sur mes notifications ?", mots: ["notification", "lu", "lue", "lecture", "cocher", "case", "j'ai lu", "pris connaissance", "24 h", "rappel", "direction", "non lue"],
+    etapes: [
+      { t: "Chaque notification a une case « J'ai lu ». Ouvrez « Mes notifications » (la cloche, ou le menu de votre compte) et cochez la case quand vous avez lu le message ; « J'ai lu tout ce qui est affiché » coche toutes les notifications de la liste d'un coup.",
+        img: { e: "NOTIFICATIONS", t: "Mes notifications", b: [["alerte", "Panne — AA-000-XX01"], ["case", "J'ai lu"], ["bouton", "J'ai lu tout ce qui est affiché"]], f: 1 } },
+      { t: "Au bout de 24 h sans case cochée, vous recevez un rappel et la Direction est informée : la notification affiche « Plus de 24 h : la Direction est informée ».",
+        img: { e: "NOTIFICATION", t: "2 notifications pas encore lues", b: [["alerte", "Depuis plus de 24 h : ouvrez « Mes notifications » et cochez « J'ai lu »."]], f: 0 } },
+      { t: "Direction : la synthèse des notifications montre en rouge le nombre de notifications non lues au bout de 24 h ; en le touchant, on voit pour chacune qui n'a pas coché « J'ai lu ».",
+        img: { e: "NOTIFICATIONS", t: "Synthèse des notifications", b: [["alerte", "5 notifications non lues au bout de 24 h"], ["liste", ["KONE ALI — pas lu depuis plus de 24 h", "BAMBA ISSA — lu le 21/12 09:15"]]], f: 0 } },
+    ] },
   { id: "classement-soir", module: "general", q: "Pourquoi je reçois chaque soir un message sur ma place (prime) ?", mots: ["prime", "classement", "premier", "tete", "felicitations", "coursier", "chauffeur", "soir"],
     etapes: [
       { t: "Chaque soir à 19 h 30, le coursier qui a fait le plus de courses depuis le début du mois est félicité ; les autres coursiers sont prévenus qu'ils ne sont pas en tête.",
@@ -1198,6 +1207,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-21", version: 556, titre: "Notifications : une case « J'ai lu », la Direction informée au bout de 24 h", texte: "Chaque notification a une case « J'ai lu » à cocher. Si rien n'est coché au bout de 24 h, la personne reçoit un rappel et la Direction une alerte regroupée (au plus toutes les 3 heures) ; la synthèse des notifications montre qui n'a pas lu.", question: "lecture-notifications" },
   { date: "2026-12-21", version: 555, titre: "HSE : de nouvelles notifications à tous les comptes HSE", texte: "Accidents, incidents pneu, malades sur site, fatigue (fin de rotation, 22 jours sans repos, jour puis nuit), reprise après un test d'alcool positif, camion bloqué qu'on essaie d'utiliser, arrivée sur un site. Chaque matin : chauffeurs sans rapport du soir, défauts répétés, papiers expirés, ÉPI au seuil, permis qui expirent, sites sans quart d'heure sécurité.", question: "notifications-hse" },
   { date: "2026-12-21", version: 554, titre: "HSE : inspections et contrôles des chauffeurs à la suite", texte: "« Inspecter à la suite » ouvre la fiche du premier camion sans inspection ; après « Enregistrer », la fiche du suivant s'ouvre toute seule (« Passer ce véhicule » ou « Arrêter la série » si besoin). « Contrôler à la suite » affiche tous les pointés du site à contrôler : « RAS » enregistre d'un geste un test négatif d'une personne en forme, « Autre résultat » pour le reste.", question: "rapport-hse-jour" },
   { date: "2026-12-21", version: 553, titre: "Bons de livraison : la date et « Ajouter le bon » à l'accueil des Opérations", texte: "Dans la liste des bons de l'accueil des Opérations, chaque bon montre sa date (jour ou nuit), depuis quand il est attendu, et la date de remise ou de réception. Un bon attendu s'ajoute sur place : « Ajouter le bon », numéro et photo.", question: "bons-travail" },

@@ -227,3 +227,4 @@ export { syntheseAideQuotidienne } from "./aide.js";
 export { retardsValidation } from "./delais-validation.js";
 // Notifications du service HSE (21/12/2026) : accidents, pneus, malades, fatigue, reprise après alcool, listes du matin
 export { onEntreeAlerteHse, onPointageAlerteHse, alertesHseQuotidiennes } from "./alertes-hse.js";
+export { lecturesNotifications } from "./lectures-notifications.js";

@@ -13,8 +13,15 @@ import Select from "./Select";
 
 import { ChargementZone, EnTetePage, BoutonRetour, BoutonAccueilTexte } from "./habillage";
 import { sonActive, changerSon, jouerSon } from "./SonNotifications";
+import { enRetardDeLecture, DELAI_LECTURE_H } from "../functions/shared/notifications-lecture.js";
+
+// Filtre demandé par un lien de notification (« /?notifications=retard ») : lu une fois à l'ouverture
+const CLE_FILTRE = "ls-notifs-filtre";
+export function ouvrirNotificationsFiltre(f) { try { sessionStorage.setItem(CLE_FILTRE, f); } catch { /* rien */ } }
+function filtreDemande() { try { const f = sessionStorage.getItem(CLE_FILTRE); sessionStorage.removeItem(CLE_FILTRE); return f; } catch { return null; } }
 
 const MODULES = { maintenance: "Maintenance", caisse: "Caisse", operations: "Opérations", rh: "RH", financier: "Financier", pointage: "Pointage" };
+const LIBELLES_AUTRES = { lecture: "Lecture", hse: "HSE", coursiers: "Coursiers", planning: "Planning" };
 const COULEURS = { maintenance: "bg-ls-blue-100 text-ls-blue-800", caisse: "bg-orange-100 text-orange-800", operations: "bg-slate-200 text-slate-800",
   rh: "bg-indigo-100 text-indigo-800", financier: "bg-emerald-100 text-emerald-800", pointage: "bg-teal-100 text-teal-800" };
 // Habillage du 09/11/2026 : icône et teinte de chaque module (apparence seulement)
@@ -41,8 +48,10 @@ function useNotifications(session, toutes) {
 
 export default function SyntheseNotifications({ session, onToast, onClose }) {
   const direction = estDirectionNotif(session);
+  const [demande] = useState(() => filtreDemande());
   const [toutes, setToutes] = useState(direction);
-  const [filtre, setFiltre] = useState("a_lire"); // a_lire | toutes
+  // a_lire | toutes | retard (Direction : destinataires qui n'ont pas coché « J'ai lu » au bout de 24 h)
+  const [filtre, setFiltre] = useState(() => (demande === "retard" && direction ? "retard" : "a_lire"));
   const [module, setModule] = useState("");
   const [periode, setPeriode] = useState("7");
   const [ouverte, setOuverte] = useState(null);
@@ -55,7 +64,11 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
   const depuis = Number(periode) ? Date.now() - Number(periode) * 86400000 : 0;
   // « À prendre en connaissance » : pour moi ; en vue entreprise, notifications dont au moins un destinataire n'a pas pris connaissance
   const nonVue = (n) => (toutes ? (n.uids || []).some((u) => !n.lus?.[u]) && !lue(n) : !lue(n));
-  const visibles = (liste || []).filter((n) => n.at >= depuis && (!module || n.module === module) && (filtre === "toutes" || nonVue(n)));
+  const maintenant = Date.now();
+  const retardDe = (n) => enRetardDeLecture(n, maintenant).filter((u) => !direction || toutes || u === session.uid);
+  const garde = (n) => (filtre === "toutes" ? true : filtre === "retard" ? retardDe(n).length > 0 : nonVue(n));
+  const visibles = (liste || []).filter((n) => n.at >= depuis && (!module || n.module === module) && garde(n));
+  const nbRetard = (liste || []).filter((n) => n.at >= depuis && retardDe(n).length > 0).length;
   const aMoi = visibles.filter((n) => !lue(n)).map((n) => n.id);
   const prendre = async (ids) => {
     if (!ids.length) return;
@@ -94,7 +107,7 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
         <div className="flex items-center gap-2 text-xs font-black text-ls-blue-700"><SlidersHorizontal className="w-4 h-4 text-ls-orange-500" /> Filtres</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <Select value={filtre} onChange={(e) => setFiltre(e.target.value)} recherche={false} className="w-full px-3 py-2 rounded-xl border-2 border-slate-200 bg-slate-50 text-sm font-bold" aria-label="Filtre">
-            <option value="a_lire">Pas encore prises en connaissance</option><option value="toutes">Toutes</option>
+            <option value="a_lire">Pas encore lues</option>{direction && <option value="retard">Non lues au bout de {DELAI_LECTURE_H} h</option>}<option value="toutes">Toutes</option>
           </Select>
           <Select value={module} onChange={(e) => setModule(e.target.value)} recherche={false} className="w-full px-3 py-2 rounded-xl border-2 border-slate-200 bg-slate-50 text-sm font-bold" aria-label="Module">
             <option value="">Tous les modules</option>{Object.entries(MODULES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -115,10 +128,20 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
             </button>
           ))}
         </div>
+        {direction && toutes && nbRetard > 0 && (
+          <button onClick={() => setFiltre(filtre === "retard" ? "a_lire" : "retard")}
+            className={`w-full rounded-2xl border-2 p-3 flex items-center gap-3 text-left shadow-sm ${filtre === "retard" ? "border-red-500 bg-red-50" : "border-red-200 bg-white"}`}>
+            <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-red-600 to-red-500 text-white flex items-center justify-center shrink-0"><Clock className="w-5 h-5" /></span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-black text-red-800"><span className="font-chiffres">{nbRetard}</span> notification{nbRetard > 1 ? "s" : ""} non lue{nbRetard > 1 ? "s" : ""} au bout de {DELAI_LECTURE_H} h</span>
+              <span className="block text-xs text-red-700">Au moins un destinataire n'a pas coché « J'ai lu ». Toucher pour {filtre === "retard" ? "revenir à la liste" : "les voir"}.</span>
+            </span>
+          </button>
+        )}
         <p className="text-[11px] text-slate-500">Chiffres : notifications de la période pas encore prises en connaissance{toutes ? " par au moins un destinataire" : ""}.</p>
         {aMoi.length > 0 && (
           <button disabled={envoi} onClick={() => prendre(aMoi)} className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 disabled:from-slate-300 disabled:to-slate-300 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md">
-            <CheckCheck className="w-4 h-4" /> J'ai pris connaissance de tout ce qui est affiché ({Math.min(aMoi.length, 200)})
+            <CheckCheck className="w-4 h-4" /> J'ai lu tout ce qui est affiché ({Math.min(aMoi.length, 200)})
           </button>
         )}
         {liste === null ? <ChargementZone />
@@ -138,7 +161,7 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
                       </span>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${COULEURS[n.module] || "bg-slate-100"}`}>{MODULES[n.module] || n.module || "—"}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${COULEURS[n.module] || "bg-slate-100"}`}>{MODULES[n.module] || LIBELLES_AUTRES[n.module] || n.module || "—"}</span>
                           <span className="text-[11px] text-slate-400 flex items-center gap-1"><Clock className="w-3 h-3" />{quand(n.at)}</span>
                         </div>
                         <button type="button" onClick={() => ouvrirNotif(n)} className="block w-full text-left">
@@ -147,26 +170,34 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
                         </button>
                         <div className="flex items-center gap-2 flex-wrap mt-2">
                           {n.url && n.url !== "/" && <button type="button" onClick={() => ouvrirNotif(n)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-ls-blue-50 text-ls-blue-700 text-[11px] font-bold"><ExternalLink className="w-3 h-3" /> Ouvrir</button>}
-                          {lue(n) ? <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold"><Check className="w-3.5 h-3.5" /> Vu le {quand(n.lus[session.uid])}</span>
-                            : <button disabled={envoi} onClick={() => prendre([n.id])} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-[11px] font-bold shadow-sm"><Check className="w-3.5 h-3.5" /> J'ai pris connaissance</button>}
+                          {(n.uids || []).includes(session.uid) && (
+                            <button type="button" disabled={envoi || lue(n)} onClick={() => prendre([n.id])} aria-pressed={lue(n)}
+                              className={`inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl border-2 text-[12px] font-bold ${lue(n) ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-ls-orange-300 bg-white text-slate-800 shadow-sm"}`}>
+                              <span className={`w-5 h-5 rounded-md border-2 flex items-center justify-center ${lue(n) ? "bg-emerald-600 border-emerald-600 text-white" : "border-slate-400 bg-white"}`}>{lue(n) && <Check className="w-3.5 h-3.5" />}</span>
+                              {lue(n) ? `Lu le ${quand(n.lus[session.uid])}` : "J'ai lu"}
+                            </button>
+                          )}
+                          {!lue(n) && (n.uids || []).includes(session.uid) && maintenant - n.at > DELAI_LECTURE_H * 3600e3 && n.module !== "lecture" && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-50 text-red-700 text-[11px] font-bold"><Clock className="w-3 h-3" /> Plus de {DELAI_LECTURE_H} h : la Direction est informée</span>
+                          )}
                         </div>
                       </div>
                     </div>
                     {toutes && (
                       <button onClick={() => setOuverte(ouverte === n.id ? null : n.id)} className="mt-2 w-full text-left rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 space-y-1.5">
                         <span className="flex items-center justify-between gap-2 text-[11px] font-bold text-ls-blue-700">
-                          <span>{dest.length ? `${vus.length} / ${dest.length} destinataire(s) ont pris connaissance` : "Envoyée aux téléphones abonnés"}</span>
+                          <span>{dest.length ? `${vus.length} / ${dest.length} destinataire(s) ont coché « J'ai lu »` : "Envoyée aux téléphones abonnés"}{retardDe(n).length > 0 && <span className="text-red-700"> · {retardDe(n).length} pas lu au bout de {DELAI_LECTURE_H} h</span>}</span>
                           {ouverte === n.id ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
                         </span>
                         {dest.length > 0 && <span className="block h-1.5 rounded-full bg-slate-200 overflow-hidden"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${Math.round((vus.length / dest.length) * 100)}%` }} /></span>}
                       </button>
                     )}
-                    {toutes && ouverte === n.id && dest.length > 0 && (
+                    {toutes && (ouverte === n.id || filtre === "retard") && dest.length > 0 && (
                       <div className="mt-1 grid sm:grid-cols-2 gap-1">
                         {dest.map((u) => (
                           <div key={u} className={`text-[11px] px-2 py-1.5 rounded-xl flex items-center gap-2 ${n.lus?.[u] ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>
                             <span className={`w-6 h-6 rounded-full text-[9px] font-black flex items-center justify-center shrink-0 text-white ${n.lus?.[u] ? "bg-emerald-600" : "bg-amber-500"}`}>{initiales(noms.get(u) || "Compte")}</span>
-                            <span className="min-w-0"><b className="block leading-tight mot-entier">{noms.get(u) || "Compte"}</b>{n.lus?.[u] ? `pris connaissance le ${quand(n.lus[u])}` : "pas encore"}</span>
+                            <span className="min-w-0"><b className="block leading-tight mot-entier">{noms.get(u) || "Compte"}</b>{n.lus?.[u] ? `lu le ${quand(n.lus[u])}` : (maintenant - n.at > DELAI_LECTURE_H * 3600e3 && n.module !== "lecture") ? `pas lu depuis plus de ${DELAI_LECTURE_H} h` : "pas encore"}</span>
                           </div>
                         ))}
                       </div>
