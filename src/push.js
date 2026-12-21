@@ -4,6 +4,7 @@
 import { app as firebaseApp, VAPID_PUBLIC_KEY } from "./firebase";
 import { abonnerPushToken } from "./firestore-service";
 import { demoActive } from "./demo/demo";
+import { voirCommeActif } from "./voirComme";
 
 const CLE_JETON = "ls-push-token";
 const CLE_UID = "ls-push-uid";
@@ -11,11 +12,11 @@ const lire = (k) => { try { return localStorage.getItem(k); } catch { return nul
 const ecrireLocal = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* stockage indisponible */ } };
 
 /** Ce téléphone reçoit-il déjà les notifications de ce compte ? */
-export const pushActifPour = (uid) => demoActive() || !!lire(CLE_JETON) && !!uid && lire(CLE_UID) === uid;
+export const pushActifPour = (uid) => demoActive() || voirCommeActif() || !!lire(CLE_JETON) && !!uid && lire(CLE_UID) === uid;
 
 /** Demande la permission, récupère le jeton et l'enregistre ; renvoie le jeton (lève une Error lisible) */
 export async function activerPushTelephone({ uid, nom, sujets }) {
-  if (demoActive()) return "demo";
+  if (demoActive() || voirCommeActif()) return "demo";
   if (!VAPID_PUBLIC_KEY) throw new Error("La clé Web Push n'est pas encore configurée (src/firebase.js).");
   const { isSupported, getMessaging, getToken } = await import("firebase/messaging");
   if (!(await isSupported()) || !("serviceWorker" in navigator)) {

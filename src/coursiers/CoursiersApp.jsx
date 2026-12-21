@@ -35,6 +35,7 @@ import { HEURE_FIN_SERVICE, MESSAGE_HORS_SERVICE, apresHeureFin, courseHorsServi
 import { chargesCoursiers, agirSurCourse } from "../../functions/shared/coursiers/index.js";
 import { coursesAbidjanaise, courseDepuisAbidjanaise, coursierLsPour, champsVersAbidjanaise, OUVERTS_ABJ, MESSAGE_COURSE_ABIDJANAISE } from "../../functions/shared/coursiers/abidjanaise.js";
 import { suivreCoursesAbidjanaise, lireCourseAbidjanaiseDirect, majCourseAbidjanaiseDirect } from "./abidjanaise-direct.js";
+import { bloquerSiVoirComme } from "../voirComme";
 
 const ICONES_MOYEN = { moto: Bike, taxi: Car, superviseur: UserCheck, vehicule: Bus };
 
@@ -42,7 +43,7 @@ const ICONES_MOYEN = { moto: Bike, taxi: Car, superviseur: UserCheck, vehicule: 
 async function envoyerPhotoCourse(blob, galerie) {
   const path = `photos/courses/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
   const r = refStockage(storage, path);
-  await uploadBytes(r, blob, { contentType: "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(r, blob, { contentType: "image/jpeg" });
   return { path, url: await getDownloadURL(r), at: Date.now(), galerie };
 }
 

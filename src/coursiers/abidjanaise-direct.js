@@ -7,6 +7,7 @@
 import { initializeApp, getApps } from "firebase/app";
 import { getAuth, signInAnonymously } from "firebase/auth";
 import { initializeFirestore, memoryLocalCache, collection, query, where, onSnapshot, doc, getDoc, updateDoc } from "firebase/firestore";
+import { bloquerSiVoirComme } from "../voirComme";
 
 const CONFIG = {
   apiKey: "AIzaSyAGQHaDAO5BSsgj9jgTJ92O4ZYr2Y9iYPo", // clé web publique de l'appli de l'Abidjanaise (pas un secret)
@@ -52,5 +53,6 @@ const propre = (v) => (Array.isArray(v) ? v.map(propre) : v && typeof v === "obj
 
 export async function majCourseAbidjanaiseDirect(id, champs) {
   const db = await baseAbidjanaise();
+  bloquerSiVoirComme();
   await updateDoc(doc(db, "courses", id), propre(champs));
 }

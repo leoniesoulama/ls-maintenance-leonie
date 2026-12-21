@@ -68,7 +68,8 @@ import { COMMANDES_ENTREES } from "./planning-entrees.js";
 import { COMMANDES_PARAMETRES } from "./parametres.js";
 import { COMMANDES_TERRAIN } from "./terrain.js";
 import { COMMANDES_RELANCES } from "./maintenance-relances.js";
-import { COMMANDES_CODE } from "./code-personnel.js";
+import { COMMANDES_CODE, contexteCommande } from "./code-personnel.js";
+import { preparerVoirComme } from "./voir-comme.js";
 import { COMMANDES_RH_SIGNALEMENTS } from "./rh-signalements.js";
 import { COMMANDES_NOTIFICATIONS } from "./journal-notifications.js";
 import { COMMANDES_HSE_STOCKS } from "./hse-stocks.js";
@@ -596,9 +597,15 @@ export const traiterCommande = onDocumentCreated(
         if (user.disabled) throw new HttpsError("permission-denied", "Compte désactivé.");
         auth = { uid: user.uid, nom: user.displayName || "", token: user.customClaims || {} };
       }
-      const resultat = await traiter({ data: cmd.data || {}, auth });
+      // Vision d'un collaborateur (v543) : la Direction lit au nom du collaborateur, lectures seulement
+      const prep = await preparerVoirComme(cmd.type, cmd.data || {}, auth, (uid) => getAuth().getUser(uid));
+      const data = prep.data;
+      auth = prep.auth;
+      const resultat = auth?.voirCommePar
+        ? await contexteCommande.run({ voirComme: true, par: auth.voirCommePar }, () => traiter({ data, auth }))
+        : await traiter({ data, auth });
       await snap.ref.update({ statut: "ok", resultat: resultat || {}, traiteLe: FieldValue.serverTimestamp(), ...effacer });
-      await journaliserAction(cmd, auth, SERVICE_DES_COMMANDES[cmd.type] || "administration");
+      if (!auth?.voirCommePar) await journaliserAction(cmd, auth, SERVICE_DES_COMMANDES[cmd.type] || "administration");
     } catch (e) {
       console.error(`Commande ${cmd.type} refusée :`, e.message);
       await snap.ref.update({

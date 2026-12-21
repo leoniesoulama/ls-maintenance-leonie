@@ -3,6 +3,9 @@
 // modifiables en une fois par la RAF (tout sauf la Direction) ou la Direction. Enregistrement : commande
 // enregistrerDroits (functions/comptes.js) ; logique et libellés : functions/shared/droits.js.
 // =============================================================
+import { Eye } from "lucide-react";
+import { demarrerVoirComme } from "./voirComme";
+import { peutVoirComme } from "../functions/shared/voir-comme.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { Check, KeyRound, Loader2, ShieldCheck, History, Info, Wrench, Wallet, UserCog, LogIn, Sparkles, LayoutGrid } from "lucide-react";
@@ -12,7 +15,8 @@ import { Fenetre } from "./caisse/ui";
 import ListeCoches from "./ListeCoches";
 import {
   DROITS, MODULES_DROITS, ROLES_MAINTENANCE, ROLES_CAISSE, droitsDe, differences, refusRAF, droitsDeduits,
-} from "../functions/shared/droits.js";
+} from "../functions/shared/droits.js";
+
 import { confirmer } from "./Dialogues";
 
 const champ = "w-full px-2 py-2 rounded-xl border-2 border-slate-200 bg-white text-sm font-medium";
@@ -185,6 +189,12 @@ export default function FicheDroits({ u, session, configs, sites, sorte, onClose
           <span className={`inline-block mt-1 text-[10px] font-black px-2 py-0.5 rounded-full ${compte.actif ? "bg-emerald-500" : "bg-slate-500"}`}>{compte.actif ? "Compte actif" : "Compte désactivé"}</span>
         </div>
       </div>
+      {peutVoirComme(session) && u.uid !== session?.uid && compte.actif && (
+        <button onClick={() => { onClose(); demarrerVoirComme({ uid: u.uid, nom: u.nom, poste: u.poste }, session.uid); }}
+          className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-700 to-purple-500 text-white font-black text-sm shadow-md flex items-center justify-center gap-2">
+          <Eye className="w-4 h-4" /> Voir l'application comme {String(u.nom || "").split(/\s+/)[0] || "lui"}
+        </button>
+      )}
       {erreur && <p role="alert" className="text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl p-2">{erreur}</p>}
       {lecture && <p className="text-xs rounded-xl bg-amber-50 border border-amber-200 text-amber-900 p-2"><Info className="w-3.5 h-3.5 inline" /> {refusRAF({ cible: u, moi: session?.uid })} Consultation seulement.</p>}
 

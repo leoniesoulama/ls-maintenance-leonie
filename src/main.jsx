@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
 import { HoteDialogues } from "./Dialogues";
+import BandeauVision from "./vision/BandeauVision";
 import HoteAide from "./aide/HoteAide";
 import { HoteMessagePointage } from "./pointage/MessagePointage";
 import MiseAJour, { MessageMiseAJourFaite } from "./MiseAJour";
@@ -50,6 +51,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     )}
     <App />
     <HoteDialogues />
+    <BandeauVision />
     <HoteAide />
     <HoteMessagePointage />
     <MiseAJour />

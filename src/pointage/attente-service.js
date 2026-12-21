@@ -3,6 +3,7 @@
 // Logique : functions/shared/pointage/attente.js. La file est propre à chaque compte (téléphone partagé).
 // Elle porte aussi la remise des rations (réception, émargement : `remise`), envoyée comme le pointage assisté, code personnel saisi.
 // =============================================================
+import { bloquerSiVoirComme, voirCommeActif } from "../voirComme";
 import { horloge } from "../../functions/shared/pointage/index.js";
 import { erreurReseau, viderFile } from "../../functions/shared/pointage/attente.js";
 import { envoyerPhotoPointage, commandePointage } from "./pointage-service";
@@ -82,6 +83,7 @@ export async function pointer({ uid, type, data, photo, photoImmat = null, photo
   const entree = { id, uid, type, at, date: horloge(at).date, photo: photo || null, photoImmat: photoImmat || null, photoAgent: photoAgent || null, assiste, nomPersonne, remise, par, data: { ...data, horsLigneId: id, heureAppareil: at } };
   // Démonstration chauffeur (v542) : jamais de file d'attente, la réponse est simulée tout de suite
   if (demoActive()) return { enAttente: false, resultat: await envoyerEntree(entree, false) };
+  bloquerSiVoirComme();
   if (navigator.onLine) {
     try { const resultat = await avecDelai(envoyerEntree(entree, false), DELAI_DIRECT_MS); return { enAttente: false, resultat }; }
     catch (e) { if (!erreurReseau(e)) throw e; }
@@ -98,7 +100,7 @@ let enCours = null;
  */
 export function synchroniserPointage(uid, { assistes = false } = {}) {
   // Démonstration ouverte : la vraie file attend (sinon le simulateur la viderait sans rien envoyer)
-  if (!uid || demoActive() || !navigator.onLine || typeof indexedDB === "undefined") return Promise.resolve(null);
+  if (!uid || demoActive() || voirCommeActif() || !navigator.onLine || typeof indexedDB === "undefined") return Promise.resolve(null);
   if (!enCours) {
     enCours = viderFile({ lister: async () => (await lister(uid)).filter((e) => assistes || !e.assiste), retirer, envoyer: (e) => avecDelai(envoyerEntree(e, true), DELAI_FILE_MS) })
       .catch(() => null).finally(() => { enCours = null; });

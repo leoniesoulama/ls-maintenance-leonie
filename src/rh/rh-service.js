@@ -10,6 +10,7 @@ import { appeler } from "../session";
 import { fusionnerConfigRH } from "../../functions/shared/rh/index.js";
 import { fusionnerReferentiel } from "../../functions/shared/rh/dossiers.js";
 import { compresserImage } from "../caisse/caisse-service";
+import { bloquerSiVoirComme } from "../voirComme";
 
 export function suivreConfigRH(callback) {
   return onSnapshot(doc(db, "rh_config", "config"),
@@ -37,7 +38,7 @@ async function envoyer(file, dossier) {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `photos/rh/${dossier}/${id}.${pdf ? "pdf" : "jpg"}`;
   const r = ref(storage, path);
-  await uploadBytes(r, blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(r, blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
   return { r, path, nom: file.name || "Pièce jointe", pdf };
 }
 
@@ -85,7 +86,7 @@ export async function envoyerFichierDossier(file, matricule) {
   const blob = pdf ? file : await compresserImage(file);
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `rh/dossiers/${matricule}/${id}.${pdf ? "pdf" : "jpg"}`;
-  await uploadBytes(ref(storage, path), blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(ref(storage, path), blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
   return { path, nom: file.name || "Document", pdf };
 }
 /** Test vierge du recrutement (v538) : PDF, Word, Excel ou photo, envoyé tel quel (10 Mo au plus) */
@@ -100,7 +101,7 @@ export async function envoyerTestVierge(file) {
   if (file.size > 10 * 1024 * 1024) throw new Error("Fichier trop lourd (10 Mo au plus).");
   const fin = Object.entries(TYPES_TEST).find(([, t]) => t === type)[0];
   const path = `rh/tests/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${fin === "jpeg" ? "jpg" : fin}`;
-  await uploadBytes(ref(storage, path), file, { contentType: type });
+  bloquerSiVoirComme(); await uploadBytes(ref(storage, path), file, { contentType: type });
   return { path, nom: file.name || `Test.${fin}`, type };
 }
 /** Ouvre une pièce : lien valable 5 minutes, ouverture tracée dans le journal */

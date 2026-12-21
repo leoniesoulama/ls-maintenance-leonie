@@ -7,6 +7,7 @@
 //     deverrouillages/{uid} { rh | pointage | financier: échéance } ; les règles Firestore et les commandes
 //     serveur refusent les données de ces modules sans déverrouillage en cours.
 // =============================================================
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { scryptSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { codeCaisseValide } from "./shared/caisse/index.js";
@@ -76,9 +77,13 @@ async function deverrouillerModule(request) {
   return { ok: true, echeance };
 }
 
+/** Contexte de la commande en cours (vision d'un collaborateur : { voirComme: true }) */
+export const contexteCommande = new AsyncLocalStorage();
+
 /** Refuse une action d'un module sensible sans déverrouillage en cours (Direction et support en sont dispensés : `dispense`) */
 export async function exigerDeverrouillage(uid, module, dispense = false) {
-  if (dispense) return;
+  // Vision d'un collaborateur (v543) : la Direction lit au nom du collaborateur, sans son code
+  if (dispense || contexteCommande.getStore()?.voirComme) return;
   const s = await db().doc(`deverrouillages/${uid}`).get();
   const echeance = s.exists ? s.data()[module] : null;
   if (!echeance || echeance.toMillis() <= Date.now()) {

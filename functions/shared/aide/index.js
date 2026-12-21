@@ -152,6 +152,9 @@ export const ECRANS_MODULES = {
     ["liste", "Liste des engins", "dossier de chaque engin"],
     ["fichiers", "Fichiers de la flotte", "documents de tous les engins"],
   ],
+  voir_comme: [
+    ["choix", "Voir comme un collaborateur", "ce que voit un collaborateur, en consultation seulement"],
+  ],
   demo_chauffeur: [
     ["espace", "Démonstration chauffeur", "chauffeur fictif pour former les chauffeurs, rien n'est enregistré"],
   ],

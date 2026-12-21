@@ -21,6 +21,7 @@ import {
 } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { db, storage } from "./firebase";
+import { bloquerSiVoirComme } from "./voirComme";
 
 const ENTRIES = "entries";
 const STOCK = "stock";
@@ -171,6 +172,7 @@ function cleanUndefined(obj) {
 /** Enregistre (création ou modification).
  *  Renvoie "envoye" ou "en_attente" (pas de réseau : envoi automatique plus tard). */
 export async function saveEntry(entry) {
+  bloquerSiVoirComme();
   const id = entry.id || newId();
   let data = { ...entry };
   // Convert ISO string to Firestore Timestamp
@@ -189,6 +191,7 @@ export async function saveEntry(entry) {
 
 /** Supprime une entrée et sa photo (le cas échéant) */
 export async function deleteEntry(id, photoURL) {
+  bloquerSiVoirComme();
   await ecrire(deleteDoc(doc(db, ENTRIES, id)), "suppression");
   if (photoURL && photoURL.startsWith("https://firebasestorage")) {
     try {
@@ -206,7 +209,7 @@ export async function uploadPhoto(file, entryId) {
   const ext = (file.name && file.name.split(".").pop()) || "jpg";
   const path = `photos/${entryId}/${Date.now()}.${ext}`;
   const photoRef = ref(storage, path);
-  await uploadBytes(photoRef, file);
+  bloquerSiVoirComme(); await uploadBytes(photoRef, file);
   return await getDownloadURL(photoRef);
 }
 
@@ -232,6 +235,7 @@ function idbOpen() {
 
 /** Stocke une photo en attente. coll = "entries" ou "stock" */
 export async function queuePhoto(coll, id, blob) {
+  bloquerSiVoirComme();
   const db = await idbOpen();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, "readwrite");
@@ -329,6 +333,7 @@ export function subscribeStock(callback) {
 
 /** Crée un nouvel article de stock (réception détaillée) */
 export async function createStockItem(data) {
+  bloquerSiVoirComme();
   const id = data.id || newId();
   let payload = { ...data };
   if (typeof payload.receivedAt === "string" && payload.receivedAt) {
@@ -343,6 +348,7 @@ export async function createStockItem(data) {
 
 /** Met à jour des champs d'un article de stock */
 export async function updateStockItem(id, patch) {
+  bloquerSiVoirComme();
   await ecrire(setDoc(doc(db, STOCK, id), cleanUndefined(patch), { merge: true }), "article de stock");
 }
 
@@ -350,6 +356,7 @@ export async function updateStockItem(id, patch) {
  *  il fonctionne hors-ligne et reste juste si deux téléphones modifient en même temps
  *  (contrairement à une transaction, impossible sans réseau). */
 export async function adjustStockQuantityById(id, delta, who) {
+  bloquerSiVoirComme();
   try {
     await ecrire(updateDoc(doc(db, STOCK, id), {
       quantity: increment(Number(delta) || 0),
@@ -363,6 +370,7 @@ export async function adjustStockQuantityById(id, delta, who) {
 
 /** Supprime un article du stock (et sa photo si présente) */
 export async function deleteStockItem(id, photoURL) {
+  bloquerSiVoirComme();
   await ecrire(deleteDoc(doc(db, STOCK, id)), "suppression d'article");
   if (photoURL && photoURL.startsWith("https://firebasestorage")) {
     try {
@@ -379,6 +387,7 @@ export async function deleteStockItem(id, photoURL) {
 // Lu uniquement par les Cloud Functions (functions/index.js).
 // =============================================================
 export async function savePushToken(token, data) {
+  bloquerSiVoirComme();
   return ecrire(setDoc(doc(db, "push_tokens", token), cleanUndefined({
     ...data, token, majLe: serverTimestamp(),
   })), "activation des notifications");
@@ -386,12 +395,14 @@ export async function savePushToken(token, data) {
 
 /** Abonne un téléphone sans effacer ses autres sujets ; `uid` sert aux notifications de la Caisse */
 export async function abonnerPushToken(token, { uid, nom, sujets, appareil }) {
+  bloquerSiVoirComme();
   return ecrire(setDoc(doc(db, "push_tokens", token), {
     token, uid: uid || null, nom: nom || "", sujets: arrayUnion(...sujets), appareil: appareil || "", majLe: serverTimestamp(),
   }, { merge: true }), "activation des notifications");
 }
 
 export async function deletePushToken(token) {
+  bloquerSiVoirComme();
   return ecrire(deleteDoc(doc(db, "push_tokens", token)), "désactivation des notifications");
 }
 
@@ -446,6 +457,7 @@ export function subscribeJournalPneus(callback) {
 /** Applique une opération pneus en une seule écriture atomique :
  *  pneus à créer / mettre à jour, pneus à supprimer (renommage), lignes de journal. */
 export async function commitPneus({ set = [], remove = [], journal = [] }) {
+  bloquerSiVoirComme();
   const batch = writeBatch(db);
   for (const t of set) {
     batch.set(doc(db, PNEUS, pneuDocId(t.serial)), { ...cleanUndefined(t), updatedAt: serverTimestamp() });

@@ -129,6 +129,7 @@ export const CARTES_GENERAL = [
     { k: "coursiers", titre: "Coursiers", sous: "Demander une course, courses en cours", module: "coursiers", acces: a("coursiers") },
     { k: "repertoire", titre: "Répertoire fournisseurs et clients", sous: "Téléphones, localisation, achats", module: "repertoire", acces: a("repertoire") },
     { k: "demo_chauffeur", titre: "Démonstration chauffeur", sous: "Chauffeur fictif pour former les chauffeurs : rien n'est enregistré", module: "demo_chauffeur", acces: a("demo_chauffeur") },
+    { k: "voir_comme", titre: "Voir comme un collaborateur", sous: "Ce que voit un collaborateur quand il ouvre l'application ou un module", module: "voir_comme", acces: a("voir_comme") },
     { k: "comptes", titre: "Comptes et droits", sous: "Accès de chaque collaborateur", module: "maintenance", vue: "comptes",
       acces: (ctx) => a("maintenance")(ctx) && !!ctx.u && (ctx.u.support === true || ["DG", "RAF"].includes(ctx.u.roleCaisse)) },
   ] },

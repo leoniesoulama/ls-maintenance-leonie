@@ -9,6 +9,7 @@ import { db, storage } from "../firebase";
 import { appeler } from "../session";
 import { fusionnerConfigFin } from "../../functions/shared/financier/index.js";
 import { compresserImage } from "../caisse/caisse-service";
+import { bloquerSiVoirComme } from "../voirComme";
 
 export function suivreConfigFin(callback) {
   return onSnapshot(doc(db, "fin_config", "config"), (snap) => callback(fusionnerConfigFin(snap.exists() ? snap.data() : null)),
@@ -26,7 +27,7 @@ export async function envoyerPieceFin(file) {
   if (pdf && file.size > 10 * 1024 * 1024) throw new Error("PDF trop lourd (10 Mo au plus).");
   const blob = pdf ? file : await compresserImage(file);
   const path = `fin/pieces/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${pdf ? "pdf" : "jpg"}`;
-  await uploadBytes(ref(storage, path), blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(ref(storage, path), blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
   return { path, nom: file.name || "Pièce", pdf };
 }
 /** Lien de lecture d'une pièce (demandé à l'ouverture, jamais enregistré) */

@@ -30,6 +30,7 @@ import {
   TYPES_ACTIVITE, RESULTATS_ALCOOL, NIVEAUX_FATIGUE, STATUTS_RAPPORT, HEURE_LIMITE_RAPPORT, nettoyerActivite, controlerActivite,
   THEMES_ACTIVITE, LIEUX_ACTIVITE, DUREES_ACTIVITE, OBSERVATIONS_RAPIDES, RAISONS_SANS_FICHE, CATEGORIES_PHOTO, MAX_PHOTOS_RAPPORT, etapesJourneeHse,
 } from "../../functions/shared/hse/rapport-jour.js";
+import { bloquerSiVoirComme } from "../voirComme";
 
 const pad = (n) => String(n).padStart(2, "0");
 const aujourdhui = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -53,7 +54,7 @@ async function envoyerPhoto(fichier, galerie) {
   const blob = await compresserImage(fichier);
   const path = `photos/hse/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
   const r = ref(storage, path);
-  await uploadBytes(r, blob, { contentType: "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(r, blob, { contentType: "image/jpeg" });
   return { path, url: await getDownloadURL(r), ...(galerie ? { galerie: true } : {}) };
 }
 

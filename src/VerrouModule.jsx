@@ -7,14 +7,19 @@ import { db } from "./firebase";
 import { appeler, messageErreur } from "./session";
 import { codeCaisseValide } from "../functions/shared/caisse/index.js";
 import { ChampCode } from "./caisse/CodeCaisse";
-import { Carte } from "./caisse/ui";
+import { Carte } from "./caisse/ui";
+
 import { ChargementZone } from "./habillage";
+import { voirCommeActif } from "./voirComme";
 
 export default function VerrouModule({ session, module, titre, onOuvert, onToast }) {
   const [aUnCode, setAUnCode] = useState(null);
   const [code, setCode] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [enCours, setEnCours] = useState(false);
+  // Vision d'un collaborateur (v543) : la Direction n'a pas à saisir le code du collaborateur
+  const vision = voirCommeActif();
+  useEffect(() => { if (vision) onOuvert(); }, [vision]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     getDoc(doc(db, "utilisateurs", session.uid))
       .then((s) => setAUnCode(s.exists() && s.data().codeCaisse === true))
@@ -38,7 +43,7 @@ export default function VerrouModule({ session, module, titre, onOuvert, onToast
     }
   };
 
-  if (aUnCode === null) return <ChargementZone />;
+  if (vision || aUnCode === null) return <ChargementZone />;
   return (
     <Carte titre={titre}>
       <div className="flex items-start gap-2 text-sm text-slate-700">

@@ -10,6 +10,7 @@ import { db, storage, auth } from "../firebase";
 import { appeler } from "../session";
 import { fusionnerConfig, listeSites, COMPTES, ORDRE_COMPTES, sansEntrainement } from "../../functions/shared/caisse/index.js";
 import { siteActuel } from "../../functions/shared/sites.js";
+import { bloquerSiVoirComme } from "../voirComme";
 
 export function suivreConfigCaisse(callback) {
   return onSnapshot(
@@ -184,7 +185,7 @@ export async function envoyerPhotoCaisse(blob, label) {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `photos/caisse/${id}.jpg`;
   const r = ref(storage, path);
-  await uploadBytes(r, blob, { contentType: "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(r, blob, { contentType: "image/jpeg" });
   return { id, label, at: Date.now(), path, url: await getDownloadURL(r) };
 }
 
@@ -197,7 +198,7 @@ export async function envoyerProforma(file) {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `photos/caisse/${id}.${pdf ? "pdf" : "jpg"}`;
   const r = ref(storage, path);
-  await uploadBytes(r, blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(r, blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
   return { id, label: "Proforma", at: Date.now(), path, url: await getDownloadURL(r), nom: String(file.name || "").slice(0, 120), pdf };
 }
 

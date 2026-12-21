@@ -10,6 +10,7 @@ import { appeler } from "../session";
 import { demoActive, suivreJoursDemo, photoDemo } from "../demo/demo";
 import { fusionnerConfigPointage } from "../../functions/shared/pointage/index.js";
 import { clePersonneOps } from "../../functions/shared/operations/index.js";
+import { bloquerSiVoirComme } from "../voirComme";
 
 /** Fiche du compte connecté : son poste donne son métier pour les rapports d'activité */
 export const suivreMonCompte = (uid, callback) => onSnapshot(doc(db, "utilisateurs", uid), (s) => callback(s.data() || null), () => callback(null));
@@ -75,7 +76,7 @@ export async function envoyerPhotoPointage(blob) {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `photos/pointage/${id}.jpg`;
   const r = ref(storage, path);
-  await uploadBytes(r, blob, { contentType: "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(r, blob, { contentType: "image/jpeg" });
   return { id, path, url: await getDownloadURL(r), at: Date.now() };
 }
 

@@ -3,6 +3,7 @@ import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { storage } from "../firebase";
 import { appeler } from "../session";
 import { compresserImage } from "../caisse/caisse-service";
+import { bloquerSiVoirComme } from "../voirComme";
 
 const cleEngin = (id) => String(id || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
@@ -15,7 +16,7 @@ export async function envoyerDocumentEngin(enginId, file) {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `flotte/documents/${cleEngin(enginId)}/${id}.${pdf ? "pdf" : "jpg"}`;
   const r = ref(storage, path);
-  await uploadBytes(r, blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(r, blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
   return { path, url: await getDownloadURL(r), nom: String(file.name || "").slice(0, 160), pdf };
 }
 

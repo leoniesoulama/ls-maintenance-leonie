@@ -21,6 +21,8 @@ import {
 } from "firebase/firestore";
 import { auth, db } from "./firebase";
 import { demoActive, simulerCommande } from "./demo/demo";
+import { voirCommeActif, cibleVoirComme, erreurVoirComme, arreterVoirComme } from "./voirComme";
+import { estLectureVoirComme } from "../functions/shared/voir-comme.js";
 
 const DELAI_REPONSE_MS = 90000;
 const DOMAINE_COMPTES = "comptes.lslogistic-transport.com";
@@ -37,6 +39,11 @@ let supportEnCours = false;
 export async function appeler(type, data = {}) {
   // Démonstration chauffeur (v542) : rien ne part au serveur, tout est simulé dans ce navigateur
   if (demoActive()) return simulerCommande(type, data, appelerServeur);
+  // Vision d'un collaborateur (v543) : lectures seulement, exécutées par le serveur au nom du collaborateur
+  if (voirCommeActif()) {
+    if (!estLectureVoirComme(type)) throw erreurVoirComme();
+    return appelerServeur(type, { ...(data || {}), __voirComme: cibleVoirComme().uid });
+  }
   return appelerServeur(type, data);
 }
 
@@ -184,6 +191,7 @@ export async function connexionSupport(identifiant, motDePasse, onEtape = () => 
   await auth.currentUser.getIdToken(true);
 }
 export const seDeconnecter = () => {
+  arreterVoirComme();
   oublierVues();
   oublierVisite();
   try { localStorage.removeItem(CLE_PROFIL); } catch {}

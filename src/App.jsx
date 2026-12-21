@@ -31,6 +31,8 @@ import { AccueilGeneral, EspaceAtelier, EspaceCoursier } from "./accueils/Accuei
 import DossierAdministratif from "./accueils/DossierAdministratif";
 import { espaceDe, estEncadrement, premierePageService } from "../functions/shared/espaces.js";
 import { arreterDemo } from "./demo/demo";
+import { cibleVoirComme, surChangementVoirComme, arreterVoirComme, voirCommeActif } from "./voirComme";
+import { peutVoirComme, sessionDuCompte } from "../functions/shared/voir-comme.js";
 import { voitRapportQuotidien } from "../functions/shared/rapports/quotidien.js";
 import { voitRapportMaintenance } from "../functions/shared/rapports/acces-maintenance.js";
 import { voitRapportHse } from "../functions/shared/hse/rapport-jour.js";
@@ -93,6 +95,7 @@ import { estChequesAA } from "./caisseaa/acces";
 import { useAccesPilotage } from "./pilotage/acces";
 // Accueil par profil et espace chauffeur (v400, Mme SOULAMA, 12/12/2026)
 const EspaceTerrain = lazy(() => import("./terrain/EspaceTerrain"));
+const ChoixCollaborateur = lazy(() => import("./vision/ChoixCollaborateur"));
 const DemoChauffeur = lazy(() => import("./demo/DemoChauffeur"));
 // Module Coursier (14/12/2026) : demandes de course pour tous ; les coursiers n'ont que la Caisse et ce module
 const CoursiersApp = lazy(() => import("./coursiers/CoursiersApp"));
@@ -138,6 +141,7 @@ import {
   CircleDot, ArrowLeftRight, Lightbulb, Sparkles, Flag, UserCheck, Activity,
   Store, Hash, CalendarClock, Banknote, ShieldAlert, Recycle, Repeat, ChevronDown, Stethoscope,
 } from "lucide-react";
+import { EyeOff } from "lucide-react";
 import { CalendarDays, Settings as IconeRouage, Coins as IconePieces, CalendarCheck2, Bike as IconeCoursier } from "lucide-react";
 import { BarreEtapes, PointsEtape, Recapitulatif, TEINTES_ETAPES, DEGRADES_ETAPES } from "./EtapesSaisie";
 import {
@@ -715,7 +719,21 @@ export default function App() {
   );
   const [pinModal, setPinModal] = useState(false);
   // Connexion individuelle : session (undefined = en cours), annuaire public (undefined = en cours)
-  const [session, setSession] = useState(undefined);
+  const [sessionVraie, setSession] = useState(undefined);
+  // Vision d'un collaborateur (v543) : la Direction voit l'application comme lui, en consultation seulement.
+  // `session` = celle du collaborateur pendant la vision : modules, accueil, première page et listes sont les siens.
+  const [voir, setVoir] = useState(() => cibleVoirComme());
+  useEffect(() => surChangementVoirComme(() => { setVoir(cibleVoirComme()); setModule(null); }), []);
+  const [compteVu, setCompteVu] = useState(undefined);
+  const uidVu = voir?.uid;
+  useEffect(() => { setCompteVu(undefined); return uidVu ? suivreMonCompte(uidVu, (c) => setCompteVu(c || null)) : undefined; }, [uidVu]);
+  const visionValide = !!voir && !!sessionVraie && peutVoirComme(sessionVraie) && voir.par === sessionVraie.uid;
+  // Un autre compte connecté (ou la déconnexion) arrête la vision
+  useEffect(() => { if (voir && sessionVraie !== undefined && !visionValide) arreterVoirComme(); }, [voir, sessionVraie, visionValide]);
+  const session = useMemo(
+    () => (visionValide ? sessionDuCompte(voir.uid, compteVu || { nom: voir.nom }) : sessionVraie),
+    [visionValide, voir, compteVu, sessionVraie]
+  );
   const [sitesAjoutes, setSitesAjoutes] = useState([]);
   const [annuaire, setAnnuaire] = useState(undefined);
   const [activation, setActivation] = useState(false);
@@ -1374,7 +1392,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 542 — 21/12/2026`;
+  const VERSION = `VERSION 543 — 21/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1408,7 +1426,7 @@ export default function App() {
 
   // « Ai-je pointé aujourd'hui ? » (v400) : tout le personnel sauf la Direction, une fois par jour sur ce téléphone
   if (modeComptes && session && configPointage === null) return chargement;
-  if (modeComptes && session && doitConfirmerPointage(session, configPointage) && !pointageConfirme(session.uid, horlogePointage().date)) {
+  if (modeComptes && session && !visionValide && doitConfirmerPointage(session, configPointage) && !pointageConfirme(session.uid, horlogePointage().date)) {
     return (
       <Suspense fallback={<Chargement />}>
         <ConfirmationPointage session={session} categorie={monCompte?.categorie || ""} onToast={showToast}
@@ -1451,6 +1469,8 @@ export default function App() {
       estEncadrement(session, { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage }) && "controle",
       // Démonstration chauffeur (21/12/2026) : un chauffeur fictif pour former les chauffeurs, rien n'est enregistré ; encadrement
       estEncadrement(session, { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage }) && "demo_chauffeur",
+      // Vision d'un collaborateur (21/12/2026) : la Direction voit l'application comme un collaborateur, en consultation
+      peutVoirComme(session) && "voir_comme",
       // Rapport d'activité quotidien (19/12/2026) : 8 h et 20 h ; Direction, service financier, responsable des opérations, coordinateur
       voitRapportQuotidien(session, configOps || {}) && "rapport_jour",
       // Pilotage (20/12/2026) : activité de toute l'entreprise, coefficients d'exploitation ; Direction, Mme Tano, deux personnes nommées (serveur)
@@ -1472,7 +1492,7 @@ export default function App() {
   if (moduleActif !== "demo_chauffeur") arreterDemo();
   // Première page du service (19/12/2026) : calculée ici, appliquée une fois par l'effet plus haut
   arriveeServiceRef.current = modeComptes && session ? {
-    pret: !!configOps && !!configRH && (compteLu || session.support === true),
+    pret: !!configOps && !!configRH && (compteLu || session.support === true) && (!visionValide || compteVu !== undefined),
     moduleOuvert: !!module,
     cible: premierePageService(session, monCompte || {}, cfgsEspace, modules, { ouvreRh: !!configRH && ouvreRhAujourdhui(session, configRH) }),
   } : null;
@@ -1651,7 +1671,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "demo_chauffeur") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "demo_chauffeur" || moduleActif === "voir_comme") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1659,6 +1679,7 @@ export default function App() {
         <Suspense fallback={<Chargement />}>
         {moduleActif === "coursiers"
           ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} onRetour={terrainSeul ? () => choisirModule("terrain") : espace === "coursier" ? () => choisirModule(null) : null} />
+          : moduleActif === "voir_comme" ? <ChoixCollaborateur session={session} onMenu={() => setMenuOuvert(true)} />
           : moduleActif === "demo_chauffeur"
           ? <DemoChauffeur session={session} onToast={showToast} onQuitter={() => choisirModule(null)} />
           : moduleActif === "terrain"
@@ -2043,7 +2064,7 @@ function Onboarding({ onSelect, onActiverComptes }) {
 
 /** Nom court de chaque module (liens « Mes autres services » de l'espace atelier) */
 const TITRES_MODULES = { caisse: "Caisse", coursiers: "Courses", planning: "Planning", flotte: "Flotte", operations: "Opérations", rh: "RH",
-  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", pilotage: "Pilotage", rapport_maintenance: "Rapport Maintenance", rapport_hse: "Rapport HSE", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces", demo_chauffeur: "Démonstration chauffeur" };
+  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", pilotage: "Pilotage", rapport_maintenance: "Rapport Maintenance", rapport_hse: "Rapport HSE", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces", demo_chauffeur: "Démonstration chauffeur", voir_comme: "Voir comme un collaborateur" };
 
 /** Menu du compte : rôles, changement de module, comptes (Direction), code, déconnexion */
 /** Icône d'une ligne du menu du compte (habillage du 09/11/2026) */
@@ -2095,6 +2116,28 @@ function MenuUtilisateur({ session, poste, motDePassePersonnel = false, onPortai
   const fleche = <ChevronRight className="w-4 h-4 ml-auto text-slate-300 shrink-0" />;
   const champCode = "w-full px-3 py-2.5 rounded-xl border border-slate-200 text-base font-bold focus:outline-none focus:ring-2 focus:ring-ls-blue-200";
   const initialesCompte = String(session?.nom || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join("").toUpperCase();
+  // Vision d'un collaborateur (v543) : ni mot de passe, ni code, ni déconnexion du collaborateur
+  if (voirCommeActif()) return createPortal(
+    <div className="fixed inset-0 bg-slate-900/70 z-50 flex items-end sm:items-center justify-center" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="bg-slate-50 w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-4 space-y-2.5 max-h-[92vh] overflow-y-auto">
+        <div className="relative rounded-3xl bg-gradient-to-br from-purple-700 to-purple-500 text-white px-10 pt-4 pb-4 shadow-lg flex flex-col items-center text-center gap-2">
+          <span className="w-14 h-14 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center font-black text-xl shrink-0">{initialesCompte}</span>
+          <div className="min-w-0 max-w-full">
+            <div className="text-xs font-bold text-white/80">Vous voyez l'application comme</div>
+            <div className="font-black text-lg leading-tight mot-entier">{session?.nom}</div>
+            {poste && <div className="mt-1 text-sm font-semibold text-white/80 mot-entier">{poste}</div>}
+          </div>
+          <button onClick={onClose} className="absolute top-3 right-3 p-1.5 rounded-full hover:bg-white/15" aria-label="Fermer"><X className="w-5 h-5" /></button>
+        </div>
+        {onNotifications && <button onClick={onNotifications} className={ligne}><Bell className="w-5 h-5 text-ls-blue-700 shrink-0" /> Ses notifications {fleche}</button>}
+        <button onClick={() => { onClose(); arreterVoirComme(); window.dispatchEvent(new CustomEvent("ls-ouvrir-module", { detail: "voir_comme" })); }} className={ligne}>
+          <Users className="w-5 h-5 text-purple-700 shrink-0" /> Voir un autre collaborateur {fleche}
+        </button>
+        <button onClick={() => { onClose(); arreterVoirComme(); }} className="w-full py-3 rounded-2xl bg-gradient-to-r from-purple-700 to-purple-500 text-white font-black shadow-md flex items-center justify-center gap-2">
+          <EyeOff className="w-5 h-5" /> Quitter la vision
+        </button>
+      </div>
+    </div>, document.body);
   return createPortal(
     <div className="fixed inset-0 bg-slate-900/70 z-50 flex items-end sm:items-center justify-center" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="bg-slate-50 w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-4 space-y-2.5 max-h-[92vh] overflow-y-auto">

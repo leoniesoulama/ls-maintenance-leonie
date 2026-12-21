@@ -9,6 +9,7 @@ import { db, storage } from "../firebase";
 import { compresserImage } from "../caisse/caisse-service";
 import { appeler } from "../session";
 import { fusionnerConfigOps } from "../../functions/shared/operations/index.js";
+import { bloquerSiVoirComme } from "../voirComme";
 
 export function suivreConfigOps(callback) {
   return onSnapshot(doc(db, "ops_config", "config"),
@@ -75,7 +76,7 @@ export async function envoyerPhotoBL(fichier) {
   const blob = await compresserImage(fichier);
   const path = `photos/bl/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
   const r = ref(storage, path);
-  await uploadBytes(r, blob, { contentType: "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(r, blob, { contentType: "image/jpeg" });
   return { path, url: await getDownloadURL(r), at: Date.now() };
 }
 

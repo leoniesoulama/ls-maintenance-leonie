@@ -22,6 +22,7 @@ import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   STATUTS_SUIVI, ETATS_ARRIVEE, RAISONS_NON_POSE, DEVENIR_ANCIENNE, ETAPES_FRISE, DELAI_ARRIVEE_JOURS, libelleSuivi, aPoser, resteAAttendre, resteAPoser, dernierEnvoi,
 } from "../../functions/shared/maintenance/suivi-pieces.js";
+import { bloquerSiVoirComme } from "../voirComme";
 
 const jjmm = (ms) => (ms ? new Date(ms).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
 const sansAccents = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -31,7 +32,7 @@ async function envoyerPhoto(fichier, galerie) {
   const blob = await compresserImage(fichier);
   const path = `photos/suivi/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
   const r = ref(storage, path);
-  await uploadBytes(r, blob, { contentType: "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(r, blob, { contentType: "image/jpeg" });
   return { path, url: await getDownloadURL(r), galerie: !!galerie };
 }
 /** Choix de photo envoyée tout de suite (état d'envoi affiché) */

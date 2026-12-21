@@ -15,13 +15,14 @@ import { defiler, useDetail } from "../DetailChiffre";
 import Select from "../Select";
 import { ENGINS } from "../data/parc";
 import { demoActive, photoDemo } from "../demo/demo";
+import { bloquerSiVoirComme } from "../voirComme";
 
 async function envoyerPhotoBennage(fichier) {
   const blob = await compresserImage(fichier);
   if (demoActive()) return photoDemo(blob);
   const path = `photos/bennages/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
   const r = ref(storage, path);
-  await uploadBytes(r, blob, { contentType: "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(r, blob, { contentType: "image/jpeg" });
   return { path, url: await getDownloadURL(r) };
 }
 const hhmm = (t) => new Date(Number(t)).toISOString().slice(11, 16);

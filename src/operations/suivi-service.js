@@ -8,6 +8,7 @@ import { storage } from "../firebase";
 import { appeler } from "../session";
 import { demoActive } from "../demo/demo";
 import { compresserImage } from "../caisse/caisse-service";
+import { bloquerSiVoirComme, voirCommeActif } from "../voirComme";
 
 const cle = (uid) => `ls-suivi-attente-${uid || "anonyme"}`;
 export const nouvelId = (prefixe = "s") => `${prefixe}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
@@ -41,7 +42,7 @@ export async function envoyerSuivi(uid, type, data, libelle = "") {
 
 /** Renvoie la file : { envoyes, refus: [{ libelle, message }], reste } */
 export async function viderFileSuivi(uid) {
-  if (demoActive()) return { envoyes: 0, refus: [], reste: lireFile(uid).length };
+  if (demoActive() || voirCommeActif()) return { envoyes: 0, refus: [], reste: lireFile(uid).length };
   const file = lireFile(uid);
   let envoyes = 0;
   const refus = [];
@@ -65,7 +66,7 @@ export async function deposerPieceSuivi(missionId, file) {
   if (pdf && file.size > 10 * 1024 * 1024) throw new Error("PDF trop lourd (10 Mo au plus).");
   const blob = pdf ? file : await compresserImage(file, 1600, 0.8);
   const path = `suivi/pieces/${String(missionId).replace(/[^A-Za-z0-9_-]/g, "")}/${nouvelId("p")}.${pdf ? "pdf" : "jpg"}`;
-  await uploadBytes(ref(storage, path), blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
+  bloquerSiVoirComme(); await uploadBytes(ref(storage, path), blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
   return { path, nom: String(file.name || (pdf ? "document.pdf" : "photo.jpg")).slice(0, 160), pdf };
 }
 export async function ouvrirPieceSuivi(piece) {
