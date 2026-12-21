@@ -20,6 +20,7 @@ import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { messageErreur } from "../session";
+import { delaisVisasPdr, dureeLisible } from "../../functions/shared/caisse/delais.js";
 import { Carte, Champ, Fenetre, classeChamp, formatDateHeure, FriseCompacte } from "../caisse/ui";
 import { compresserImage, envoyerPhotoCaisse, envoyerProforma, suivrePersonnel } from "../caisse/caisse-service";
 import { personnesOps, estChauffeur } from "../../functions/shared/operations/index.js";
@@ -80,6 +81,8 @@ function CarteAchat({ d, session, onOuvrir }) {
   const etapes = ETAPES.filter((e) => etapesDe(d).includes(e.niveau));
   const valides = new Set(visasValables(d).map((v) => v.etape));
   const enCours = d.statut === "a_valider" ? ETAPES.find((e) => e.niveau === d.etape) : null;
+  // Délai du visa en cours (21/12/2026)
+  const attenteVisa = enCours ? delaisVisasPdr(d, [d.etape])[d.etape] : null;
   const chauffeurs = chauffeursDe(d);
   const nbLignes = d.lignes?.length || 0;
   const montrerVisas = etapes.length > 0 && ["a_valider", "approuvee", "commandee", "en_livraison", "recue_partielle", "recue", "montee", "cloturee"].includes(d.statut);
@@ -124,6 +127,7 @@ function CarteAchat({ d, session, onOuvrir }) {
           return { titre: TITRE_ETAPE[e.cle] || e.label, sous: { fait: "Validé", encours: "En cours", attente: "En attente" }[etat], etat };
         })} />}
         {enCours && !aMoi && <div className="flex items-center gap-1 text-xs font-bold text-amber-800"><Info className="w-3.5 h-3.5 shrink-0" /><span className="mot-entier">En attente de : {enCours.label}{d.etape === 1 && d.superviseur?.nom ? ` (${d.superviseur.nom})` : ""}</span></div>}
+        {enCours && attenteVisa && <div className={`flex items-center gap-1 text-xs font-bold ${attenteVisa.retard ? "text-red-700" : "text-amber-800"}`}><Hourglass className="w-3.5 h-3.5 shrink-0" />En attente depuis {dureeLisible(attenteVisa.ms)}{attenteVisa.retard ? " · en retard" : ""}</div>}
         {d.troisiemeAchat && <div className="text-xs font-bold text-red-700">⚠ 3e achat de cette pièce</div>}
       </div>
     </div>
@@ -354,6 +358,8 @@ function TuilesQuantites({ q }) {
 function VisasDemande({ d, valables }) {
   const version = d.version || 1;
   const liste = ETAPES.filter((e) => etapesDe(d).includes(e.niveau));
+  // Temps passé à chaque visa (21/12/2026) : « a mis 3 h 20 », « en attente depuis 1 j 4 h »
+  const delais = delaisVisasPdr(d, liste.map((e) => e.niveau));
   const TONS = {
     fait: ["Validé", "border-l-emerald-500", "bg-emerald-100 text-emerald-700", "bg-emerald-600 text-white", Check],
     encours: ["En attente", "border-l-amber-400", "bg-amber-100 text-amber-700 ring-4 ring-amber-50", "bg-amber-400 text-[#3D2E00]", Hourglass],
@@ -381,7 +387,12 @@ function VisasDemande({ d, valables }) {
             <div className="flex-1 min-w-0">
               <div className="text-[10.5px] font-semibold text-slate-500 leading-tight mot-entier">Visa {k + 1}{role ? ` · ${role.charAt(0).toUpperCase()}${role.slice(1)}` : ""}</div>
               <div className="text-[13px] font-black text-[#0B1E45] leading-snug mot-entier">{qui}</div>
-              {(quand || etat === "encours") && <div className="text-[11px] text-slate-600 leading-snug">{quand ? formatDateHeure(quand) : "Visa attendu"}</div>}
+              {(quand || etat === "encours") && <div className="text-[11px] text-slate-600 leading-snug">{quand ? `Le ${formatDateHeure(quand).replace(" ", " à ")}` : "Visa attendu"}</div>}
+              {delais[e.niveau] && (etat === "fait" || etat === "encours" || etat === "refuse") && (
+                <div className={`text-[11px] font-bold leading-snug ${delais[e.niveau].retard ? "text-red-700" : etat === "encours" ? "text-amber-700" : "text-emerald-700"}`}>
+                  {etat === "encours" ? `⏳ En attente depuis ${dureeLisible(delais[e.niveau].ms)}` : `⏱ A mis ${dureeLisible(delais[e.niveau].ms)}`}
+                </div>
+              )}
               {note && <div className="text-[11px] italic text-slate-600 leading-snug">« {note} »</div>}
             </div>
             <span className={`shrink-0 self-start px-2 py-0.5 rounded-full text-[10.5px] font-bold whitespace-nowrap ${pastille}`}>{libEtat}</span>

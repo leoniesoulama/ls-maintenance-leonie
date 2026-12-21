@@ -20,6 +20,7 @@ import {
 import { ChampCode } from "./CodeCaisse";
 import { messageErreur } from "../session";
 import { nomPalier } from "../../functions/shared/caisse/circuit.js";
+import { delaisCircuit, dureeLisible } from "../../functions/shared/caisse/delais.js";
 import { estDemandeEntrainement } from "../../functions/shared/caisse/entrainement.js";
 import { BandeauEntrainement } from "./NouvelleDemande";
 import { suivreDemande, compresserImage, envoyerPhotoCaisse, envoyerProforma, commandeCaisse } from "./caisse-service";
@@ -93,6 +94,8 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
   // Habillage de la fiche (v293, demande de David du 10/11/2026) : icône de la nature et avancement (circuit, paiement, reçu, justificatif)
   const IconeNature = iconeNature(t.icon);
   // Rations (16/12/2026) : l'envoi de l'argent est la dernière étape (ni reçu ni justificatif)
+  // Délais de validation (21/12/2026) : temps passé chez chaque valideur, attente en cours
+  const delais = delaisCircuit(d, Date.now());
   const etapesTotal = (d.circuit || []).length + (sansJustificatif(d) ? 1 : 3);
   const etapesFaites = (d.circuit || []).filter((s) => s.fait).length + (d.paiement ? 1 : 0)
     + (sansJustificatif(d) ? 0 : (aRecuPaiement(d) ? 1 : 0) + (aJustificatif(d) ? 1 : 0));
@@ -264,13 +267,15 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
             const etat = s.fait ? "fait" : d.statut === "attente" && i === d.etape ? "encours" : d.statut === "refuse" && i === d.etape ? "refuse" : "";
             return (
               <Etape key={i} n={i + 1} etat={etat} titre={s.label} qui={nomsDesRoles(s, utilisateurs)}
-                detail={s.fait ? `Validé par ${s.fait.by?.nom || "—"} · ${formatDateHeure(s.fait.at)}${s.fait.note ? ` · « ${s.fait.note} »` : ""}`
-                  : etat === "refuse" && d.refus ? `Refusé par ${d.refus.by?.nom || "—"} · ${formatDateHeure(d.refus.at)}` : ""} />
+                detail={s.fait ? `Validé par ${s.fait.by?.nom || "—"} · le ${dateHeure(s.fait.at)}${s.fait.note ? ` · « ${s.fait.note} »` : ""}`
+                  : etat === "refuse" && d.refus ? `Refusé par ${d.refus.by?.nom || "—"} · le ${dateHeure(d.refus.at)}` : ""}
+                delai={delaiEtape(delais.etapes[i], d)} />
             );
           })}
           <Etape n={(d.circuit || []).length + 1} etat={d.paiement ? "fait" : d.statut === "valide" ? "encours" : ""} titre="Paiement"
             qui={[d.executantNom, d.mode].filter(Boolean).join(" · ")}
-            detail={d.paiement ? `Payé par ${d.paiement.by?.nom || "—"} · ${formatDateHeure(d.paiement.at)}${d.paiement.ref ? ` · réf. ${d.paiement.ref}` : ""}${d.paiement.bloc ? ` · bloc ${d.paiement.bloc}` : ""}` : ""} />
+            detail={d.paiement ? `Payé par ${d.paiement.by?.nom || "—"} · le ${dateHeure(d.paiement.at)}${d.paiement.ref ? ` · réf. ${d.paiement.ref}` : ""}${d.paiement.bloc ? ` · bloc ${d.paiement.bloc}` : ""}` : ""}
+            delai={delais.paiement ? { texte: delais.paiement.enCours ? `En attente de paiement depuis ${dureeLisible(delais.paiement.ms)}` : `Payé ${dureeLisible(delais.paiement.ms)} après la dernière validation`, retard: delais.paiement.retard, enCours: delais.paiement.enCours } : null} />
           <Etape n={(d.circuit || []).length + 2} etat={aRecuPaiement(d) ? "fait" : d.paiement && d.statut === "valide" ? "encours" : ""}
             titre="Reçu de paiement (caisse)" qui={aRecuPaiement(d) ? "" : "reçu, ou preuve de transfert Wave / bancaire"}
             detail={d.paiement?.photo ? "Joint au paiement" : signe(d.recuPaiement || d.recu)} />
@@ -427,6 +432,18 @@ function LibellePiece({ l }) {
 }
 
 const Etape = EtapeFrise;
+/** « 21/12 à 14:05 » */
+const dateHeure = (t) => formatDateHeure(t).replace(" ", " à ");
+/** Délai d'une étape du circuit : « A mis 3 h 20 », « En attente depuis 1 j 4 h » (rouge au-delà de 24 h) */
+function delaiEtape(e, d) {
+  if (!e || e.ms == null) return null;
+  if (e.etat === "fait") return { texte: `A mis ${dureeLisible(e.ms)} pour valider (reçue le ${dateHeure(e.arrivee)})`, retard: e.retard };
+  if (e.etat === "refuse") return { texte: `A mis ${dureeLisible(e.ms)} avant de refuser`, retard: e.retard };
+  if (e.etat === "encours") return d.infos?.attente
+    ? { texte: `Chez ${e.qui} depuis ${dureeLisible(e.ms)} · informations attendues du demandeur`, enCours: true }
+    : { texte: `En attente chez ${e.qui} depuis ${dureeLisible(e.ms)} (reçue le ${dateHeure(e.arrivee)})${e.retard ? " · en retard" : ""}`, retard: e.retard, enCours: true };
+  return null;
+}
 
 /** Fenêtres d'action : valider, refuser, payer, reçu, annuler */
 function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {

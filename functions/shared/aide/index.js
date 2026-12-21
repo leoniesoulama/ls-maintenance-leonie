@@ -85,6 +85,7 @@ export const ECRANS_MODULES = {
     ["operations", "Opérations journalières", "entrées, sorties, solde, export"],
     ["bloc", "Bloc de paiement", "payer plusieurs demandes Wave, fichier Wave"],
     ["historique", "Historique des achats", "pièces, fournisseurs"],
+    ["delais", "Délais de validation", "qui garde les demandes, depuis combien de temps, retards, temps moyen"],
     ["pneus", "Pneus", "lots reçus, stock de pneus"],
     ["param", "Paramètres de la Caisse", "personnel, listes, sites, code de caisse"],
   ],

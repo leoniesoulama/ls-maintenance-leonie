@@ -113,7 +113,7 @@ const TONS_FRISE = {
   attente: { tuile: "bg-white border-slate-200", rond: "bg-white text-slate-400 border-2 border-slate-300", lien: "bg-slate-300" },
   refuse: { tuile: "bg-red-50 border-red-200", rond: "bg-red-500 text-white", lien: "bg-slate-300" },
 };
-export function FriseCompacte({ etapes = [], IconeEnCours = Clock, className = "" }) {
+export function FriseCompacte({ etapes = [], IconeEnCours = Clock, className = "", attente = null }) {
   if (!etapes.length) return null;
   // v382 : chaque étape = rond + niveau court (N1, RAF…) + état, colonnes égales : jamais de nom long dans la frise ;
   // le nom complet de la personne attendue est écrit en entier sous la frise.
@@ -141,7 +141,11 @@ export function FriseCompacte({ etapes = [], IconeEnCours = Clock, className = "
       {dc?.nom && (
         <p className="mt-1.5 px-1.5 text-[11px] text-slate-600 leading-snug text-center">
           {enCours.etat === "refuse" ? "Refusée par " : "Chez "}<span className="font-black text-[#0B1E45] mot-entier">{dc.nom}</span> ({dc.code})
+          {attente?.texte && enCours.etat === "encours" && <span className={`font-bold ${attente.retard ? "text-red-700" : "text-amber-700"}`}> · depuis {attente.texte}</span>}
         </p>
+      )}
+      {attente?.texte && (!enCours || (enCours.etat === "encours" && !dc?.nom)) && (
+        <p className={`mt-1.5 px-1.5 text-[11px] font-bold leading-snug text-center ${attente.retard ? "text-red-700" : "text-amber-700"}`}>⏳ En attente depuis {attente.texte}{attente.retard ? " · en retard" : ""}</p>
       )}
     </div>
   );

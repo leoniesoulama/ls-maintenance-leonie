@@ -44,7 +44,7 @@ export function EnTeteFiche({ Icone, numero, surTitre, montant, montantLibelle =
 }
 
 /** Une étape de la frise : `etat` fait | encours | refuse | "" ; un trait relie les étapes */
-export function EtapeFrise({ n, etat, titre, qui, detail }) {
+export function EtapeFrise({ n, etat, titre, qui, detail, delai }) {
   const pastille = etat === "fait" ? "bg-emerald-600 text-white ring-emerald-100" : etat === "encours" ? "bg-ls-orange-500 text-white ring-ls-orange-100 animate-pulse"
     : etat === "refuse" ? "bg-red-600 text-white ring-red-100" : "bg-white text-slate-500 border-2 border-slate-300 ring-transparent";
   return (
@@ -57,6 +57,12 @@ export function EtapeFrise({ n, etat, titre, qui, detail }) {
         <div className={`text-sm font-bold ${etat === "encours" ? "text-ls-orange-800" : etat === "refuse" ? "text-red-800" : "text-slate-900"}`}>{titre}</div>
         {qui && <div className="text-xs text-slate-500">{qui}</div>}
         {detail && <div className="text-xs text-slate-700 mt-0.5">{detail}</div>}
+        {/* Délai de validation (21/12/2026) : temps passé chez la personne, rouge au-delà de 24 h */}
+        {delai?.texte && (
+          <div className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${delai.retard ? "bg-red-100 text-red-700" : delai.enCours ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-700"}`}>
+            <span aria-hidden>{delai.enCours ? "⏳" : "⏱"}</span>{delai.texte}
+          </div>
+        )}
       </div>
     </li>
   );

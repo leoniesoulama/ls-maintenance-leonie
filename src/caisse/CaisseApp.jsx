@@ -10,7 +10,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ChevronLeft, ChevronRight, Clock, Download, Plus, ListChecks, Settings, CircleDot, Banknote, CalendarDays,
   Check, Receipt, Camera, Loader2, WifiOff, Wallet, Bell, CheckSquare, Square, History,
-  CheckCircle2, FileWarning, CreditCard, X, MapPin, Layers, RotateCcw, Truck, User, Hourglass, ChevronDown, FileText, Coins, Car, Image as ImageIcon, XCircle, Circle,
+  CheckCircle2, FileWarning, CreditCard, X, MapPin, Layers, Timer, RotateCcw, Truck, User, Hourglass, ChevronDown, FileText, Coins, Car, Image as ImageIcon, XCircle, Circle,
 } from "lucide-react";
 import { CadreCaisseAA, accesAbidjanaise, adresseAbidjanaise, libelleAbidjanaise } from "../caisseaa/CaisseAA";
 import { EnTeteModule, EnTetePageModerne, BarreBas, ValeurAjustee, Chargement, ChargementZone } from "../habillage";
@@ -33,6 +33,7 @@ import {
   suivreMesDemandes, suivreDemandesTypesDuMois, suivreDemandesTypesEnAttente, suivreDemandesParPlage,
   suivrePersonnel, suivreSoldes, suivreMouvements, commandeCaisse,
 } from "./caisse-service";
+import { delaisCircuit, dureeLisible } from "../../functions/shared/caisse/delais.js";
 import { IconeType, EtiquetteEtat, EtiquetteEtatDouce, FriseCompacte, TuileEtat, couleurEtat, nomsDesRoles, classeChamp, telechargerCsv, formatDateHeure, BoutonPdf, Fenetre, Champ } from "./ui";
 import { exporterListeDemandes } from "./pdf";
 import NouvelleDemande from "./NouvelleDemande";
@@ -43,6 +44,7 @@ import Solde, { AlerteSolde } from "./Solde";
 import Operations from "./Operations";
 import Historique from "./Historique";
 import BlocPaiement from "./BlocPaiement";
+import DelaisValidation from "./DelaisValidation";
 import { aPayer } from "../../functions/shared/caisse/bloc-paiement.js";
 import { voitOngletSuperviseur, compteSuperviseur } from "../../functions/shared/caisse/superviseur.js";
 import { suivreConfigOps } from "../operations/operations-service";
@@ -72,7 +74,9 @@ export default function CaisseApp({ session, onMenu, onToast }) {
       ouvrir = sessionStorage.getItem("ls-caisse-ouvrir"); sessionStorage.removeItem("ls-caisse-ouvrir");
     } catch { /* rien */ }
     const demande = consommerLien("demande") || ouvrir;
-    return demande ? { vue: "detail", id: demande } : nouvelle ? { vue: "nouvelle", id: null } : { vue: null, id: null };
+    // Alerte des retards de validation (21/12/2026) : ouvre l'écran des délais
+    const vueLien = consommerLien("vue");
+    return demande ? { vue: "detail", id: demande } : nouvelle ? { vue: "nouvelle", id: null } : vueLien === "delais" ? { vue: "delais", id: null } : { vue: null, id: null };
   });
   const [vue, setVue] = useVuePersistante("caisse", "liste", { exclure: ["detail", "nouvelle"], impose: arrivee.vue });
   const [detailId, setDetailId] = useState(arrivee.id);
@@ -99,6 +103,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
   const voitSolde = peutVoirSolde(utilisateur);
   const voitOperations = peutVoirOperations(utilisateur);
   // Bloc de paiement (14/12/2026) : caisse habilitée à payer, RAF, Direction, support
+  const voitDelais = utilisateur.support || utilisateur.roles.some((r) => ["RAF", "DG"].includes(r));
   const voitBloc = utilisateur.payeur || utilisateur.support || utilisateur.roles.some((r) => ["RAF", "DG"].includes(r));
   const [soldes, setSoldes] = useState({});
   const solde = soldes.wave;
@@ -268,6 +273,20 @@ export default function CaisseApp({ session, onMenu, onToast }) {
             </button>
           );
         })()}
+        {/* Délais de validation (21/12/2026) : Direction, RAF, support */}
+        {vue === "liste" && voitDelais && (
+          <button onClick={() => aller("delais")}
+            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm bg-white text-ls-blue-700 hover:border-ls-blue-300">
+            <span className="w-10 h-10 shrink-0 rounded-xl bg-amber-50 text-amber-700 grid place-items-center"><Timer className="w-5 h-5" /></span>
+            <span className="min-w-0 text-left leading-tight">
+              <span className="block font-bold text-sm mot-entier">Délais de validation</span>
+              <span className="block text-xs text-slate-500 mot-entier">Qui garde les demandes, et depuis combien de temps</span>
+            </span>
+          </button>
+        )}
+        {vue === "delais" && voitDelais && (
+          <DelaisValidation onOuvrir={(id) => { setRetourVue("delais"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} />
+        )}
         {vue === "bloc" && voitBloc && (
           <BlocPaiement toutes={toutes} utilisateur={utilisateur} onOuvrir={(id) => { setRetourVue("bloc"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} onToast={onToast} />
         )}
@@ -293,7 +312,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         {vue === "detail" && detailId && (
           <GardeErreur key={detailId} onRetour={() => aller(retourVue)} libelleRetour="Retour aux demandes">
           <DetailDemande {...contexte} id={detailId} online={online} soldeWave={solde?.montant}
-            onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : retourVue === "bloc" ? "Bloc de paiement" : "Demandes"}
+            onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : retourVue === "bloc" ? "Bloc de paiement" : retourVue === "delais" ? "Délais de validation" : "Demandes"}
             onModifier={(d) => { setModif(d); setVue("nouvelle"); window.scrollTo(0, 0); }} />
           </GardeErreur>
         )}
@@ -321,7 +340,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
       </main>
 
       <BarreBas items={[
-        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || (vue === "detail" && retourVue !== "superviseur") || vue === "historique" || vue === "bloc", onClick: () => aller("liste") },
+        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || (vue === "detail" && retourVue !== "superviseur") || vue === "historique" || vue === "bloc" || vue === "delais", onClick: () => aller("liste") },
         { id: "nouvelle", Icone: Plus, libelle: "Nouvelle", actif: vue === "nouvelle", central: true, onClick: () => { setModif(null); aller("nouvelle"); } },
         ...(ongletSuperviseur ? [{ id: "superviseur", Icone: Hourglass, libelle: "En attente", actif: vue === "superviseur" || (vue === "detail" && retourVue === "superviseur"), onClick: () => aller("superviseur") }] : []),
         ...(voitOperations ? [{ id: "operations", Icone: CalendarDays, libelle: "Opérations", actif: vue === "operations" || vue === "solde", onClick: () => aller("operations") }] : []),
@@ -525,6 +544,16 @@ function etapesDeLaCarte(d, utilisateurs) {
   });
 }
 
+/** Délai de l'étape en cours (21/12/2026) : « 1 j 4 h », rouge au-delà de 24 h ; le paiement aussi */
+function attenteCarte(d) {
+  if (d.statut !== "attente" && !(d.statut === "valide" && !d.paiement)) return null;
+  const { etapes, paiement } = delaisCircuit(d, Date.now());
+  const e = etapes.find((x) => x.etat === "encours");
+  if (e && e.ms != null && !d.infos?.attente) return { texte: dureeLisible(e.ms), retard: e.retard };
+  if (paiement?.enCours) return { texte: `${dureeLisible(paiement.ms)} (paiement)`, retard: paiement.retard };
+  return null;
+}
+
 /** Carte d'une demande : taille d'origine, icônes de la maquette de David (v380) */
 function CarteDemande({ d, config, utilisateurs, onOuvrir }) {
   const t = typeDe(d.type, config);
@@ -572,7 +601,7 @@ function CarteDemande({ d, config, utilisateurs, onOuvrir }) {
       </div>
       <div className="shrink-0 inline-flex items-start gap-1 font-black text-base text-slate-900 whitespace-nowrap font-chiffres"><Coins className="w-4 h-4 mt-0.5 text-ls-blue-700" />{formatF(d.total)}</div>
       </div>
-      {etapes.length > 0 && <div className="px-3 pb-3 -mt-1"><FriseCompacte etapes={etapes} /></div>}
+      {etapes.length > 0 && <div className="px-3 pb-3 -mt-1"><FriseCompacte etapes={etapes} attente={attenteCarte(d)} /></div>}
     </button>
   );
 }

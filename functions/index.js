@@ -224,3 +224,4 @@ export { relancesSuiviPieces } from "./suivi-pieces.js";
 export { rapportsHseEnRetard } from "./hse-rapport-jour.js";
 // Mode d'emploi (16/12/2026) : synthèse quotidienne des recherches et des consultations
 export { syntheseAideQuotidienne } from "./aide.js";
+export { retardsValidation } from "./delais-validation.js";
