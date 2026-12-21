@@ -14,9 +14,11 @@ import { ChargementZone, Bandeau, ChiffreBandeau } from "../habillage";
 import { defiler, useDetail } from "../DetailChiffre";
 import Select from "../Select";
 import { ENGINS } from "../data/parc";
+import { demoActive, photoDemo } from "../demo/demo";
 
 async function envoyerPhotoBennage(fichier) {
   const blob = await compresserImage(fichier);
+  if (demoActive()) return photoDemo(blob);
   const path = `photos/bennages/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
   const r = ref(storage, path);
   await uploadBytes(r, blob, { contentType: "image/jpeg" });

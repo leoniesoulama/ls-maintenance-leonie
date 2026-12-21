@@ -7,6 +7,7 @@ import { collection, doc, getDoc, onSnapshot, query, where, orderBy, limit } fro
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../firebase";
 import { appeler } from "../session";
+import { demoActive, suivreJoursDemo, photoDemo } from "../demo/demo";
 import { fusionnerConfigPointage } from "../../functions/shared/pointage/index.js";
 import { clePersonneOps } from "../../functions/shared/operations/index.js";
 
@@ -38,6 +39,7 @@ const versListe = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
 /** Mes journées (les plus récentes d'abord) */
 export function suivreMesJours(uid, callback) {
+  if (demoActive()) return suivreJoursDemo(callback);
   return onSnapshot(query(collection(db, "pointage_jours"), where("uid", "==", uid), orderBy("date", "desc"), limit(31)),
     (snap) => callback(versListe(snap)), (err) => { console.error("Mes journées :", err); callback([]); });
 }
@@ -69,6 +71,7 @@ export function suivrePresentsDuJour(date, uid, callback) {
 
 /** Envoie la photo de pointage (déjà réduite) ; renvoie la référence à joindre */
 export async function envoyerPhotoPointage(blob) {
+  if (demoActive()) return photoDemo(blob);
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `photos/pointage/${id}.jpg`;
   const r = ref(storage, path);

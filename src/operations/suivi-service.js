@@ -6,6 +6,7 @@
 import { ref, uploadBytes } from "firebase/storage";
 import { storage } from "../firebase";
 import { appeler } from "../session";
+import { demoActive } from "../demo/demo";
 import { compresserImage } from "../caisse/caisse-service";
 
 const cle = (uid) => `ls-suivi-attente-${uid || "anonyme"}`;
@@ -40,6 +41,7 @@ export async function envoyerSuivi(uid, type, data, libelle = "") {
 
 /** Renvoie la file : { envoyes, refus: [{ libelle, message }], reste } */
 export async function viderFileSuivi(uid) {
+  if (demoActive()) return { envoyes: 0, refus: [], reste: lireFile(uid).length };
   const file = lireFile(uid);
   let envoyes = 0;
   const refus = [];

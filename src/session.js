@@ -20,6 +20,7 @@ import {
   collection, onSnapshot, doc, setDoc, deleteDoc, serverTimestamp,
 } from "firebase/firestore";
 import { auth, db } from "./firebase";
+import { demoActive, simulerCommande } from "./demo/demo";
 
 const DELAI_REPONSE_MS = 90000;
 const DOMAINE_COMPTES = "comptes.lslogistic-transport.com";
@@ -34,6 +35,12 @@ let supportEnCours = false;
  * attend la réponse écrite par la fonction, puis supprime la commande.
  */
 export async function appeler(type, data = {}) {
+  // Démonstration chauffeur (v542) : rien ne part au serveur, tout est simulé dans ce navigateur
+  if (demoActive()) return simulerCommande(type, data, appelerServeur);
+  return appelerServeur(type, data);
+}
+
+async function appelerServeur(type, data = {}) {
   if (!navigator.onLine) throw Object.assign(new Error("Connexion Internet requise pour cette action."), { code: "unavailable" });
   const ref = doc(collection(db, "commandes"));
   // La commande doit exister avant l'écoute de la réponse (les règles refusent la

@@ -30,6 +30,7 @@ import Comptes from "./Comptes";
 import { AccueilGeneral, EspaceAtelier, EspaceCoursier } from "./accueils/Accueils";
 import DossierAdministratif from "./accueils/DossierAdministratif";
 import { espaceDe, estEncadrement, premierePageService } from "../functions/shared/espaces.js";
+import { arreterDemo } from "./demo/demo";
 import { voitRapportQuotidien } from "../functions/shared/rapports/quotidien.js";
 import { voitRapportMaintenance } from "../functions/shared/rapports/acces-maintenance.js";
 import { voitRapportHse } from "../functions/shared/hse/rapport-jour.js";
@@ -92,6 +93,7 @@ import { estChequesAA } from "./caisseaa/acces";
 import { useAccesPilotage } from "./pilotage/acces";
 // Accueil par profil et espace chauffeur (v400, Mme SOULAMA, 12/12/2026)
 const EspaceTerrain = lazy(() => import("./terrain/EspaceTerrain"));
+const DemoChauffeur = lazy(() => import("./demo/DemoChauffeur"));
 // Module Coursier (14/12/2026) : demandes de course pour tous ; les coursiers n'ont que la Caisse et ce module
 const CoursiersApp = lazy(() => import("./coursiers/CoursiersApp"));
 // Répertoire des fournisseurs et clients (16/12/2026) : Caisse, Maintenance, Financier, coursiers, démarches commerciales
@@ -1372,7 +1374,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 541 — 21/12/2026`;
+  const VERSION = `VERSION 542 — 21/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1447,6 +1449,8 @@ export default function App() {
       estEncadrement(session, { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage }) && "rapports",
       // Contrôle des sites (17/12/2026) : questionnaire urgent personnel et flotte, comparatif ; encadrement
       estEncadrement(session, { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage }) && "controle",
+      // Démonstration chauffeur (21/12/2026) : un chauffeur fictif pour former les chauffeurs, rien n'est enregistré ; encadrement
+      estEncadrement(session, { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage }) && "demo_chauffeur",
       // Rapport d'activité quotidien (19/12/2026) : 8 h et 20 h ; Direction, service financier, responsable des opérations, coordinateur
       voitRapportQuotidien(session, configOps || {}) && "rapport_jour",
       // Pilotage (20/12/2026) : activité de toute l'entreprise, coefficients d'exploitation ; Direction, Mme Tano, deux personnes nommées (serveur)
@@ -1464,6 +1468,8 @@ export default function App() {
   if (modeComptes && session && !arriveeFaite()) marquerArrivee();
   // Compte terrain : son espace d'abord ; les courses s'ouvrent depuis son espace (14/12/2026)
   const moduleActif = modules.includes(module) ? module : terrainSeul ? "terrain" : modules.length === 1 && !["atelier", "coursier", "benneur"].includes(espace) ? modules[0] : null;
+  // Démonstration chauffeur : arrêtée dès que l'écran de démonstration n'est plus ouvert (les vraies commandes reprennent)
+  if (moduleActif !== "demo_chauffeur") arreterDemo();
   // Première page du service (19/12/2026) : calculée ici, appliquée une fois par l'effet plus haut
   arriveeServiceRef.current = modeComptes && session ? {
     pret: !!configOps && !!configRH && (compteLu || session.support === true),
@@ -1645,7 +1651,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "demo_chauffeur") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1653,6 +1659,8 @@ export default function App() {
         <Suspense fallback={<Chargement />}>
         {moduleActif === "coursiers"
           ? <CoursiersApp session={{ ...session, poste: monCompte?.poste }} onMenu={() => setMenuOuvert(true)} onToast={showToast} onRetour={terrainSeul ? () => choisirModule("terrain") : espace === "coursier" ? () => choisirModule(null) : null} />
+          : moduleActif === "demo_chauffeur"
+          ? <DemoChauffeur session={session} onToast={showToast} onQuitter={() => choisirModule(null)} />
           : moduleActif === "terrain"
           ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCourses={() => choisirModule("coursiers")} onRegul={() => choisirModule("regularisation")}
               onCloche={() => setNotifsOuvert(true)} benneur={espace === "benneur"} />
@@ -2035,7 +2043,7 @@ function Onboarding({ onSelect, onActiverComptes }) {
 
 /** Nom court de chaque module (liens « Mes autres services » de l'espace atelier) */
 const TITRES_MODULES = { caisse: "Caisse", coursiers: "Courses", planning: "Planning", flotte: "Flotte", operations: "Opérations", rh: "RH",
-  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", pilotage: "Pilotage", rapport_maintenance: "Rapport Maintenance", rapport_hse: "Rapport HSE", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces" };
+  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", pilotage: "Pilotage", rapport_maintenance: "Rapport Maintenance", rapport_hse: "Rapport HSE", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces", demo_chauffeur: "Démonstration chauffeur" };
 
 /** Menu du compte : rôles, changement de module, comptes (Direction), code, déconnexion */
 /** Icône d'une ligne du menu du compte (habillage du 09/11/2026) */
