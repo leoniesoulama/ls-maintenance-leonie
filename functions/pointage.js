@@ -1209,7 +1209,9 @@ export async function tournerAlertesJours(maintenant = Date.now()) {
   const lignes = (await db().collection("pointage_jours").where("date", ">=", config.enServiceDepuis).get()).docs.map((d) => d.data());
   const ouvertes = (await db().collection("pointage_alertes").where("statut", "==", "active").get()).docs;
   const cfgOps = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
-  const destinataires = [...config.superviseurUids, ...config.rhUids, ...cfgOps.responsables.map((x) => x.uid)];
+  // Le HSE est aussi prévenu (fatigue, 21/12/2026)
+  const hse = await import("./alertes-hse.js").then((m) => m.lireUidsHse()).catch(() => []);
+  const destinataires = [...new Set([...config.superviseurUids, ...config.rhUids, ...cfgOps.responsables.map((x) => x.uid), ...hse])];
   const vues = new Set();
   let envois = 0;
   for (const m of await lireParticipants()) {
@@ -1246,6 +1248,7 @@ export async function tournerAlertesRotation(maintenant = Date.now()) {
   const cfgOps = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
   const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, ...d.data() })).filter((x) => x.actif !== false);
   const rh = [...await destinatairesRH(config), ...comptes.filter((x) => estResponsableNomme(x.nom)).map((x) => x.uid)];
+  const hse = await import("./alertes-hse.js").then((m) => m.lireUidsHse()).catch(() => []); // fatigue : le HSE aussi (21/12/2026)
   let envois = 0;
   for (const a of alertes) {
     const ref = db().doc(`pointage_rotations/${a.cleAlerte}`);
@@ -1253,7 +1256,7 @@ export async function tournerAlertesRotation(maintenant = Date.now()) {
     const site = siteActuel(a.site) || a.site;
     const superviseurs = [...validateursDuSite(config, site).map((x) => x.uid), ...cfgOps.superviseurs.filter((x) => (x.sites || []).includes(site)).map((x) => x.uid)];
     const chauffeur = a.uid || comptes.find((x) => cleSansOrdre(x.nom) === cleSansOrdre(a.nom))?.uid || null;
-    const destinataires = [...new Set([chauffeur, ...rh, ...superviseurs].filter(Boolean))];
+    const destinataires = [...new Set([chauffeur, ...rh, ...superviseurs, ...hse].filter(Boolean))];
     await ref.set({ cle: a.cle, nom: a.nom, site, jours: a.jours, debut: a.debut, departPrevu: a.departPrevu, destinataires, at: maintenant });
     // Tongon (17/12/2026) : le chauffeur reçoit son propre message (prévenir son superviseur, plus de ration au 13e jour)
     const autres = destinataires.filter((x) => x !== chauffeur);

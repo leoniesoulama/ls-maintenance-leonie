@@ -13,6 +13,8 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { journaliser } from "./journal-notifications.js";
+import { alerteHse } from "./alertes-hse.js";
+import { messageArrivee } from "./shared/hse/alertes.js";
 import {
   clePlanning, cleSansOrdre, ficheIndex, indexPlanning, fusionnerConfigPlanning, estGestionnairePlanning, peutReglerPlanning,
   nettoyerInscription, rubriqueDe, POSTES_PLANNING, GESTIONNAIRES_PLANNING_DEFAUT,
@@ -338,6 +340,8 @@ export async function realiserEntree(u, { nom, site: siteDemande, note = "", id 
   if (rh) synchroniserFichierRh(u);
   const corps = `${String(p.nom).toUpperCase()} entré(e) sur ${site}${avant.site ? ` (venant de ${avant.site})` : ""} par ${u.nom}`;
   await prevenir(await suivants(statut, site, ctx), { titre: statut === "validee" ? "Entrée sur site validée" : "Entrée sur site à valider", corps, tag: `entree-${ref.id}` }).catch(() => {});
+  // Le HSE : accueil sécurité et ÉPI à faire (21/12/2026) ; pas au siège ni hors site
+  if (!/^(Siège LS|Hors site)$/i.test(site)) await alerteHse({ ...messageArrivee({ nom: String(p.nom).toUpperCase(), site, poste: p.perso?.poste || "" }) }, { cle: `arrivee_${ref.id}` }).catch(() => {});
   return { ok: true, id: ref.id, statut };
 }
 

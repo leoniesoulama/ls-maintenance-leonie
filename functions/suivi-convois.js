@@ -275,6 +275,11 @@ async function ajouterEvenementSuivi(request) {
   }
   await db().doc(`suivi_missions/${mission.id}`).update({ majLe: at });
   if (e.type === "comportement") await prevenirComportement({ ...e, id }, mission, v.plaque, cfg).catch(() => 0);
+  if (e.type === "incident") { // le HSE est prévenu de tout incident en convoi (21/12/2026)
+    const { alerteHse } = await import("./alertes-hse.js");
+    const { messageIncidentConvoi } = await import("./shared/hse/alertes.js");
+    await alerteHse({ ...messageIncidentConvoi({ mission, plaque: v.plaque, faits: e.faits || "", lieu: e.lieu || "" }), url: "/?module=hse&vue=tableau" }, { cle: `convoi_${id}` });
+  }
   let alerte = null;
   if (TYPES_EVENEMENT[e.type]?.alerte && request.data?.alerte) {
     const a = nettoyerAlerte({ ...request.data.alerte, mission: mission.id, vehicule: e.vehicule, evenement: id });

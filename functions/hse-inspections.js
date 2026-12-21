@@ -21,6 +21,8 @@ import { tousLesSites, siteActuel } from "./shared/sites.js";
 import { couperAuMot } from "./shared/texte.js";
 import { lireSitesConfig } from "./parametres.js";
 import { journaliser } from "./journal-notifications.js";
+import { alerteHse } from "./alertes-hse.js";
+import { messageBlocageTente } from "./shared/hse/alertes.js";
 
 const db = () => getFirestore();
 class ErreurInspection extends Error {
@@ -88,7 +90,13 @@ export async function bloquerSiVehiculeHse(immats) {
   const l = (immats || []).filter(Boolean);
   if (!l.length) return;
   const b = vehiculesBloques(await lireBlocages(), l);
-  if (b.length) throw Object.assign(new Error(texteBlocageHse(b)), { code: "failed-precondition" });
+  if (b.length) {
+    // Le HSE est prévenu une fois par jour et par camion (21/12/2026)
+    const immats = b.map((x) => x.immat || x.vehicule || x.id || x).map(String);
+    await alerteHse({ ...messageBlocageTente({ immats }), url: "/?module=hse&vue=inspections" },
+      { cle: `blocage_${new Date().toISOString().slice(0, 10)}_${immats.join("-")}` }).catch(() => {});
+    throw Object.assign(new Error(texteBlocageHse(b)), { code: "failed-precondition" });
+  }
 }
 
 export async function etatDuJour(date) {
