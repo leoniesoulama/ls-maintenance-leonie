@@ -378,6 +378,8 @@ async function declarerSituation(request) {
   }
   // Superviseurs (Mme SOULAMA, 16/12/2026) : sans camion ; ils se confirment eux-mêmes, la localisation confirmant la zone
   const superviseur = !second && estSuperviseurFonction(membre.fonction);
+  // Véhicule de service des superviseurs (21/12/2026) : le registre retrouve un JAC immatriculé depuis
+  const registreSup = superviseur && s?.vehicule ? fusionnerRegistre((await db().doc("mnt_config/parc").get()).data()?.fiches || {}) : null;
   const siteZone = superviseur && !assiste ? siteControle(site) : "";
   const zonesSite = siteZone ? (await db().doc(`pointage_zones/${cleSite(siteZone)}`).get()).data()?.zones || [] : [];
   const confirmation = superviseur && !assiste && s ? confirmationSuperviseur({ site, situation: s.k, gps: gpsPropre(v.gps), zones: zonesSite, marge: margeDe(config, { uid: membre.uid, nom: membre.nom }) }) : null;
@@ -456,7 +458,7 @@ async function declarerSituation(request) {
     // Date du dernier relevé : sert au contrôle du saut de compteur (au plus 1 200 km / 24 h par jour écoulé)
     const dateDernier = plusRecent || !compteur?.exists ? "" : compteur.data().date !== date ? compteur.data().date : compteur.data().dateAvant || "";
     const erreurs = controlerDeclaration({ ...v, ...details, site, photo: photo || photoAgent, gps: gpsPropre(v.gps) }, {
-      dernierCompteur: Number.isFinite(dernier) ? dernier : null, dateDernier, date, assiste, administratif: estAdministratif(membre), superviseur,
+      dernierCompteur: Number.isFinite(dernier) ? dernier : null, dateDernier, date, assiste, administratif: estAdministratif(membre), superviseur, registre: registreSup,
     });
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
     const auteur = { uid: u.uid, nom: u.nom };

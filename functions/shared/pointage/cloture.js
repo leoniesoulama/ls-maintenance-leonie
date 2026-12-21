@@ -16,6 +16,7 @@ import { familleVehicule } from "./jour-nuit.js";
 import { categorieParc } from "../maintenance/registre.js";
 import { estIndisponible, cleMateriel } from "../maintenance/etats.js";
 import { siteActuel } from "../sites.js";
+import { estVehiculeSuperviseur } from "../maintenance/vehicules-service.js";
 
 export const DUREES_CLOTURE = { journee: "Journée complète", demi: "Demi-journée" };
 export const AUTRE_MOTIF_CLOTURE = "Autre (à préciser)";
@@ -86,6 +87,8 @@ export function journeeDuSite({ journees = [], site, date, registre = [], annonc
         operateur: FONCTION_OPERATEUR.test(j.fonction || ""),
       });
       for (const p of new Set(plaques)) {
+        // Véhicule de service des superviseurs (21/12/2026) : pas un véhicule de production, rien à confirmer le soir
+        if (estVehiculeSuperviseur(p, registre)) continue;
         const cle = cleVehiculeCloture(p, s.service);
         const v = vehicules.get(cle) || { cle, plaque: p, service: s.service, type: typeVehicule(p, registre), journees: [], chauffeurs: [], services: [] };
         if (!v.journees.includes(j.id)) v.journees.push(j.id);
@@ -98,6 +101,7 @@ export function journeeDuSite({ journees = [], site, date, registre = [], annonc
   // Annonce du matin : les véhicules annoncés (au travail ou à l'arrêt) sans chauffeur pointé sont aussi à confirmer le soir
   const parPlaque = new Map((annonce?.vehicules || []).map((a) => [plaqueCle(a.plaque), a]));
   for (const a of parPlaque.values()) {
+    if (estVehiculeSuperviseur(a.plaque, registre)) continue;
     const cle = cleVehiculeCloture(a.plaque, "jour");
     if (!vehicules.has(cle)) vehicules.set(cle, { cle, plaque: a.plaque, service: "jour", type: a.type || typeVehicule(a.plaque, registre), journees: [], chauffeurs: [], services: [] });
   }
@@ -258,7 +262,7 @@ export function vehiculesDuMatin({ affectations = [], journees = [], parc = [], 
   const ajouter = (plaque, chauffeur = "") => {
     const p = String(plaque || "").trim().toUpperCase();
     const k = plaqueCle(p);
-    if (!k) return;
+    if (!k || estVehiculeSuperviseur(p, registre)) return;
     const v = out.get(k) || { cle: k, plaque: p, type: typeVehicule(p, registre), chauffeurs: [], immobilise: false, motifMaintenance: "" };
     if (chauffeur && !v.chauffeurs.includes(chauffeur)) v.chauffeurs.push(chauffeur);
     const m = etat.get(cleMateriel(p));

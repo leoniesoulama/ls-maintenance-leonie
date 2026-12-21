@@ -10,7 +10,8 @@ import { Champ, Fenetre, classeChamp } from "../caisse/ui";
 import { compresserImage, suivrePersonnel } from "../caisse/caisse-service";
 import { personnesOps, estChauffeur } from "../../functions/shared/operations/index.js";
 import { envoyerPhotoPointage } from "../pointage/pointage-service";
-import { ENGINS, FAMILLES, getEngin, listeVivante } from "../data/parc";
+import { ENGINS, REGISTRE, FAMILLES, getEngin, listeVivante } from "../data/parc";
+import { conducteursPossibles } from "../../functions/shared/maintenance/vehicules-service.js";
 import { GRAVITES } from "../../functions/shared/maintenance/etats.js";
 import { QUESTION_ROULANTE, REPONSES_ROULANTE, MESSAGE_ROULANTE } from "../../functions/shared/maintenance/panne-roulante.js";
 import { ChoixBoutons } from "../hse/habillageHse";
@@ -24,7 +25,9 @@ export function FenetrePanne({ vehicule, site, chauffeurDefaut = "", onToast, on
   // SAF, 29/10/2026 : chauffeur présent sur le camion obligatoire, choisi dans la liste des chauffeurs (saisie libre si la liste n'est pas lisible)
   const [personnel, setPersonnel] = useState(null);
   useEffect(() => suivrePersonnel(setPersonnel), []);
-  const chauffeurs = useMemo(() => personnesOps(personnel?.personnel || [], []).filter(estChauffeur).map((p) => p.nom).sort(), [personnel]);
+  // Véhicule de service des superviseurs (21/12/2026) : superviseurs et responsables proposés en plus des chauffeurs
+  const cond = useMemo(() => conducteursPossibles(personnesOps(personnel?.personnel || [], []), { vehicule: v.immat, registre: REGISTRE, estChauffeur }), [personnel, v.immat]);
+  const chauffeurs = [...cond.encadrement, ...cond.chauffeurs];
   const [photo, setPhoto] = useState(null);
   const [envoi, setEnvoi] = useState(false);
   const unite = getEngin(v.immat)?.compteur === "h" ? "h" : "km";
@@ -52,11 +55,14 @@ export function FenetrePanne({ vehicule, site, chauffeurDefaut = "", onToast, on
       {/* Formation du 19/10/2026 (point 7) : panne en cours de trajet, hors des sites (ex. entre Abidjan et Bouaké) */}
       <label className="flex items-center gap-2 text-sm mb-1"><input type="checkbox" checked={v.horsSite} onChange={(e) => setV({ ...v, horsSite: e.target.checked })} /> Hors site / autre (panne en cours de trajet)</label>
       {v.horsSite && <Champ label="Lieu (ville, axe)" requis><input value={v.lieu} onChange={(e) => setV({ ...v, lieu: e.target.value })} className={classeChamp} placeholder="ex. entre Abidjan et Bouaké, Toumodi" /></Champ>}
-      <Champ label="Chauffeur présent sur le camion" requis>
+      <Champ label={cond.encadrement.length ? "Conducteur présent (véhicule de service)" : "Chauffeur présent sur le camion"} requis>
         {chauffeurs.length ? (
           <Select value={v.chauffeur} onChange={(e) => setV({ ...v, chauffeur: e.target.value })} className={classeChamp} recherche>
-            <option value="">— Choisir le chauffeur —</option>
-            {[...new Set([v.chauffeur, ...chauffeurs].filter(Boolean))].map((n) => <option key={n} value={n}>{n}</option>)}
+            <option value="">{cond.encadrement.length ? "— Choisir le conducteur —" : "— Choisir le chauffeur —"}</option>
+            {v.chauffeur && !chauffeurs.includes(v.chauffeur) && <option value={v.chauffeur}>{v.chauffeur}</option>}
+            {cond.encadrement.length > 0 && <optgroup label="Superviseurs et responsables">{cond.encadrement.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>}
+            {cond.encadrement.length > 0 ? <optgroup label="Chauffeurs">{cond.chauffeurs.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>
+              : cond.chauffeurs.map((n) => <option key={n} value={n}>{n}</option>)}
           </Select>
         ) : <input value={v.chauffeur} onChange={(e) => setV({ ...v, chauffeur: e.target.value.toUpperCase() })} className={classeChamp} placeholder="Nom du chauffeur" />}
       </Champ>

@@ -27,7 +27,8 @@ import {
   justificatifsEnRetard, texteRetardJustificatif,
 } from "../../functions/shared/caisse/index.js";
 import { messageErreur } from "../session";
-import { ENGINS, FAMILLES, getEngin, listeVivante } from "../data/parc";
+import { ENGINS, REGISTRE, FAMILLES, getEngin, listeVivante } from "../data/parc";
+import { estEncadrementVehicule } from "../../functions/shared/maintenance/vehicules-service.js";
 import { compresserImage, envoyerPhotoCaisse, envoyerProforma, commandeCaisse } from "./caisse-service";
 import { EnTeteFenetre, IconeType, Carte, iconeDuChamp, classeChamp, classeSaisie, nomsDesRoles, Visionneuse } from "./ui";
 import { TEINTES_ETAPES } from "../EtapesSaisie";
@@ -447,8 +448,10 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
   const engagesPres = useMemo(() => new Set(presences.engages), [presences.engages]);
   const route = f.type === "route";
   // Frais de route : chauffeurs seulement (David, 10/11/2026)
-  const presents = (date) => (entrainement ? (route ? personnes.filter(estChauffeurRoute) : personnes) : presentsAvecPointage(route ? personnes.filter(estChauffeurRoute) : personnes, presences.jours, date, f.sites || [], engagesPres, route));
-  const nonChauffeurs = route ? nonChauffeursRoute(v, tousLesNoms) : [];
+  // … et les superviseurs et responsables, pour un véhicule de service des superviseurs (21/12/2026)
+  const peutRoute = (p) => estChauffeurRoute(p) || estEncadrementVehicule(p);
+  const presents = (date) => (entrainement ? (route ? personnes.filter(peutRoute) : personnes) : presentsAvecPointage(route ? personnes.filter(peutRoute) : personnes, presences.jours, date, f.sites || [], engagesPres, route));
+  const nonChauffeurs = route ? nonChauffeursRoute(v, tousLesNoms, REGISTRE) : [];
   const absents = pointage && presences.pret ? refusPresence(v, indexPres, engagesPres) : [];
   // Derniers relevés connus des véhicules (pointage, demandes de carburant) : contrôle de cohérence en direct
   const clesCarbu = vehiculesCarbu.join("|");

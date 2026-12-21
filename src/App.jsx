@@ -10,7 +10,8 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState,
 import { IllustrationMaintenance } from "./IllustrationsModules";
 import { createPortal } from "react-dom";
 import fichesInitiales from "./data/fiches-engins-initial.json";
-import { FAMILLES, ENGINS, getEngin, enginId, suivreRegistreParc, surChangementParc } from "./data/parc";
+import { FAMILLES, ENGINS, REGISTRE, getEngin, enginId, suivreRegistreParc, surChangementParc } from "./data/parc";
+import { estVehiculeSuperviseur, estEncadrementVehicule } from "../functions/shared/maintenance/vehicules-service.js";
 import { FlotteParc } from "./maintenance/FlotteParc";
 import { normaliserSerie } from "../functions/shared/caisse/pneus.js";
 import { ETATS as ETATS_CAISSE } from "../functions/shared/caisse/etat.js";
@@ -918,6 +919,8 @@ export default function App() {
   const [personnelMnt, setPersonnelMnt] = useState(null);
   useEffect(() => (session?.uid ? suivrePersonnel(setPersonnelMnt) : undefined), [session?.uid]);
   const chauffeursMnt = useMemo(() => personnesOps(personnelMnt?.personnel || [], []).filter(estChauffeur).map((p) => p.nom).sort(), [personnelMnt]);
+  // Superviseurs et responsables : conducteurs possibles des véhicules de service (21/12/2026)
+  const encadrementMnt = useMemo(() => personnesOps(personnelMnt?.personnel || [], []).filter((p) => estEncadrementVehicule(p) && !estChauffeur(p)).map((p) => p.nom).sort(), [personnelMnt]);
   // Sites ajoutés par l'administrateur : lisibles une fois connecté
   useEffect(() => (session?.uid ? suivreSitesAjoutes(setSitesAjoutes) : undefined), [session?.uid]);
 
@@ -1404,7 +1407,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 546 — 21/12/2026`;
+  const VERSION = `VERSION 547 — 21/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1827,7 +1830,7 @@ export default function App() {
         )}
         {view === "new" && lectureSeule && <div className="p-6 text-center text-sm text-slate-600">Accès en consultation : pas de saisie dans la Maintenance.</div>}
         {view === "new" && !lectureSeule && (
-          <NewEntry me={me} entries={entries} stock={stock} preset={newPreset} chauffeurs={chauffeursMnt}
+          <NewEntry me={me} entries={entries} stock={stock} preset={newPreset} chauffeurs={chauffeursMnt} encadrement={encadrementMnt}
             onSave={async (entry, photoFile) => {
               // Saisie groupée (formation du 19/10/2026, point 13) : une fiche par engin, liées par `groupe_saisie`
               const liste = entry.camions_groupe;
@@ -1871,7 +1874,7 @@ export default function App() {
               <span className="flex-1 min-w-0"><b className="block text-sm text-[#0B1E45]">Chambres, valves et autres articles</b><span className="text-xs text-slate-500">Articles du rayon pneumatique sans n° de série</span></span>
               <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
             </button>
-            <PneusView mode="stock" entries={entries} pneus={pneus} journalPneus={journalPneus} me={me} isAdmin={isAdmin} chauffeurs={chauffeursMnt}
+            <PneusView mode="stock" entries={entries} pneus={pneus} journalPneus={journalPneus} me={me} isAdmin={isAdmin} chauffeurs={chauffeursMnt} encadrement={encadrementMnt}
               onCommit={handleCommitPneus} lots={{ session, cfgOps: configOps, sites: SITES, onToast: showToast, stock }} />
           </div>
         )}
@@ -1961,7 +1964,7 @@ export default function App() {
                 onNewReleve={(camion) => { setNewPreset({ type: "releve_compteur", camion }); setView("new"); }} />
             ) : (
               <div className="p-4">
-                <PneusView entries={entries} pneus={pneus} journalPneus={journalPneus} me={me} isAdmin={isAdmin} chauffeurs={chauffeursMnt}
+                <PneusView entries={entries} pneus={pneus} journalPneus={journalPneus} me={me} isAdmin={isAdmin} chauffeurs={chauffeursMnt} encadrement={encadrementMnt}
                   onCommit={handleCommitPneus} lots={{ session, cfgOps: configOps, sites: SITES, onToast: showToast, stock }} />
               </div>
             )}
@@ -3011,7 +3014,7 @@ function EntryCard({ entry, compact, onDelete, onCloseTask, isAdmin, onOpenOt, o
 const needsMontantAchat = (type, provenance) =>
   type === "achat" || (type === "piece_changee" && provenance === "achat_direct");
 
-function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat, chauffeurs = [] }) {
+function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat, chauffeurs = [], encadrement = [] }) {
   const [type, setType] = useState(preset?.type || "");
   const [camion, setCamion] = useState(preset?.camion || "");
   const [site, setSite] = useState("");
@@ -3653,7 +3656,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <SectionLabel icone={UserCheck} teinte="sarcelle">Chauffeur concerné <span className="text-red-600">*</span></SectionLabel>
-                  <ChoixChauffeur value={chauffeurPneu} onChange={setChauffeurPneu} chauffeurs={chauffeurs}
+                  <ChoixChauffeur value={chauffeurPneu} onChange={setChauffeurPneu} chauffeurs={chauffeurs} engin={camion} encadrement={encadrement}
                     className={`w-full px-3 py-2.5 rounded-xl border bg-white ${!chauffeurPneu.trim() ? "border-red-300" : "border-slate-200"} text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none`} />
                 </div>
                 <div>
@@ -3821,7 +3824,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
           {type === "panne" && vis(2) && (
             <section>
               <SectionLabel icone={UserCheck} teinte="sarcelle">Chauffeur présent sur le camion <span className="text-red-600">*</span></SectionLabel>
-              <ChoixChauffeur value={chauffeurPneu} onChange={setChauffeurPneu} chauffeurs={chauffeurs}
+              <ChoixChauffeur value={chauffeurPneu} onChange={setChauffeurPneu} chauffeurs={chauffeurs} engin={camion} encadrement={encadrement}
                 className={`w-full px-3 py-2.5 rounded-xl border bg-white ${!chauffeurPneu.trim() ? "border-red-300" : "border-slate-200"} text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none`} />
               {!chauffeurPneu.trim() && <p className="text-xs text-red-700 mt-1">Obligatoire : la panne ne peut pas être déclarée sans le chauffeur.</p>}
             </section>
@@ -4276,12 +4279,17 @@ function EnginSelect({ value, onChange, compact, emptyLabel = "— Sélectionner
 }
 
 /** Chauffeur concerné (formation du 19/10/2026, point 12) : liste du personnel, sinon saisie libre */
-function ChoixChauffeur({ value, onChange, chauffeurs, className }) {
+function ChoixChauffeur({ value, onChange, chauffeurs, className, engin = "", encadrement = [] }) {
   if (!chauffeurs.length) return <input value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} placeholder="Nom du chauffeur" className={className} />;
+  // Véhicule de service des superviseurs (21/12/2026) : superviseurs et responsables proposés en tête
+  const sup = estVehiculeSuperviseur(engin, REGISTRE) ? encadrement.filter((n) => !chauffeurs.includes(n)) : [];
   return (
     <Select value={value} onChange={(e) => onChange(e.target.value)} className={className} recherche>
-      <option value="">— Choisir le chauffeur —</option>
-      {chauffeurs.map((n) => <option key={n} value={n}>{n}</option>)}
+      <option value="">{sup.length ? "— Choisir le conducteur —" : "— Choisir le chauffeur —"}</option>
+      {value && !chauffeurs.includes(value) && !sup.includes(value) && <option value={value}>{value}</option>}
+      {sup.length > 0 && <optgroup label="Superviseurs et responsables (véhicule de service)">{sup.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>}
+      {sup.length > 0 ? <optgroup label="Chauffeurs">{chauffeurs.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>
+        : chauffeurs.map((n) => <option key={n} value={n}>{n}</option>)}
     </Select>
   );
 }
@@ -5294,7 +5302,7 @@ async function importerInventaireInitial(pneus, me, onCommit) {
 }
 
 // ---------- Écran ----------
-function PneusView({ entries, pneus, journalPneus, me, isAdmin, onCommit, lots, chauffeurs = [], mode = "camion" }) {
+function PneusView({ entries, pneus, journalPneus, me, isAdmin, onCommit, lots, chauffeurs = [], encadrement = [], mode = "camion" }) {
   // 12/12/2026 (Mme SOULAMA) : « Pneus » = schéma et position de chaque pneu (+ journal) ;
   // le stock des pneus est dans Stock général › Pneumatique (mode « stock »)
   const [tabGarde, setTab] = useVuePersistante("mnt-pneus", "schema");
@@ -5327,7 +5335,7 @@ function PneusView({ entries, pneus, journalPneus, me, isAdmin, onCommit, lots, 
       {tab === "journal" && <PneusJournalTab journalPneus={journalPneus} />}
 
       {sheet && (
-        <PneuSheet sheet={sheet} pneus={pneus} entries={entries} journalPneus={journalPneus} me={me} chauffeurs={chauffeurs}
+        <PneuSheet sheet={sheet} pneus={pneus} entries={entries} journalPneus={journalPneus} me={me} chauffeurs={chauffeurs} encadrement={encadrement}
           onCommit={onCommit} onClose={() => setSheet(null)} />
       )}
     </div>
@@ -5621,7 +5629,7 @@ function fichePneu(l) {
 }
 
 /** Feuille d'action (monte du bas) : un formulaire par type d'opération */
-function PneuSheet({ sheet, pneus, entries, journalPneus, me, chauffeurs = [], onCommit, onClose }) {
+function PneuSheet({ sheet, pneus, entries, journalPneus, me, chauffeurs = [], encadrement = [], onCommit, onClose }) {
   const { kind } = sheet;
   const surCamion = ["changer", "poser", "reparer", "retirer", "permuter"].includes(kind);
   const last = surCamion ? kmConnu(entries, journalPneus, sheet.immat) : null;
@@ -5943,7 +5951,7 @@ function PneuSheet({ sheet, pneus, entries, journalPneus, me, chauffeurs = [], o
               {surCamion && (
                 <div>
                   <Lbl>Chauffeur concerné *</Lbl>
-                  <ChoixChauffeur value={f.chauffeur} onChange={(v) => set("chauffeur", v)} chauffeurs={chauffeurs} className={`${fieldCls} ${!f.chauffeur ? "!border-red-300" : ""}`} />
+                  <ChoixChauffeur value={f.chauffeur} onChange={(v) => set("chauffeur", v)} chauffeurs={chauffeurs} engin={sheet.immat} encadrement={encadrement} className={`${fieldCls} ${!f.chauffeur ? "!border-red-300" : ""}`} />
                 </div>
               )}
               <PersonSelect k="superviseur" label="Superviseur" />

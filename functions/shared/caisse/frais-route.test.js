@@ -71,6 +71,13 @@ describe("frais de route : chauffeurs seulement (David, 10/11/2026)", () => {
     expect(nonChauffeursRoute({ type: "ration", lignes: [{ benef: "YAO PAUL" }] }, personnel)).toEqual([]);
     expect(texteNonChauffeursRoute(["YAO PAUL"])).toMatch(/^Frais de route réservés aux chauffeurs .* YAO PAUL n'est pas chauffeur/);
   });
+  it("véhicule de service des superviseurs (21/12/2026) : superviseurs et responsables acceptés", () => {
+    const pers = [...personnel, { nom: "KOFFI JULES", categorie: "DIRECTION DE SITE", poste: "SUPERVISEUR SITE" }];
+    const v = (benef, engin) => ({ type: "route", lignes: [{ ...ligne, benef, engin }] });
+    expect(nonChauffeursRoute(v("KOFFI JULES", "19847WWCI01"), pers)).toEqual([]);
+    expect(nonChauffeursRoute(v("KOFFI JULES", "AA-034-CK"), pers)).toEqual(["KOFFI JULES"]);
+    expect(nonChauffeursRoute(v("YAO PAUL", "19847WWCI01"), pers)).toEqual(["YAO PAUL"]);
+  });
 });
 
 describe("prestation de service : immatriculation facultative (David, 10/11/2026)", () => {

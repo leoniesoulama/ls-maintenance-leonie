@@ -11,6 +11,7 @@
 // le même service : un seul bon.
 // =============================================================
 import { situationDe, DEBUT_JOURNEE_SOIR, libelleJourneeSoir } from "../pointage/index.js";
+import { estVehiculeSuperviseur } from "../maintenance/vehicules-service.js";
 
 export const JOURS_URGENT = 7;
 export const JOURS_DIRECTION = 8;
@@ -69,7 +70,8 @@ function bonsDuService(j) {
   if (!j || !situationDe(j.situation)?.vehicule) return [];
   const etat = etatDuBon(j);
   if (!etat) return [];
-  const plaques = [j.details?.vehicule, j.soir?.changement?.vehicule].map((p) => String(p || "").trim().toUpperCase()).filter(Boolean);
+  // Véhicule de service des superviseurs (21/12/2026) : pas de bon de travail
+  const plaques = [j.details?.vehicule, j.soir?.changement?.vehicule].map((p) => String(p || "").trim().toUpperCase()).filter((p) => p && !estVehiculeSuperviseur(p));
   const vus = new Set();
   return plaques.filter((p) => { const k = cleImmat(p); if (!k || vus.has(k)) return false; vus.add(k); return true; })
     .map((plaque) => ({ cle: cleBon(plaque, j.date, serviceDe(j)), plaque, date: j.date, service: serviceDe(j), site: j.site || "", ...etat }));

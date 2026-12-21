@@ -9,6 +9,7 @@
 // liste complétée par l'administrateur : `config.postesRation`), immatriculation, montant — tous obligatoires.
 import { formatDate, norm } from "./outils.js";
 import { waveValide } from "./groupe.js";
+import { estVehiculeSuperviseur, estEncadrementVehicule } from "../maintenance/vehicules-service.js";
 
 // Demande de la comptabilité du 10/11/2026 : chaque ligne de ration porte le numéro Wave de la personne qui
 // reçoit le transfert ; obligatoire (10 chiffres) sur chaque ligne, quel que soit le mode de paiement (David, 10/11/2026).
@@ -166,11 +167,14 @@ export function controlerLignes(v, autres, { ok, ko, warn }) {
 export const estChauffeurRoute = (p) => /CHAUFF/i.test(String(p?.poste || "")) || /POIDS LOURDS/i.test(String(p?.categorie || ""));
 const cleNomRoute = (n) => norm(n).toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
 /** Noms des lignes de frais de route qui ne sont pas des chauffeurs de la liste du personnel */
-export function nonChauffeursRoute(v, personnel = []) {
+export function nonChauffeursRoute(v, personnel = [], registre = null) {
   if (sorteLignes(v) !== "route") return [];
   const chauffeurs = new Set((personnel || []).filter(estChauffeurRoute).map((p) => cleNomRoute(p.nom)));
+  // Véhicule de service des superviseurs (21/12/2026) : superviseurs et responsables y mettent aussi leur nom
+  const encadrement = new Set((personnel || []).filter(estEncadrementVehicule).map((p) => cleNomRoute(p.nom)));
   const vus = new Set();
-  return (v.lignes || []).map((l) => texte(l?.benef, 80)).filter((n) => n && !chauffeurs.has(cleNomRoute(n)) && !vus.has(cleNomRoute(n)) && vus.add(cleNomRoute(n)));
+  return (v.lignes || []).filter((l) => !(estVehiculeSuperviseur(l?.engin, registre) && encadrement.has(cleNomRoute(l?.benef))))
+    .map((l) => texte(l?.benef, 80)).filter((n) => n && !chauffeurs.has(cleNomRoute(n)) && !vus.has(cleNomRoute(n)) && vus.add(cleNomRoute(n)));
 }
 export const texteNonChauffeursRoute = (noms) =>
   `Frais de route réservés aux chauffeurs (déplacement d'un camion d'un site à un autre ou vers Abidjan pour entretien) : ${noms.join(", ")} ${noms.length > 1 ? "ne sont pas chauffeurs" : "n'est pas chauffeur"} dans la liste du personnel.`;

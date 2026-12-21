@@ -14,6 +14,7 @@
 // reversés aux sous-traitants). Montants hors taxes. Aucune dépendance Firebase.
 // =============================================================
 import { siteActuel } from "../sites.js";
+import { estVehiculeSuperviseur } from "../maintenance/vehicules-service.js";
 
 export const SOURCE_GRILLE = "Tableau de bord de décembre 2026 (Drive), onglet Paramètres de facturation";
 /** Part du CA qui revient à LS sur un camion de sous-traitant (décembre 2026 : 1 − 4 741 100 / 6 882 632) */
@@ -213,6 +214,8 @@ export function estimerCA({ vehicules = [], convois = [], flotte = [], cfg = {} 
     const k = fiche ? norm(fiche.nom) : norm(v.nom);
     if (!k || vus.has(k)) continue;
     vus.add(k);
+    // Véhicule de service des superviseurs (21/12/2026) : pas de chiffre d'affaires
+    if (estVehiculeSuperviseur(v.nom) || estVehiculeSuperviseur(fiche?.nom)) continue;
     const site = siteActuel(v.site) || v.site;
     const st = sousTraitantDe(v, fiche);
     const r = reel.get(k);

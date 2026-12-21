@@ -14,6 +14,7 @@
 import { clePlanning, cleSansOrdre } from "../planning/index.js";
 import { nettoyerValidateurs, validateurUids } from "./validateurs.js";
 import { nettoyerMarges } from "./zones.js";
+import { estVehiculeSuperviseur } from "../maintenance/vehicules-service.js";
 
 /** Responsables du pointage par leur nom, pour tout le personnel (demandes de David du 02/11/2026) ; réglages : Direction seule */
 // Réorganisation du 12/12/2026 (Mme SOULAMA) : le pointage relève des RH ; Mme TANO et la caisse n'y ont plus accès
@@ -75,9 +76,12 @@ export const situationsDuSite = (site) => (estSiege(site) ? SITUATIONS.filter((x
  */
 export const estSuperviseurFonction = (f) => /SUPERVIS/i.test(String(f || "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
 export const MOTIF_SUPERVISEUR = "Supervision du site";
-export const MESSAGE_SUPERVISEUR_CAMION = "Les superviseurs travaillent sans camion : choisissez « Supervision ».";
-/** Situations proposées selon le site et la personne (pas de camion pour un superviseur) */
-export const situationsPour = (site, superviseur = false) => situationsDuSite(site).filter((x) => !superviseur || x.k !== "en_fonction_camion");
+export const MESSAGE_SUPERVISEUR_CAMION = "Les superviseurs travaillent sans camion : choisissez « Supervision », ou « Véhicule de service » avec le MAZDA, le MITSUBISHI ou un JAC.";
+/**
+ * Situations proposées selon le site et la personne. Un superviseur garde « avec camion » pour les seuls véhicules de
+ * service des superviseurs (MAZDA, MITSUBISHI, JAC : décision de Mme SOULAMA du 21/12/2026).
+ */
+export const situationsPour = (site, superviseur = false) => situationsDuSite(site);
 
 /** Motifs « sur site sans camion » (VEH-03) */
 /**
@@ -532,7 +536,7 @@ export const MESSAGE_PRECISION_HORS_SITE = "Hors site : précisez où vous êtes
 export const gpsValide = (g) => g != null && g.lat != null && g.lng != null && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng))
   && Math.abs(Number(g.lat)) <= 90 && Math.abs(Number(g.lng)) <= 180;
 
-export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = "", date = "", assiste = false, administratif = false, superviseur = false } = {}) {
+export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = "", date = "", assiste = false, administratif = false, superviseur = false, registre = null } = {}) {
   const e = [];
   const s = situationDe(v?.situation);
   if (!s) return ["Choisir la situation du jour."];
@@ -544,7 +548,8 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
   if (siege && !SITUATIONS_SIEGE.includes(s.k)) return [...e, MESSAGE_SIEGE_CAMION];
   if (siege) administratif = true;
   // Superviseur (16/12/2026) : sans camion, sans motif à choisir ni photo obligatoire ; la localisation fait foi
-  if (superviseur && s.vehicule) return [...e, MESSAGE_SUPERVISEUR_CAMION];
+  // … sauf avec un véhicule de service des superviseurs (21/12/2026)
+  if (superviseur && s.vehicule && String(v.vehicule || "").trim() && !estVehiculeSuperviseur(v.vehicule, registre)) return [...e, MESSAGE_SUPERVISEUR_CAMION];
   if (superviseur) administratif = true;
   if (s.vehicule) {
     if (!String(v.vehicule || "").trim()) e.push("Choisir le camion ou l'engin.");

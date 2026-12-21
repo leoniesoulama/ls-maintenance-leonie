@@ -42,6 +42,7 @@ import { personnesSousSanction } from "./shared/rh/sanctions.js";
 import { refusNourriture, moisDesNourritures, texteRefusNourriture } from "./shared/planning/grille.js";
 import { datesAPointer, indexPresences, refusPresence, texteRefusPresence, clePresence } from "./shared/rations/presence.js";
 import { nonChauffeursRoute, texteNonChauffeursRoute } from "./shared/caisse/lignes.js";
+import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 
 const db = () => getFirestore();
 
@@ -657,7 +658,8 @@ async function controlerPlanningNourriture(v) {
   // Frais de route : chauffeurs de la liste du personnel seulement (David, 10/11/2026)
   if (v?.type === "route") {
     const s = await db().doc("caisse_config/personnel").get();
-    const non = nonChauffeursRoute(v, s.exists && Array.isArray(s.data().personnel) ? s.data().personnel : []);
+    const registre = fusionnerRegistre((await db().doc("mnt_config/parc").get()).data()?.fiches || {});
+    const non = nonChauffeursRoute(v, s.exists && Array.isArray(s.data().personnel) ? s.data().personnel : [], registre);
     if (non.length) throw new ErreurCaisse("failed-precondition", texteNonChauffeursRoute(non));
   }
   const p = await planningSiBlocage();

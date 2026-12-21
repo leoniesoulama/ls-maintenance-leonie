@@ -71,7 +71,8 @@ import { jourAvecAttente } from "../../functions/shared/pointage/attente.js";
 import { nuitPermise, regleNuit, controlerService, serviceExige, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee, libelleHoraire, dateDuService, SITUATIONS_SECOND_SERVICE, secondServicePossible, autreService, estPorteChar } from "../../functions/shared/pointage/jour-nuit.js";
 import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, estGestionnairePointage, correctionAuteur, texteReste, correctionSuperviseurPossible } from "../../functions/shared/pointage/correction.js";
 import { pointer, suivreAttente, synchroniserPointage } from "./attente-service";
-import { ENGINS, FAMILLES, getEngin, listeVivante } from "../data/parc";
+import { ENGINS, REGISTRE, FAMILLES, getEngin, listeVivante } from "../data/parc";
+import { estVehiculeSuperviseur } from "../../functions/shared/maintenance/vehicules-service.js";
 import { compresserImage, suivrePersonnel } from "../caisse/caisse-service";
 import { Carte, Champ, Fenetre, Visionneuse, classeChamp, formatDateHeure } from "../caisse/ui";
 import { activerPushTelephone, pushActifPour } from "../push";
@@ -850,7 +851,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
   useEffect(() => { if (siege && choixService && !v.service) set("service", "jour"); }, [siege, choixService]);
   // Photo de l'agent (Mme SOULAMA, 18/12/2026) : sur tous les sites sauf Tongon, où la photo du pointage est déjà la sienne
   const avecPhotoAgent = !autonome && photoAgentExigee({ situation: v.situation, date: datePassee || horloge().date, passe: !!datePassee, second });
-  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo || (siege && agent) ? { url: "x" } : null, gps: gps || null }, { assiste, administratif: administratif || siege, superviseur: sup }), ...(erreurService ? [erreurService] : []),
+  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo || (siege && agent) ? { url: "x" } : null, gps: gps || null }, { assiste, administratif: administratif || siege, superviseur: sup, registre: REGISTRE }), ...(erreurService ? [erreurService] : []),
     ...(autonome && s && assiste ? [MESSAGE_SEUL] : []),
     ...(autonome && s && !photo ? ["Prenez une photo de vous, en direct."] : []),
     ...(autonome && s?.vehicule && !immat ? ["Prenez en direct la photo de l'immatriculation du camion (obligatoire pour la ration de 5 000 F)."] : []),
@@ -937,7 +938,8 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
         {situationsPour(v.site, sup).filter((x) => !second || SITUATIONS_SECOND_SERVICE.includes(x.k)).map((x0) => {
           // Au siège, « Sur site sans camion » s'appelle « Au bureau » ; pour un superviseur, « Supervision »
           const x = siege && x0.k === "sans_camion" ? { ...x0, court: "Au bureau", libelle: "Au bureau (travail administratif)" }
-            : sup && x0.k === "sans_camion" ? { ...x0, court: "Supervision", libelle: "Supervision du site (sans camion)" } : x0;
+            : sup && x0.k === "sans_camion" ? { ...x0, court: "Supervision", libelle: "Supervision du site (sans camion)" }
+            : sup && x0.k === "en_fonction_camion" ? { ...x0, court: "Véhicule de service", libelle: "Avec le véhicule de service des superviseurs (MAZDA, MITSUBISHI, JAC)" } : x0;
           const [I, fond] = siege && x.k === "sans_camion" ? [Briefcase, "bg-ls-blue-600"] : LOOK_SITUATION[x.k] || [HelpCircle, "bg-slate-500"];
           const pris = v.situation === x.k;
           const horsNuit = false;
@@ -946,16 +948,16 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
               className={`relative h-full min-h-[96px] px-1.5 py-2.5 rounded-2xl border-2 flex flex-col items-center justify-center text-center gap-1.5 transition-all disabled:opacity-35 ${pris ? "border-ls-orange-500 bg-ls-orange-50 shadow-md" : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm"}`}>
               <span className={`w-10 h-10 rounded-xl text-white flex items-center justify-center shrink-0 shadow-sm ${fond}`}><I className="w-5 h-5" /></span>
               <span className={`block w-full text-[13px] sm:text-sm font-black leading-tight ${pris ? "text-ls-orange-800" : "text-slate-800"}`}>{x.court}</span>
-              {(siege && x.k === "sans_camion" ? "Siège" : sup && x.k === "sans_camion" ? "Superviseur" : AIDE_SITUATION[x.k]) && <span className="block w-full text-[10.5px] sm:text-[11px] leading-tight text-slate-500 truncate">{siege && x.k === "sans_camion" ? "Siège" : sup && x.k === "sans_camion" ? "Superviseur" : AIDE_SITUATION[x.k]}</span>}
+              {(siege && x.k === "sans_camion" ? "Siège" : sup && ["sans_camion", "en_fonction_camion"].includes(x.k) ? "Superviseur" : AIDE_SITUATION[x.k]) && <span className="block w-full text-[10.5px] sm:text-[11px] leading-tight text-slate-500 truncate">{siege && x.k === "sans_camion" ? "Siège" : sup && ["sans_camion", "en_fonction_camion"].includes(x.k) ? "Superviseur" : AIDE_SITUATION[x.k]}</span>}
               {pris && <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-ls-orange-500 text-white flex items-center justify-center"><Check className="w-3 h-3" /></span>}
             </button>
           );
         })}
       </div>
       {s && s.libelle !== s.court && (
-        <p className="mt-2 rounded-xl bg-ls-orange-50 border border-ls-orange-200 px-3 py-2 text-xs font-bold text-ls-orange-900 text-center">{siege && s.k === "sans_camion" ? "Au bureau (travail administratif)" : sup && s.k === "sans_camion" ? "Supervision du site (sans camion)" : s.libelle}</p>
+        <p className="mt-2 rounded-xl bg-ls-orange-50 border border-ls-orange-200 px-3 py-2 text-xs font-bold text-ls-orange-900 text-center">{siege && s.k === "sans_camion" ? "Au bureau (travail administratif)" : sup && s.k === "sans_camion" ? "Supervision du site (sans camion)" : sup && s.k === "en_fonction_camion" ? "Avec le véhicule de service des superviseurs (MAZDA, MITSUBISHI, JAC)" : s.libelle}</p>
       )}
-      {sup && !siege && <p className="mt-2 text-[11px] text-slate-600 text-center">Superviseur : sans camion. {assiste ? "La journée reste à confirmer par le valideur du site." : "Votre journée est confirmée d'office si votre position est dans la zone du site."}</p>}
+      {sup && !siege && <p className="mt-2 text-[11px] text-slate-600 text-center">Superviseur : sans camion, ou avec le véhicule de service (MAZDA, MITSUBISHI, JAC). {assiste ? "La journée reste à confirmer par le valideur du site." : "Votre journée est confirmée d'office si votre position est dans la zone du site."}</p>}
       {siege && <p className="mt-2 text-[11px] text-slate-500 text-center">Au siège : personnel administratif. Ni camion, ni travail de nuit, ni fin de journée à pointer. Une photo ou la localisation suffit.</p>}
       </Etape>
       {choixService && !siege && (
@@ -983,10 +985,10 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
 
       {s?.vehicule && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <Champ label="Camion / engin" requis>
+          <Champ label={sup ? "Véhicule de service" : "Camion / engin"} requis>
             <Select value={v.vehicule} onChange={(e) => set("vehicule", e.target.value)} className={classeChamp}>
               <option value="">Choisir…</option>
-              {OPTIONS_ENGINS.map((g) => (
+              {(sup ? [{ famille: "Véhicules de service des superviseurs", engins: ENGINS.filter((e) => estVehiculeSuperviseur(e.id, REGISTRE)) }] : OPTIONS_ENGINS).map((g) => (
                 <optgroup key={g.famille} label={g.famille}>{g.engins.map((e) => <option key={e.id} value={e.id}>{e.id} — {e.marque}</option>)}</optgroup>
               ))}
             </Select>

@@ -24,7 +24,8 @@ import { Carte, Champ, Fenetre, classeChamp, formatDateHeure, FriseCompacte } fr
 import { compresserImage, envoyerPhotoCaisse, envoyerProforma, suivrePersonnel } from "../caisse/caisse-service";
 import { personnesOps, estChauffeur } from "../../functions/shared/operations/index.js";
 import { formatF } from "../../functions/shared/caisse/outils.js";
-import { ENGINS, FAMILLES as FAMILLES_ENGINS, getEngin } from "../data/parc";
+import { ENGINS, REGISTRE, FAMILLES as FAMILLES_ENGINS, getEngin } from "../data/parc";
+import { estVehiculeSuperviseur, estEncadrementVehicule } from "../../functions/shared/maintenance/vehicules-service.js";
 import Scanner, { lireQr } from "../qr/Scanner";
 import { SYSTEMES } from "../../functions/shared/maintenance/etats.js";
 import {
@@ -520,7 +521,13 @@ function FormulairePieces({ initial, session, cfgOps, sites, entries, stock, dem
   // SAF, 29/10/2026 : chauffeur présent sur le camion pour une demande liée à une panne (repris de la déclaration)
   const [personnel, setPersonnel] = useState(null);
   useEffect(() => suivrePersonnel(setPersonnel), []);
-  const chauffeurs = useMemo(() => personnesOps(personnel?.personnel || [], []).filter(estChauffeur).map((p) => p.nom).sort(), [personnel]);
+  // Véhicule de service des superviseurs (21/12/2026) : superviseurs et responsables proposés en tête
+  const vehiculeService = materielsDe(d).some((m) => estVehiculeSuperviseur(m, REGISTRE));
+  const chauffeurs = useMemo(() => {
+    const pers = personnesOps(personnel?.personnel || [], []);
+    const ch = pers.filter(estChauffeur).map((p) => p.nom).sort();
+    return vehiculeService ? [...new Set([...pers.filter((p) => estEncadrementVehicule(p) && !estChauffeur(p)).map((p) => p.nom).sort(), ...ch])] : ch;
+  }, [personnel, vehiculeService]);
   const chauffeursChoisis = chauffeursDe(d);
   const majChauffeurs = (v) => maj({ chauffeurs: v, chauffeur: v.join(", ") });
   // 04/11/2026 : chauffeur exigé pour toute demande (repris du ticket quand il y en a un)
@@ -696,7 +703,7 @@ function FormulairePieces({ initial, session, cfgOps, sites, entries, stock, dem
             })}
           </div>
         </ChampA>
-        <ChampA label="Chauffeur(s) présent(s) sur le(s) camion(s)" sous="Sélectionnez un ou plusieurs chauffeurs" Icone={Users} requis div>
+        <ChampA label={vehiculeService ? "Conducteur(s) du véhicule de service" : "Chauffeur(s) présent(s) sur le(s) camion(s)"} sous={vehiculeService ? "Superviseurs, responsables ou chauffeurs" : "Sélectionnez un ou plusieurs chauffeurs"} Icone={Users} requis div>
           {chauffeurs.length ? (<>
             <ListeCoches options={[...new Set([...chauffeursChoisis, ...chauffeurs])].map((n) => ({ valeur: n, libelle: n }))} valeurs={chauffeursChoisis} onChange={majChauffeurs}
               vide="Choisir le ou les chauffeurs" unite="chauffeur(s) choisi(s)" rechercheTexte="Rechercher un chauffeur" className={`${classeA} ${!chauffeursChoisis.length ? "!border-red-300" : ""}`} />
