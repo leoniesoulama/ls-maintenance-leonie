@@ -505,7 +505,7 @@ function EtatSoir({ etat }) {
  */
 const s0vehicule = (jour) => !!situationDe(jour?.situation)?.vehicule;
 
-function FormFinDeJournee({ uid, jour, donnees, regularisation = false, assiste = false, nomPersonne = "", onToast, onFini, onTransport = null }) {
+function FormFinDeJournee({ uid, jour, donnees, regularisation = false, assisteAutonome = false, assiste = false, nomPersonne = "", onToast, onFini, onTransport = null }) {
   const [v, setV] = useState({ compteurFin: "", motifEcart: "", commentaire: "", motifAssistance: "" });
   const [photo, setPhoto] = useState(null);
   const [galerie, setGalerie] = useState(false);
@@ -540,7 +540,7 @@ function FormFinDeJournee({ uid, jour, donnees, regularisation = false, assiste 
     try { const b = await compresserImage(file); setPhoto(b); setGalerie(depuisGalerie); setApercu(URL.createObjectURL(b)); } catch { onToast("Photo illisible", "err"); }
   };
   // Tongon (17/12/2026) : fin de journée par la personne elle-même, photo en direct, position dans la zone du site
-  const autonomeSoir = estAutonome(jour?.site, jour?.date || horloge().date) && !(regularisation && assiste && donnees?.datePassee);
+  const autonomeSoir = estAutonome(jour?.site, jour?.date || horloge().date) && !(regularisation && assiste && donnees?.datePassee) && !(assisteAutonome && assiste);
   const erreurs = [...controlerFinDeJournee({ ...v, changement, ...(s?.vehicule ? { journee: jr } : {}), photo: photo ? { url: "x" } : null }, jour, { assiste, administratif: estSuperviseurFonction(jour?.fonction) }),
     ...(autonomeSoir && assiste ? [MESSAGE_SEUL] : []), ...(autonomeSoir && !photo ? ["Prenez une photo en direct pour pointer votre fin de journée."] : [])];
   const egal = !panne && s?.vehicule && v.compteurFin !== "" && Number(v.compteurFin) === borne && (!changer || Number(ch.compteurRemise) === Number(jour.details?.compteur));
@@ -772,7 +772,7 @@ export function BoutonCorriger({ reste, onClick, libelle = "Corriger mon pointag
   );
 }
 
-export function FormSituation({ uid, donnees, regularisation = false, assiste = false, administratif = false, superviseur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", corriger = false, onAnnuler = null, onToast, onFini }) {
+export function FormSituation({ uid, donnees, regularisation = false, assisteAutonome = false, assiste = false, administratif = false, superviseur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", corriger = false, onAnnuler = null, onToast, onFini }) {
   // Second service d'un porte-char (15/12/2026) : l'autre service, une situation de travail
   const second = donnees?.second === true;
   const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", superviseurCommission: "", camionPartage: "", lieu: "", commentaire: "", motifAssistance: "", service: serviceImpose || "" });
@@ -843,7 +843,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assiste = 
   // Pointage autonome à Tongon (Mme SOULAMA, 17/12/2026) : seul, photo de soi en direct, immatriculation pour 5 000 F,
   // position dans la zone du site ; journée confirmée d'office
   // Régularisation d'un jour passé à Tongon (19/12/2026) : Direction, support, gestionnaires des pointages
-  const autonome = estAutonome(v.site, datePassee || horloge().date) && !(regularisation && assiste && datePassee);
+  const autonome = estAutonome(v.site, datePassee || horloge().date) && !(regularisation && assiste && datePassee) && !(assisteAutonome && assiste); // Landry (21/12/2026)
   useEffect(() => { if (siege && v.situation && !SITUATIONS_SIEGE.includes(v.situation)) set("situation", ""); }, [siege]);
   // Superviseur (Mme SOULAMA, 16/12/2026) : il travaille sans camion ; ni motif ni photo, la localisation fait foi
   const sup = superviseur && !second;
@@ -1235,6 +1235,8 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
   const peutCorrJour = (j) => peutCorr || (!!j?.site && peutValider(j.site) && correctionSuperviseurPossible(j).ok);
   // Régularisation d'un jour passé à Tongon (19/12/2026)
   const peutRegulariser = !!session.support || session.roleCaisse === "DG" || estGestionnairePointage({ uid: session.uid }, config || {});
+  // Pointage assisté permis même à Tongon (21/12/2026, Landry) : la journée reste à confirmer par le valideur du site
+  const assisteAutonome = (config?.assistesAutonomeUids || []).includes(session.uid);
   // Suppression d'un pointage erroné, même confirmé : aussi les personnes désignées (M. SEKA, 15/12/2026)
   const peutSuppr = peutSupprimerPointage({ uid: session.uid, role: session.roleCaisse, support: !!session.support }, config);
   const vms = monSite && jours ? vueMonSite({ site: siteMS, date, participants: tousLesParticipants, jours, index: planning.index, cases: casesPlanning,
@@ -1565,12 +1567,12 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
       {assiste && (
         <Fenetre titre={`${assiste.corriger ? "Corriger le pointage" : "Pointage assisté"} — ${assiste.nom}`} onClose={() => setAssiste(null)}>
           <FormSituation uid={session.uid} donnees={{ cle: assiste.cle, ...(assiste.second ? { second: true } : {}), ...(assiste.corriger ? { corriger: true } : {}) }} corriger={!!assiste.corriger} serviceImpose={assiste.serviceImpose || ""} assiste administratif={estAdministratif(assiste)} superviseur={!assiste.second && estSuperviseurFonction(assiste.fonction)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : filtreSite && filtreSite !== "__aucun" ? filtreSite : "")}
-            datePassee={passe ? date : ""} regularisation={peutRegulariser} onToast={onToast} onFini={() => { setAssiste(null); setPointesIci((n) => n + 1); }} />
+            datePassee={passe ? date : ""} regularisation={peutRegulariser} assisteAutonome={assisteAutonome} onToast={onToast} onFini={() => { setAssiste(null); setPointesIci((n) => n + 1); }} />
         </Fenetre>
       )}
       {assisteSoir && (
         <Fenetre titre={`Fin de ${assisteSoir.veille ? `service du ${dateFr(assisteSoir.j.date)}` : assisteSoir.datePassee ? `journée du ${dateFr(assisteSoir.datePassee)}` : "journée"} — ${assisteSoir.m.nom}`} onClose={() => setAssisteSoir(null)}>
-          <FormFinDeJournee jour={assisteSoir.j} donnees={{ cle: assisteSoir.m.cle, ...(assisteSoir.second ? { second: true } : {}), ...(assisteSoir.veille ? { veille: true } : {}), ...(assisteSoir.datePassee ? { datePassee: assisteSoir.datePassee } : {}) }} assiste regularisation={peutRegulariser} nomPersonne={assisteSoir.m.nom} onToast={onToast} onFini={() => setAssisteSoir(null)} />
+          <FormFinDeJournee jour={assisteSoir.j} donnees={{ cle: assisteSoir.m.cle, ...(assisteSoir.second ? { second: true } : {}), ...(assisteSoir.veille ? { veille: true } : {}), ...(assisteSoir.datePassee ? { datePassee: assisteSoir.datePassee } : {}) }} assiste regularisation={peutRegulariser} assisteAutonome={assisteAutonome} nomPersonne={assisteSoir.m.nom} onToast={onToast} onFini={() => setAssisteSoir(null)} />
         </Fenetre>
       )}
       {questionRation && (
@@ -1913,6 +1915,42 @@ function SuppresseursPointage({ c, setC, utilisateurs }) {
   );
 }
 
+/** Pointage assisté permis même à Tongon (Mme SOULAMA, 21/12/2026 : Landry) */
+function AssistesTongonPointage({ c, setC, utilisateurs }) {
+  const [uid, setUid] = useState("");
+  const liste = c.assistesAutonome || [];
+  const maj = (l) => setC({ ...c, assistesAutonome: l });
+  const ajouter = () => {
+    const u = utilisateurs.find((x) => x.uid === uid);
+    if (u && !liste.some((x) => x.uid === u.uid)) maj([...liste, { uid: u.uid, nom: u.nom }]);
+    setUid("");
+  };
+  return (
+    <Carte titre="Pointer à la place d'une personne, même à Tongon" Icone={Users}>
+      <p className="text-xs text-slate-500 -mt-1">À Tongon, chacun se pointe lui-même. Ces personnes peuvent quand même pointer à la place d'un chauffeur (pointage assisté, avec un motif et leur code personnel) ; la journée reste à confirmer par le valideur du site.</p>
+      {liste.length ? (
+        <div className="flex flex-wrap gap-2">
+          {liste.map((x) => (
+            <span key={x.uid} className="inline-flex items-center gap-1.5 pl-1 pr-1 py-1 rounded-full bg-red-50 border border-red-200 text-red-900 text-xs font-bold">
+              <span className="w-6 h-6 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center">{initialesNom(x.nom)}</span>
+              <span className="mot-entier">{x.nom}</span>
+              <button type="button" onClick={() => maj(liste.filter((y) => y.uid !== x.uid))} className="w-5 h-5 rounded-full hover:bg-red-200 flex items-center justify-center" aria-label={`Retirer ${x.nom}`}><X className="w-3 h-3" /></button>
+            </span>
+          ))}
+        </div>
+      ) : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-3 text-xs text-slate-500 text-center">Personne pour le moment.</p>}
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+        <Select value={uid} onChange={(e) => setUid(e.target.value)} className={classeChamp} aria-label="Personne autorisée">
+          <option value="">Choisir la personne…</option>
+          {utilisateurs.filter((u) => u.actif !== false).map((u) => <option key={u.uid} value={u.uid}>{u.nom}{u.poste ? ` — ${u.poste}` : ""}</option>)}
+        </Select>
+        <button type="button" disabled={!uid} onClick={ajouter} className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"><Plus className="w-4 h-4" /> Ajouter</button>
+      </div>
+      <p className="text-[11px] text-slate-500">N’oubliez pas « Enregistrer les réglages » en bas de la page.</p>
+    </Carte>
+  );
+}
+
 /** Rayon de pointage élargi pour certaines personnes (Mme SOULAMA, 18/12/2026 : M. Badji, 200 km) */
 function MargesZonePointage({ c, setC, utilisateurs }) {
   const [uid, setUid] = useState("");
@@ -2088,6 +2126,7 @@ function Reglages({ config, participants, attendus, onToast }) {
       <ValideursSites c={c} setC={setC} sites={tousLesSites(sitesAjoutes)} utilisateurs={utilisateurs} />
       <ZonesPointage />
       <SuppresseursPointage c={c} setC={setC} utilisateurs={utilisateurs} />
+      <AssistesTongonPointage c={c} setC={setC} utilisateurs={utilisateurs} />
       <MargesZonePointage c={c} setC={setC} utilisateurs={utilisateurs} />
 
       <Carte titre="RH : situations non renseignées" id="pt-reg-rh">

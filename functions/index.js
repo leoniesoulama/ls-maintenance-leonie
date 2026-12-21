@@ -40,6 +40,7 @@ export { alertesRH, alignementRhQuotidien } from "./rh-dossiers.js";
 export { tracabiliteRH } from "./rh-tracabilite.js";
 // Maintenance V5, lot M1 : état du parc (source unique), journal, remise en service, preuves photo
 export { onAffectationVehicule, onEntreeParc, photosMaintenance, pannesRoulantesQuotidien } from "./maintenance-parc.js";
+export { reparateursACompleter } from "./reparations.js";
 // Maintenance V5, lot M2 : retour de la Caisse vers les demandes de pièces (paiement, refus, annulation)
 export { onDemandeMiroirEcrite } from "./maintenance-pieces.js";
 // Avenant V94b : relance quotidienne des séries de pneus à compléter

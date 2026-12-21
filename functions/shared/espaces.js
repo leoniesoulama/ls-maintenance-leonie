@@ -151,6 +151,7 @@ export const CARTES_GENERAL = [
     { k: "controle", titre: "Saisies à valider", sous: "Sorties de stock, achats", module: "maintenance", vue: "controle", acces: (ctx) => a("maintenance")(ctx) && direction(ctx) },
     { k: "entrees", titre: "Entrées sur site", sous: "Superviseur, coordinateur, RH", module: "pointage", vue: "entrees", acces: (ctx) => a("pointage")(ctx) && ctx.encadrement },
     { k: "activites", titre: "Rapports et tâches affectées", sous: "Mes activités du jour", module: "pointage", vue: "activites", acces: a("pointage") },
+    { k: "reparateurs", titre: "Pannes sans réparateur", sous: "Indiquer quel maintenancier a réparé les pannes que vous avez fermées", module: "reparateurs", acces: (ctx) => a("reparateurs")(ctx) && ctx.encadrement },
     { k: "regularisation", titre: "Rations à rétablir", sous: "Journées sans camion : le chauffeur coche, le superviseur confirme", module: "regularisation", acces: (ctx) => a("regularisation")(ctx) && ctx.encadrement },
   ] },
   { k: "direction", titre: "Direction et indicateurs", sous: "Rapport d'activité du jour : CA, camions, pannes", direct: true, rubriques: [

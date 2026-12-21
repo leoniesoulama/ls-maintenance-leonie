@@ -254,6 +254,14 @@ export function fusionnerConfigPointage(c) {
   x.validateurUids = [...new Set([...x.validateurUids, ...x.suppresseurUids])];
   // Rayon de pointage élargi par personne (18/12/2026)
   x.margesZone = nettoyerMarges(x.margesZone);
+  // Pointage assisté permis même à Tongon (Mme SOULAMA, 21/12/2026 : « Landry aimerait pointer à la place de certains
+  // chauffeurs ») : ces personnes sont aussi responsables du Pointage ; la journée reste à confirmer par le valideur.
+  const vusA = new Set();
+  x.assistesAutonome = (Array.isArray(x.assistesAutonome) ? x.assistesAutonome : [])
+    .filter((s) => s?.uid && !vusA.has(String(s.uid)) && vusA.add(String(s.uid)))
+    .map((s) => ({ uid: String(s.uid), nom: String(s.nom || "").replace(/\s+/g, " ").trim().slice(0, 80) }));
+  x.assistesAutonomeUids = x.assistesAutonome.map((s) => s.uid);
+  for (const a of x.assistesAutonome) if (!x.superviseurs.some((s) => s.uid === a.uid)) x.superviseurs.push({ uid: a.uid, nom: a.nom, assisteAutonome: true });
   x.superviseurUids = x.superviseurs.map((s) => s.uid);
   x.rhUids = [...new Set((Array.isArray(x.rhUids) ? x.rhUids : []).map(String).filter(Boolean))];
   // Tous les sites en service (08/11/2026) : un ancien choix d'un seul site enregistré est ignoré

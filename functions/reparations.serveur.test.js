@@ -73,7 +73,7 @@ vi.mock("firebase-admin/messaging", () => ({
 }));
 vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 vi.mock("firebase-functions/v2/firestore", () => ({ onDocumentWritten: (o, f) => f }));
-const { COMMANDES_REPARATIONS: C } = await import("./reparations.js");
+const { COMMANDES_REPARATIONS: C, tournerReparateursACompleter } = await import("./reparations.js");
 const req = (uid, token = {}, data = {}) => ({ auth: { uid, nom: token.nom || uid, token: { actif: true, ...token } }, data });
 const destinataires = () => envoyes.flatMap((m) => m.tokens.map((t) => t.replace("jeton-", "")));
 const aujourd = new Date().toISOString().slice(0, 10);
@@ -310,7 +310,7 @@ describe("Corriger qui a réparé une panne fermée (21/12/2026)", () => {
     ecrire("entries/p9", { type: "panne", camion: "AA-1", site: "Tongon", statut: "termine", closed_at: "2026-12-02T10:00:00.000Z", closed_by: "OUATTARA IBRAHIMA", resolution_note: "Feux de stop changé", ot_intervenants: ["OUATTARA IBRAHIMA"] });
   });
   it("réservé à la Maintenance, à Loïc et à la Direction ; motif obligatoire ; panne fermée seulement", async () => {
-    await expect(C.corrigerReparateurs(req("sup", { c: "SUP", nom: "OUATTARA IBRAHIMA" }, { entreeId: "p9", reparateurs: ["SAMBLE MOHAMED"], motif: "erreur" }))).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(C.corrigerReparateurs(req("chauffeur", { nom: "KONE ALI" }, { entreeId: "p9", reparateurs: ["SAMBLE MOHAMED"], motif: "erreur" }))).rejects.toMatchObject({ code: "permission-denied" });
     await expect(C.corrigerReparateurs(loic({ entreeId: "p9", reparateurs: ["SAMBLE MOHAMED"], motif: "" }))).rejects.toThrow(/motif/);
     await expect(C.corrigerReparateurs(loic({ entreeId: "p1", reparateurs: ["SAMBLE MOHAMED"], motif: "erreur de nom" }))).rejects.toThrow(/fermée/);
   });
@@ -322,5 +322,32 @@ describe("Corriger qui a réparé une panne fermée (21/12/2026)", () => {
     expect(e.repare).toMatchObject({ reparateurs: ["SAMBLE MOHAMED"], note: "Feux de stop changé", corrige: true });
     expect(e.corrections_reparateurs[0]).toMatchObject({ avant: [], apres: ["SAMBLE MOHAMED"], motif: "Le superviseur avait fermé" });
     expect(e.ot_intervenants).toEqual(["OUATTARA IBRAHIMA", "SAMBLE MOHAMED"]);
+  });
+});
+
+describe("Les superviseurs indiquent le réparateur des pannes qu'ils ont fermées (21/12/2026)", () => {
+  beforeEach(() => {
+    ecrire("entries/p9", { type: "panne", camion: "AA-1", site: "Tongon", statut: "termine", closed_at: new Date(Date.now() - 5 * 86400000).toISOString(), closed_by: "OUATTARA IBRAHIMA", resolution_note: "Feux de stop changé" });
+    ecrire("entries/p10", { type: "panne", camion: "AA-1", site: "Tongon", statut: "termine", closed_at: new Date(Date.now() - 4 * 86400000).toISOString(), closed_by: "OUATTARA IBRAHIMA", reparateurs: ["SAMBLE MOHAMED"], repare: { reparateurs: ["SAMBLE MOHAMED"] } });
+    ecrire("caisse_config/personnel", { personnel: [{ nom: "SAMBLE MOHAMED", poste: "MECANICIEN", categorie: "MAINTENANCE" }, { nom: "OUATTARA IBRAHIMA", poste: "SUPERVISEUR MAINTENANCE", categorie: "MAINTENANCE" }] });
+  });
+  it("le superviseur voit ses pannes à compléter et la liste des maintenanciers (sans superviseur)", async () => {
+    const r = await C.pannesSansReparateur(req("sup", { c: "SUP", nom: "OUATTARA IBRAHIMA" }));
+    expect(r.pannes.map((p) => p.id)).toEqual(["p9"]);
+    expect(r.maintenanciers.map((m) => m.nom)).toEqual(["SAMBLE MOHAMED"]);
+    expect((await C.pannesSansReparateur(req("chauffeur", {}, {}))).pannes).toEqual([]);
+  });
+  it("il corrige lui-même, sans motif à écrire ; un autre ne peut pas", async () => {
+    await expect(C.corrigerReparateurs(req("chauffeur", {}, { entreeId: "p9", reparateurs: ["SAMBLE MOHAMED"] }))).rejects.toMatchObject({ code: "permission-denied" });
+    await C.corrigerReparateurs(req("sup", { c: "SUP", nom: "OUATTARA IBRAHIMA" }, { entreeId: "p9", reparateurs: ["SAMBLE MOHAMED"] }));
+    expect(base.get("entries/p9").data.reparateurs).toEqual(["SAMBLE MOHAMED"]);
+    expect(base.get("entries/p9").data.corrections_reparateurs[0].motif).toMatch(/personne qui a fermé/);
+  });
+  it("notification au superviseur, une fois par jour", async () => {
+    const huit = new Date(); huit.setUTCHours(8, 0, 0, 0);
+    const r = await tournerReparateursACompleter(huit.getTime());
+    expect(r.envoyes).toBe(1);
+    expect(destinataires()).toEqual(["sup"]);
+    expect((await tournerReparateursACompleter(huit.getTime() + 3600000)).envoyes).toBe(0);
   });
 });

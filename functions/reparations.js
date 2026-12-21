@@ -32,6 +32,10 @@ import { journaliser } from "./journal-notifications.js";
 import { getMessaging } from "firebase-admin/messaging";
 import { envoyer } from "./pointage.js";
 import { montageTx } from "./maintenance-pieces.js";
+import { onSchedule } from "firebase-functions/v2/scheduler";
+import { texteIntervention } from "./shared/maintenance/intervention.js";
+import { estEncadrementVehicule } from "./shared/maintenance/vehicules-service.js";
+import { personnesOps } from "./shared/operations/index.js";
 import { syncAvecDemande } from "./shared/maintenance/suivi-pieces.js";
 import { peutCloturer } from "./shared/maintenance/pieces.js";
 import { nettoyerPiecesFermeture, controlerPiecesFermeture, lignesProposees, recuNonPose, textePiecesFermeture, libelleNouvelle } from "./shared/maintenance/pieces-fermeture.js";
@@ -301,15 +305,17 @@ async function appliquerPieces({ u, entree, immat, pieces, fiche, at }) {
 async function corrigerReparateurs(request) {
   const u = utilisateur(request);
   const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
-  if (!peutAffecterPanne(u, cfg)) refus(MESSAGE_AFFECTER_RESERVE, "permission-denied");
   const reparateurs = nettoyerReparateurs(request.data?.reparateurs);
   if (!reparateurs.length) refus("Indiquez qui a réparé (au moins un maintenancier).");
-  const motif = texte(request.data?.motif, 200);
-  if (motif.length < 4) refus("Indiquez le motif de la correction.");
   const ref = db().doc(`entries/${texte(request.data?.entreeId, 80)}`);
   const s = await ref.get();
   if (!s.exists) refus("Panne introuvable.", "not-found");
   const e = s.data();
+  // La personne qui a fermé la panne (souvent le superviseur) indique elle-même le réparateur (21/12/2026)
+  const auteurFermeture = !!u.nom && cleSansOrdre(String(e.closed_by || "").split(" (")[0]) === cleSansOrdre(u.nom);
+  if (!peutAffecterPanne(u, cfg) && !auteurFermeture) refus("Le réparateur se corrige par la personne qui a fermé la panne, la Maintenance, Loïc ou la Direction.", "permission-denied");
+  const motif = texte(request.data?.motif, 200) || (auteurFermeture ? "Réparateur indiqué par la personne qui a fermé la panne" : "");
+  if (motif.length < 4) refus("Indiquez le motif de la correction.");
   if (!["panne", "accident"].includes(e.type) || (e.statut !== "termine" && !e.closed_at)) refus("Seule une panne fermée se corrige ici ; une panne ouverte se ferme avec « Fermer la panne ».");
   const at = Date.now();
   const avant = Array.isArray(e.reparateurs) && e.reparateurs.length ? e.reparateurs : (Array.isArray(e.repare?.reparateurs) ? e.repare.reparateurs : []);
@@ -322,6 +328,69 @@ async function corrigerReparateurs(request) {
     corrections_reparateurs: FieldValue.arrayUnion({ at, par: { uid: u.uid, nom: u.nom }, avant, apres: reparateurs, motif }) });
   return { ok: true, reparateurs };
 }
+
+// ---------------------------------------------------------------- Pannes fermées sans « qui a réparé » (21/12/2026)
+// Mme SOULAMA : « demander aux personnes concernées, les superviseurs concernés, de corriger par notification ; ils
+// devront corriger avec un menu déroulant ». Pannes fermées depuis JOURS_A_COMPLETER jours sans réparateur indiqué.
+export const JOURS_A_COMPLETER = 120;
+const CHAMPS_PANNE = ["type", "statut", "closed_at", "closed_by", "reparateurs", "repare", "ot_intervenants", "intervenant_pneu", "camion", "site", "description",
+  "ticket_numero", "ot_numero", "ts", "doublon_de", "resolution_note", "types_depannage"];
+async function lirePannesACompleter(now = Date.now()) {
+  const q = db().collection("entries").where("type", "in", ["panne", "accident"]);
+  const snap = await (typeof q.select === "function" ? q.select(...CHAMPS_PANNE) : q).get();
+  const depuis = now - JOURS_A_COMPLETER * 86400000;
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .filter((e) => !e.doublon_de && (e.statut === "termine" || e.closed_at) && msTs(e.closed_at) >= depuis && texteIntervention(e).aCompleter)
+    .sort((a, b) => msTs(b.closed_at) - msTs(a.closed_at));
+}
+const leger = (e) => ({ id: e.id, camion: e.camion || "", site: e.site || "", description: e.description || "", numero: e.ticket_numero || e.ot_numero || "",
+  closed_at: e.closed_at || null, ferme_par: String(e.closed_by || "").split(" (")[0], travaux: e.resolution_note || "", depannage: Array.isArray(e.types_depannage) ? e.types_depannage : [] });
+/** Maintenanciers à proposer (catégorie Maintenance de la liste du personnel, sans encadrement), avec le poste */
+async function maintenanciersListe() {
+  const p = (await db().doc("caisse_config/personnel").get()).data();
+  return personnesOps(p?.personnel || [], []).filter((x) => /MAINT/i.test(x.categorie) && !estEncadrementVehicule(x))
+    .map((x) => ({ nom: x.nom, poste: x.poste || "", site: "" })).sort((a, b) => a.nom.localeCompare(b.nom));
+}
+/** Les pannes à compléter de la personne (celles qu'elle a fermées) ; toutes pour la Maintenance, Loïc et la Direction */
+async function pannesSansReparateur(request) {
+  const u = utilisateur(request);
+  const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  const tout = peutAffecterPanne(u, cfg);
+  const moi = cleSansOrdre(u.nom);
+  const liste = (await lirePannesACompleter()).filter((e) => tout || (moi && cleSansOrdre(String(e.closed_by || "").split(" (")[0]) === moi));
+  return { pannes: liste.slice(0, 300).map(leger), tout, maintenanciers: await maintenanciersListe() };
+}
+/**
+ * Chaque heure, une fois par jour et par personne à partir de 7 h : la personne qui a fermé des pannes sans indiquer le
+ * réparateur reçoit une notification jusqu'à ce que ce soit corrigé.
+ */
+export async function tournerReparateursACompleter(now = Date.now()) {
+  const h = horloge(now);
+  if (h.minutes < 7 * 60) return { envoyes: 0 };
+  const ref = db().doc("config/reparateursACompleter");
+  const etat = (await ref.get()).data() || {};
+  const envois = { ...(etat.envois || {}) };
+  const pannes = await lirePannesACompleter(now);
+  const parNom = {};
+  for (const e of pannes) { const n = String(e.closed_by || "").split(" (")[0].trim(); if (n) (parNom[cleSansOrdre(n)] ||= { nom: n, pannes: [] }).pannes.push(e); }
+  const comptes = (await db().collection("utilisateurs").get()).docs.filter((x) => x.data().actif !== false);
+  let envoyes = 0;
+  for (const [cle, g] of Object.entries(parNom)) {
+    const c = comptes.find((x) => cleSansOrdre(x.data().nom) === cle);
+    if (!c || envois[c.id] === h.date) continue;
+    const n = g.pannes.length;
+    const camions = [...new Set(g.pannes.map((e) => String(e.camion || "").toUpperCase()).filter(Boolean))].slice(0, 6).join(", ");
+    await prevenir([c.id], { titre: `🔧 ${n} panne${n > 1 ? "s" : ""} fermée${n > 1 ? "s" : ""} sans le nom du réparateur`,
+      corps: couperAuMot(`Vous avez fermé ${n > 1 ? "ces pannes" : "cette panne"} (${camions}) sans indiquer quel maintenancier a réparé. Choisissez-le dans la liste : touchez ce message.`, 300),
+      tag: `reparateurs-${h.date}` }, "/?module=reparateurs").catch(() => 0);
+    envois[c.id] = h.date;
+    envoyes++;
+  }
+  await ref.set({ envois, dernierPassage: now, aCompleter: pannes.length }, { merge: true });
+  return { envoyes, pannes: pannes.length };
+}
+export const reparateursACompleter = onSchedule({ schedule: "every 60 minutes", timeZone: "Africa/Abidjan", region: "europe-west1", memory: "512MiB" },
+  () => tournerReparateursACompleter());
 
 /** Réparation partielle : la panne reste ouverte ; le camion travaille en attendant ou reste immobilisé */
 async function reparationPartielle({ u, cfg, entree, immat, note, fiche, at, pieces = null }) {
@@ -599,4 +668,4 @@ export async function enregistrerReparationsPointage(liste, reponses, par) {
   return res;
 }
 
-export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, piecesDeLaPanne, corrigerReparateurs, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };
+export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, piecesDeLaPanne, corrigerReparateurs, pannesSansReparateur, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };

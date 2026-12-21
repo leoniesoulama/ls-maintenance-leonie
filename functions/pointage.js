@@ -98,6 +98,7 @@ const lireConfig = async () => {
   if (p.exists && !brut?.mobilesInitiaux) brut = { ...brut, validateursSites: await mobilesInitiaux(brut.validateursSites) };
   if (p.exists && !brut?.suppleantsInitiaux) brut = { ...brut, suppleantsSites: await suppleantsInitiaux(brut) };
   if (p.exists && !brut?.margesInitiales) brut = { ...brut, margesZone: await margesInitiales(brut) };
+  if (p.exists && !brut?.assistesInitiaux) brut = { ...brut, assistesAutonome: await assistesInitiaux(brut) };
   const c = avecCoordinateurs(fusionnerConfigPointage(brut), o.data());
   return avecSitesMobiles(c);
 };
@@ -188,6 +189,17 @@ async function gestionnairesInitiaux(brut = {}) {
   const uids = liste.map((x) => x.uid);
   const lecteurs = [...new Set([...(Array.isArray(brut.validateurUids) ? brut.validateurUids : []), ...uids])];
   await db().doc("pointage_config/config").set({ suppresseurs: liste, suppresseurUids: uids, validateurUids: lecteurs, gestionnairesInitiaux: true }, { merge: true });
+  return liste;
+}
+/** Pointage assisté permis même à Tongon (Mme SOULAMA, 21/12/2026) : posé une fois, réglable ensuite dans les Réglages */
+const ASSISTES_INITIAUX = ["N'DRI KONAN ERIC-LANDRY"];
+async function assistesInitiaux(brut = {}) {
+  const comptes = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, nom: d.data().nom, actif: d.data().actif }))
+    .filter((c) => c.actif !== false && c.nom);
+  const ajout = ASSISTES_INITIAUX.map((n) => comptes.filter((c) => cleSansOrdre(c.nom) === cleSansOrdre(n))).filter((l) => l.length === 1).map(([c]) => ({ uid: c.uid, nom: c.nom }));
+  const liste = [];
+  for (const x of [...(Array.isArray(brut.assistesAutonome) ? brut.assistesAutonome : []), ...ajout]) if (x?.uid && !liste.some((y) => y.uid === x.uid)) liste.push({ uid: x.uid, nom: x.nom || "" });
+  await db().doc("pointage_config/config").set({ assistesAutonome: liste, assistesInitiaux: true }, { merge: true });
   return liste;
 }
 export async function validateursInitiaux() {
@@ -325,7 +337,8 @@ async function declarerSituation(request) {
   // l'immatriculation pour la ration de 5 000 F), position dans la zone du site ; dans la zone, journée confirmée d'office
   // Régularisation d'un jour passé (19/12/2026, cas de OUATTARA Oula) : la Direction, le support et les gestionnaires des
   // pointages peuvent pointer un jour passé à Tongon pour la personne, avec un motif (journée à confirmer)
-  const regulTongon = passe && assiste && (u.admin || estGestionnairePointage(u, config));
+  // Pointage assisté permis à Tongon (21/12/2026) : personnes désignées (Landry) ; journée à confirmer par le valideur
+  const regulTongon = (passe && assiste && (u.admin || estGestionnairePointage(u, config))) || (assiste && (config.assistesAutonomeUids || []).includes(u.uid));
   const autonome = estAutonome(siteActuel(site) || site, date) && !!situationDe(v.situation) && !regulTongon;
   let controleAuto = null;
   if (autonome) {
@@ -581,7 +594,7 @@ async function declarerFinDeJournee(request) {
   const idHorsLigne = texte(v.horsLigneId, 60);
   if (tropAncienne && !v.datePassee) refus("Déclaration trop ancienne : à régulariser avec les RH.");
   // Régularisation d'un jour passé à Tongon (19/12/2026) : Direction, support, gestionnaires des pointages
-  const regulTongonSoir = !!v.datePassee && !veille && assiste && (u.admin || estGestionnairePointage(u, config));
+  const regulTongonSoir = (!!v.datePassee && !veille && assiste && (u.admin || estGestionnairePointage(u, config))) || (assiste && (config.assistesAutonomeUids || []).includes(u.uid));
   if (assiste && !estResponsable(u, config) && !regulTongonSoir) refus("Seul un responsable peut pointer pour une autre personne.", "permission-denied");
   if (assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const photo = photoPropre(v.photo, v.photoGalerie === true);
@@ -786,7 +799,8 @@ async function enregistrerConfigPointage(request) {
   const c = fusionnerConfigPointage({ ...(request.data || {}), ...(request.data?.validateursSites === undefined ? { validateursSites: avant.validateursSites } : {}),
     ...(request.data?.suppresseurs === undefined ? { suppresseurs: avant.suppresseurs } : {}),
     ...(request.data?.suppleantsSites === undefined ? { suppleantsSites: avant.suppleantsSites } : {}),
-    ...(request.data?.margesZone === undefined ? { margesZone: avant.margesZone } : {}) });
+    ...(request.data?.margesZone === undefined ? { margesZone: avant.margesZone } : {}),
+    ...(request.data?.assistesAutonome === undefined ? { assistesAutonome: avant.assistesAutonome } : {}) });
   const service = periodeService(avant, c.actif, horloge().date);
   await db().doc("pointage_config/config").set({ ...c, ...service, majLe: FieldValue.serverTimestamp(), majPar: { uid: u.uid, nom: u.nom } });
   // Responsables (superviseurs) : mot de passe personnel obligatoire (décision de David du 14/10/2026)
