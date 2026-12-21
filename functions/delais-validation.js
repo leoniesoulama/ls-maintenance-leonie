@@ -14,7 +14,7 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { journaliser } from "./journal-notifications.js";
 import { horloge } from "./shared/pointage/index.js";
 import {
-  DELAI_ALERTE_VALIDATION_H, retardDemande, cleRetard, messageRetardsDirection, messageRetardsValideur, delaisParPersonne, delaisCircuit,
+  DELAI_ALERTE_VALIDATION_H, retardDemande, cleRetard, messageRetardsDirection, messageRetardsValideur, delaisParPersonne, delaisCircuit, nommeurEtapes,
 } from "./shared/caisse/delais.js";
 import { rolesEtape, nomCle } from "./shared/caisse/permissions.js";
 
@@ -26,6 +26,11 @@ const CHAMPS = ["num", "type", "typeNom", "total", "site", "service", "circuit",
   "paiement", "acomptes", "demandeur", "executant", "executantNom", "entrainement", "refus", "origine"];
 const lire = (q) => (typeof q.select === "function" ? q.select(...CHAMPS) : q).get();
 const docs = (s) => s.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+/** Comptes actifs (nom, rôle Caisse, habilitation à payer) : pour nommer la personne qui doit agir */
+async function lireComptes() {
+  return (await db().collection("utilisateurs").get()).docs.map((c) => ({ id: c.id, ...c.data() })).filter((c) => c.actif !== false);
+}
 
 /** Demandes encore en cours (en attente de validation, ou validées et pas encore payées) */
 export async function lireDemandesEnCours() {
@@ -51,24 +56,26 @@ async function delaisValidation(request) {
   await utilisateur(request);
   const now = Date.now();
   const depuis = now - JOURS_STATS * 86400e3;
-  const [enCours, recentes] = await Promise.all([
+  const [enCours, recentes, comptes] = await Promise.all([
     lireDemandesEnCours(),
     lire(db().collection("demandes").where("createdAt", ">=", depuis)).then(docs),
+    lireComptes(),
   ]);
+  const nommer = nommeurEtapes(comptes);
   const m = new Map();
   for (const d of [...recentes, ...enCours]) if (!d.entrainement) m.set(d.id, d);
   const toutes = [...m.values()];
   const attentes = enCours.map((d) => {
-    const { etapes, paiement } = delaisCircuit(d, now);
+    const { etapes, paiement } = delaisCircuit(d, now, DELAI_ALERTE_VALIDATION_H, nommer);
     const e = etapes.find((x) => x.etat === "encours");
     const infos = !!d.infos?.attente;
     if (e) return { id: d.id, num: d.num || d.id, type: d.typeNom || d.type || "", total: d.total || 0, site: d.site || "", demandeur: d.demandeur?.nom || "",
-      sorte: "validation", qui: e.qui, label: e.label, depuis: e.arrivee, ms: e.ms, retard: !infos && e.retard, infos };
+      sorte: "validation", qui: e.qui, label: e.label, depuis: e.arrivee, ms: e.ms, pause: e.pause || 0, retard: !infos && e.retard, infos };
     if (paiement?.enCours) return { id: d.id, num: d.num || d.id, type: d.typeNom || d.type || "", total: d.total || 0, site: d.site || "", demandeur: d.demandeur?.nom || "",
       sorte: "paiement", qui: paiement.qui, label: "Paiement", depuis: paiement.arrivee, ms: paiement.ms, retard: paiement.retard, infos: false };
     return null;
   }).filter(Boolean).sort((a, b) => b.ms - a.ms);
-  return { seuilH: DELAI_ALERTE_VALIDATION_H, jours: JOURS_STATS, attentes, personnes: delaisParPersonne(toutes, now, { depuis }) };
+  return { seuilH: DELAI_ALERTE_VALIDATION_H, jours: JOURS_STATS, attentes, personnes: delaisParPersonne(toutes, now, { depuis, nommer }) };
 }
 
 // ---------------------------------------------------------------------------------------------- Alertes
@@ -109,8 +116,9 @@ function responsables(r, comptes) {
 export async function tournerRetardsValidation(now = Date.now()) {
   const h = horloge(now);
   if (h.minutes < 7 * 60 || h.minutes >= 21 * 60) return { envoyes: 0, retards: 0 };
-  const demandes = await lireDemandesEnCours();
-  const retards = demandes.map((d) => retardDemande(d, now)).filter(Boolean);
+  const [demandes, comptes] = await Promise.all([lireDemandesEnCours(), lireComptes()]);
+  const nommer = nommeurEtapes(comptes);
+  const retards = demandes.map((d) => retardDemande(d, now, DELAI_ALERTE_VALIDATION_H, nommer)).filter(Boolean);
   const nouveaux = [];
   for (const r of retards) {
     const ref = db().doc(`retards_validation/${cleRetard(r)}`);
@@ -119,7 +127,6 @@ export async function tournerRetardsValidation(now = Date.now()) {
   }
   await db().doc("config/retardsValidation").set({ dernierPassage: now, enRetard: retards.length }, { merge: true });
   if (!nouveaux.length) return { envoyes: 0, retards: retards.length };
-  const comptes = (await db().collection("utilisateurs").get()).docs.map((c) => ({ id: c.id, ...c.data() })).filter((c) => c.actif !== false);
   // Rappel à chaque personne qui doit agir (ses demandes en retard, toutes ensemble)
   const parUid = new Map();
   for (const { r } of nouveaux) for (const uid of responsables(r, comptes)) parUid.set(uid, [...(parUid.get(uid) || []), r]);

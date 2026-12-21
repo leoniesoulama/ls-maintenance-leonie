@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   dureeLisible, delaisCircuit, retardDemande, cleRetard, palierRetard, messageRetardsDirection, messageRetardsValideur,
-  delaisParPersonne, delaisVisasPdr, departCircuit,
+  delaisParPersonne, delaisVisasPdr, departCircuit, nommeurEtapes, NOM_DIRECTION,
 } from "./delais.js";
 
 const H = 3600e3;
@@ -109,5 +109,38 @@ describe("demande d'achat de la Maintenance", () => {
     expect(v[2]).toMatchObject({ ms: 28 * H, retard: true });
     expect(v[3]).toMatchObject({ ms: H, enCours: true });
     expect(v[4]).toBeNull();
+  });
+});
+
+describe("nom de la personne qui doit agir", () => {
+  const comptes = [
+    { nom: "AGENTE RAF", roleCaisse: "RAF", payeur: true }, { nom: "AGENT N1", roleCaisse: "N1" },
+    { nom: "DIR A", roleCaisse: "DG" }, { nom: "CAISSIER", roleCaisse: "CAISSE", payeur: true },
+    { nom: "ANCIEN", roleCaisse: "RAF", actif: false }, { nom: "SUP 1", roleCaisse: "SUP" },
+  ];
+  const n = nommeurEtapes(comptes);
+  it("rôle → compte(s) actif(s), nom désigné, Direction", () => {
+    expect(n.etape(etape("Validation RAF", "RAF"))).toBe("AGENTE RAF");
+    expect(n.etape({ label: "N1", niveau: "N1", roles: ["OPS"] })).toBe("AGENT N1");
+    expect(n.etape(etape("RH", "RH", { nom: "MME RH" }))).toBe("MME RH");
+    expect(n.etape({ label: "Finale", niveau: "SOULAMA", roles: ["DG"], finale: true })).toBe(NOM_DIRECTION);
+    expect(n.etape(etape("Inconnu", "TECH"))).toBe("TECH");
+    expect(n.paiement({})).toBe("AGENTE RAF ou CAISSIER");
+    expect(n.paiement({ executantNom: "CAISSIER" })).toBe("CAISSIER");
+  });
+  it("attentes et validations rangées sous le même nom", () => {
+    const d1 = { statut: "attente", etape: 0, createdAt: T0, circuit: [etape("Validation RAF", "RAF")] };
+    const d2 = { statut: "attente", etape: 1, createdAt: T0, circuit: [etape("Validation RAF", "RAF", { fait: fait(T0 + 2 * H, "AGENTE RAF") }), etape("Finale", "SOULAMA", { roles: ["DG"], finale: true })] };
+    const l = delaisParPersonne([d1, d2], T0 + 30 * H, { nommer: n });
+    expect(l.find((p) => p.nom === "AGENTE RAF")).toMatchObject({ nb: 1, attente: 1 });
+    expect(l.find((p) => p.nom === NOM_DIRECTION)).toMatchObject({ attente: 1 });
+    expect(retardDemande({ ...d1, id: "X" }, T0 + 30 * H, 24, n).qui).toBe("AGENTE RAF");
+  });
+  it("temps d'attente de la réponse du demandeur gardé à part", () => {
+    const d = { statut: "attente", etape: 0, createdAt: T0, circuit: [etape("RAF", "RAF")],
+      infos: { attente: false, echanges: [{ sorte: "question", at: T0 + H, etape: "RAF" }, { sorte: "reponse", at: T0 + 21 * H }] } };
+    const e = delaisCircuit(d, T0 + 22 * H).etapes[0];
+    expect(e.ms).toBe(2 * H);
+    expect(e.pause).toBe(20 * H);
   });
 });

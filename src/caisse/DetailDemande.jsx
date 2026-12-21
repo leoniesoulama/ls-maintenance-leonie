@@ -437,11 +437,14 @@ const dateHeure = (t) => formatDateHeure(t).replace(" ", " à ");
 /** Délai d'une étape du circuit : « A mis 3 h 20 », « En attente depuis 1 j 4 h » (rouge au-delà de 24 h) */
 function delaiEtape(e, d) {
   if (!e || e.ms == null) return null;
-  if (e.etat === "fait") return { texte: `A mis ${dureeLisible(e.ms)} pour valider (reçue le ${dateHeure(e.arrivee)})`, retard: e.retard };
-  if (e.etat === "refuse") return { texte: `A mis ${dureeLisible(e.ms)} avant de refuser`, retard: e.retard };
+  // Le nom de la personne est déjà écrit au-dessus dans la frise : « chez … » seulement pour une étape nominative
+  const chez = d.circuit?.[e.index]?.nom ? ` chez ${e.qui}` : "";
+  const pause = e.pause > 60e3 ? ` · sans compter ${dureeLisible(e.pause)} d'attente de la réponse du demandeur` : "";
+  if (e.etat === "fait") return { texte: `A mis ${dureeLisible(e.ms)} pour valider (reçue le ${dateHeure(e.arrivee)})${pause}`, retard: e.retard };
+  if (e.etat === "refuse") return { texte: `A mis ${dureeLisible(e.ms)} avant de refuser${pause}`, retard: e.retard };
   if (e.etat === "encours") return d.infos?.attente
-    ? { texte: `Chez ${e.qui} depuis ${dureeLisible(e.ms)} · informations attendues du demandeur`, enCours: true }
-    : { texte: `En attente chez ${e.qui} depuis ${dureeLisible(e.ms)} (reçue le ${dateHeure(e.arrivee)})${e.retard ? " · en retard" : ""}`, retard: e.retard, enCours: true };
+    ? { texte: `En attente${chez} depuis ${dureeLisible(e.ms)} · informations attendues du demandeur (ce temps n'est pas compté)`, enCours: true }
+    : { texte: `En attente${chez} depuis ${dureeLisible(e.ms)} (reçue le ${dateHeure(e.arrivee)})${pause}${e.retard ? " · en retard" : ""}`, retard: e.retard, enCours: true };
   return null;
 }
 

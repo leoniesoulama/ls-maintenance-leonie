@@ -20,7 +20,7 @@ export default function DelaisValidation({ onOuvrir, onRetour }) {
     commandeCaisse("delaisValidation", {}).then(setRes).catch((e) => { setErreur(e?.message || "Lecture impossible"); setRes({ attentes: [], personnes: [] }); });
   };
   useEffect(charger, []);
-  const attentes = useMemo(() => (res?.attentes || []).filter((a) => !qui || (a.sorte === "paiement" ? `Paiement (${a.qui})` : a.qui) === qui), [res, qui]);
+  const attentes = useMemo(() => (res?.attentes || []).filter((a) => !qui || a.qui === qui), [res, qui]);
   const enRetard = (res?.attentes || []).filter((a) => a.retard);
   const seuil = res?.seuilH || 24;
 
@@ -65,6 +65,7 @@ export default function DelaisValidation({ onOuvrir, onRetour }) {
                               <span>Reçue le {formatDateHeure(a.depuis).replace(" ", " à ")}</span>
                             </div>
                             {a.infos && <div className="text-xs font-bold text-purple-700">Informations attendues du demandeur (non compté)</div>}
+                            {!a.infos && a.pause > 60e3 && <div className="text-xs text-purple-700">Sans compter {dureeLisible(a.pause)} d'attente de la réponse du demandeur</div>}
                           </div>
                           <div className="shrink-0 text-right">
                             <div className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-black font-chiffres ${a.retard ? "bg-red-600 text-white" : "bg-amber-100 text-amber-800"}`}>

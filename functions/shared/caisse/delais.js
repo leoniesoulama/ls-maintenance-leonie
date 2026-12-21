@@ -8,6 +8,7 @@
 // Heures réelles (nuits et week-ends compris).
 import { msDe } from "./reprise-maintenance.js";
 import { formatF } from "./outils.js";
+import { rolesEtape } from "./permissions.js";
 
 /** Au-delà de ce délai (heures), l'étape est en retard : alerte à la Direction et rappel au valideur, puis toutes les 24 h */
 export const DELAI_ALERTE_VALIDATION_H = 24;
@@ -52,12 +53,38 @@ const chevauchement = (a, b, c, e) => Math.max(0, Math.min(b, e) - Math.max(a, c
 /** Qui doit agir à une étape : le nom désigné, sinon le niveau (RAF, SOULAMA…) */
 export const quiEtape = (e) => e?.nom || e?.niveau || e?.label || "";
 
+/** Nom affiché pour la validation finale ou une étape de la Direction */
+export const NOM_DIRECTION = "M. ou Mme SOULAMA";
+
+/**
+ * Fonction qui donne le nom de la personne qui doit agir à une étape, d'après les comptes actifs :
+ * la personne nommée, sinon la Direction pour la validation finale, sinon le ou les comptes du rôle
+ * (RAF → TANO…, N1 → TRAORE…, TECH → M. Boris…). Plus de 3 comptes ou aucun : le niveau de l'étape.
+ * `paiement(d)` : l'exécutant désigné, sinon les comptes habilités à payer.
+ */
+export function nommeurEtapes(comptes = []) {
+  const actifs = comptes.filter((c) => c && c.actif !== false && c.nom);
+  const parRole = (roles) => [...new Set(actifs.filter((c) => roles.includes(c.roleCaisse)).map((c) => c.nom))];
+  const joindre = (noms) => (noms.length >= 1 && noms.length <= 3 ? noms.join(" ou ") : "");
+  const etape = (e) => {
+    if (!e) return "";
+    if (e.nom) return e.nom;
+    const roles = rolesEtape(e).filter((r) => r !== "SUP");
+    if (e.finale || (roles.length && roles.every((r) => r === "DG"))) return NOM_DIRECTION;
+    return joindre(parRole(roles.filter((r) => r !== "DG"))) || quiEtape(e);
+  };
+  const paiement = (d) => d?.executantNom
+    || joindre([...new Set(actifs.filter((c) => c.payeur === true && ["CAISSE", "RAF"].includes(c.roleCaisse)).map((c) => c.nom))])
+    || "la caisse";
+  return { etape, paiement };
+}
+
 /**
  * Délais d'une demande de la Caisse : une ligne par étape du circuit, puis le paiement.
  * etat : fait | encours | refuse | avenir ; ms = temps passé chez le valideur (pauses d'informations retirées) ;
  * retard = au-delà du seuil (étape en cours seulement ou déjà faite trop lentement).
  */
-export function delaisCircuit(d, now = Date.now(), seuilH = DELAI_ALERTE_VALIDATION_H) {
+export function delaisCircuit(d, now = Date.now(), seuilH = DELAI_ALERTE_VALIDATION_H, nommer = null) {
   const circuit = Array.isArray(d?.circuit) ? d.circuit : [];
   const depart = departCircuit(d);
   const pauses = pausesInfos(d, now);
@@ -69,13 +96,13 @@ export function delaisCircuit(d, now = Date.now(), seuilH = DELAI_ALERTE_VALIDAT
     const etat = e?.fait ? "fait" : courant && d.statut === "attente" ? "encours" : courant && d.statut === "refuse" ? "refuse" : "avenir";
     const arrivee = etat === "avenir" ? null : Math.max(depart, prec || 0) || null;
     let bout = fin ?? (etat === "encours" ? now : etat === "refuse" ? msDe(d.refus?.at) || null : null);
-    let ms = null;
+    let ms = null, pause = 0;
     if (arrivee && bout && bout >= arrivee) {
-      const p = pauses.filter((x) => !x.etape || x.etape === e?.label).reduce((s, x) => s + chevauchement(arrivee, bout, x.debut, x.fin), 0);
-      ms = Math.max(0, bout - arrivee - p);
+      pause = pauses.filter((x) => !x.etape || x.etape === e?.label).reduce((s, x) => s + chevauchement(arrivee, bout, x.debut, x.fin), 0);
+      ms = Math.max(0, bout - arrivee - pause);
     }
     if (fin) prec = fin;
-    return { index: i, label: e?.label || "", niveau: e?.niveau || "", qui: quiEtape(e), par: e?.fait?.by?.nom || "", arrivee, fin, ms, etat, retard: ms != null && ms >= seuil };
+    return { index: i, label: e?.label || "", niveau: e?.niveau || "", qui: (nommer?.etape && nommer.etape(e)) || quiEtape(e), par: e?.fait?.by?.nom || "", arrivee, fin, ms, pause, etat, retard: ms != null && ms >= seuil };
   });
   // Paiement : arrive à la dernière validation ; terminé au paiement (ou au premier acompte)
   const toutFait = circuit.length > 0 && circuit.every((e) => e?.fait);
@@ -85,15 +112,15 @@ export function delaisCircuit(d, now = Date.now(), seuilH = DELAI_ALERTE_VALIDAT
     const premierAcompte = (d.acomptes || []).map((a) => msDe(a.at)).filter(Boolean).sort((a, b) => a - b)[0];
     const fin = msDe(d.paiement?.at) || premierAcompte || null;
     const ms = Math.max(0, (fin || now) - arrivee);
-    paiement = { arrivee, fin, ms, enCours: !fin, qui: d.executantNom || "Caisse", par: d.paiement?.by?.nom || "", retard: ms >= seuil };
+    paiement = { arrivee, fin, ms, enCours: !fin, qui: d.executantNom || (nommer?.paiement && nommer.paiement(d)) || "Caisse", par: d.paiement?.by?.nom || "", retard: ms >= seuil };
   }
   return { etapes, paiement };
 }
 
 /** Ce qui traîne maintenant sur une demande : l'étape en attente ou le paiement, au-delà du seuil, sinon null */
-export function retardDemande(d, now = Date.now(), seuilH = DELAI_ALERTE_VALIDATION_H) {
+export function retardDemande(d, now = Date.now(), seuilH = DELAI_ALERTE_VALIDATION_H, nommer = null) {
   if (!d || d.entrainement) return null;
-  const { etapes, paiement } = delaisCircuit(d, now, seuilH);
+  const { etapes, paiement } = delaisCircuit(d, now, seuilH, nommer);
   const e = etapes.find((x) => x.etat === "encours");
   // Attente d'informations : la balle est chez le demandeur, pas chez le valideur
   if (e && d.infos?.attente) return null;
@@ -147,7 +174,7 @@ export function messageRetardsValideur(retards = []) {
  * Délais par personne sur une période : validations données (nombre, temps moyen, le plus long, en retard)
  * et ce qui attend encore chez elle. Le paiement est compté au nom de la personne qui a payé.
  */
-export function delaisParPersonne(demandes = [], now = Date.now(), { depuis = 0, seuilH = DELAI_ALERTE_VALIDATION_H } = {}) {
+export function delaisParPersonne(demandes = [], now = Date.now(), { depuis = 0, seuilH = DELAI_ALERTE_VALIDATION_H, nommer = null } = {}) {
   const m = new Map();
   const ajouter = (nom, ms, fin, retard) => {
     if (!nom) return;
@@ -162,13 +189,13 @@ export function delaisParPersonne(demandes = [], now = Date.now(), { depuis = 0,
   };
   for (const d of demandes) {
     if (!d || d.entrainement) continue;
-    const { etapes, paiement } = delaisCircuit(d, now, seuilH);
+    const { etapes, paiement } = delaisCircuit(d, now, seuilH, nommer);
     for (const e of etapes) {
       if (e.ms == null) continue;
       if (e.etat === "fait") ajouter(e.par, e.ms, e.fin, e.retard);
       else if (e.etat === "encours" && !d.infos?.attente) ajouter(e.qui, e.ms, null, e.retard);
     }
-    if (paiement) paiement.fin ? ajouter(paiement.par || paiement.qui, paiement.ms, paiement.fin, paiement.retard) : ajouter(`Paiement (${paiement.qui})`, paiement.ms, null, paiement.retard);
+    if (paiement) paiement.fin ? ajouter(paiement.par || paiement.qui, paiement.ms, paiement.fin, paiement.retard) : ajouter(paiement.qui, paiement.ms, null, paiement.retard);
   }
   return [...m.values()].map((p) => ({ ...p, moyenne: p.nb ? Math.round(p.total / p.nb) : 0 }))
     .sort((a, b) => b.attenteMax - a.attenteMax || b.moyenne - a.moyenne);
