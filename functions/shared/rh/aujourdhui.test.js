@@ -114,7 +114,7 @@ describe("Recrutement", () => {
   });
   it("contrôles", () => {
     expect(controlerCandidature(nettoyerCandidature({ posteId: "p1", nom: "Ab", recuLe: D }))).toMatch(/nom/);
-    expect(controlerCandidature(nettoyerCandidature({ posteId: "p1", nom: "Kone Ali", recuLe: D, cv: { path: "autre/x.pdf" } }))).toMatch(/CV/);
+    expect(controlerCandidature(nettoyerCandidature({ posteId: "p1", nom: "Kone Ali", cni: "CI0012345", recuLe: D, cv: { path: "autre/x.pdf" } }))).toMatch(/CV/);
     expect(controlerEntretien(nettoyerEntretien({ candidatureId: "c1", date: D, heure: "10:00", interlocuteur: "Mme YTE" }))).toMatch(/lieu/);
     expect(deciderCandidature({ statut: "a_examiner" }, "refusee").erreur).toMatch(/motif/);
   });

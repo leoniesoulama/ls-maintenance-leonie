@@ -88,6 +88,21 @@ export async function envoyerFichierDossier(file, matricule) {
   await uploadBytes(ref(storage, path), blob, { contentType: pdf ? "application/pdf" : "image/jpeg" });
   return { path, nom: file.name || "Document", pdf };
 }
+/** Test vierge du recrutement (v538) : PDF, Word, Excel ou photo, envoyé tel quel (10 Mo au plus) */
+const TYPES_TEST = {
+  pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
+};
+export async function envoyerTestVierge(file) {
+  const ext = String(file.name || "").split(".").pop().toLowerCase();
+  const type = Object.values(TYPES_TEST).includes(file.type) ? file.type : TYPES_TEST[ext];
+  if (!type) throw new Error("Formats acceptés : PDF, Word, Excel, JPG, PNG.");
+  if (file.size > 10 * 1024 * 1024) throw new Error("Fichier trop lourd (10 Mo au plus).");
+  const fin = Object.entries(TYPES_TEST).find(([, t]) => t === type)[0];
+  const path = `rh/tests/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${fin === "jpeg" ? "jpg" : fin}`;
+  await uploadBytes(ref(storage, path), file, { contentType: type });
+  return { path, nom: file.name || `Test.${fin}`, type };
+}
 /** Ouvre une pièce : lien valable 5 minutes, ouverture tracée dans le journal */
 export async function ouvrirPieceDossier(id, face) {
   const fenetre = window.open("", "_blank");

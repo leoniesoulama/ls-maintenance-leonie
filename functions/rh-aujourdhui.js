@@ -2,7 +2,8 @@
 // « RH aujourd'hui » et recrutement (cahier et maquette de Mme SOULAMA du 16/12/2026). Logique : shared/rh/aujourdhui.js,
 // shared/rh/recrutement.js. Tout est lu et écrit par commandes (aucune règle Firestore à publier).
 // Commandes : rhAujourdhui (lecture du tableau), listerRecrutementRH, creerPosteRH, modifierPosteRH, ajouterCandidatureRH,
-// deciderCandidatureRH, planifierEntretienRH, majEntretienRH, ouvrirCvRH.
+// deciderCandidatureRH, planifierEntretienRH, majEntretienRH, ouvrirCvRH ; v538 : modifierCandidatureRH (n° de CNI…),
+// noterCandidatureRH (notes des tests), annulerNoteRH, ajouterTestViergeRH, retirerTestViergeRH, ouvrirTestViergeRH.
 // =============================================================
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
@@ -14,6 +15,8 @@ import {
 import {
   nettoyerPoste, controlerPoste, nettoyerCandidature, controlerCandidature, deciderCandidature, nettoyerEntretien, controlerEntretien,
   indicateursRecrutement, ETATS_POSTE, STATUTS_CANDIDATURE, STATUTS_ENTRETIEN,
+  normaliserCni, cniValide, MESSAGE_CNI, nettoyerEvaluation, controlerEvaluation, texteNote, TYPES_EVALUATION, APPRECIATIONS_EVAL,
+  nettoyerTestVierge, controlerTestVierge, CATEGORIES_TEST,
 } from "./shared/rh/recrutement.js";
 import { indexPlanning } from "./shared/planning/index.js";
 import { validateursDuSite, mobilesDuSite, suppleantsDuSite } from "./shared/pointage/validateurs.js";
@@ -114,10 +117,14 @@ async function rhAujourdhui(request) {
 // ---------------------------------------------------------------- Recrutement
 async function listerRecrutementRH(request) {
   await autorise(request);
-  const [postes, candidatures, entretiens] = await Promise.all([
+  const [postes, candidatures, entretiens, tests] = await Promise.all([
     liste(db().collection("rh_postes")), liste(db().collection("rh_candidatures")), liste(db().collection("rh_entretiens")),
+    liste(db().collection("rh_tests_vierges")),
   ]);
-  return { postes, candidatures, entretiens, etats: ETATS_POSTE, statuts: STATUTS_CANDIDATURE, statutsEntretien: STATUTS_ENTRETIEN };
+  const testsVierges = tests.filter((t) => !t.retire).map(({ histo, ...t }) => t)
+    .sort((a, b) => (a.categorie || "").localeCompare(b.categorie || "") || (a.titre || "").localeCompare(b.titre || "", "fr"));
+  return { postes, candidatures, entretiens, testsVierges, etats: ETATS_POSTE, statuts: STATUTS_CANDIDATURE, statutsEntretien: STATUTS_ENTRETIEN,
+    typesEvaluation: TYPES_EVALUATION, appreciations: APPRECIATIONS_EVAL, categoriesTest: CATEGORIES_TEST };
 }
 
 async function creerPosteRH(request) {
@@ -159,12 +166,72 @@ async function ajouterCandidatureRH(request) {
     const [existe] = await getStorage().bucket().file(c.cv.path).exists().catch(() => [false]);
     if (!existe) refus("Le CV n'a pas été reçu : renvoyez-le.");
   }
+  const memes = (await liste(db().collection("rh_candidatures").where("cni", "==", c.cni))).filter((x) => x.cni === c.cni);
   const now = Date.now();
   const ref = db().collection("rh_candidatures").doc();
   await ref.set({ ...c, poste: poste.data().intitule, site: poste.data().site || poste.data().service || "", statut: "a_examiner", at: now, par: signature(u),
     histo: [{ at: now, par: signature(u), action: `Candidature reçue le ${c.recuLe.split("-").reverse().join("/")}` }] });
   if (poste.data().etat === "ouvert") await poste.ref.update({ etat: "candidatures" });
-  return { ok: true, id: ref.id };
+  // Même n° de CNI déjà enregistré : la personne a déjà été vue (autre poste, autre session de tests)
+  const dejaVu = memes.map((x) => ({ id: x.id, nom: x.nom, poste: x.poste, statut: x.statut, recuLe: x.recuLe }));
+  return { ok: true, id: ref.id, dejaVu };
+}
+
+async function modifierCandidatureRH(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_candidatures/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Candidature introuvable.", "not-found");
+  const avant = s.data();
+  const d = request.data || {};
+  const maj = {};
+  if (d.nom !== undefined) { const n = texte(d.nom, 100).toUpperCase(); if (n.length < 3) refus("Indiquez le nom du candidat.", "invalid-argument"); maj.nom = n; }
+  if (d.cni !== undefined) { const c = normaliserCni(d.cni); if (!cniValide(c)) refus(MESSAGE_CNI, "invalid-argument"); maj.cni = c; }
+  if (d.telephone !== undefined) maj.telephone = String(d.telephone ?? "").replace(/\D/g, "").slice(-10);
+  if (d.note !== undefined) maj.note = texte(d.note, 1000);
+  const changes = Object.keys(maj).filter((k) => maj[k] !== (avant[k] ?? ""));
+  if (!changes.length) return { ok: true, inchange: true };
+  const libelles = { nom: "nom", cni: "n° de CNI", telephone: "téléphone", note: "note" };
+  await ref.update({ ...maj, majLe: Date.now(), histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `Fiche modifiée (${changes.map((k) => libelles[k]).join(", ")})` }) });
+  if (maj.nom) {
+    const ents = await liste(db().collection("rh_entretiens").where("candidatureId", "==", s.id));
+    await Promise.all(ents.map((e) => db().doc(`rh_entretiens/${e.id}`).update({ candidat: maj.nom })));
+  }
+  return { ok: true };
+}
+
+/** Note d'un test (écrit, pratique, entretien…) : ajoutée à la fiche du candidat */
+async function noterCandidatureRH(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_candidatures/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Candidature introuvable.", "not-found");
+  const e = nettoyerEvaluation(request.data);
+  const err = controlerEvaluation(e, { aujourdhui: jourDe(Date.now()) });
+  if (err) refus(err, "invalid-argument");
+  const ev = { id: `ev${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...e, at: Date.now(), par: signature(u), annulee: false };
+  await ref.update({ evaluations: FieldValue.arrayUnion(ev),
+    histo: FieldValue.arrayUnion({ at: ev.at, par: signature(u), action: `Note ${TYPES_EVALUATION[e.type].toLowerCase()}${e.intitule ? ` (${e.intitule})` : ""} : ${texteNote(e)}` }) });
+  return { ok: true, id: ev.id };
+}
+
+/** Une note se corrige en l'annulant (motif) puis en saisissant la bonne : rien ne s'efface */
+async function annulerNoteRH(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_candidatures/${texte(request.data?.id, 80)}`);
+  const motif = texte(request.data?.motif, 300);
+  if (motif.length < 3) refus("Indiquez le motif de l'annulation de la note.", "invalid-argument");
+  const evId = texte(request.data?.evaluationId, 80);
+  return db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) refus("Candidature introuvable.", "not-found");
+    const evals = s.data().evaluations || [];
+    const ev = evals.find((x) => x.id === evId);
+    if (!ev || ev.annulee) refus("Note introuvable ou déjà annulée.", "not-found");
+    tx.update(ref, { evaluations: evals.map((x) => (x.id === evId ? { ...x, annulee: true, annulation: { at: Date.now(), par: signature(u), motif } } : x)),
+      histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `Note annulée (${texteNote(ev)}) : ${motif}` }) });
+    return { ok: true };
+  });
 }
 
 async function deciderCandidatureRH(request) {
@@ -207,7 +274,20 @@ async function majEntretienRH(request) {
   if (!["fait", "annule"].includes(statut)) refus("Choix inconnu.", "invalid-argument");
   const compteRendu = texte(request.data?.compteRendu, 1000);
   if (statut === "annule" && compteRendu.length < 3) refus("Indiquez le motif de l'annulation.", "invalid-argument");
-  await ref.update({ statut, compteRendu, majLe: Date.now(), histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `Entretien ${STATUTS_ENTRETIEN[statut].toLowerCase()}${compteRendu ? ` : ${compteRendu}` : ""}` }) });
+  // Entretien fait : la note de l'entretien (facultative) va aussi sur la fiche du candidat
+  let ev = null;
+  if (statut === "fait" && request.data?.note !== undefined && String(request.data.note ?? "").trim() !== "") {
+    const e = nettoyerEvaluation({ ...request.data, type: "entretien", date: s.data().date, intitule: s.data().poste, commentaire: compteRendu, entretienId: s.id });
+    const err = controlerEvaluation(e, { aujourdhui: jourDe(Date.now()) });
+    if (err) refus(err, "invalid-argument");
+    ev = { id: `ev${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...e, at: Date.now(), par: signature(u), annulee: false };
+  }
+  await ref.update({ statut, compteRendu, ...(ev ? { note: { note: ev.note, sur: ev.sur, appreciation: ev.appreciation } } : {}), majLe: Date.now(),
+    histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `Entretien ${STATUTS_ENTRETIEN[statut].toLowerCase()}${ev ? ` (note ${texteNote(ev)})` : ""}${compteRendu ? ` : ${compteRendu}` : ""}` }) });
+  if (ev && s.data().candidatureId) {
+    const cref = db().doc(`rh_candidatures/${s.data().candidatureId}`);
+    if ((await cref.get()).exists) await cref.update({ evaluations: FieldValue.arrayUnion(ev), histo: FieldValue.arrayUnion({ at: ev.at, par: signature(u), action: `Note de l'entretien : ${texteNote(ev)}` }) });
+  }
   return { ok: true };
 }
 
@@ -225,6 +305,49 @@ async function ouvrirCvRH(request) {
   return { ok: true, url, pdf: !!s.data().cv.pdf };
 }
 
+// ---------------------------------------------------------------- Tests vierges à télécharger
+async function lienFichier(path, nom) {
+  try {
+    const [url] = await getStorage().bucket().file(path).getSignedUrl({ action: "read", expires: Date.now() + DUREE_LIEN_MS, version: "v4",
+      responseDisposition: `attachment; filename="${String(nom || "test").replace(/[^\w.\- ]/g, "_")}"` });
+    return url;
+  } catch (e) {
+    console.error("Lien du test vierge :", e);
+    return refus("Le serveur ne peut pas ouvrir ce fichier pour l'instant. Prévenez le support.", "internal");
+  }
+}
+
+async function ajouterTestViergeRH(request) {
+  const { u } = await autorise(request);
+  const t = nettoyerTestVierge(request.data);
+  const err = controlerTestVierge(t);
+  if (err) refus(err, "invalid-argument");
+  const [existe] = await getStorage().bucket().file(t.fichier.path).exists().catch(() => [false]);
+  if (!existe) refus("Le fichier n'a pas été reçu : renvoyez-le.");
+  const now = Date.now();
+  const ref = db().collection("rh_tests_vierges").doc();
+  await ref.set({ ...t, retire: false, at: now, par: signature(u), histo: [{ at: now, par: signature(u), action: `Test vierge ajouté : ${t.titre}` }] });
+  return { ok: true, id: ref.id };
+}
+
+async function retirerTestViergeRH(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_tests_vierges/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists || s.data().retire) refus("Test introuvable.", "not-found");
+  await ref.update({ retire: true, retireLe: Date.now(), histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: "Test retiré de la liste" }) });
+  return { ok: true };
+}
+
+async function ouvrirTestViergeRH(request) {
+  await autorise(request);
+  const s = await db().doc(`rh_tests_vierges/${texte(request.data?.id, 80)}`).get();
+  if (!s.exists || s.data().retire || !s.data().fichier?.path) refus("Test introuvable.", "not-found");
+  const url = await lienFichier(s.data().fichier.path, s.data().fichier.nom);
+  return { ok: true, url, nom: s.data().fichier.nom };
+}
+
 export const COMMANDES_RH_AUJOURDHUI = {
   rhAujourdhui, listerRecrutementRH, creerPosteRH, modifierPosteRH, ajouterCandidatureRH, deciderCandidatureRH, planifierEntretienRH, majEntretienRH, ouvrirCvRH,
+  modifierCandidatureRH, noterCandidatureRH, annulerNoteRH, ajouterTestViergeRH, retirerTestViergeRH, ouvrirTestViergeRH,
 };

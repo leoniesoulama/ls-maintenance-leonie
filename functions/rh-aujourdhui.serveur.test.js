@@ -91,9 +91,9 @@ describe("Recrutement (serveur)", () => {
   it("poste, candidature avec CV, revue, entretiens rangés par heure", async () => {
     await expect(C.creerPosteRH(req("x", { intitule: "Chauffeur", site: "Tongon" }, "SUP", "KONE BOB"))).rejects.toMatchObject({ code: "permission-denied" });
     const p = await C.creerPosteRH(req("yte", { intitule: "Chauffeur poids lourd", site: "Tongon", responsable: { nom: "YTE FATIMAH KPILE" } }, "SUP", "YTE FATIMAH KPILE"));
-    await expect(C.ajouterCandidatureRH(req("yte", { posteId: p.id, nom: "Kone Paul", recuLe: D, cv: { path: "rh/dossiers/RECRUTEMENT/absent.pdf", pdf: true } }, "SUP", "YTE FATIMAH KPILE"))).rejects.toThrow(/CV/);
-    const c1 = await C.ajouterCandidatureRH(req("yte", { posteId: p.id, nom: "Kone Paul", recuLe: D, cv: { path: "rh/dossiers/RECRUTEMENT/ok.pdf", pdf: true } }, "SUP", "YTE FATIMAH KPILE"));
-    const c2 = await C.ajouterCandidatureRH(req("yte", { posteId: p.id, nom: "Yao Marc", recuLe: D }, "SUP", "YTE FATIMAH KPILE"));
+    await expect(C.ajouterCandidatureRH(req("yte", { posteId: p.id, nom: "Kone Paul", cni: "CI 0012 3456 78", recuLe: D, cv: { path: "rh/dossiers/RECRUTEMENT/absent.pdf", pdf: true } }, "SUP", "YTE FATIMAH KPILE"))).rejects.toThrow(/CV/);
+    const c1 = await C.ajouterCandidatureRH(req("yte", { posteId: p.id, nom: "Kone Paul", cni: "CI 0012 3456 78", recuLe: D, cv: { path: "rh/dossiers/RECRUTEMENT/ok.pdf", pdf: true } }, "SUP", "YTE FATIMAH KPILE"));
+    const c2 = await C.ajouterCandidatureRH(req("yte", { posteId: p.id, nom: "Yao Marc", cni: "CI0099887766", recuLe: D }, "SUP", "YTE FATIMAH KPILE"));
     expect(base.get(`rh_postes/${p.id}`).etat).toBe("candidatures");
     let r = await C.rhAujourdhui(req("yte", {}, "SUP", "YTE FATIMAH KPILE"));
     expect(r.recrutement.postesOuverts).toHaveLength(1);
@@ -107,5 +107,48 @@ describe("Recrutement (serveur)", () => {
     const cv = await C.ouvrirCvRH(req("yte", { id: c1.id }, "SUP", "YTE FATIMAH KPILE"));
     expect(cv.url).toBe("https://lien/cv");
     await expect(C.deciderCandidatureRH(req("yte", { id: c2.id, decision: "refusee" }, "SUP", "YTE FATIMAH KPILE"))).rejects.toThrow(/motif/);
+  });
+
+  it("v538 : CNI obligatoire, même CNI signalée, notes des tests et de l'entretien, tests vierges", async () => {
+    const yte = (data) => req("yte", data, "SUP", "YTE FATIMAH KPILE");
+    const p = await C.creerPosteRH(yte({ intitule: "Chauffeur poids lourd", site: "Tongon" }));
+    await expect(C.ajouterCandidatureRH(yte({ posteId: p.id, nom: "Kone Paul", recuLe: D }))).rejects.toThrow(/CNI/);
+    const c1 = await C.ajouterCandidatureRH(yte({ posteId: p.id, nom: "Kone Paul", cni: "ci-0012 3456 78", recuLe: D }));
+    expect(c1.dejaVu).toEqual([]);
+    expect(base.get(`rh_candidatures/${c1.id}`).cni).toBe("CI0012345678");
+    const c2 = await C.ajouterCandidatureRH(yte({ posteId: p.id, nom: "Paul Kone", cni: "CI0012345678", recuLe: D }));
+    expect(c2.dejaVu.map((x) => x.id)).toEqual([c1.id]);
+    // Notes
+    await expect(C.noterCandidatureRH(yte({ id: c1.id, type: "test_ecrit", date: D, note: "25", sur: "20" }))).rejects.toThrow(/entre 0 et 20/);
+    await expect(C.noterCandidatureRH(yte({ id: c1.id, type: "test_ecrit", date: "2026-12-30", note: "12" }))).rejects.toThrow(/futur/);
+    const n1 = await C.noterCandidatureRH(yte({ id: c1.id, type: "test_ecrit", intitule: "Code de la route", date: D, note: "14,5", sur: "20" }));
+    await C.noterCandidatureRH(yte({ id: c1.id, type: "test_pratique", date: D, note: "8", sur: "10", appreciation: "bien" }));
+    let cand = base.get(`rh_candidatures/${c1.id}`);
+    expect(cand.evaluations.map((e) => e.note)).toEqual([14.5, 8]);
+    await expect(C.annulerNoteRH(yte({ id: c1.id, evaluationId: n1.id }))).rejects.toThrow(/motif/);
+    await C.annulerNoteRH(yte({ id: c1.id, evaluationId: n1.id, motif: "Mauvaise copie" }));
+    cand = base.get(`rh_candidatures/${c1.id}`);
+    expect(cand.evaluations.find((e) => e.id === n1.id)).toMatchObject({ annulee: true, annulation: { motif: "Mauvaise copie" } });
+    // Entretien fait avec une note : la note va aussi sur la candidature
+    const ent = await C.planifierEntretienRH(yte({ candidatureId: c1.id, date: D, heure: "09:00", interlocuteur: "Mme YTE", lieu: "Siège LS" }));
+    await C.majEntretienRH(yte({ id: ent.id, statut: "fait", note: "15", sur: "20", appreciation: "tres_bien", compteRendu: "Bon candidat" }));
+    expect(base.get(`rh_entretiens/${ent.id}`).note).toEqual({ note: 15, sur: 20, appreciation: "tres_bien" });
+    expect(base.get(`rh_candidatures/${c1.id}`).evaluations.at(-1)).toMatchObject({ type: "entretien", note: 15, entretienId: ent.id, commentaire: "Bon candidat" });
+    // Modifier le n° de CNI
+    await expect(C.modifierCandidatureRH(yte({ id: c2.id, cni: "12" }))).rejects.toThrow(/CNI/);
+    await C.modifierCandidatureRH(yte({ id: c2.id, cni: "CI 0055 5555 55", nom: "Kone Paul Junior" }));
+    expect(base.get(`rh_candidatures/${c2.id}`)).toMatchObject({ cni: "CI0055555555", nom: "KONE PAUL JUNIOR" });
+    // Tests vierges
+    await expect(C.ajouterTestViergeRH(yte({ titre: "Test écrit", fichier: { path: "rh/tests/absent.pdf", nom: "t.pdf", type: "application/pdf" } }))).rejects.toThrow(/reçu/);
+    await expect(C.ajouterTestViergeRH(yte({ titre: "Test écrit", fichier: { path: "photos/ok.pdf", nom: "t.pdf", type: "application/pdf" } }))).rejects.toThrow(/refusé/);
+    const t = await C.ajouterTestViergeRH(yte({ titre: "Test écrit chauffeur", categorie: "test_ecrit", fichier: { path: "rh/tests/ok.docx", nom: "Test chauffeur.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }));
+    let l = await C.listerRecrutementRH(yte({}));
+    expect(l.testsVierges.map((x) => x.titre)).toEqual(["Test écrit chauffeur"]);
+    const o = await C.ouvrirTestViergeRH(yte({ id: t.id }));
+    expect(o.url).toBe("https://lien/cv");
+    await expect(C.ouvrirTestViergeRH(req("x", { id: t.id }, "SUP", "KONE BOB"))).rejects.toMatchObject({ code: "permission-denied" });
+    await C.retirerTestViergeRH(yte({ id: t.id }));
+    l = await C.listerRecrutementRH(yte({}));
+    expect(l.testsVierges).toEqual([]);
   });
 });

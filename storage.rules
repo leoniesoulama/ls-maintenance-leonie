@@ -50,6 +50,18 @@ service firebase.storage {
                     && (request.resource.contentType.matches('image/(jpeg|png)') || request.resource.contentType == 'application/pdf');
     }
 
+    // Recrutement (v538) : tests vierges à télécharger (PDF, Word, Excel ou photo). Dépôt seul : ouverture par lien signé du serveur.
+    match /rh/tests/{fichier} {
+      allow read: if false;
+      allow create: if request.auth != null && request.auth.token.get('actif', false) == true
+                    && request.resource.size < 10 * 1024 * 1024
+                    && (request.resource.contentType.matches('image/(jpeg|png)') || request.resource.contentType == 'application/pdf'
+                        || request.resource.contentType == 'application/msword'
+                        || request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                        || request.resource.contentType == 'application/vnd.ms-excel'
+                        || request.resource.contentType == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    }
+
     // Module Flotte : documents de chaque engin (carte grise, facture d'achat, visite technique, assurance…).
     // Lecture et dépôt par les comptes actifs ; images ou PDF, 10 Mo au plus ; un fichier déposé ne se remplace pas.
     // Suivi des convois (v509) : pièces jointes des événements (photo, bon, PDF), jamais lues directement :

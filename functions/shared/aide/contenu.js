@@ -615,6 +615,17 @@ export const QUESTIONS = [
       { t: "Touchez un chiffre pour voir la liste des personnes.",
         img: { e: "RH", t: "Sans pointage · 6", b: [["liste", ["CHAUFFEUR A · Tongon", "OPÉRATEUR B · Gabiadji"]]], f: 0 } },
     ] },
+  { id: "candidats-tests", module: "rh", q: "Comment retrouver un candidat, noter ses tests et télécharger un test vierge ?", mots: ["candidat", "cni", "carte d'identite", "test", "note", "entretien", "test vierge", "telecharger", "recrutement", "moyenne"], cible: { module: "rh", vue: "recrutement" },
+    etapes: [
+      { t: "Onglet « Recrutement » : « Ajouter une candidature ». Le n° de CNI est obligatoire : il sert à retrouver la personne. Si le même n° existe déjà, l'application le signale.",
+        img: { e: "RH", t: "Ajouter une candidature", b: [["champ", "Nom du candidat", "CANDIDAT EXEMPLE"], ["champ", "N° de CNI", "CI00…"], ["bouton", "Enregistrer la candidature", "bleu"]], f: 1 } },
+      { t: "Onglet « Candidats » : tapez le nom ou le n° de CNI (en entier ou les derniers chiffres). La moyenne sur 20 s'affiche à droite ; classez par « Meilleure moyenne d'abord ».",
+        img: { e: "RH", t: "Recrutement", b: [["recherche", "Nom ou n° de CNI du candidat…"], ["liste", ["CANDIDAT EXEMPLE · CNI …5678 · 14,5/20", "CANDIDAT B · CNI …1234 · 11/20"]]], f: 0 } },
+      { t: "Dans la fiche du candidat : « Ajouter une note » après chaque test (écrit, pratique, entretien). Une erreur se corrige en annulant la note, puis en saisissant la bonne. « Entretien fait » demande aussi la note de l'entretien.",
+        img: { e: "RH", t: "Notes des tests et de l'entretien", b: [["carte", "Moyenne sur 20", "14,5"], ["bouton", "Ajouter une note", "orange"]], f: 1 } },
+      { t: "Onglet « Tests vierges » : « Ajouter un test vierge » (PDF, Word, Excel ou photo), puis « Télécharger » pour l'imprimer le jour des tests.",
+        img: { e: "RH", t: "Tests vierges", b: [["bouton", "Ajouter un test vierge", "vert"], ["liste", ["Test écrit chauffeur · Word", "Grille d'entretien · PDF"]]], f: 1 } },
+    ] },
   { id: "absence", module: "rh", q: "Comment saisir une absence ?", mots: ["absence", "absent", "justifiee", "non justifiee", "demi journee"], cible: { module: "rh", vue: "pointage" },
     etapes: [
       { t: "Onglet « Absences » : « Pointer une absence ».",
@@ -1068,6 +1079,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-21", version: 538, titre: "Recrutement : candidats retrouvés par nom ou CNI, notes des tests, tests vierges", texte: "Chaque candidat a son n° de CNI : on le retrouve en tapant son nom ou son n° de CNI, et l'application signale une personne déjà vue. Les notes des tests et de l'entretien sont enregistrées dans sa fiche, avec la moyenne sur 20. Les tests vierges se déposent et se téléchargent dans l'onglet « Tests vierges ».", question: "candidats-tests" },
   { date: "2026-12-21", version: 537, titre: "Module RH : tous les écrans sous le tableau de bord", texte: "Sous « RH aujourd'hui », une carte « Tous les écrans RH » regroupe en tuiles le Pointage, le Planning et les anciens onglets du module (tableau, rotation, jours, absences, congés, arrivées, recrutement, agents, dossiers, signalés, paiements). La barre du bas reste disponible." },
   { date: "2026-12-21", version: 536, titre: "Bons comptés, chiffre d'affaires à l'accueil des Opérations, fiche technique HSE", texte: "Un camion qui a un bon de travail (journée complète) est désormais compté au travail partout : accueil des Opérations, rapport d'activité et chiffre d'affaires. Le chiffre d'affaires estimé du jour s'affiche à l'accueil des Opérations. Le module HSE a un onglet « Fiche technique » pour remplir à la main la grille d'un véhicule, avec des listes et des cases.", question: "ca-accueil-operations" },
   { date: "2026-12-21", version: 535, titre: "Toucher une panne montre la panne, partout", texte: "Partout où un camion est dit en panne ou immobilisé (tableaux de bord de la Maintenance et des Opérations, Flotte, rapports d'activité, Pilotage, bons, pointage, alertes, HSE, RH), toucher la ligne ouvre la fiche de la panne. Sans fiche dans la Maintenance, ce qui est connu et les dernières pannes du camion s'affichent.", question: "voir-une-panne" },

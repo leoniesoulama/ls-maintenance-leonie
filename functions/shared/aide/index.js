@@ -99,7 +99,7 @@ export const ECRANS_MODULES = {
     ["dossiers", "Dossiers", "pièces, contrat, fiches de paie, historique"],
     ["signalements", "Signalés", "signalements, courriers, sanctions"],
     ["arrivees", "Arrivées", "entrées sur site"],
-    ["recrutement", "Recrutement", "postes, candidatures, entretiens"],
+    ["recrutement", "Recrutement", "postes, candidats (nom, CNI), notes des tests, entretiens, tests vierges"],
     ["paiements", "Paiements", "demandes de paiement de la RH"],
   ],
   operations: [

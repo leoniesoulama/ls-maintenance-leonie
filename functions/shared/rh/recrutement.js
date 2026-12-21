@@ -4,9 +4,14 @@
 // son site (le siège = « Siège LS »).
 // Collections (lues et écrites par les commandes de functions/rh-recrutement.js, aucune règle à publier) :
 //   rh_postes/{id}        { intitule, site, service, responsable { uid, nom }, nombre, etat, description, at, par, histo }
-//   rh_candidatures/{id}  { posteId, poste, site, nom, telephone, recuLe, cv { path, nom, pdf }, statut, note, at, par, histo }
-//   rh_entretiens/{id}    { candidatureId, posteId, poste, site, candidat, date, heure, interlocuteur, lieu, lien, statut, compteRendu, histo }
-// CV : Storage rh/dossiers/RECRUTEMENT/… (dépôt seulement, ouverture par lien signé du serveur).
+//   rh_candidatures/{id}  { posteId, poste, site, nom, cni, telephone, recuLe, cv { path, nom, pdf }, statut, note,
+//                           evaluations [{ id, type, intitule, date, note, sur, appreciation, commentaire, entretienId, at, par, annulee }],
+//                           at, par, histo }
+//   rh_entretiens/{id}    { candidatureId, posteId, poste, site, candidat, date, heure, interlocuteur, lieu, lien, statut, compteRendu, note, histo }
+//   rh_tests_vierges/{id} { titre, categorie, description, fichier { path, nom, type }, at, par, retire }
+// CV : Storage rh/dossiers/RECRUTEMENT/… ; tests vierges : rh/tests/… (dépôt seulement, ouverture par lien signé du serveur).
+// v538 (Mme SOULAMA, 21/12/2026) : n° de CNI de chaque candidat (recherche par nom ou CNI), notes des tests et de
+// l'entretien, tests vierges à télécharger.
 // =============================================================
 export const ETATS_POSTE = {
   ouvert: { libelle: "Ouvert", ouvert: true },
@@ -47,16 +52,24 @@ export function controlerPoste(p) {
   return null;
 }
 
+/** N° de CNI (ou autre pièce d'identité) : lettres et chiffres seulement, en majuscules */
+export const normaliserCni = (s) => String(s ?? "").toUpperCase().normalize("NFD").replace(/[^A-Z0-9]/g, "").slice(0, 24);
+export const MESSAGE_CNI = "Indiquez le n° de la CNI du candidat (au moins 5 lettres ou chiffres) : il sert à le retrouver.";
+export const cniValide = (c) => normaliserCni(c).length >= 5;
+/** CNI masquée dans les listes (« …1234 ») ; complète dans la fiche */
+export const cniMasquee = (c) => { const n = normaliserCni(c); return n ? `…${n.slice(-4)}` : ""; };
+
 export function nettoyerCandidature(v = {}) {
   const cv = v.cv?.path ? { path: texte(v.cv.path, 300), nom: texte(v.cv.nom, 120) || "CV", pdf: !!v.cv.pdf } : null;
   return {
-    posteId: texte(v.posteId, 80), nom: texte(v.nom, 100).toUpperCase(), telephone: chiffres(v.telephone).slice(-10),
+    posteId: texte(v.posteId, 80), nom: texte(v.nom, 100).toUpperCase(), cni: normaliserCni(v.cni), telephone: chiffres(v.telephone).slice(-10),
     recuLe: texte(v.recuLe, 10), cv, note: texte(v.note, 1000),
   };
 }
 export function controlerCandidature(c, { aujourdhui } = {}) {
   if (!c.posteId) return "Choisissez le poste visé.";
   if (c.nom.length < 3) return "Indiquez le nom du candidat.";
+  if (!cniValide(c.cni)) return MESSAGE_CNI;
   if (c.telephone && c.telephone.length !== 10) return "Le numéro de téléphone doit avoir 10 chiffres.";
   if (!estDate(c.recuLe)) return "Indiquez la date de réception de la candidature.";
   if (aujourdhui && c.recuLe > aujourdhui) return "La date de réception ne peut pas être dans le futur.";
@@ -69,6 +82,93 @@ export function deciderCandidature(c, decision, note = "") {
   if (["refusee", "embauchee"].includes(c.statut)) return { erreur: "Cette candidature est déjà close." };
   if (decision === "refusee" && texte(note).length < 3) return { erreur: "Indiquez le motif du refus." };
   return { statut: decision };
+}
+
+// ---------------------------------------------------------------- Notes des tests et de l'entretien
+export const TYPES_EVALUATION = {
+  test_ecrit: "Test écrit",
+  test_pratique: "Test pratique / de conduite",
+  entretien: "Entretien",
+  autre: "Autre test",
+};
+export const APPRECIATIONS_EVAL = { tres_bien: "Très bien", bien: "Bien", moyen: "Moyen", insuffisant: "Insuffisant" };
+const nombre = (v) => { const n = Number(String(v ?? "").replace(",", ".")); return String(v ?? "").trim() === "" || !Number.isFinite(n) ? null : Math.round(n * 100) / 100; };
+
+export function nettoyerEvaluation(v = {}) {
+  const sur = nombre(v.sur);
+  return {
+    type: TYPES_EVALUATION[v.type] ? v.type : "", intitule: texte(v.intitule, 120), date: texte(v.date, 10),
+    note: nombre(v.note), sur: sur && sur > 0 ? Math.min(sur, 1000) : 20,
+    appreciation: APPRECIATIONS_EVAL[v.appreciation] ? v.appreciation : "", commentaire: texte(v.commentaire, 1000),
+    entretienId: texte(v.entretienId, 80) || null,
+  };
+}
+export function controlerEvaluation(e, { aujourdhui } = {}) {
+  if (!e.type) return "Choisissez le type de test.";
+  if (!estDate(e.date)) return "Indiquez la date du test.";
+  if (aujourdhui && e.date > aujourdhui) return "La date du test ne peut pas être dans le futur.";
+  if (e.note === null) return "Indiquez la note obtenue.";
+  if (e.note < 0 || e.note > e.sur) return `La note doit être entre 0 et ${e.sur}.`;
+  return null;
+}
+/** Note ramenée sur 20 */
+export const noteSur20 = (e) => (e && Number.isFinite(e.note) && e.sur > 0 ? Math.round((e.note / e.sur) * 2000) / 100 : null);
+export const evaluationsValables = (c) => (c?.evaluations || []).filter((e) => !e.annulee);
+/** Moyenne sur 20 des notes non annulées (null si aucune) */
+export function moyenneCandidat(c) {
+  const n = evaluationsValables(c).map(noteSur20).filter((x) => x !== null);
+  return n.length ? Math.round((n.reduce((a, b) => a + b, 0) / n.length) * 100) / 100 : null;
+}
+export const texteNote = (e) => `${String(e.note).replace(".", ",")}/${e.sur}`;
+
+// ---------------------------------------------------------------- Recherche
+const plat = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+/** Un candidat se retrouve par les mots de son nom (dans n'importe quel ordre), son n° de CNI (en entier ou en partie),
+ *  son téléphone, le poste ou le site */
+export function candidatCorrespond(c, q) {
+  const t = String(q ?? "").trim();
+  if (!t) return true;
+  const cniQ = normaliserCni(t);
+  if (cniQ.length >= 3 && /\d/.test(cniQ) && normaliserCni(c.cni).includes(cniQ)) return true;
+  const ch = chiffres(t);
+  if (ch.length >= 4 && chiffres(c.telephone).includes(ch)) return true;
+  const foin = plat(`${c.nom} ${c.poste} ${c.site}`);
+  return plat(t).split(/\s+/).filter(Boolean).every((m) => foin.includes(m));
+}
+/** Autres candidatures de la même personne (même n° de CNI) */
+export const autresCandidatures = (c, toutes = []) => (normaliserCni(c?.cni)
+  ? toutes.filter((x) => x.id !== c.id && normaliserCni(x.cni) === normaliserCni(c.cni))
+  : []);
+
+// ---------------------------------------------------------------- Tests vierges à télécharger
+export const CATEGORIES_TEST = {
+  test_ecrit: "Test écrit",
+  test_pratique: "Test pratique / de conduite",
+  grille_entretien: "Grille d'entretien",
+  autre: "Autre document",
+};
+export const TYPES_FICHIER_TEST = {
+  "application/pdf": "pdf",
+  "application/msword": "doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.ms-excel": "xls",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+};
+export function nettoyerTestVierge(v = {}) {
+  const f = v.fichier || {};
+  return {
+    titre: texte(v.titre, 120), categorie: CATEGORIES_TEST[v.categorie] ? v.categorie : "autre", description: texte(v.description, 500),
+    fichier: f.path ? { path: texte(f.path, 300), nom: texte(f.nom, 160) || "Test", type: TYPES_FICHIER_TEST[f.type] ? f.type : "" } : null,
+  };
+}
+export function controlerTestVierge(t) {
+  if (t.titre.length < 3) return "Indiquez le nom du test.";
+  if (!t.fichier) return "Choisissez le fichier du test vierge.";
+  if (!t.fichier.type) return "Formats acceptés : PDF, Word, Excel, JPG, PNG.";
+  if (!t.fichier.path.startsWith("rh/tests/") || t.fichier.path.includes("..")) return "Fichier refusé.";
+  return null;
 }
 
 export function nettoyerEntretien(v = {}) {
