@@ -9,7 +9,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ShieldCheck, Users, Truck, Ban, AlertTriangle, Wine, Moon, ClipboardCheck, Plus, Trash2, Send, CheckCircle2, Undo2, FileText, Download,
   CalendarDays, ChevronLeft, ChevronRight, MapPin, Clock, User, Camera, Siren, Inbox, Pencil, MessageSquareText, Eye,
-  Image as ImageIcon, Images, Share2, Copy, Minus, Zap, Tag,
+  Image as ImageIcon, Images, Share2, Copy, Minus, Zap, Tag, ListChecks, ChevronDown,
 } from "lucide-react";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { storage } from "../firebase";
@@ -426,6 +426,117 @@ function FenetreControle({ date, site, pointes, onClose, onFait, onToast }) {
   );
 }
 
+/** Nom comparé sans accents, sans majuscules, mots dans n'importe quel ordre */
+const cleNom = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
+
+/**
+ * Contrôles à la suite (21/12/2026, Mme SOULAMA : « faire plusieurs rapports à la suite pour faciliter ») :
+ * tous les pointés du site pas encore contrôlés, l'un sous l'autre. « RAS » enregistre d'un geste (négatif, alerte,
+ * a dormi 7 h) ; « Détailler » pour un autre résultat. Chaque ligne s'enregistre seule, à l'heure du serveur.
+ */
+function LigneControleSerie({ p, date, site, onFait, onToast }) {
+  const [ouvert, setOuvert] = useState(false);
+  const [c, setC] = useState({ alcool: "", fatigue: "", sommeil: "", note: "" });
+  const [envoi, setEnvoi] = useState(false);
+  const [erreur, setErreur] = useState("");
+  const [fait, setFait] = useState(null);
+  const grave = (c.alcool && c.alcool !== "negatif") || c.fatigue === "fatigue";
+  const envoyer = async (valeurs) => {
+    setEnvoi(true); setErreur("");
+    try {
+      const r = await appeler("controleChauffeurHse", { date, site, cle: p.cle || "", nom: p.nom, fonction: p.fonction || "", vehicule: p.vehicule || "", ...valeurs });
+      setFait({ ...valeurs, at: Date.now() });
+      if (r.alerte) onToast?.(r.alerte === "urgent" ? `${p.nom} : alerte urgente envoyée` : `${p.nom} : contrôle enregistré`, "info");
+      onFait();
+    } catch (e) { setErreur(messageErreur(e)); }
+    setEnvoi(false);
+  };
+  if (fait) {
+    return (
+      <li className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 flex items-center gap-2">
+        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+        <div className="flex-1 min-w-0">
+          <div className="font-black text-slate-900 text-sm mot-entier">{p.nom}</div>
+          <div className="text-[11px] text-emerald-800 font-bold">Contrôlé à {hhmm(fait.at)} · {RESULTATS_ALCOOL[fait.alcool]} · {NIVEAUX_FATIGUE[fait.fatigue]}</div>
+        </div>
+      </li>
+    );
+  }
+  return (
+    <li className="rounded-2xl border border-slate-200 bg-white shadow-sm px-3 py-2.5 space-y-2">
+      <div className="flex items-start gap-2">
+        <span className="w-9 h-9 rounded-xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center shrink-0">{p.vehicule ? <Truck className="w-5 h-5" /> : <User className="w-5 h-5" />}</span>
+        <div className="flex-1 min-w-0">
+          <div className="font-black text-slate-900 mot-entier">{p.nom}</div>
+          <div className="text-[11px] text-slate-500 mot-entier">{p.vehicule ? `Au volant : ${p.vehicule}` : p.fonction || "Pointé sur le site"}{p.nuit ? " · nuit" : ""}</div>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" disabled={envoi} onClick={() => envoyer({ alcool: "negatif", fatigue: "alerte", sommeil: "oui", note: "" })}
+          className="min-h-[44px] rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-xs font-black flex flex-col items-center justify-center leading-tight disabled:from-slate-300 disabled:to-slate-300">
+          <span className="flex items-center gap-1"><CheckCircle2 className="w-4 h-4" />{envoi && !ouvert ? "Enregistrement…" : "RAS"}</span>
+          <span className="text-[10px] font-bold text-white/85">Négatif · alerte · a dormi</span>
+        </button>
+        <button type="button" onClick={() => setOuvert((o) => !o)}
+          className={`min-h-[44px] rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1 ${ouvert ? "border-ls-orange-400 bg-ls-orange-50 text-ls-orange-700" : "border-slate-200 bg-white text-slate-700"}`}>
+          <AlertTriangle className="w-4 h-4" />Autre résultat<ChevronDown className={`w-4 h-4 transition-transform ${ouvert ? "rotate-180" : ""}`} />
+        </button>
+      </div>
+      {ouvert && (
+        <div className="space-y-2 pt-1">
+          <div className="text-[11px] font-bold text-slate-600">Test d'alcool</div>
+          <ChoixBoutons colonnes={3} value={c.alcool} onChange={(v) => setC({ ...c, alcool: v })} options={Object.entries(RESULTATS_ALCOOL).map(([k, l]) => [k, l])} />
+          <div className="text-[11px] font-bold text-slate-600">État de vigilance</div>
+          <ChoixBoutons colonnes={2} value={c.fatigue} onChange={(v) => setC({ ...c, fatigue: v })} options={Object.entries(NIVEAUX_FATIGUE).map(([k, l]) => [k, l])} />
+          <div className="text-[11px] font-bold text-slate-600">A dormi au moins 7 heures ?</div>
+          <ChoixBoutons colonnes={2} value={c.sommeil} onChange={(v) => setC({ ...c, sommeil: v })} options={[["oui", "Oui"], ["non", "Non"]]} />
+          <textarea rows={2} className={classeChamp} value={c.note} onChange={(e) => setC({ ...c, note: e.target.value })}
+            placeholder={grave ? "Mesure prise (obligatoire) : retiré du volant, remplacé par…" : "Remarque (facultatif)"} />
+          <button type="button" disabled={envoi || !c.alcool || !c.fatigue || !c.sommeil || (grave && c.note.trim().length < 3)} onClick={() => envoyer(c)}
+            className="w-full min-h-[42px] rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white text-sm font-black flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300">
+            <CheckCircle2 className="w-4 h-4" />{envoi ? "Enregistrement…" : "Enregistrer ce contrôle"}
+          </button>
+        </div>
+      )}
+      {erreur && <p className="rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-bold px-3 py-2">{erreur}</p>}
+    </li>
+  );
+}
+
+function FenetreControlesSerie({ date, site, pointes, controles, onClose, onToast }) {
+  // La liste est figée à l'ouverture : une ligne enregistrée reste affichée en vert
+  const [liste] = useState(() => {
+    const deja = new Set((controles || []).filter((c) => !c.annule).map((c) => cleNom(c.nom)));
+    return pointes.filter((p) => !deja.has(cleNom(p.nom))).sort((a, b) => (!!b.vehicule - !!a.vehicule) || a.nom.localeCompare(b.nom));
+  });
+  const [faits, setFaits] = useState(0);
+  const auVolant = liste.filter((p) => p.vehicule);
+  const autres = liste.filter((p) => !p.vehicule);
+  const ligne = (p) => <LigneControleSerie key={p.cle || p.nom} p={p} date={date} site={site} onToast={onToast} onFait={() => setFaits((n) => n + 1)} />;
+  return (
+    <Fenetre titre="Contrôler les chauffeurs à la suite" Icone={ListChecks} sous={`${site} · ${jour(date)}`} onClose={onClose}>
+      <div className="space-y-3">
+        <div className="rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white px-3 py-2.5 space-y-1.5">
+          <div className="text-sm font-black">{faits} contrôlé(s) sur {liste.length}</div>
+          <div className="h-1.5 rounded-full bg-white/25 overflow-hidden"><div className="h-full bg-white" style={{ width: `${liste.length ? Math.round((faits / liste.length) * 100) : 100}%` }} /></div>
+          <div className="text-[11px] text-white/90 flex items-start gap-1.5"><Clock className="w-3.5 h-3.5 shrink-0 mt-0.5" />Touchez « RAS » quand le test est négatif et la personne en forme : c'est enregistré tout de suite, à l'heure du serveur. Contrôlez chaque personne au moment où vous faites le test.</div>
+        </div>
+        {!liste.length ? (
+          <p className="rounded-2xl border-2 border-dashed border-slate-200 px-3 py-5 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox className="w-4 h-4" />Toutes les personnes pointées sur le site sont déjà contrôlées.</p>
+        ) : (
+          <>
+            {auVolant.length > 0 && <div className="text-xs font-black text-ls-blue-800 flex items-center gap-1.5"><Truck className="w-4 h-4" />Au volant aujourd'hui ({auVolant.length})</div>}
+            {auVolant.length > 0 && <ul className="space-y-2">{auVolant.map(ligne)}</ul>}
+            {autres.length > 0 && <div className="text-xs font-black text-slate-600 flex items-center gap-1.5"><Users className="w-4 h-4" />Autres personnes pointées ({autres.length})</div>}
+            {autres.length > 0 && <ul className="space-y-2">{autres.map(ligne)}</ul>}
+          </>
+        )}
+        <button type="button" onClick={onClose} className="w-full min-h-[44px] rounded-2xl border border-slate-200 bg-white text-slate-700 font-black">J'ai terminé</button>
+      </div>
+    </Fenetre>
+  );
+}
+
 // ---------------------------------------------------------------- PDF
 function sectionsPdf(r, faits, resume) {
   const f = faits || {};
@@ -488,7 +599,7 @@ function RapportSite({ date, site, onRetour, onToast, auteur, section = "", onIn
   useEffect(() => {
     if (!d || sectionFaite.current || !section) return;
     sectionFaite.current = true;
-    if (section === "controles" && d.droits.controler) setFenetre({ sorte: "controle" });
+    if (section === "controles" && d.droits.controler) setFenetre({ sorte: d.pointes?.length ? "serie" : "controle" });
     else if (section === "activites" && d.droits.rediger) setFenetre({ sorte: "activite" });
     allerA(section);
   }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -560,7 +671,7 @@ function RapportSite({ date, site, onRetour, onToast, auteur, section = "", onIn
         <div className="space-y-1">
           <div className="text-xs font-black text-[#0B1E45]">Votre rapport en 4 étapes</div>
           <ListeEtapes compact etapes={etapesJourneeHse({ rapport: { ...r, activites: brouillon.activites }, faits: d.faitsActuels || f, photos })}
-            onEtape={(cle) => (cle === "inspections" && onInspections ? onInspections() : allerA(cle))} />
+            onEtape={(cle) => (cle === "inspections" && onInspections ? onInspections(date === new Date().toISOString().slice(0, 10) ? site : null) : allerA(cle))} />
         </div>
       )}
 
@@ -604,9 +715,14 @@ function RapportSite({ date, site, onRetour, onToast, auteur, section = "", onIn
           <Tuile libelle="Fatigués / sommeil court" valeur={resume.fatigues + resume.sommeilCourt} Icone={Moon} alerte={resume.fatigues + resume.sommeilCourt > 0} />
         </div>
         {droits.controler && (
-          <button onClick={() => setFenetre({ sorte: "controle" })} className="w-full py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black flex items-center justify-center gap-2">
-            <Plus className="w-5 h-5" /> Contrôler un chauffeur
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button onClick={() => setFenetre({ sorte: "serie" })} className="w-full py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black flex items-center justify-center gap-2 px-2 text-center">
+              <ListChecks className="w-5 h-5 shrink-0" /> Contrôler à la suite
+            </button>
+            <button onClick={() => setFenetre({ sorte: "controle" })} className="w-full py-3 rounded-2xl border-2 border-ls-orange-300 bg-white text-ls-orange-700 font-black flex items-center justify-center gap-2 px-2 text-center">
+              <Plus className="w-5 h-5 shrink-0" /> Une seule personne
+            </button>
+          </div>
         )}
         {controles.length ? (
           <ul className="space-y-1.5">
@@ -730,6 +846,9 @@ function RapportSite({ date, site, onRetour, onToast, auteur, section = "", onIn
             if (fenetre.index != null) l[fenetre.index] = a; else l.push(a);
             setBrouillon({ ...brouillon, activites: l }); setFenetre(null);
           }} />
+      )}
+      {fenetre?.sorte === "serie" && (
+        <FenetreControlesSerie date={date} site={site} pointes={pointes} controles={r.controles} onToast={onToast} onClose={() => { setFenetre(null); charger(); }} />
       )}
       {fenetre?.sorte === "controle" && (
         <FenetreControle date={date} site={site} pointes={pointes} onToast={onToast} onClose={() => setFenetre(null)} onFait={() => { setFenetre(null); charger(); }} />

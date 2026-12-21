@@ -17,7 +17,7 @@ const aujourdhui = () => { const d = new Date(); return `${d.getFullYear()}-${pa
 const dateLongue = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
 const ICONES = { inspections: ClipboardCheck, controles: Wine, activites: Camera, envoi: Send };
-const BOUTONS = { inspections: "Inspecter", controles: "Contrôler un chauffeur", activites: "Ajouter une activité", envoi: "Relire et envoyer" };
+const BOUTONS = { inspections: "Inspecter à la suite", controles: "Contrôler les chauffeurs", activites: "Ajouter une activité", envoi: "Relire et envoyer" };
 const STYLE = {
   fait: { bord: "border-emerald-300", fond: "bg-emerald-50", rond: "bg-emerald-500 text-white", texte: "text-emerald-700", Etat: CheckCircle2, mot: "Fait" },
   afaire: { bord: "border-ls-orange-300", fond: "bg-white", rond: "bg-ls-orange-500 text-white", texte: "text-ls-orange-700", Etat: Circle, mot: "À faire" },

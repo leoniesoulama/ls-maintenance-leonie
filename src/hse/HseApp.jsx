@@ -25,7 +25,7 @@ import { Carte } from "../caisse/ui";
 import PaiementsRH from "../rh/PaiementsRH";
 import StocksHse from "./StocksHse";
 import FormationsHse from "./FormationsHse";
-import InspectionsHse, { FicheTechniqueHse } from "./InspectionsHse";
+import InspectionsHse, { FicheTechniqueHse, demarrerInspectionsALaSuite } from "./InspectionsHse";
 import QuestionInspections from "./QuestionInspections";
 import RapportJourHse from "./RapportJourHse";
 import TableauHse from "./TableauHse";
@@ -144,13 +144,13 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
         {(gereStocksHse(session, configRH) || ["DG", "RAF", "HSE"].includes(session.roleCaisse) || session.support) && vue === "inspections" && <ControlesDepart />}
         {accesHse(session, configRH) && vue === "journee" ? (
           <MaJourneeHse
-            onEtape={(cle, site) => (cle === "inspections" ? (setVue("inspections"), window.scrollTo(0, 0)) : allerRapport(cle, site))}
+            onEtape={(cle, site) => (cle === "inspections" ? (demarrerInspectionsALaSuite(site), setVue("inspections"), window.scrollTo(0, 0)) : allerRapport(cle, site))}
             onTableau={() => setVue("tableau")}
             onPointer={contexteAide().modules?.includes("pointage") ? () => contexteAide().ouvrir?.({ module: "pointage" }) : null} />
         ) : accesHse(session, configRH) && vue === "tableau" ? (
           <TableauHse onToast={onToast} onOuvrir={ouvrir} onRapport={redigeRapportHse(session) ? () => allerRapport() : null} />
         ) : accesHse(session, configRH) && vue === "rapport" ? (
-          <RapportJourHse session={session} onToast={onToast} onInspections={() => { setVue("inspections"); window.scrollTo(0, 0); }} />
+          <RapportJourHse session={session} onToast={onToast} onInspections={(s) => { if (s != null) demarrerInspectionsALaSuite(s); setVue("inspections"); window.scrollTo(0, 0); }} />
         ) : accesHse(session, configRH) && vue === "inspections" ? (
           <InspectionsHse session={session} onToast={onToast} />
         ) : accesHse(session, configRH) && vue === "fiche" ? (
@@ -183,7 +183,7 @@ export default function HseApp({ session, configRH, onMenu, onToast }) {
           stocks && { id: "formations", Icone: GraduationCap, libelle: "Formations", actif: vue === "formations", onClick: () => setVue("formations") },
         ].filter(Boolean)} />
       )}
-      {accesHse(session, configRH) && !["inspections", "fiche", "journee"].includes(vue) && <QuestionInspections session={session} onOui={() => setVue("inspections")} />}
+      {accesHse(session, configRH) && !["inspections", "fiche", "journee"].includes(vue) && <QuestionInspections session={session} onOui={() => { demarrerInspectionsALaSuite(""); setVue("inspections"); }} />}
     </div>
   );
 }

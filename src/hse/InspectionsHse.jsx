@@ -5,10 +5,10 @@
 // Un Non attend la Direction : validé, il bloque le véhicule (convois, camion journalier, pointage) jusqu'à une nouvelle
 // inspection acceptée. Logique : functions/shared/hse/inspections.js ; commandes : functions/hse-inspections.js.
 // =============================================================
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Truck, ClipboardCheck, CheckCircle2, XCircle, Clock, Ban, MapPin, CalendarDays, User, Gauge, AlertTriangle, MessageSquareText,
-  ShieldCheck, Lock, Unlock, Plus, Sun, Moon, ChevronLeft, ChevronRight, ClipboardList, Hammer, FileText, Cog, Siren, Droplets, Footprints, Disc3,
+  ShieldCheck, Lock, Unlock, Plus, ListChecks, SkipForward, Sun, Moon, ChevronLeft, ChevronRight, ClipboardList, Hammer, FileText, Cog, Siren, Droplets, Footprints, Disc3,
 } from "lucide-react";
 import { appeler, suivreSitesAjoutes } from "../session";
 import { suivrePersonnel } from "../caisse/caisse-service";
@@ -28,6 +28,15 @@ const pad = (n) => String(n).padStart(2, "0");
 const aujourdhui = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const decaler = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const jour = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "—");
+
+/**
+ * Inspections à la suite (21/12/2026, Mme SOULAMA : « faire plusieurs rapports à la suite pour faciliter ») :
+ * « Ma journée » et la question du matin demandent d'ouvrir la série dès l'arrivée sur l'onglet Inspections.
+ */
+const CLE_SUITE = "ls-hse-inspections-suite";
+export function demarrerInspectionsALaSuite(site = "") {
+  try { sessionStorage.setItem(CLE_SUITE, JSON.stringify({ site: site || "" })); } catch { /* rien */ }
+}
 const heure = (ms) => (ms ? new Date(ms).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "");
 const ICONES_GROUPE = { acces_benne: Footprints, divers: ClipboardList, documentation: FileText, cabine: Truck, moteur: Cog, avertissement: Siren, hydraulique: Droplets, acces_cabine: Footprints, mouvement: Disc3 };
 const COULEURS_NOTE = { G: "bg-emerald-600 border-emerald-600 text-white", B: "bg-red-600 border-red-600 text-white", CO: "bg-sky-600 border-sky-600 text-white", NA: "bg-slate-500 border-slate-500 text-white" };
@@ -84,7 +93,7 @@ function PointGrille({ libelle, note, commentaire, onNote, onCommentaire }) {
 }
 
 /** Fiche d'inspection à remplir (grille de la fiche papier + question finale) */
-function FormulaireInspection({ vehicule, date, sites, onFermer, onToast, pleinePage = false, vehiculesDuJour = [], personnes = [] }) {
+function FormulaireInspection({ vehicule, date, sites, onFermer, onToast, pleinePage = false, vehiculesDuJour = [], personnes = [], suite = null }) {
   const [v, setV] = useState(() => ({
     date, site: vehicule?.site || "", immat: vehicule?.immat || "", chauffeur: vehicule?.chauffeurs?.[0] || "", poste: "jour",
     compteur: "", unite: "km", dommage: false, dommageTexte: "", notes: {}, commentaires: {}, resultat: "", travail: null, observations: "",
@@ -119,6 +128,22 @@ function FormulaireInspection({ vehicule, date, sites, onFermer, onToast, pleine
   const toutBon = () => maj({ notes: Object.fromEntries(GROUPES_INSPECTION.flatMap((g) => g.items.map(([k]) => [k, v.notes[k] && v.notes[k] !== "G" ? v.notes[k] : "G"]))) });
   const corps = (
     <>
+        {suite && (
+          <div className="rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white px-3 py-2.5 space-y-2">
+            <div className="flex items-center gap-2">
+              <ListChecks className="w-5 h-5 shrink-0" />
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-black">Inspections à la suite : véhicule {suite.rang} sur {suite.total}</div>
+                <div className="text-[11px] text-white/85">{suite.faites} fiche(s) enregistrée(s){suite.site ? ` · ${suite.site}` : ""}. Après « Enregistrer », le véhicule suivant s'ouvre tout seul.</div>
+              </div>
+            </div>
+            <div className="h-1.5 rounded-full bg-white/25 overflow-hidden"><div className="h-full bg-white" style={{ width: `${Math.round(((suite.rang - 1) / Math.max(1, suite.total)) * 100)}%` }} /></div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={suite.onPasser} className="min-h-[38px] rounded-xl bg-white/15 border border-white/30 text-xs font-black flex items-center justify-center gap-1.5"><SkipForward className="w-4 h-4" />Passer ce véhicule</button>
+              <button type="button" onClick={suite.onArreter} className="min-h-[38px] rounded-xl bg-white/15 border border-white/30 text-xs font-black flex items-center justify-center gap-1.5"><XCircle className="w-4 h-4" />Arrêter la série</button>
+            </div>
+          </div>
+        )}
         <Bloc Icone={Truck} titre="Véhicule et conducteur" teinte="bleu">
           {pleinePage && (
             <Champ label="Jour de l'inspection" Icone={CalendarDays}>
@@ -338,11 +363,14 @@ export default function InspectionsHse({ session, onToast }) {
   const [fiche, setFiche] = useState(null);
   const [sitesAjoutes, setSitesAjoutes] = useState([]);
   const [rafraichir, setRafraichir] = useState(0);
+  const [suite, setSuite] = useState(null); // { site, faites: [immat], passes: [immat], total }
+  const dateLue = useRef("");
   useEffect(() => suivreSitesAjoutes(setSitesAjoutes), []);
   const sites = useMemo(() => tousLesSites(sitesAjoutes), [sitesAjoutes]);
   useEffect(() => {
     let vivant = true;
-    setDonnees(null);
+    // Relire sans vider l'écran pendant une série d'inspections : seul un changement de jour repart de zéro
+    if (dateLue.current !== date) { dateLue.current = date; setDonnees(null); }
     appeler("listerInspectionsHse", { date }).then((r) => vivant && setDonnees(r)).catch((e) => { if (vivant) { setDonnees({ erreur: e.message }); } });
     return () => { vivant = false; };
   }, [date, rafraichir]);
@@ -358,6 +386,31 @@ export default function InspectionsHse({ session, onToast }) {
   }, [liste]);
   const tous = donnees?.vehicules || [];
   const nb = (f) => tous.filter((x) => !site || x.site === site).filter(f).length;
+  const peutSerie = !!droits.inspecter && date >= decaler(aujourdhui(), -2);
+  const restants = (s, exclus = []) => tous.filter((x) => !x.inspection && (!s || x.site === s) && !exclus.includes(x.immat))
+    .sort((a, b) => (a.site || "").localeCompare(b.site || "") || (b.sources.includes("pointage") - a.sources.includes("pointage")) || a.immat.localeCompare(b.immat));
+  const demarrerSuite = (s) => {
+    const l = restants(s);
+    if (!l.length) { onToast?.(`Tous les véhicules${s ? ` de ${s}` : ""} ont déjà leur fiche aujourd'hui.`, "ok"); return; }
+    setSuite({ site: s, faites: [], passes: [], total: l.length });
+    setForm({ vehicule: l[0] });
+  };
+  const suivant = (st) => {
+    const l = restants(st.site, [...st.faites, ...st.passes]);
+    if (l.length) { setSuite(st); setForm({ vehicule: l[0] }); return; }
+    setSuite(null); setForm(null); setRafraichir((n) => n + 1);
+    onToast?.(`Série terminée : ${st.faites.length} fiche(s) enregistrée(s)${st.passes.length ? `, ${st.passes.length} véhicule(s) passé(s)` : ""}.`, "ok");
+  };
+  // Série demandée depuis « Ma journée » ou la question du matin
+  useEffect(() => {
+    if (!donnees || donnees.erreur || !peutSerie || date !== aujourdhui()) return;
+    let demande = null;
+    try { demande = JSON.parse(sessionStorage.getItem(CLE_SUITE) || "null"); sessionStorage.removeItem(CLE_SUITE); } catch { /* rien */ }
+    if (!demande) return;
+    const s = demande.site && restants(demande.site).length ? demande.site : "";
+    if (s) setSite(s);
+    demarrerSuite(s);
+  }, [donnees]); // eslint-disable-line react-hooks/exhaustive-deps
   const decider = async (x, decision) => {
     const motif = decision === "lever"
       ? await demanderTexte(`Pourquoi ${x.immat} peut-il quand même travailler ?`, { titre: "Autoriser le véhicule", ok: "Autoriser", min: 4 })
@@ -437,6 +490,12 @@ export default function InspectionsHse({ session, onToast }) {
         </Carte>
       )}
 
+      {peutSerie && nb((x) => !x.inspection) > 0 && (
+        <button type="button" onClick={() => demarrerSuite(site)}
+          className="w-full min-h-[52px] rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md flex items-center justify-center gap-2 px-3 text-center">
+          <ListChecks className="w-5 h-5 shrink-0" />Inspecter à la suite ({nb((x) => !x.inspection)} sans fiche{site ? ` à ${site}` : ""})
+        </button>
+      )}
       {droits.inspecter && (
         <button type="button" onClick={() => setForm({ vehicule: null })}
           className="w-full min-h-[46px] rounded-2xl border-2 border-dashed border-ls-blue-300 bg-ls-blue-50/50 text-ls-blue-700 text-sm font-black flex items-center justify-center gap-2"><Plus className="w-5 h-5" />Inspecter un autre véhicule</button>
@@ -454,8 +513,22 @@ export default function InspectionsHse({ session, onToast }) {
         </Carte>
       ))}
 
-      {form && <FormulaireInspection vehicule={form.vehicule} date={date} sites={sites} onToast={onToast}
-        onFermer={(ok) => { setForm(null); if (ok) setRafraichir((n) => n + 1); }} />}
+      {form && (suite && form.vehicule ? (
+        <FormulaireInspection key={`suite-${form.vehicule.immat}`} vehicule={form.vehicule} date={date} sites={sites} onToast={onToast}
+          suite={{
+            site: suite.site, total: suite.total, faites: suite.faites.length, rang: suite.faites.length + suite.passes.length + 1,
+            onPasser: () => suivant({ ...suite, passes: [...suite.passes, form.vehicule.immat] }),
+            onArreter: () => { setSuite(null); setForm(null); setRafraichir((n) => n + 1); },
+          }}
+          onFermer={(ok) => {
+            if (!ok) { setSuite(null); setForm(null); setRafraichir((n) => n + 1); return; }
+            setRafraichir((n) => n + 1);
+            suivant({ ...suite, faites: [...suite.faites, form.vehicule.immat] });
+          }} />
+      ) : (
+        <FormulaireInspection vehicule={form.vehicule} date={date} sites={sites} onToast={onToast}
+          onFermer={(ok) => { setForm(null); if (ok) setRafraichir((n) => n + 1); }} />
+      ))}
       {fiche && <FicheActivite fiche={ficheInspection(fiche)} auteur={session?.nom} onClose={() => setFiche(null)} />}
     </div>
   );

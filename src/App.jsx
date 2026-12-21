@@ -1410,7 +1410,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 553 — 21/12/2026`;
+  const VERSION = `VERSION 554 — 21/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1690,7 +1690,7 @@ export default function App() {
       {/* Inspection des véhicules (13/12/2026) : le HSE est invité à remplir les fiches du jour */}
       {(session?.roleCaisse === "HSE" || estValideurHse(session)) && modules.includes("hse") && (
         <Suspense fallback={null}>
-          <QuestionInspections session={session} onOui={() => { try { sessionStorage.setItem("ls-vue-hse", JSON.stringify("inspections")); } catch { /* rien */ } choisirModule("hse"); }} />
+          <QuestionInspections session={session} onOui={() => { try { sessionStorage.setItem("ls-vue-hse", JSON.stringify("inspections")); sessionStorage.setItem("ls-hse-inspections-suite", JSON.stringify({ site: "" })); } catch { /* rien */ } choisirModule("hse"); }} />
         </Suspense>
       )}
     </>);
