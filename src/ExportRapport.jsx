@@ -73,14 +73,14 @@ export default function BoutonsExport({ nom, lignes, obtenir, auteur = "", rubri
   };
   const base = compact
     ? "flex-1 px-3 py-2 rounded-xl text-xs font-black text-white flex items-center justify-center gap-1.5 shadow-sm disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"
-    : "flex-1 py-3 rounded-2xl font-black text-white flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none";
+    : "flex-1 px-3 py-3 rounded-2xl text-sm sm:text-base font-black text-white flex items-center justify-center gap-1.5 text-center leading-tight disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none";
   return (
     <div className="flex flex-wrap gap-2">
       <button type="button" onClick={() => lancer("pdf")} disabled={!pret || !!enCours} className={`${base} bg-gradient-to-r from-red-600 to-red-500`}>
-        <FileText className="w-4 h-4" /> {enCours === "pdf" ? "PDF…" : "Télécharger en PDF"}
+        <FileText className="w-4 h-4 shrink-0" /> {enCours === "pdf" ? "PDF…" : "Télécharger en PDF"}
       </button>
       <button type="button" onClick={() => lancer("excel")} disabled={!pret || !!enCours} className={`${base} bg-gradient-to-r from-emerald-600 to-emerald-500`}>
-        <FileSpreadsheet className="w-4 h-4" /> {enCours === "excel" ? "Excel…" : "Télécharger en Excel"}
+        <FileSpreadsheet className="w-4 h-4 shrink-0" /> {enCours === "excel" ? "Excel…" : "Télécharger en Excel"}
       </button>
       {whatsapp && (
         <button type="button" onClick={() => lancer("whatsapp")} disabled={!pret || !!enCours} className={`${base} basis-full sm:basis-0 bg-gradient-to-r from-[#128C7E] to-[#25D366]`}>

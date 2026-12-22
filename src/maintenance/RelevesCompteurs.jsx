@@ -105,7 +105,7 @@ export default function RelevesCompteurs({ sites = [], onBack, libelleRetour = "
           </Select>
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input value={recherche} onChange={(e) => { setRecherche(e.target.value); setPage(1); }} placeholder="Immatriculation, marque ou chauffeur" className={`${classeChamp} pl-9`} />
+            <input value={recherche} onChange={(e) => { setRecherche(e.target.value); setPage(1); }} placeholder="Plaque, marque ou chauffeur" className={`${classeChamp} pl-9`} />
           </div>
         </div>
         <p className="text-xs text-slate-600 mt-2">Du <b>{fr(du)}</b> au <b>{fr(au)}</b>. Au plus {MAX_JOURS_PERIODE} jours (6 mois) en une fois.</p>
@@ -142,11 +142,11 @@ export default function RelevesCompteurs({ sites = [], onBack, libelleRetour = "
               onLigne={(s) => { setEngin(engin === s.engin ? "" : s.engin); setPage(1); }}
               classeLigne={(s) => (engin === s.engin ? "bg-orange-50" : "")}
               colonnes={[
-                { titre: "Engin", rendu: (s) => <div><div className="font-mono font-bold text-slate-900">{s.engin}</div><div className="text-[11px] text-slate-500 mot-entier">{[s.marque, s.sites.join(", ")].filter(Boolean).join(" · ")}</div></div> },
-                { titre: "Premier relevé", classe: "text-right", rendu: (s) => s.premier ? <div><div className="font-chiffres">{fmt(s.premier.v)} {s.unite}</div><div className="text-[11px] text-slate-500">{fr(s.premier.date)}</div></div> : "—" },
-                { titre: "Dernier relevé", classe: "text-right", rendu: (s) => s.dernier ? <div><div className="font-chiffres">{fmt(s.dernier.v)} {s.unite}</div><div className="text-[11px] text-slate-500">{fr(s.dernier.date)}</div></div> : "—" },
-                { titre: "Parcouru", classe: "text-right", rendu: (s) => <div><div className="font-chiffres font-bold">{fmt(s.parcouru)} {s.unite}</div><div className="text-[11px] text-slate-500">{s.journees} journée(s)</div></div> },
-                { titre: "Moyenne / journée", classe: "text-right", rendu: (s) => (s.moyenne != null ? <span className="font-chiffres">{fmt(s.moyenne)} {s.unite}</span> : "—") },
+                { titre: "Engin", rendu: (s) => <div><div className="font-mono font-bold text-slate-900 whitespace-nowrap">{s.engin}</div><div className="text-[11px] text-slate-500 mot-entier">{[s.marque, s.sites.join(", ")].filter(Boolean).join(" · ")}</div></div> },
+                { titre: "Premier relevé", classe: "text-right", rendu: (s) => s.premier ? <div><div className="font-chiffres whitespace-nowrap">{fmt(s.premier.v)} {s.unite}</div><div className="text-[11px] text-slate-500">{fr(s.premier.date)}</div></div> : "—" },
+                { titre: "Dernier relevé", classe: "text-right", rendu: (s) => s.dernier ? <div><div className="font-chiffres whitespace-nowrap">{fmt(s.dernier.v)} {s.unite}</div><div className="text-[11px] text-slate-500">{fr(s.dernier.date)}</div></div> : "—" },
+                { titre: "Parcouru", classe: "text-right", rendu: (s) => <div><div className="font-chiffres font-bold whitespace-nowrap">{fmt(s.parcouru)} {s.unite}</div><div className="text-[11px] text-slate-500">{s.journees} journée(s)</div></div> },
+                { titre: "Moyenne / journée", classe: "text-right", rendu: (s) => (s.moyenne != null ? <span className="font-chiffres whitespace-nowrap">{fmt(s.moyenne)} {s.unite}</span> : "—") },
                 { titre: "Chauffeurs", classe: "text-right", rendu: (s) => <span className="font-chiffres">{s.chauffeurs}</span> },
                 { titre: "", rendu: (s) => (s.incoherents ? <Pastille classe="bg-red-100 text-red-700">{s.incoherents} incohérent(s)</Pastille> : null) },
               ]}
@@ -166,11 +166,11 @@ export default function RelevesCompteurs({ sites = [], onBack, libelleRetour = "
               vide="Aucun relevé pour ce choix."
               largeurMin={720}
               colonnes={[
-                { titre: "Date", rendu: (r) => <div><div className="font-bold">{fr(r.date)}</div>{r.service && <div className="text-[11px] text-slate-500">{r.service}</div>}</div> },
-                { titre: "Engin", rendu: (r) => <span className="font-mono font-bold">{r.vehicule}</span> },
-                { titre: "Début", classe: "text-right", rendu: (r) => <span className="font-chiffres">{r.depart != null ? `${fmt(r.depart)} ${r.unite}` : "—"}</span> },
-                { titre: "Fin / relevé", classe: "text-right", rendu: (r) => <span className="font-chiffres">{(r.releve ?? r.fin) != null ? `${fmt(r.releve ?? r.fin)} ${r.unite}` : "—"}</span> },
-                { titre: "Parcouru", classe: "text-right", rendu: (r) => (r.parcouru != null ? <span className="font-chiffres font-bold">{fmt(r.parcouru)} {r.unite}</span>
+                { titre: "Date", rendu: (r) => <div><div className="font-bold whitespace-nowrap">{fr(r.date)}</div>{r.service && <div className="text-[11px] text-slate-500">{r.service}</div>}</div> },
+                { titre: "Engin", rendu: (r) => <span className="font-mono font-bold whitespace-nowrap">{r.vehicule}</span> },
+                { titre: "Début", classe: "text-right", rendu: (r) => <span className="font-chiffres whitespace-nowrap">{r.depart != null ? `${fmt(r.depart)} ${r.unite}` : "—"}</span> },
+                { titre: "Fin / relevé", classe: "text-right", rendu: (r) => <span className="font-chiffres whitespace-nowrap">{(r.releve ?? r.fin) != null ? `${fmt(r.releve ?? r.fin)} ${r.unite}` : "—"}</span> },
+                { titre: "Parcouru", classe: "text-right", rendu: (r) => (r.parcouru != null ? <span className="font-chiffres font-bold whitespace-nowrap">{fmt(r.parcouru)} {r.unite}</span>
                   : r.incoherent ? <Pastille classe="bg-red-100 text-red-700">{r.incoherent}</Pastille>
                     : r.source === "pointage" ? <span className="text-[11px] text-slate-500">fin non pointée</span> : "—") },
                 { titre: "Chauffeur / auteur", rendu: (r) => <span className="mot-entier">{r.nom || "—"}</span> },
