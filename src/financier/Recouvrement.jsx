@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import Select from "../Select";
 import { SelectCategorie, InfoCategorie } from "../caisse/CategoriesFinance";
-import { libelleCategorie } from "../../functions/shared/caisse/categories-finance.js";
+import { libelleCategorie, detailsCategorie } from "../../functions/shared/caisse/categories-finance.js";
 import Tableau from "../Tableau";
 import BoutonsExport from "../ExportRapport";
 import { useDetail, fcfa } from "../DetailChiffre";
@@ -549,9 +549,17 @@ function FenetreEngagement({ initial, agir, onClose }) {
           <Champ label="N° de facture du fournisseur"><input value={v.facture || ""} onChange={(e) => maj({ facture: e.target.value })} className={classeChamp} /></Champ>
         </div>
         <Champ label="Catégorie détaillée (pour la Caisse et le Pilotage)">
-          <SelectCategorie type="tout" value={v.cat || ""} onChange={(k) => maj({ cat: k })} className={classeChamp} vide="— À préciser à l'envoi en Caisse —" />
+          <SelectCategorie type="tout" value={v.cat || ""} onChange={(k) => maj({ cat: k, detail: "" })} className={classeChamp} vide="— À préciser à l'envoi en Caisse —" />
           <InfoCategorie cat={v.cat} />
         </Champ>
+        {detailsCategorie(v.cat).length > 0 && (
+          <Champ label="Détail de la catégorie">
+            <Select value={v.detail || ""} onChange={(e) => maj({ detail: e.target.value })} titre="Détail de la catégorie" className={classeChamp}>
+              <option value="">— À préciser —</option>
+              {detailsCategorie(v.cat).map((x) => <option key={x} value={x}>{x}</option>)}
+            </Select>
+          </Champ>
+        )}
         <Champ label="Observation"><input value={v.observation || ""} onChange={(e) => maj({ observation: e.target.value })} className={classeChamp} /></Champ>
         {modif && <Champ label="Motif de la modification" requis><input value={motif} onChange={(e) => setMotif(e.target.value)} className={classeChamp} /></Champ>}
         <button className={`${PRINCIPAL} w-full py-3`} onClick={async () => (await agir("enregistrerEngagementFin", { ...v, motif, id: modif ? initial.id : undefined }, modif ? "Dépense modifiée" : "Dépense enregistrée")) && onClose()}><CheckCircle2 className="w-4 h-4" /> Enregistrer</button>
@@ -565,7 +573,7 @@ function FicheEngagement({ e, d, cfg, agir, onClose, onModifier }) {
   const [v, setV] = useState({ num: "", banque: cfg?.banques?.[0]?.id || "", date: aujourdhui(), encaissementPrevu: e.echeance || "", mode: "virement", ref: "", motif: "" });
   const maj = (x) => setV((p) => ({ ...p, ...x }));
   const ouvert = e.statut === "a_payer" || e.statut === "cheque_emis";
-  const info = [["Bénéficiaire", e.fournisseur], ["Objet", e.designation], ["Montant", fcfa(e.montant)], ["Catégorie", [CATEGORIES_ENGAGEMENT[e.categorie], libelleCategorie(e.cat)].filter(Boolean).join(" · ")], ["Mode prévu", MODES_PAIEMENT[e.modePrevu]],
+  const info = [["Bénéficiaire", e.fournisseur], ["Objet", e.designation], ["Montant", fcfa(e.montant)], ["Catégorie", [CATEGORIES_ENGAGEMENT[e.categorie], libelleCategorie(e.cat), e.detail].filter(Boolean).join(" · ")], ["Mode prévu", MODES_PAIEMENT[e.modePrevu]],
     ["Date", jourFr(e.date)], ["Échéance", jourFr(e.echeance)], ["N° facture", e.facture], ["Chèque", e.cheque?.num ? `n° ${e.cheque.num} · ${e.cheque.nomBanque || e.cheque.banque || ""} · émis le ${jourFr(e.cheque.date)}${e.cheque.encaissementPrevu ? ` · encaissement prévu le ${jourFr(e.cheque.encaissementPrevu)}` : ""}` : ""],
     ["Payée", e.paiement ? `le ${jourFr(e.paiement.date)}${e.paiement.ref ? ` · ${e.paiement.ref}` : ""}${e.paiement.viaCaisse ? " · par la Caisse" : ""}` : ""],
     ["Caisse", e.caisse?.num ? `Demande ${e.caisse.num}` : ""], ["Observation", e.observation],

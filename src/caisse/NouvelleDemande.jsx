@@ -39,8 +39,8 @@ import { confirmer } from "../Dialogues";
 import { estDemandeEntrainement } from "../../functions/shared/caisse/entrainement.js";
 import IconeWave from "../IconeWave";
 import { SelectCategorie, InfoCategorie } from "./CategoriesFinance";
-import { categorieFinance, imputationLigne } from "../../functions/shared/caisse/categories-finance.js";
-import { categorieDeLaNature } from "../../functions/shared/caisse/finance.js";
+import { categorieFinance, imputationLigne, detailsCategorie, montantsTva, TAUX_TVA, nomMoisCategorie } from "../../functions/shared/caisse/categories-finance.js";
+import { categorieDeLaNature, detailManquant, periodeManquante } from "../../functions/shared/caisse/finance.js";
 
 // Habillage du 09/11/2026, en étapes le 10/11/2026 (demande de David : « les couleurs et les icônes qui vont avec chaque champ,
 // chaque mention ou même ligne ») : apparence seulement, mêmes champs, mêmes contrôles, même brouillon.
@@ -273,7 +273,8 @@ function formulaireDe(d, config, executants) {
     type: d.type, service: d.service, sites: listeSites(d), date: d.date, objet: d.objet, camions: listeCamions(d),
     lignes: (d.lignes || []).map((l) => {
       if (!pieces) return { lib: l.lib, mt: String(l.mt), date: l.date || "", benef: l.benef || "", poste: l.poste || "", engin: l.engin || "", nature: l.nature || "", chauffeur: l.chauffeur || "", wave: l.wave || "",
-        ref: l.ref || "", engins: Array.isArray(l.engins) ? l.engins : [], cat: l.cat || "", site: l.site || "", catAuto: !!l.catAuto };
+        ref: l.ref || "", engins: Array.isArray(l.engins) ? l.engins : [], cat: l.cat || "", site: l.site || "", catAuto: !!l.catAuto,
+        detail: l.detail || "", periode: l.periode || "", tva: l.tva || "", detailAPreciser: !!l.detailAPreciser };
       const p = l.piece || {};
       const fam = config.catalogue.find((c) => c.fam === p.fam);
       const dansListe = fam && fam.pieces.includes(p.nom);
@@ -1515,7 +1516,9 @@ export function CompteursCarburant({ releves, connus, photos, certifie, onValeur
 /** Ligne d'un paiement du service financier : objet, référence, véhicules concernés (plusieurs), montant (22/12/2026) */
 function LigneFinance({ n, l, type, sites, siteDemande, onChange, onRetirer }) {
   const cat = categorieFinance(l.cat);
-  const complete = String(l.lib || "").trim().length >= 2 && Number(l.mt) > 0 && categorieDeLaNature(l.cat, type);
+  const complete = String(l.lib || "").trim().length >= 2 && Number(l.mt) > 0 && categorieDeLaNature(l.cat, type) && !detailManquant(l) && !periodeManquante(l);
+  const details = detailsCategorie(l.cat);
+  const tx = montantsTva(l);
   const imp = imputationLigne(l, { siteDemande, ref: null });
   return (
     <div className={`rounded-2xl border-2 p-3 space-y-2 ${complete ? "border-emerald-200 bg-emerald-50/30" : "border-slate-200 bg-white"}`}>
@@ -1525,11 +1528,46 @@ function LigneFinance({ n, l, type, sites, siteDemande, onChange, onRetirer }) {
         <button type="button" onClick={onRetirer} aria-label="Supprimer la ligne" className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100"><X className="w-4 h-4" /></button>
       </div>
       <div className="space-y-1">
-        <SelectCategorie type={type} value={l.cat} onChange={(k) => onChange({ cat: k, catAuto: false, ...(categorieFinance(k)?.site && !l.site ? { site: categorieFinance(k).site } : {}) })}
+        <SelectCategorie type={type} value={l.cat} onChange={(k) => onChange({ cat: k, catAuto: false, detail: "", ...(categorieFinance(k)?.tva ? {} : { tva: "" }),
+          ...(categorieFinance(k)?.site && !l.site ? { site: categorieFinance(k).site } : {}) })}
           className={`${classeSaisie} w-full ${l.cat ? "" : "border-red-300"}`} />
         {l.catAuto && cat && <p className="text-[11px] font-bold text-amber-700">Catégorie proposée d'office : vérifiez-la.</p>}
         <InfoCategorie cat={l.cat} service={imp.service} />
       </div>
+      {/* Affinage (v562) : détail, mois concerné, TVA */}
+      {cat && (details.length > 0 || cat.periodique || cat.tva) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {details.length > 0 && (
+            <div className="min-w-0">
+              <span className="block text-[11px] font-bold text-[#0B1E45] mb-0.5">Détail</span>
+              <Select value={l.detail || ""} onChange={(e) => onChange({ detail: e.target.value })} titre={`Détail : ${cat.nom}`}
+                className={`${classeSaisie} w-full min-w-0 ${l.detail ? "" : "border-red-300"}`}>
+                <option value="">— Choisir le détail —</option>
+                {details.map((x) => <option key={x} value={x}>{x}</option>)}
+              </Select>
+            </div>
+          )}
+          {cat.periodique && (
+            <label className="block min-w-0">
+              <span className="block text-[11px] font-bold text-[#0B1E45] mb-0.5">Mois concerné{l.periode ? ` : ${nomMoisCategorie(l.periode)}` : ""}</span>
+              <input type="month" value={l.periode || ""} onChange={(e) => onChange({ periode: e.target.value })}
+                className={`${classeSaisie} w-full min-w-0 ${l.periode ? "" : "border-red-300"}`} />
+            </label>
+          )}
+          {cat.tva && (
+            <div className="min-w-0 sm:col-span-2">
+              <span className="block text-[11px] font-bold text-[#0B1E45] mb-0.5">TVA sur la facture</span>
+              <div className="grid grid-cols-2 gap-2">
+                {[["", "Pas de TVA indiquée"], [String(TAUX_TVA), `TVA ${TAUX_TVA} % comprise`]].map(([v, t]) => (
+                  <button key={t} type="button" onClick={() => onChange({ tva: v })}
+                    className={`rounded-xl border px-2 py-2 text-xs font-bold ${String(l.tva || "") === v ? "border-violet-500 bg-violet-50 text-violet-800" : "border-slate-200 bg-white text-slate-600"}`}>{t}</button>
+                ))}
+              </div>
+              {tx.avecTva && Number(l.mt) > 0 && <p className="text-[11px] text-slate-600 mt-1">Hors TVA : <b>{tx.ht.toLocaleString("fr-FR")} F</b> · TVA : <b>{tx.tva.toLocaleString("fr-FR")} F</b> (récupérable selon la facture)</p>}
+            </div>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_12rem] gap-2">
         <input value={l.lib || ""} onChange={(e) => onChange({ lib: e.target.value })} placeholder="Objet (ex. Facture pneus novembre, traite n° 3, CNPS du mois…)" className={`${classeSaisie} min-w-0`} />
         <input value={l.ref || ""} onChange={(e) => onChange({ ref: e.target.value })} placeholder="N° de facture / référence" className={`${classeSaisie} min-w-0`} />

@@ -13,7 +13,7 @@
 // Logique pure : aucune dépendance Firebase.
 // =============================================================
 
-import { CATEGORIES_FINANCE, CATALOGUE_FINANCE, categorieDepuisEngagement, MESSAGE_CATEGORIE } from "./categories-finance.js";
+import { CATEGORIES_FINANCE, CATALOGUE_FINANCE, categorieDepuisEngagement, MESSAGE_CATEGORIE, detailsCategorie, detailValable, moisValable, TAUX_TVA } from "./categories-finance.js";
 
 export const SERVICE_FINANCE = "Comptabilité";
 
@@ -59,9 +59,21 @@ export function nettoyerLigneFinance(l) {
   const ref = texte(l?.ref, 60);
   const cat = CATEGORIES_FINANCE[l?.cat] ? l.cat : "";
   const site = texte(l?.site, 60);
+  // v562 : détail (3e niveau), mois concerné, TVA comprise
+  const detail = cat && detailValable(cat, l?.detail) ? l.detail : "";
+  const periode = moisValable(l?.periode) ? l.periode : "";
+  const tva = cat && CATEGORIES_FINANCE[cat].tva && String(l?.tva || "") === String(TAUX_TVA) ? String(TAUX_TVA) : "";
   return { lib: texte(l?.lib, 200), mt: Math.round(Number(l?.mt) || 0), ...(ref ? { ref } : {}), ...(cat ? { cat } : {}), ...(site ? { site } : {}),
+    ...(detail ? { detail } : {}), ...(periode ? { periode } : {}), ...(tva ? { tva } : {}),
+    ...(l?.detailAPreciser && cat && !detail ? { detailAPreciser: true } : {}),
     ...(l?.catAuto && cat ? { catAuto: true } : {}), engins, ...(engins.length ? { engin: engins[0] } : {}) };
 }
+export const MESSAGE_DETAIL = "Précisez le détail de la catégorie (liste « Détail ») : il affine l'analyse des dépenses.";
+export const MESSAGE_PERIODE = "Indiquez le mois concerné (cotisation, loyer, facture du mois…) : une charge payée en retard reste comptée dans son mois.";
+/** Le détail de la catégorie manque-t-il ? */
+export const detailManquant = (l) => !!CATEGORIES_FINANCE[l?.cat] && detailsCategorie(l.cat).length > 0 && !detailValable(l.cat, l.detail);
+/** Le mois concerné manque-t-il ? */
+export const periodeManquante = (l) => !!CATEGORIES_FINANCE[l?.cat]?.periodique && !moisValable(l.periode);
 /** La catégorie appartient-elle à la nature de paiement ? (service Comptabilité sans nature financière : toutes) */
 export const categorieDeLaNature = (cat, type) => !!CATEGORIES_FINANCE[cat] && (!CATALOGUE_FINANCE[type] || CATEGORIES_FINANCE[cat].type === type);
 /** Contrôle des lignes : un objet, une catégorie de la nature et un montant sur chaque ligne (les véhicules sont facultatifs) */
@@ -71,9 +83,16 @@ export function controlerLignesFinance(lignes, { ok, ko, warn }, type = "") {
   const pl = (t) => (t.length > 1 ? "s" : "");
   if (fautives.length) ko(`Objet et montant obligatoires sur chaque ligne (ligne${pl(fautives)} ${fautives.join(", ")})`);
   if (sansCat.length) ko(`${MESSAGE_CATEGORIE} Ligne${pl(sansCat)} ${sansCat.join(", ")}.`);
+  // Dépense envoyée de l'échéancier sans détail : n'empêche pas l'envoi en Caisse, le détail reste à préciser
+  const sansDetail = (lignes || []).map((l, i) => (categorieDeLaNature(l.cat, type) && detailManquant(l) && !l.detailAPreciser ? i + 1 : null)).filter(Boolean);
+  const aPreciser = (lignes || []).map((l, i) => (detailManquant(l) && l.detailAPreciser ? i + 1 : null)).filter(Boolean);
+  if (aPreciser.length && warn) warn(`Détail de la catégorie à préciser (ligne${aPreciser.length > 1 ? "s" : ""} ${aPreciser.join(", ")}).`);
+  if (sansDetail.length) ko(`${MESSAGE_DETAIL} Ligne${pl(sansDetail)} ${sansDetail.join(", ")}.`);
+  const sansPeriode = (lignes || []).map((l, i) => (categorieDeLaNature(l.cat, type) && periodeManquante(l) ? i + 1 : null)).filter(Boolean);
+  if (sansPeriode.length) ko(`${MESSAGE_PERIODE} Ligne${pl(sansPeriode)} ${sansPeriode.join(", ")}.`);
   const auto = (lignes || []).map((l, i) => (l.catAuto ? i + 1 : null)).filter(Boolean);
   if (auto.length && warn) warn(`Catégorie proposée d'office (ligne${pl(auto)} ${auto.join(", ")}) : vérifiez-la.`);
-  if (!fautives.length && !sansCat.length && (lignes || []).length) {
+  if (!fautives.length && !sansCat.length && !sansDetail.length && !sansPeriode.length && (lignes || []).length) {
     const v = new Set((lignes || []).flatMap((l) => l.engins || []));
     ok(`${lignes.length} objet(s) catégorisé(s)${v.size ? `, ${v.size} véhicule(s)` : ""}`);
   }
@@ -110,8 +129,15 @@ export function demandeDepuisEngagement(e, { modes = [], date } = {}) {
   return {
     type, typeNom: t.nom, service: SERVICE_FINANCE, date: date || new Date().toISOString().slice(0, 10),
     sites: [e.site || "Siège LS"], site: e.site || "Siège LS", objet,
-    lignes: [{ lib, mt: Math.round(Number(e.montant) || 0), ...(e.facture ? { ref: texte(e.facture, 60) } : {}), cat: categorieDepuisEngagement(e),
-      ...(e.cat ? {} : { catAuto: true }), ...(e.site ? { site: texte(e.site, 60) } : {}), engins: [] }],
+    lignes: [(() => {
+      const cat = categorieDepuisEngagement(e);
+      // Mois concerné proposé : celui de l'échéance (à vérifier), seulement pour une charge qui porte sur un mois
+      const periode = CATEGORIES_FINANCE[cat]?.periodique ? String(e.echeance || date || new Date().toISOString()).slice(0, 7) : "";
+      const detail = detailValable(cat, e.detail) ? e.detail : "";
+      return { lib, mt: Math.round(Number(e.montant) || 0), ...(e.facture ? { ref: texte(e.facture, 60) } : {}), cat,
+        ...(detail ? { detail } : detailsCategorie(cat).length ? { detailAPreciser: true } : {}),
+        ...(e.cat ? {} : { catAuto: true }), ...(e.site ? { site: texte(e.site, 60) } : {}), ...(moisValable(periode) ? { periode } : {}), engins: [] };
+    })()],
     mode: modeDepuisEngagement(e, modes), benef: texte(e.fournisseur, 120), fournisseur: texte(e.fournisseur, 120), obs,
   };
 }

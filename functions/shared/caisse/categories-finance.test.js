@@ -53,7 +53,7 @@ describe("catalogue des catégories du service financier", () => {
     controlerLignesFinance([nettoyerLigneFinance({ lib: "Pneus", mt: 100, cat: "cnps_mois" })], f, "fin_fournisseur");
     expect(msgs.ko.length).toBe(1);
     msgs.ko = [];
-    controlerLignesFinance([nettoyerLigneFinance({ lib: "Pneus", mt: 100, cat: "pneus", site: "Tongon" })], f, "fin_fournisseur");
+    controlerLignesFinance([nettoyerLigneFinance({ lib: "Pneus", mt: 100, cat: "pneus", detail: "Pneu neuf", site: "Tongon" })], f, "fin_fournisseur");
     expect(msgs.ko).toEqual([]);
     expect(nettoyerLigneFinance({ lib: "a", mt: 1, cat: "inconnue" }).cat).toBeUndefined();
   });
@@ -89,5 +89,82 @@ describe("répartition et exports", () => {
   it("Pilotage : la charge vient de la catégorie (investissement = pas une charge)", () => {
     expect(categorieLigne(demande, demande.lignes[0])).toBe("pneus");
     expect(categorieLigne(demande, { cat: "inv_vehicule" })).toBe(null);
+  });
+});
+
+// ---------------------------------------------------------------- v562 : affinage (détail, mois concerné, fixe / variable, TVA, toute la Caisse)
+import { detailsCategorie, DETAILS_CATEGORIE, montantsTva, categorieCourante, CATEGORIES_COURANTES, COMPORTEMENTS, nomMoisCategorie } from "./categories-finance.js";
+import { detailManquant, periodeManquante } from "./finance.js";
+
+describe("affinage des catégories (v562)", () => {
+  it("les détails ne visent que des catégories existantes et finissent par « Autre »", () => {
+    for (const k of Object.keys(DETAILS_CATEGORIE)) expect(CATEGORIES_FINANCE[k], k).toBeTruthy();
+    expect(detailsCategorie("pieces")).toContain("Freinage");
+    expect(detailsCategorie("pieces").at(-1)).toMatch(/^Autre/);
+    expect(detailsCategorie("remorquage")).toEqual([]);
+  });
+  it("chaque catégorie a un comportement ; une catégorie hors charge est « pas une charge »", () => {
+    for (const c of Object.values(CATEGORIES_FINANCE)) {
+      expect(Object.keys(COMPORTEMENTS)).toContain(c.comportement);
+      if (c.pilotage === null) expect(c.comportement).toBe("hors");
+    }
+    expect(CATEGORIES_FINANCE.loyer_siege.comportement).toBe("fixe");
+    expect(CATEGORIES_FINANCE.pieces.comportement).toBe("variable");
+    expect(CATEGORIES_FINANCE.imp_amendes.comportement).toBe("exceptionnel");
+  });
+  it("détail et mois concerné obligatoires quand la catégorie les demande", () => {
+    const l = nettoyerLigneFinance({ lib: "Plaquettes", mt: 50000, cat: "pieces", detail: "N'importe quoi" });
+    expect(l.detail).toBeUndefined();
+    expect(detailManquant(l)).toBe(true);
+    expect(detailManquant(nettoyerLigneFinance({ lib: "Plaquettes", mt: 50000, cat: "pieces", detail: "Freinage" }))).toBe(false);
+    expect(periodeManquante(nettoyerLigneFinance({ lib: "CNPS", mt: 1, cat: "cnps_mois" }))).toBe(true);
+    expect(periodeManquante(nettoyerLigneFinance({ lib: "CNPS", mt: 1, cat: "cnps_mois", periode: "2026-11" }))).toBe(false);
+    const ko = []; controlerLignesFinance([{ lib: "CNPS novembre", mt: 900000, cat: "cnps_mois" }], { ok: () => {}, ko: (m) => ko.push(m), warn: () => {} }, "fin_cnps");
+    expect(ko.join(" ")).toMatch(/mois concerné/);
+  });
+  it("TVA 18 % comprise : seulement pour les achats et charges fixes", () => {
+    expect(montantsTva({ mt: 118000, tva: "18" })).toEqual({ ttc: 118000, ht: 100000, tva: 18000, avecTva: true });
+    expect(nettoyerLigneFinance({ lib: "Pneus", mt: 118000, cat: "pneus", detail: "Pneu neuf", tva: "18" }).tva).toBe("18");
+    expect(nettoyerLigneFinance({ lib: "CNPS", mt: 1000, cat: "cnps_mois", periode: "2026-11", tva: "18" }).tva).toBeUndefined();
+  });
+  it("une dépense de l'échéancier qui porte sur un mois reçoit le mois de son échéance", () => {
+    const d = demandeDepuisEngagement({ categorie: "cnps", montant: 500000, fournisseur: "CNPS", echeance: "2026-12-15" });
+    expect(d.lignes[0].periode).toBe("2026-12");
+  });
+  it("toute la Caisse : catégorie automatique d'après la nature, période et TVA dans la répartition", () => {
+    expect(categorieCourante({ type: "ration", service: "Opération" }).nom).toBe("Rations des sites");
+    expect(categorieCourante({ type: "fin_cnps" })).toBeNull();
+    expect(categorieCourante({ type: "avance" }).pilotage).toBeNull();
+    expect(Object.keys(CATEGORIES_COURANTES).length).toBeGreaterThan(15);
+    const demandes = {
+      a: { type: "ration", service: "Opération", site: "Tongon", lignes: [{ lib: "Rations", mt: 100000 }] },
+      b: { type: "fin_cnps", service: "Comptabilité", site: "Siège LS", lignes: [{ lib: "CNPS", mt: 200000, cat: "cnps_mois", periode: "2026-11" }] },
+      c: { type: "fin_fournisseur", service: "Comptabilité", site: "Siège LS", lignes: [{ lib: "Pneus", mt: 118000, cat: "pneus", detail: "Pneu neuf", tva: "18" }] },
+    };
+    const at = Date.parse("2026-12-10T10:00:00Z");
+    const r = depensesParCategorie({ demandes, mouvements: ["a", "b", "c"].map((id) => ({ montant: -Number(demandes[id].lignes[0].mt), at, demande: { id } })) });
+    expect(r.total).toBe(418000);
+    expect(r.nonCategorise).toBe(0);
+    expect(r.autreMois).toBe(200000);
+    expect(r.tva).toBe(18000);
+    expect(r.parPeriode.map((x) => x.cle)).toEqual(["2026-12", "2026-11"]);
+    expect(r.parCategorie.find((c) => c.cle === "pneus").details[0]).toEqual({ libelle: "Pneu neuf", montant: 118000 });
+    expect(r.parSource.find((x) => x.cle === "caisse").montant).toBe(100000);
+    expect(nomMoisCategorie("2026-11")).toBe("novembre 2026");
+    const exp = lignesExportCategories(r);
+    expect(exp.some((l) => l[0] === "Par mois concerné")).toBe(true);
+  });
+});
+
+describe("échéancier sans détail (v562)", () => {
+  it("la demande créée depuis l'échéancier n'est pas bloquée : détail « à préciser »", () => {
+    const d = demandeDepuisEngagement({ categorie: "fournisseur", cat: "pneus", montant: 500, fournisseur: "Pneus SA" });
+    const l = nettoyerLigneFinance(d.lignes[0]);
+    expect(l.detailAPreciser).toBe(true);
+    const msgs = { ko: [], warn: [] };
+    controlerLignesFinance([l], { ok: () => {}, ko: (m) => msgs.ko.push(m), warn: (m) => msgs.warn.push(m) }, d.type);
+    expect(msgs.ko).toEqual([]);
+    expect(msgs.warn.join(" ")).toMatch(/à préciser/);
+    expect(demandeDepuisEngagement({ categorie: "fournisseur", cat: "pneus", detail: "Jante", montant: 500, fournisseur: "X" }).lignes[0].detail).toBe("Jante");
   });
 });

@@ -9,7 +9,7 @@ import { aJustificatif, aRecuPaiement } from "./permissions.js";
 import { acomptesDe } from "./acomptes.js";
 import REF from "./listes-tableau-de-bord.json";
 import { estDemandeFinance } from "./finance.js";
-import { categorieFinance, imputationLigne } from "./categories-finance.js"; // utilisé seulement par l'application et les tests
+import { categorieFinance, imputationLigne, montantsTva, moisValable, nomMoisCategorie } from "./categories-finance.js"; // utilisé seulement par l'application et les tests
 
 export const COLONNES_SAISIE = ["Date", "Nature", "Service", "Site / Siège", "Poste (tableau de bord)", "Catégorie détaillée",
   "Type (détail)", "Rattaché à", "Libellé / Motif", "Camion", "Personnel / Bénéficiaire", "Montant (FCFA)", "Frais transfert (FCFA)",
@@ -191,7 +191,9 @@ export function lignesSaisie(m, d) {
     r[2] = service; r[3] = siteTdb(imp.site || ""); r[4] = poste; r[5] = dansListe(categorie, REF.categories); r[6] = dansListe(type, REF.types);
     r[7] = rattacheTdb(service); r[8] = propre([l.lib, l.ref && `réf. ${l.ref}`].filter(Boolean).join(" – ")) || base[8];
     r[9] = propre((l.engins || []).join(", ")) || ""; r[11] = mt; r[12] = fr; r[13] = mt + fr;
-    r[20] = [base[20], imp.categorie ? `Catégorie : ${imp.categorie.nom} (compte ${imp.categorie.compte})` : "Catégorie non indiquée", !choix && "Poste à vérifier",
+    const tx = montantsTva({ ...l, mt });
+    r[20] = [base[20], imp.categorie ? `Catégorie : ${imp.categorie.nom}${l.detail ? ` – ${l.detail}` : ""} (compte ${imp.categorie.compte})` : "Catégorie non indiquée",
+      moisValable(l.periode) && `Mois concerné : ${nomMoisCategorie(l.periode)}`, tx.avecTva && `TVA 18 % comprise : ${tx.tva} F (hors TVA ${tx.ht} F)`, !choix && "Poste à vérifier",
       objets.length > 1 && `Objet ${i + 1}/${objets.length}`].filter(Boolean).join(" · ");
     return r;
   });
