@@ -5,6 +5,7 @@ import React from "react";
 import Select from "../Select";
 import { Activity, Layers, Wrench, Cog, HelpCircle } from "lucide-react";
 import { SYSTEMES, NOMS_SYSTEMES } from "../../functions/shared/maintenance/etats.js";
+import { SymptomesImages, OuEstLeProbleme } from "./Images3D";
 import { organesDe, SYMPTOMES, systemeDuSymptome, CAUSES_PANNE, ORIGINES_CAUSE, manquesCategoriePanne } from "../../functions/shared/maintenance/categories-pannes.js";
 
 const champ = "w-full px-3 py-2.5 rounded-xl border bg-white text-sm shadow-sm focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none";
@@ -22,7 +23,7 @@ function Libelle({ Icone, children, requis }) {
  * @param etape "terrain" (chauffeur : symptôme + système), "maintenance" (+ sous-système, organe ; cause facultative),
  *              "fermeture" (système, sous-système, organe, cause connue)
  */
-export default function ClassementPanne({ valeur, onChange, etape = "maintenance" }) {
+export default function ClassementPanne({ valeur, onChange, etape = "maintenance", engin = "" }) {
   const v = valeur || {};
   const set = (x) => onChange({ ...v, ...x });
   const terrain = etape === "terrain";
@@ -32,6 +33,23 @@ export default function ClassementPanne({ valeur, onChange, etape = "maintenance
   const organes = organesDe(v.diag_systeme, v.diag_sous_systeme);
   const causes = Object.entries(CAUSES_PANNE).filter(([k]) => !fermeture || k !== "inconnue");
   const parOrigine = Object.keys(ORIGINES_CAUSE).map((o) => [o, causes.filter(([, c]) => c.origine === o)]).filter(([, l]) => l.length);
+  // v564 : pour le chauffeur, des images en 3D à toucher au lieu des listes
+  if (terrain) {
+    return (
+      <div className="space-y-3">
+        <div>
+          <Libelle Icone={Activity} requis>1. Que se passe-t-il ? Touchez l'image</Libelle>
+          <SymptomesImages valeur={v.diag_symptome || ""} manque={manque("symptôme")}
+            onChoisir={(s) => { const sys = systemeDuSymptome(s); set({ diag_symptome: s, ...(sys ? { diag_systeme: sys, diag_sous_systeme: "", diag_composant: "" } : {}) }); }} />
+        </div>
+        <div>
+          <Libelle Icone={Layers} requis>2. Où est le problème ? Touchez le camion</Libelle>
+          <OuEstLeProbleme valeur={v.diag_systeme || ""} engin={engin} manque={manque("système en panne")}
+            onChoisir={(k) => set({ diag_systeme: k, diag_sous_systeme: "", diag_composant: "" })} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

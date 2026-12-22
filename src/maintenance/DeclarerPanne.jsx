@@ -68,7 +68,7 @@ export function FenetrePanne({ vehicule, site, chauffeurDefaut = "", onToast, on
           </Select>
         ) : <input value={v.chauffeur} onChange={(e) => setV({ ...v, chauffeur: e.target.value.toUpperCase() })} className={classeChamp} placeholder="Nom du chauffeur" />}
       </Champ>
-      <div className="mb-2"><ClassementPanne valeur={v} onChange={(x) => setV({ ...v, diag_symptome: x.diag_symptome, diag_systeme: x.diag_systeme })} etape="terrain" /></div>
+      <div className="mb-2"><ClassementPanne valeur={v} onChange={(x) => setV({ ...v, diag_symptome: x.diag_symptome, diag_systeme: x.diag_systeme })} etape="terrain" engin={v.immat} /></div>
       <Champ label="Ce qui se passe" requis><textarea value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} rows={3} className={classeChamp} placeholder="Bruit, fuite, voyant allumé, ne démarre pas…" /></Champ>
       <Champ label={QUESTION_ROULANTE} requis>
         <ChoixBoutons options={[["oui", REPONSES_ROULANTE.oui], ["non", REPONSES_ROULANTE.non]]} value={v.roule} onChange={(x) => setV({ ...v, roule: x })} colonnes={1} />

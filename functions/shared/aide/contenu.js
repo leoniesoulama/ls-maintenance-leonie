@@ -285,8 +285,12 @@ export const QUESTIONS = [
     etapes: [
       { t: "Touchez « Déclarer une panne ».",
         img: { e: "MON ESPACE", t: "Mon espace terrain", b: [["tuiles", ["Déclarer une panne", "ÉPI manquant", "Mon transport", "Prêt ou avance"], 0]], f: 0 } },
-      { t: "Choisissez le camion, décrivez le problème, indiquez le chauffeur présent et ajoutez une photo.",
-        img: { e: "PANNE", t: "Déclarer une panne", b: [["champ", "Camion", "AA-000-XX01"], ["champ", "Ce qui ne va pas", "Fuite d'huile"], ["photo", "Photo de la panne"]], f: 1 } },
+      { t: "Choisissez le camion et le chauffeur présent. Puis touchez l'image de ce qui se passe (fuite d'air, ne démarre pas, freins faibles…).",
+        img: { e: "PANNE", t: "Que se passe-t-il ?", b: [["champ", "Camion", "AA-000-XX01"], ["tuiles", ["Ne démarre pas", "Fuite d'air", "Freins faibles"], 1]], f: 1 } },
+      { t: "Touchez sur le camion en 3D l'endroit du problème : il s'allume en orange. Vous pouvez aussi choisir dans la liste dessous, ou « Je ne sais pas ». Pour un engin de chantier, touchez « Engin ».",
+        img: { e: "PANNE", t: "Où est le problème ?", b: [["choix", ["Camion", "Engin"], 0], ["carte", "Freins", "Les freins, l'air des freins"], ["choix", ["Moteur", "Freins", "Pneus", "Je ne sais pas"], 1]], f: 1 } },
+      { t: "Écrivez ce qui se passe en quelques mots et ajoutez une photo.",
+        img: { e: "PANNE", t: "Déclarer une panne", b: [["champ", "Ce qui se passe", "Fuite d'air à l'arrière"], ["photo", "Photo de la panne"]], f: 0 } },
       { t: "Envoyez : un ticket de panne est créé et la Maintenance est prévenue.",
         img: { e: "PANNE", t: "Déclarer une panne", b: [["bouton", "Envoyer", "orange"], ["etat", "Ticket PAN-2026-12-0042", "vert"]], f: 0 } },
     ] },
@@ -1276,6 +1280,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-22", version: 564, titre: "Déclarer une panne avec des images en 3D", texte: "Le chauffeur touche l'image de ce qui se passe (ne démarre pas, fuite d'air, freins faibles…), puis touche sur un camion dessiné en 3D l'endroit du problème, qui s'allume en orange. Pour un engin de chantier, une pelle en 3D. Plus besoin de lire de longues listes.", question: "declarer-panne-chauffeur" },
   { date: "2026-12-22", version: 563, titre: "Pannes mieux classées : symptôme, système, organe, cause", texte: "Chaque panne se déclare avec son symptôme et son système (le chauffeur s'arrête là), puis la Maintenance précise le sous-système et l'organe (ex. Freinage › Circuit d'air › Compresseur). À la fermeture, la cause est obligatoire : usure, conduite, défaut d'entretien, pièce défectueuse… Nouvel écran « Pannes par catégorie » : ce qui tombe le plus en panne, les jours d'immobilisation, et les pannes qui reviennent sur le même engin en moins de 30 jours.", question: "pannes-categories" },
   { date: "2026-12-22", version: 562, titre: "Dépenses encore mieux classées : détail, mois concerné, fixe ou variable, TVA", texte: "Chaque catégorie a maintenant un détail (ex. pièces : moteur, freinage, suspension… ; pneus : neuf, rechapé, jante…). Une charge qui porte sur un mois (CNPS, loyer, électricité, sous-traitance…) indique son mois concerné : payée en retard, elle reste comptée dans son mois. Une facture peut indiquer « TVA 18 % comprise ». Le tableau « Dépenses par catégorie » montre aussi toute la Caisse (rations, carburant, pièces… rangés d'office), la part fixe ou variable des charges et les mois concernés.", question: "categories-depenses-financier" },
   { date: "2026-12-22", version: 561, titre: "Paiements du service financier : catégories détaillées", texte: "Chaque objet d'un paiement du service financier a maintenant une catégorie précise (plus de 60 : sous-traitance, pièces, pneus, loyer, électricité, CNPS, ITS, TVA, intérêts, leasing, investissements…), un site et ses véhicules. La catégorie range la dépense dans le bon service, le bon poste du tableau de bord de la caisse et le Pilotage, avec un compte comptable indicatif. Nouveau tableau « Dépenses du service financier par catégorie » dans Comptabilité et trésorerie.", question: "categories-depenses-financier" },
