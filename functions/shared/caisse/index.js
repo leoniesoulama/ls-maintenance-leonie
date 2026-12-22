@@ -24,3 +24,4 @@ export * from "./lignes.js";
 export * from "./historique.js";
 export * from "./reprise-maintenance.js";
 export * from "./delais.js";
+export * from "./finance.js";

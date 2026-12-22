@@ -7,6 +7,7 @@
 // Les camions de la demande (`camions`) et les bénéficiaires des rations se déduisent des lignes.
 // Demande du SAF du 14/10/2026 (v2) : ration = nom, poste (Superviseur, Maintenancier, Chauffeur, Autre à préciser ;
 // liste complétée par l'administrateur : `config.postesRation`), immatriculation, montant — tous obligatoires.
+import { estDemandeFinance, nettoyerLigneFinance, controlerLignesFinance } from "./finance.js";
 import { formatDate, norm } from "./outils.js";
 import { waveValide } from "./groupe.js";
 import { estVehiculeSuperviseur, estEncadrementVehicule } from "../maintenance/vehicules-service.js";
@@ -52,6 +53,8 @@ const PIECES = ["pieces", "pneu"];
 /** Forme des lignes : ration | route | admin | pieces | maintenance (libellé + immatriculation) | simple */
 export function sorteLignes(v) {
   if (v?.type === "ration") return "ration";
+  // Paiements du service financier (22/12/2026) : plusieurs objets, chacun avec ses véhicules
+  if (estDemandeFinance(v)) return "finance";
   // Frais de route (David, 10/11/2026) : gérés comme les rations, une ligne par trajet (péages et corridors propres à chaque trajet)
   if (v?.type === "route") return "route";
   if (v?.type === TYPE_TRANSPORT_ADMIN) return "admin";
@@ -61,7 +64,7 @@ export function sorteLignes(v) {
 }
 
 /** Les camions de la demande se déduisent-ils des lignes ? */
-export const enginsParLigne = (v) => ["ration", "route", "pieces", "maintenance"].includes(sorteLignes(v));
+export const enginsParLigne = (v) => ["ration", "route", "pieces", "maintenance", "finance"].includes(sorteLignes(v));
 
 /** Immatriculation d'une ligne (pièce ou ligne simple) */
 export const enginDeLigne = (l) => String(l?.engin || l?.piece?.engin || "").trim();
@@ -71,6 +74,7 @@ const dateIso = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) ? String(s) 
 
 /** Ligne nettoyée (et libellé recalculé) selon la forme ; les lignes de pièces passent par lignePiece */
 export function nettoyerLigne(l, sorte) {
+  if (sorte === "finance") return nettoyerLigneFinance(l || {});
   const mt = Math.round(Number(l?.mt) || 0);
   if (sorte === "ration") {
     const date = dateIso(l.date);
@@ -103,7 +107,8 @@ export function nettoyerLigne(l, sorte) {
 /** Camions et engins cités dans les lignes, sans doublon */
 export function camionsDesLignes(lignes) {
   const vus = new Set();
-  return (lignes || []).map(enginDeLigne).filter((e) => e && !vus.has(e.toUpperCase()) && vus.add(e.toUpperCase()));
+  return (lignes || []).flatMap((l) => (Array.isArray(l?.engins) && l.engins.length ? l.engins : [enginDeLigne(l)]))
+    .map((e) => String(e || "").trim()).filter((e) => e && !vus.has(e.toUpperCase()) && vus.add(e.toUpperCase()));
 }
 
 /** Chauffeurs indiqués sur les lignes de carburant, sans doublon */
@@ -123,6 +128,7 @@ export function controlerLignes(v, autres, { ok, ko, warn }) {
   const sorte = sorteLignes(v);
   const lignes = v.lignes || [];
   if (v.groupe?.length) return;
+  if (sorte === "finance") { controlerLignesFinance(lignes, { ok, ko }); return; }
   if (sorte === "ration") {
     let bon = true;
     lignes.forEach((l, i) => {

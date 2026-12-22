@@ -3,6 +3,7 @@
 import { CONFIG_DEFAUT, ROLES } from "./config-defaut.js";
 import { SITES } from "../sites.js";
 import { SEUIL_SOLDE_DEFAUT } from "./solde.js";
+import { TYPES_FINANCE, SERVICE_FINANCE, estTypeFinance } from "./finance.js";
 
 // Prestation de service : rapport d'évolution du 15/10/2026 (ajoutée aux configurations déjà enregistrées)
 const TYPES_IMPOSES = ["salaire", "heures_sup", "repas", "avance", "pret", "sante", "transport_admin", "prestation"];
@@ -45,6 +46,12 @@ export function fusionnerConfig(enregistree) {
   for (const t of CONFIG_DEFAUT.types.filter((x) => TYPES_IMPOSES.includes(x.k))) {
     if (!c.types.some((x) => x.k === t.k)) c.types = [...c.types.slice(0, -1), JSON.parse(JSON.stringify(t)), c.types[c.types.length - 1]];
   }
+  // Paiements du service financier (22/12/2026) : types ajoutés avant « Autre », toujours au service Comptabilité
+  for (const t of TYPES_FINANCE) {
+    if (!c.types.some((x) => x.k === t.k)) c.types = [...c.types.slice(0, -1), { ...t }, c.types[c.types.length - 1]];
+  }
+  c.types = c.types.map((t) => (estTypeFinance(t.k) ? { ...t, service: SERVICE_FINANCE } : t));
+  if (!c.services.some((x) => x.nom === SERVICE_FINANCE)) c.services = [...c.services, { nom: SERVICE_FINANCE, prealable: false, role: "RAF" }];
   c.types = c.types.map((t) => (circuitImpose(t.k) ? { ...t, circuit: circuitImpose(t.k) } : t));
   // Prêt et avance séparés (propositions du 15/12/2026) : l'ancien type « Prêt / avance sur salaire » devient l'avance
   c.types = c.types.map((t) => (t.k === "avance" && /pr[eê]t/i.test(t.nom || "") ? { ...t, nom: "Avance sur salaire" } : t));

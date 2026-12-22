@@ -8,7 +8,7 @@ import { collection, doc, getDoc, getDocs, onSnapshot, query, where, orderBy, li
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage, auth } from "../firebase";
 import { appeler } from "../session";
-import { fusionnerConfig, listeSites, COMPTES, ORDRE_COMPTES, sansEntrainement } from "../../functions/shared/caisse/index.js";
+import { fusionnerConfig, listeSites, COMPTES, ORDRE_COMPTES, sansEntrainement, sansConfidentielles } from "../../functions/shared/caisse/index.js";
 import { siteActuel } from "../../functions/shared/sites.js";
 import { bloquerSiVoirComme } from "../voirComme";
 
@@ -88,7 +88,7 @@ export function suivreJournalPneu(serial, callback) {
 /** Toutes les demandes, lues une fois (historique des pièces, fournisseurs) : DG, RAF, CAISSE, TECH, OPS */
 export async function lireToutesLesDemandes() {
   const snap = await getDocs(collection(db, "demandes"));
-  return sansEntrainement(snap.docs.map(lireDemande), auth.currentUser?.uid);
+  return filtrer(snap.docs.map(lireDemande));
 }
 
 /** Liste du personnel (bénéficiaires) : null tant qu'elle n'a pas été chargée */
@@ -106,7 +106,12 @@ const lireDemande = (d) => {
   return x;
 };
 // Sites d'entraînement (v376) : une demande d'entraînement n'apparaît que chez son demandeur (listes, totaux, dépenses, exports)
-const versListe = (snap) => sansEntrainement(snap.docs.map(lireDemande), auth.currentUser?.uid);
+// Paiements du service financier (22/12/2026) : cachés au reste de l'entreprise (seuls RAF, comptabilité, Direction,
+// support et leur demandeur les voient). `lecteur` = personne connectée, posé par l'application (definirLecteurCaisse).
+let lecteur = null;
+export const definirLecteurCaisse = (u) => { lecteur = u ? { uid: u.uid, roleCaisse: u.roleCaisse || null, roles: u.roles || (u.roleCaisse ? [u.roleCaisse] : []), support: !!u.support } : null; };
+const filtrer = (liste) => sansConfidentielles(sansEntrainement(liste, auth.currentUser?.uid), lecteur || { uid: auth.currentUser?.uid });
+const versListe = (snap) => filtrer(snap.docs.map(lireDemande));
 
 /** Demandes d'un mois (AAAA-MM) */
 export function suivreDemandesDuMois(mois, callback, onErreur) {

@@ -19,6 +19,7 @@ import { sorteLignes, nettoyerLigne, enginsParLigne, camionsDesLignes, chauffeur
 import { acomptesDe, resteAPayer, controlerAcompte } from "./acomptes.js";
 import { controlerEntrainement, estDemandeEntrainement, MESSAGE_PAIEMENT_ENTRAINEMENT } from "./entrainement.js";
 import { estCarburant, nettoyerReleves, vehiculesCarburant } from "./carburant.js";
+import { estDemandeFinance, estTypeFinance, estServiceFinancier, SERVICE_FINANCE, MESSAGE_FINANCE_RESERVE } from "./finance.js";
 
 export class ErreurMetier extends Error {}
 const refus = (m) => { throw new ErreurMetier(m); };
@@ -38,7 +39,9 @@ export function nettoyerBeneficiaires(liste, type) {
 }
 
 /** Champs saisis, recalculés côté serveur (on ne fait pas confiance aux totaux envoyés) */
-function champsSaisis(v, config, relevesConnus = {}) {
+function champsSaisis(v0, config, relevesConnus = {}) {
+  // Paiements du service financier (22/12/2026) : un type financier est toujours au service Comptabilité
+  const v = estTypeFinance(v0.type) ? { ...v0, service: SERVICE_FINANCE } : v0;
   const t = typeDe(v.type, config);
   // Paiement groupé : une ligne par personne, recalculée ici (on ne fait pas confiance aux lignes envoyées)
   const groupe = peutEtreGroupe(v.type) ? nettoyerGroupe(v.groupe) : [];
@@ -76,6 +79,8 @@ function champsSaisis(v, config, relevesConnus = {}) {
       palier: circ.palier.nom, circuit: circ.etapes, etape: 0, statut: "attente", refus: null,
       proformas, sansProforma, motifSansProforma, chauffeur, chauffeurs, posteHse,
       ...(estCarburant(v) ? { releves, certifieCompteur } : {}),
+      // Demande du service financier : vue seulement par la RAF, la comptabilité, la Direction et son demandeur
+      confidentiel: estDemandeFinance(v),
     },
     valeurs: { ...v, releves, certifieCompteur, chauffeur, chauffeurs, posteHse, beneficiaires, proformas, sansProforma, motifSansProforma, lignes, montant, frais, total, benef, groupe: groupe.length ? groupe : null, camions, camion: camions.join(", "), sites, site: sites.join(", ") },
   };
@@ -95,6 +100,7 @@ function repetitionDe(valeurs, autres) {
 export function creerDemande(v, u, config, { now, num, photos = [], autres = [], relevesConnus = {} }) {
   const ent = controlerEntrainement(v, now);
   if (ent) refus(ent);
+  if (estDemandeFinance(v) && !estServiceFinancier(u)) refus(MESSAGE_FINANCE_RESERVE);
   const { champs, valeurs } = champsSaisis(v, config, relevesConnus);
   const ctl = controlerDemande(valeurs, { config, photos, autres, relevesConnus });
   if (ctl.bloquant) refus(ctl.checks.find((c) => c.s === "ko").m);
@@ -290,6 +296,7 @@ export function modifier(d, v, u, config, { now, nouvellesPhotos = [], autres = 
   if (!peutModifier(d, u)) refus("Vous ne pouvez pas modifier cette demande.");
   const ent = controlerEntrainement(v, now, d);
   if (ent) refus(ent);
+  if (estDemandeFinance(v) && !estDemandeFinance(d) && !estServiceFinancier(u)) refus(MESSAGE_FINANCE_RESERVE);
   const photos = (d.photos || []).concat(nouvellesPhotos);
   const { champs, valeurs } = champsSaisis(v, config, relevesConnus);
   const ctl = controlerDemande({ ...valeurs, id: d.id, num: d.num }, { config, photos, autres, relevesConnus });

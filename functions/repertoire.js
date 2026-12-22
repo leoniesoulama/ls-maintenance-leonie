@@ -9,6 +9,7 @@
 // Montants et achats : comptes qui voient la Caisse (Direction, RAF, caisse, responsables technique et opérations,
 // N1, responsable Maintenance, responsable des paramètres, support) ; les autres voient les coordonnées.
 // =============================================================
+import { estServiceFinancier } from "./shared/caisse/finance.js";
 import { getFirestore } from "firebase-admin/firestore";
 import {
   achatsDepuisCaisse, achatsDepuisMaintenance, operationsFinancier, visitesDepuisCourses, construireRepertoire, sansMontants,
@@ -36,7 +37,7 @@ async function voitAchats(u) {
 const signature = (u) => ({ uid: u.uid, nom: u.nom });
 
 // Seuls les champs utiles sont lus (les rations et la paie, nombreuses et lourdes, ne sont pas des achats)
-const CHAMPS_DEMANDES = ["statut", "type", "typeNom", "fournisseur", "lignes", "camions", "date", "createdAt", "num", "site", "paiement", "acomptes", "origine", "entrainement", "recuPaiement", "recusPaiement", "justificatif"];
+const CHAMPS_DEMANDES = ["statut", "type", "typeNom", "service", "confidentiel", "fournisseur", "lignes", "camions", "date", "createdAt", "num", "site", "paiement", "acomptes", "origine", "entrainement", "recuPaiement", "recusPaiement", "justificatif"];
 const CHAMPS_PDR = ["statut", "lignes", "immat", "immats", "soumiseLe", "creeLe", "num", "site", "typeDemande", "paiement"];
 const lire = (q, champs) => (typeof q.select === "function" ? q.select(...champs) : q).get();
 
@@ -57,14 +58,22 @@ async function sources() {
   const noms = [...(c.clients || []).map((nom) => ({ nom, type: "client" })), ...(c.fournisseurs || []).map((nom) => ({ nom, type: "fournisseur" }))].filter((n) => tiersValable(n.nom));
   const ficheListe = fiches.docs.map((d) => ({ cle: d.id, ...d.data() })).filter((f) => !f.masque);
   const liste = construireRepertoire({ fiches: ficheListe, achats, operations, visites, noms });
-  cache = { at: Date.now(), achats, operations, visites, fiches: ficheListe, liste };
+  // Paiements du service financier (22/12/2026) : cachés au reste de l'entreprise → seconde liste sans eux
+  const achatsPublics = achats.filter((a) => !a.confidentiel);
+  const listePublique = achatsPublics.length === achats.length ? liste : construireRepertoire({ fiches: ficheListe, achats: achatsPublics, operations, visites, noms });
+  cache = { at: Date.now(), achats, achatsPublics, operations, visites, fiches: ficheListe, liste, listePublique };
   return cache;
+}
+/** Sources vues par la personne : sans les paiements du service financier hors de ce service */
+async function sourcesPour(u) {
+  const s = await sources();
+  return estServiceFinancier(u) ? s : { ...s, achats: s.achatsPublics, liste: s.listePublique };
 }
 
 const MAX_LISTE = 2000;
 async function repertoire(request) {
   const u = connecte(request);
-  const { liste } = await sources();
+  const { liste } = await sourcesPour(u);
   const achats = await voitAchats(u);
   return { tiers: liste.slice(0, MAX_LISTE).map((t) => (achats ? t : sansMontants(t))), total: liste.length, droits: { achats } };
 }
@@ -72,7 +81,7 @@ async function repertoire(request) {
 async function rechercherRepertoire(request) {
   const u = connecte(request);
   const q = String(request.data?.q || "").slice(0, 80);
-  const s = await sources();
+  const s = await sourcesPour(u);
   const achats = await voitAchats(u);
   const tiers = chercherTiers(s.liste, q).slice(0, 200);
   return { tiers: tiers.map((t) => (achats ? t : sansMontants(t))), pieces: achats ? chercherPieces(s.achats, q) : [], droits: { achats } };
@@ -81,7 +90,7 @@ async function rechercherRepertoire(request) {
 async function ficheRepertoire(request) {
   const u = connecte(request);
   const cle = String(request.data?.cle || "");
-  const s = await sources();
+  const s = await sourcesPour(u);
   const t = s.liste.find((x) => x.cle === cle);
   if (!t) refus("Fournisseur ou client introuvable.", "not-found");
   const achats = await voitAchats(u);
@@ -133,7 +142,7 @@ async function noterDemarche(request) {
     if (!(await ref.get()).exists) await ref.set({ ...f, cle, creeLe: now, creePar: signature(u), majLe: now, majPar: signature(u), demarches: [], histo: [{ at: now, par: signature(u), action: "Fiche créée (démarche commerciale)" }] });
   }
   const ref = db().doc(`repertoire/${cle}`);
-  const s = await sources();
+  const s = await sourcesPour(u);
   const t = s.liste.find((x) => x.cle === cle);
   await db().runTransaction(async (tx) => {
     const avant = (await tx.get(ref)).data();

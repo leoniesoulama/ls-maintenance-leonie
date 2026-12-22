@@ -18,12 +18,14 @@ describe("Rapport d'activité quotidien", () => {
     expect(dernierAttendu("2026-12-19", 12)).toEqual({ date: "2026-12-18", moment: "matin" });
     expect(dernierAttendu("2026-12-19", 21)).toEqual({ date: "2026-12-19", moment: "soir" });
   });
-  it("dépenses : sorties payées et demandes du jour (refusées exclues)", () => {
+  it("dépenses : sorties payées et demandes du jour (refusées et paiements du service financier exclus)", () => {
     const d = depensesDuJour({
-      mouvements: [{ type: "paiement", montant: -1000, demande: { site: "Tongon" } }, { type: "approvisionnement", montant: 5000 }, { type: "financier", montant: -300 }],
-      demandes: [{ total: 2000, statut: "attente", site: "Tongon, Gabiadji" }, { total: 9, statut: "refuse" }, { total: 5, statut: "valide", entrainement: true }],
+      mouvements: [{ type: "paiement", montant: -1000, demande: { site: "Tongon" } }, { type: "approvisionnement", montant: 5000 }, { type: "financier", montant: -300 },
+        { type: "paiement", montant: -700, demande: { type: "fin_impot", service: "Comptabilité" } }],
+      demandes: [{ total: 2000, statut: "attente", site: "Tongon, Gabiadji" }, { total: 9, statut: "refuse" }, { total: 5, statut: "valide", entrainement: true },
+        { total: 800, statut: "attente", type: "fin_cnps", service: "Comptabilité", confidentiel: true }],
     });
-    expect(d.totalPayees).toBe(1300);
+    expect(d.totalPayees).toBe(1000);
     expect(d.totalEngagees).toBe(2000);
     expect(d.engagees[0].site).toBe("Tongon");
   });

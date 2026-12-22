@@ -4,7 +4,7 @@ import Tableau from "../Tableau";
 import React, { useEffect, useState } from "react";
 import { ChevronLeft, Check, X, Banknote, Receipt, Pencil, Trash2, Clock, Loader2, FileText, HelpCircle, MessageSquare, Wallet, MapPin, CalendarDays, Truck, AlertTriangle, Repeat, ExternalLink, Inbox, Paperclip,
   User, UserCheck, Smartphone, Layers, Store, Flag, ShieldAlert, ListChecks, ClipboardList, Camera, History, Users,
-  Image as ImageIcone, Utensils, Wrench, XCircle, Ban, Undo2, Send, Gauge } from "lucide-react";
+  Image as ImageIcone, Utensils, Wrench, XCircle, Ban, Undo2, Send, Gauge, ShieldCheck } from "lucide-react";
 import { TEINTES_ETAPES } from "../EtapesSaisie";
 import { EnTeteFiche, EtapeFrise, Frise, GrilleInfos, HistoriqueFiche, ListePastilles, ListeNomsTriee, pastillePersonne, enPhrase } from "../vuesFiche";
 import {
@@ -12,7 +12,7 @@ import {
   peutValider, peutValiderPdrEnCaisse, accordFinalPdrReserve, peutRefuser, peutRefuserPaiement, paiementRefuse, peutDemanderInfos, peutRepondreInfos, infosEnAttente, peutPayer, sansRecuEnAttente, peutJoindreRecuPaiement, peutJoindreJustificatif, peutModifier, peutAnnuler,
   fournisseurManquant, exigePhotoArticles, listeCamions,
   estDemandeMaintenance, estRepriseMaintenance, alerteAchatMaintenance, TEXTE_ALERTE_MAINTENANCE, COULEUR_ALERTE_MAINTENANCE,
-  annulationParDemandeur, codeCaisseValide, texteRepetition, compteDuMode, soldeWaveInsuffisant, enginDeLigne, doublonsRations,
+  estConfidentielle, annulationParDemandeur, codeCaisseValide, texteRepetition, compteDuMode, soldeWaveInsuffisant, enginDeLigne, doublonsRations,
   acomptesDe, montantPaye, resteAPayer, recusDe, montantSaisi, controlerAcompte, chauffeursDemande, libelleConcernes, nomAvecFonction,
   modesPermis, modeImpose,
   sensDe, sansJustificatif,
@@ -309,6 +309,12 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
         </Carte>
       )}
 
+      {estConfidentielle(d) && (
+        <div className="rounded-2xl border-2 border-violet-200 bg-violet-50 p-3 text-sm text-violet-900 flex gap-2">
+          <ShieldCheck className="w-5 h-5 shrink-0 text-violet-700" />
+          <span><b>Paiement du service financier</b> : validé par M. ou Mme SOULAMA seulement ; visible seulement du service financier et de la Direction.{d.origine?.engagement ? " Créé depuis l'échéancier des dépenses (Financier > À payer)." : ""}</span>
+        </div>
+      )}
       <Carte titre={`Détail (${(d.lignes || []).length} ligne${(d.lignes || []).length > 1 ? "s" : ""})`} Icone={Receipt} classe={TEINTES_ETAPES.orange}>
         {/* Tableau commun (v276) : en-tête, lignes alternées, défilement sur téléphone */}
         <Tableau lignes={d.lignes || []} cle={(l, i) => i} vide="Aucune ligne." largeurMin={avecEngins ? 300 : 260}
@@ -318,9 +324,14 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
                 {l.piece ? <LibellePiece l={l} /> : l.lib}{l.nature && !String(l.lib || "").includes(l.nature) ? ` · ${l.nature}` : ""}
                 {l.chauffeur && <span className="block text-xs text-slate-500">Chauffeur : <b className="text-slate-700">{l.chauffeur}</b></span>}
                 {l.wave && <span className="block text-xs text-slate-500">N° Wave : <b className="font-mono text-slate-700">{l.wave}</b></span>}
+                {l.ref && <span className="block text-xs text-slate-500">Référence : <b className="text-slate-700">{l.ref}</b></span>}
               </>
             ) },
-            ...(avecEngins ? [{ titre: "Immatriculation", rendu: (l) => (enginDeLigne(l) ? <span className="inline-flex items-center gap-1 rounded-md bg-ls-blue-50 text-ls-blue-800 px-1.5 py-0.5 font-mono text-xs font-bold whitespace-nowrap"><Truck className="w-3 h-3" />{enginDeLigne(l)}</span> : <span className="text-slate-400">—</span>) }] : []),
+            ...(avecEngins ? [{ titre: "Immatriculation", rendu: (l) => {
+              // Paiements du service financier (22/12/2026) : plusieurs véhicules par ligne
+              const liste = Array.isArray(l.engins) && l.engins.length ? l.engins : enginDeLigne(l) ? [enginDeLigne(l)] : [];
+              return liste.length ? <span className="flex flex-wrap gap-1">{liste.map((x) => <span key={x} className="inline-flex items-center gap-1 rounded-md bg-ls-blue-50 text-ls-blue-800 px-1.5 py-0.5 font-mono text-xs font-bold whitespace-nowrap"><Truck className="w-3 h-3" />{x}</span>)}</span> : <span className="text-slate-400">—</span>;
+            } }] : []),
             { titre: "Montant", classe: "text-right", rendu: (l) => <span className="whitespace-nowrap font-semibold">{formatF(l.mt)}</span> },
           ]} />
         {d.frais > 0 && (

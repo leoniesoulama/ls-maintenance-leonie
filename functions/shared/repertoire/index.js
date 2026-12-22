@@ -7,6 +7,7 @@
 // immatriculations), des demandes d'achat de la Maintenance (fournisseur par ligne), du Financier (clients et
 // fournisseurs des chèques), des courses des coursiers (établissement visité, téléphone, zone, position) et des
 // fiches complétées à la main (`repertoire/{cle}` : téléphones, adresse, activité, démarches commerciales).
+import { estConfidentielle } from "../caisse/finance.js";
 import { etatDe, ETATS } from "../caisse/etat.js";
 import { enginDeLigne } from "../caisse/lignes.js";
 import { TYPES_GROUPES } from "../caisse/groupe.js";
@@ -68,7 +69,7 @@ export function achatsDepuisCaisse(demandes = []) {
         qte, pu: pu || (qte ? Math.round((Number(l.mt) || 0) / qte) : null), mt: Math.round(Number(l.mt) || 0),
         engin: (enginDeLigne(l) || (camions.length === 1 ? camions[0] : camions.join(", "))).toUpperCase(),
         date: dateIso(d.date) || dateIso(d.createdAt), num: d.num || "", id: d.id, ligne: i, site: d.site || "", type: d.typeNom || d.type || "",
-        etat: ETATS[etat]?.court || "", paye: !!d.paiement, source: "caisse",
+        etat: ETATS[etat]?.court || "", paye: !!d.paiement, source: "caisse", ...(estConfidentielle(d) ? { confidentiel: true } : {}),
       });
     });
   }

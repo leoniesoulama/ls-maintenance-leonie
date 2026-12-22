@@ -24,6 +24,9 @@ import { exigerDeverrouillage } from "./code-personnel.js";
 import { journaliser } from "./journal-notifications.js";
 import { donneesDrive } from "./donnees-drive.js";
 import { formatF } from "./shared/caisse/outils.js";
+import { demandeDepuisEngagement } from "./shared/caisse/finance.js";
+import { fusionnerConfig as fusionnerConfigCaisse } from "./shared/caisse/config.js";
+import { executantParDefaut } from "./shared/terrain.js";
 
 const db = () => getFirestore();
 class ErreurRec extends Error {
@@ -226,6 +229,67 @@ async function enregistrerEngagementFin(request) {
   await ref.set({ ...e, id: ref.id, statut: "a_payer", origine: "saisie", par: signature(u), at: now, histo: [{ at: now, par: signature(u), action: "Enregistrée" }] });
   return { ok: true, id: ref.id };
 }
+// ---------------------------------------------------------------- Dépense « À payer » → demande de la Caisse
+// Mme SOULAMA, 22/12/2026 : « tous les paiements doivent passer par la caisse ». Une dépense de l'échéancier devient
+// une demande de paiement du service financier (validée par M. ou Mme SOULAMA seulement, cachée au reste de
+// l'entreprise) ; elle est payée dans la Caisse, puis la dépense suit (chèque émis ou payée) par onDemandePayeeFinancier.
+async function envoyerEngagementCaisse(request) {
+  const u = await saisisseur(request);
+  const id = texte(request.data?.id, 80);
+  const ref = db().doc(`fin_engagements/${id}`);
+  const snap = await ref.get();
+  if (!snap.exists) refus("Dépense introuvable.", "not-found");
+  const e = { id, ...snap.data() };
+  if (e.annule || e.statut !== "a_payer") refus(`Seule une dépense « à payer » s'envoie en Caisse (elle est « ${STATUTS_ENGAGEMENT[e.statut]?.nom || e.statut} »).`);
+  if (e.caisse?.id) refus(`Déjà envoyée en Caisse (${e.caisse.num}).`);
+  const [cfgCaisse, comptes] = await Promise.all([db().doc("caisse_config/config").get(), db().collection("utilisateurs").get()]);
+  const config = fusionnerConfigCaisse(cfgCaisse.exists ? cfgCaisse.data() : null);
+  const executant = executantParDefaut(comptes.docs.map((x) => ({ uid: x.id, ...x.data() })));
+  if (!executant) refus("Aucune personne de la caisse n'est habilitée à payer : cochez « Habilité(e) à payer » dans Comptes.");
+  const v = { ...demandeDepuisEngagement(e, { modes: config.modes, date: aujourdhui() }), executant: executant.uid, executantNom: executant.nom, demandeurNom: u.nom };
+  const { creerDemandeAvec } = await import("./caisse.js");
+  const r = await creerDemandeAvec({ uid: u.uid, nom: u.nom, roles: [u.roleCaisse].filter(Boolean), support: u.support }, { v, photos: [] });
+  const now = Date.now();
+  await db().doc(`demandes/${r.id}`).update({ origine: { module: "financier", engagement: id } });
+  await ref.update({ statut: "en_caisse", caisse: { id: r.id, num: r.num, at: now, par: signature(u) },
+    histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Envoyée en Caisse (demande ${r.num})` }) });
+  return { ok: true, id: r.id, num: r.num };
+}
+
+/**
+ * Suivi d'une dépense envoyée en Caisse, à chaque écriture de sa demande : payée par chèque → « chèque émis » (le chèque
+ * fournisseur repris de la Caisse, fin_operations/caisse-{id}, sert au suivi du débit) ; payée autrement → « payée » ;
+ * demande annulée → la dépense redevient « à payer ». Renvoie le nouveau statut, ou null.
+ */
+export async function suiviEngagementCaisse(id, avant, apres) {
+  const eid = apres?.origine?.engagement || avant?.origine?.engagement;
+  if (!eid || apres?.origine?.module !== "financier") return null;
+  const ref = db().doc(`fin_engagements/${eid}`);
+  const snap = await ref.get();
+  if (!snap.exists) return null;
+  const e = snap.data();
+  const now = Date.now();
+  const sys = { uid: null, nom: "Caisse" };
+  if (apres?.paiement && !avant?.paiement && e.statut === "en_caisse") {
+    const date = new Date(Number(apres.paiement.at) || now).toISOString().slice(0, 10);
+    const mode = String(apres.paiement.mode || apres.mode || "");
+    if (/ch[eè]que/i.test(mode)) {
+      await ref.update({ statut: "cheque_emis", cheque: { num: texte(apres.paiement.ref, 40), date, banque: "", operationId: `caisse-${id}`, viaCaisse: id, at: now },
+        histo: FieldValue.arrayUnion({ at: now, par: apres.paiement.par || sys, action: `Chèque émis par la Caisse (demande ${apres.num || id})` }) });
+      return "cheque_emis";
+    }
+    await ref.update({ statut: "paye", paiement: { date, mode, ref: texte(apres.paiement.ref, 60), viaCaisse: id, par: apres.paiement.par || sys, at: now },
+      histo: FieldValue.arrayUnion({ at: now, par: apres.paiement.par || sys, action: `Payée par la Caisse (demande ${apres.num || id}, ${mode})` }) });
+    return "paye";
+  }
+  if (apres?.statut === "annule" && avant?.statut !== "annule" && e.statut === "en_caisse") {
+    await ref.update({ statut: "a_payer", caisse: null,
+      histo: FieldValue.arrayUnion({ at: now, par: sys, action: `Demande ${apres.num || id} annulée dans la Caisse : de nouveau à payer`, note: apres.annulation?.motif || "" }) });
+    return "a_payer";
+  }
+  return null;
+}
+
 /** Chèque (ou traite) émis pour une dépense : chèque fournisseur créé dans l'onglet Fournisseur, au même montant */
 async function emettreChequeEngagementFin(request) {
   const u = await saisisseur(request);
@@ -287,6 +351,7 @@ async function annulerEngagementFin(request) {
   const s = await ref.get();
   if (!s.exists) refus("Dépense introuvable.", "not-found");
   if (s.data().statut === "paye") refus("Une dépense payée ne s'annule pas ici : annulez le chèque dans l'onglet Fournisseur.");
+  if (s.data().statut === "en_caisse") refus(`Cette dépense est en Caisse (${s.data().caisse?.num || ""}) : annulez la demande dans la Caisse, elle redeviendra « à payer ».`);
   await ref.update({ statut: "annule", annule: { at: Date.now(), par: signature(u), motif }, histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: "Annulée", note: motif }) });
   return { ok: true };
 }
@@ -385,5 +450,5 @@ export const echeancesFinancier = onSchedule({ schedule: "every day 08:00", time
 
 export const COMMANDES_RECOUVREMENT = {
   recouvrementFin, enregistrerFactureFin, annulerFactureFin, compterFactureFin, enregistrerEncaissementFin, annulerEncaissementFin,
-  noterRelanceFin, enregistrerEngagementFin, emettreChequeEngagementFin, payerEngagementFin, annulerEngagementFin, importerRecouvrementDrive,
+  noterRelanceFin, enregistrerEngagementFin, emettreChequeEngagementFin, payerEngagementFin, annulerEngagementFin, importerRecouvrementDrive, envoyerEngagementCaisse,
 };

@@ -12,6 +12,7 @@
 // (paiements et acomptes, CNPS / impôts payés en espèces) et demandes de paiement créées ce jour-là.
 // Aucune dépendance Firebase.
 // =============================================================
+import { estConfidentielle } from "../caisse/finance.js";
 import { siteActuel } from "../sites.js";
 import { SANS_SITE } from "./index.js";
 import { estimerCA, caPrevuJour, BUDGET_CA, LIBELLES_CENTRES } from "../operations/grille-ca.js";
@@ -70,13 +71,14 @@ const montant = (n) => Math.round(Math.abs(Number(n) || 0));
  * @param demandes    demandes de paiement créées ce jour-là (refusées, annulées et entraînement exclues)
  */
 export function depensesDuJour({ mouvements = [], demandes = [] }) {
-  const sorties = mouvements.filter((m) => ["paiement", "financier"].includes(m.type) && Number(m.montant) < 0);
+  // Paiements du service financier (22/12/2026) : cachés au reste de l'entreprise, donc hors de ce rapport partagé
+  const sorties = mouvements.filter((m) => m.type === "paiement" && Number(m.montant) < 0 && !estConfidentielle(m.demande));
   const payees = sorties.map((m) => ({
     num: m.demande?.num || "", libelle: m.demande?.typeNom || m.libelle || m.demande?.type || "Dépense",
     objet: m.demande?.objet || m.note || "", benef: m.demande?.benef || "", site: siteDe(m.demande?.site), service: m.demande?.service || "",
     montant: montant(m.montant), compte: m.compte || "", at: m.at || null, demande: m.demande?.id || "",
   })).sort((a, b) => b.montant - a.montant);
-  const engagees = demandes.filter((d) => d && !["refuse", "annule"].includes(d.statut) && Number(d.total) > 0 && !d.entrainement).map((d) => ({
+  const engagees = demandes.filter((d) => d && !["refuse", "annule"].includes(d.statut) && Number(d.total) > 0 && !d.entrainement && !estConfidentielle(d)).map((d) => ({
     num: d.num || "", libelle: d.typeNom || d.type || "Dépense", objet: d.objet || "", benef: d.benef || "", site: siteDe(d.site), service: d.service || "",
     montant: montant(d.total), statut: d.statut || "", demande: d.id || "",
   })).sort((a, b) => b.montant - a.montant);

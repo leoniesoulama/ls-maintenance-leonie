@@ -16,6 +16,8 @@ const ICONES = {
   bowl: Soup, road: Route, fuel: Fuel, bus: Bus, wrench: Wrench, tire: CircleDot, worker: HardHat,
   bed: BedDouble, home: Home, doc: FileText, broom: Brush, dots: MoreHorizontal,
   salaire: Banknote, heures: Clock, repas: UtensilsCrossed, avance: HandCoins, sante: HeartPulse, prestation: Handshake,
+  // Paiements du service financier (22/12/2026)
+  facture: Receipt, cnps: ShieldCheck, impot: Scale, banque: Building2, charges: Home,
 };
 export const IconeType = ({ nom, className = "w-5 h-5" }) => {
   const I = ICONES[nom] || MoreHorizontal;

@@ -4,6 +4,7 @@
 // utilisateur = { uid, nom, roles: ["DG", "RAF", …] } (rôles Caisse de la personne connectée)
 
 import { estDemandeEntrainement } from "./entrainement.js";
+import { voitDemandeFinance } from "./finance.js";
 
 const a = (u, role) => Array.isArray(u?.roles) && u.roles.includes(role);
 
@@ -29,6 +30,8 @@ export const voitToutesLesDemandes = (u) => ROLES_VOIENT_TOUT.some((r) => a(u, r
 
 /** Une demande précise est-elle visible ? Les siennes, celles de transport et ration pour le N1, tout pour les autres. */
 export function peutVoirDemande(d, u) {
+  // Paiements du service financier (22/12/2026) : cachés au reste de l'entreprise
+  if (!voitDemandeFinance(d, u)) return false;
   return voitToutesLesDemandes(u) || estDemandeur(d, u) || (a(u, "N1") && TYPES_N1.includes(d?.type))
     || (estValideurRations(u) && TYPES_VALIDEUR_RATIONS.includes(d?.type));
 }

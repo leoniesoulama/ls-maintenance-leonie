@@ -6,6 +6,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { sitesSuperviseur, pourSuperviseur, compteSuperviseur, ETATS_SUPERVISEUR } from "./shared/caisse/superviseur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { siteActuel } from "./shared/sites.js";
+import { estConfidentielle } from "./shared/caisse/finance.js";
 import { lireSitesConfig } from "./parametres.js";
 
 const db = () => getFirestore();
@@ -45,7 +46,7 @@ async function demandesSuperviseur(request) {
   const s = await db().collection("demandes").where("etat", "in", ETATS_SUPERVISEUR).get();
   const maintenant = Date.now();
   const demandes = s.docs.map((d) => ({ id: d.id, ...d.data() }))
-    .filter((d) => pourSuperviseur(d, { uid: u.uid, sites, actuel: siteActuel, maintenant }))
+    .filter((d) => pourSuperviseur(d, { uid: u.uid, sites, actuel: siteActuel, maintenant }) && (!estConfidentielle(d) || d.demandeur?.uid === u.uid))
     .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
   return { demandes: demandes.slice(0, 400).map(allegee), total: demandes.length, sites, compte: compteSuperviseur(demandes), maintenant };
 }
@@ -56,7 +57,7 @@ async function demandeSuperviseur(request) {
   const id = String(request.data?.id || "").slice(0, 120);
   const snap = id ? await db().doc(`demandes/${id}`).get() : null;
   const d = snap?.exists ? { id, ...snap.data() } : null;
-  if (!d || !pourSuperviseur(d, { uid: u.uid, sites, actuel: siteActuel })) throw new ErreurSup("not-found", "Demande introuvable ou hors de vos sites.");
+  if (!d || !pourSuperviseur(d, { uid: u.uid, sites, actuel: siteActuel }) || (estConfidentielle(d) && d.demandeur?.uid !== u.uid)) throw new ErreurSup("not-found", "Demande introuvable ou hors de vos sites.");
   return { demande: d };
 }
 

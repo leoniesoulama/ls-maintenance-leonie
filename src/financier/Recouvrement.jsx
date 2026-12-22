@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   HandCoins, FileText, Wallet, PhoneCall, Plus, AlertTriangle, CalendarClock, Users, Search, CheckCircle2, Ban, Pencil, Banknote, Landmark,
-  History, ChevronRight, Download, Clock, FileWarning, Inbox,
+  History, ChevronRight, Download, Clock, FileWarning, Inbox, Send, ExternalLink,
 } from "lucide-react";
 import Select from "../Select";
 import Tableau from "../Tableau";
@@ -561,7 +561,8 @@ function FicheEngagement({ e, d, cfg, agir, onClose, onModifier }) {
   const ouvert = e.statut === "a_payer" || e.statut === "cheque_emis";
   const info = [["Bénéficiaire", e.fournisseur], ["Objet", e.designation], ["Montant", fcfa(e.montant)], ["Catégorie", CATEGORIES_ENGAGEMENT[e.categorie]], ["Mode prévu", MODES_PAIEMENT[e.modePrevu]],
     ["Date", jourFr(e.date)], ["Échéance", jourFr(e.echeance)], ["N° facture", e.facture], ["Chèque", e.cheque?.num ? `n° ${e.cheque.num} · ${e.cheque.nomBanque || e.cheque.banque || ""} · émis le ${jourFr(e.cheque.date)}${e.cheque.encaissementPrevu ? ` · encaissement prévu le ${jourFr(e.cheque.encaissementPrevu)}` : ""}` : ""],
-    ["Payée", e.paiement ? `le ${jourFr(e.paiement.date)}${e.paiement.ref ? ` · ${e.paiement.ref}` : ""}` : ""], ["Observation", e.observation],
+    ["Payée", e.paiement ? `le ${jourFr(e.paiement.date)}${e.paiement.ref ? ` · ${e.paiement.ref}` : ""}${e.paiement.viaCaisse ? " · par la Caisse" : ""}` : ""],
+    ["Caisse", e.caisse?.num ? `Demande ${e.caisse.num}` : ""], ["Observation", e.observation],
     ["Origine", e.origine === "drive" ? `Reprise du Drive · ${e.source || ""}` : "Saisie dans l'application"]].filter(([, x]) => x);
   return (
     <Fenetre titre={e.fournisseur} Icone={Landmark} sous={`${fcfa(e.montant)} · ${STATUTS_ENGAGEMENT[e.statut]?.nom || ""}`} onClose={onClose}>
@@ -569,12 +570,34 @@ function FicheEngagement({ e, d, cfg, agir, onClose, onModifier }) {
         <div className="rounded-2xl border border-slate-100 divide-y divide-slate-100">
           {info.map(([l, x]) => <div key={l} className="flex gap-3 px-3 py-1.5 text-[13px]"><span className="w-28 shrink-0 text-slate-500">{l}</span><span className="flex-1 mot-entier font-semibold text-[#0B1E45]">{x}</span></div>)}
         </div>
+        {/* Tous les paiements passent par la Caisse (Mme SOULAMA, 22/12/2026) : la dépense devient une demande de paiement
+            du service financier, validée par M. ou Mme SOULAMA et payée dans la Caisse */}
+        {e.statut === "a_payer" && !action && (
+          <div className="rounded-2xl border border-violet-200 bg-violet-50 p-3 space-y-2">
+            <div className="text-[13px] text-violet-900">Tous les paiements passent par la Caisse : la demande est validée par M. ou Mme SOULAMA, puis payée par la caisse. Elle n'est visible que du service financier et de la Direction.</div>
+            <button className={`${PRINCIPAL} w-full py-3`} onClick={async () => (await agir("envoyerEngagementCaisse", { id: e.id }, "Envoyée en Caisse")) && onClose()}><Send className="w-4 h-4" /> Envoyer en Caisse pour paiement</button>
+          </div>
+        )}
+        {e.statut === "en_caisse" && !action && (
+          <div className="rounded-2xl border border-violet-200 bg-violet-50 p-3 space-y-2">
+            <div className="text-[13px] text-violet-900">En Caisse : demande <b>{e.caisse?.num}</b>. Elle sera « chèque émis » ou « payée » dès que la caisse la paie.</div>
+            <button className={`${SECOND} w-full`} onClick={() => { try { sessionStorage.setItem("ls-caisse-ouvrir", e.caisse?.id || ""); } catch { /* rien */ } window.dispatchEvent(new CustomEvent("ls-ouvrir-module", { detail: "caisse" })); }}>
+              <ExternalLink className="w-4 h-4" /> Ouvrir la demande dans la Caisse
+            </button>
+          </div>
+        )}
         {ouvert && !action && (
           <div className="grid grid-cols-2 gap-2">
-            {e.statut === "a_payer" && (e.modePrevu === "cheque" || e.modePrevu === "traite") && <button className={PRINCIPAL} onClick={() => setAction("cheque")}><Banknote className="w-4 h-4" /> Chèque émis</button>}
-            <button className={e.statut === "cheque_emis" ? PRINCIPAL : SECOND} onClick={() => setAction("payer")}><CheckCircle2 className="w-4 h-4" /> {e.statut === "cheque_emis" ? "Chèque débité" : "Payée"}</button>
+            {e.statut === "cheque_emis" && <button className={PRINCIPAL} onClick={() => setAction("payer")}><CheckCircle2 className="w-4 h-4" /> Chèque débité</button>}
             {d.peutGerer && e.statut === "a_payer" && <button className={SECOND} onClick={() => onModifier(e)}><Pencil className="w-4 h-4" /> Modifier</button>}
-            {d.peutGerer && <button className={`${BOUTON} text-white bg-gradient-to-r from-red-600 to-red-500`} onClick={() => setAction("annuler")}><Ban className="w-4 h-4" /> Annuler</button>}
+            {d.peutGerer && e.statut !== "en_caisse" && <button className={`${BOUTON} text-white bg-gradient-to-r from-red-600 to-red-500`} onClick={() => setAction("annuler")}><Ban className="w-4 h-4" /> Annuler</button>}
+          </div>
+        )}
+        {ouvert && !action && d.peutGerer && e.statut === "a_payer" && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+            <span className="text-slate-500">Déjà réglée avant la Caisse :</span>
+            {(e.modePrevu === "cheque" || e.modePrevu === "traite") && <button className="text-ls-blue-700 font-bold underline" onClick={() => setAction("cheque")}>chèque déjà émis</button>}
+            <button className="text-ls-blue-700 font-bold underline" onClick={() => setAction("payer")}>déjà payée</button>
           </div>
         )}
         {action === "cheque" && (

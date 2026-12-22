@@ -285,6 +285,9 @@ export const onDemandePayeeFinancier = onDocumentWritten({ document: "demandes/{
   const avant = event.data?.before?.data(); const apres = event.data?.after?.data();
   if (estDemandeEntrainement(apres || avant)) return; // sites d'entraînement (v376) : jamais dans le Financier ni les dépenses
   await repriseCaisse(event.params.id, avant, apres);
+  // Dépense de l'échéancier envoyée en Caisse (22/12/2026) : elle suit le paiement de sa demande
+  const { suiviEngagementCaisse } = await import("./financier-recouvrement.js");
+  await suiviEngagementCaisse(event.params.id, avant, apres);
   await alertesSeuilDepenses(event.params.id, avant, apres);
 });
 

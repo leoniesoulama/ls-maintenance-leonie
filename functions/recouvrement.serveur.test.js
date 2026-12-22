@@ -78,7 +78,7 @@ vi.mock("firebase-admin/storage", () => ({
   getStorage: () => ({ bucket: () => ({ file: (p) => ({ exists: async () => [fichiers.has(p)] }) }) }),
 }));
 vi.mock("firebase-functions/v2/firestore", () => ({ onDocumentWritten: (o, f) => f }));
-vi.mock("./code-personnel.js", () => ({ exigerDeverrouillage: async () => {} }));
+vi.mock("./code-personnel.js", () => ({ exigerDeverrouillage: async () => {}, verifierCodePersonnel: async () => {}, definirCodePersonnel: async () => {} }));
 vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 const { COMMANDES_FINANCIER: C } = await import("./financier.js");
 const { COMMANDES_RECOUVREMENT: R, tournerEcheancesFinancier } = await import("./financier-recouvrement.js");
@@ -183,5 +183,30 @@ describe("Comptabilité et trésorerie — tableau de bord (syntheseTresorerie)"
     expect(s.bons.attendus).toBe(1);
     expect(s.banques.liste).toHaveLength(1);
     await expect(T.syntheseTresorerie(req("sup", {}, "SUP"))).rejects.toThrow(/RAF/);
+  });
+});
+
+describe("Dépenses « À payer » envoyées en Caisse (22/12/2026)", () => {
+  it("la dépense devient une demande du service financier, puis suit son paiement ; annulée → de nouveau à payer", async () => {
+    const { suiviEngagementCaisse } = await import("./financier-recouvrement.js");
+    ecrire("utilisateurs/caisse1", { actif: true, roleCaisse: "CAISSE", payeur: true, nom: "CAISSE TEST" });
+    const r0 = await R.enregistrerEngagementFin(RAF({ fournisseur: "FOURNISSEUR Y", designation: "Facture pneus", date: "2026-12-01", montant: 450000, modePrevu: "cheque", echeance: "2026-12-30", categorie: "fournisseur" }));
+    const r = await R.envoyerEngagementCaisse(RAF({ id: r0.id }));
+    const d = base.get(`demandes/${r.id}`).data;
+    expect(d).toMatchObject({ type: "fin_fournisseur", service: "Comptabilité", confidentiel: true, total: 450000, mode: "Chèque", origine: { module: "financier", engagement: r0.id } });
+    expect(d.circuit.map((e) => e.niveau)).toEqual(["SOULAMA"]);
+    expect(base.get(`fin_engagements/${r0.id}`).data).toMatchObject({ statut: "en_caisse", caisse: { id: r.id } });
+    await expect(R.envoyerEngagementCaisse(RAF({ id: r0.id }))).rejects.toThrow(/à payer/);
+    await expect(R.annulerEngagementFin(RAF({ id: r0.id, motif: "erreur de saisie" }))).rejects.toThrow(/Caisse/);
+    const paye = { ...d, paiement: { at: Date.parse("2026-12-23T10:00:00Z"), mode: "Chèque", ref: "0001234" } };
+    expect(await suiviEngagementCaisse(r.id, d, paye)).toBe("cheque_emis");
+    expect(base.get(`fin_engagements/${r0.id}`).data.cheque).toMatchObject({ num: "0001234", operationId: `caisse-${r.id}` });
+    // une autre dépense : demande annulée dans la Caisse → de nouveau à payer
+    const r1 = await R.enregistrerEngagementFin(RAF({ fournisseur: "FOURNISSEUR Z", designation: "Assurance flotte", date: "2026-12-01", montant: 100000, modePrevu: "virement", echeance: "2026-12-30", categorie: "assurance" }));
+    const r2 = await R.envoyerEngagementCaisse(RAF({ id: r1.id }));
+    const d2 = base.get(`demandes/${r2.id}`).data;
+    expect(d2.type).toBe("fin_charges");
+    expect(await suiviEngagementCaisse(r2.id, d2, { ...d2, statut: "annule" })).toBe("a_payer");
+    expect(base.get(`fin_engagements/${r1.id}`).data).toMatchObject({ statut: "a_payer", caisse: null });
   });
 });

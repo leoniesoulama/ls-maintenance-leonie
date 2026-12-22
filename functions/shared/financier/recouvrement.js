@@ -32,6 +32,7 @@ export const CATEGORIES_ENGAGEMENT = {
 };
 export const STATUTS_ENGAGEMENT = {
   a_payer: { nom: "À payer", couleur: "#C00000" },
+  en_caisse: { nom: "En Caisse (à valider et payer)", couleur: "#7030A0" },
   cheque_emis: { nom: "Chèque émis", couleur: "#ED7D31" },
   paye: { nom: "Payé", couleur: "#00B050" },
   annule: { nom: "Annulé", couleur: "#808080" },
@@ -231,7 +232,7 @@ export function syntheseRecouvrement(donnees, aujourdhui, { clients = [] } = {})
 
 /** Échéancier des dépenses (engagements) : à payer, en retard, cette semaine, ce mois, par fournisseur */
 export function syntheseEngagements(engagements = [], aujourdhui) {
-  const ouverts = engagements.filter((e) => !e.annule && (e.statut === "a_payer" || e.statut === "cheque_emis"));
+  const ouverts = engagements.filter((e) => !e.annule && ["a_payer", "en_caisse", "cheque_emis"].includes(e.statut));
   const fin7 = ajouterJours(aujourdhui, 7), fin30 = ajouterJours(aujourdhui, 30);
   const ech = (e) => (e.statut === "cheque_emis" ? e.cheque?.encaissementPrevu || e.echeance : e.echeance) || null;
   const lignes = ouverts.map((e) => {
@@ -269,7 +270,7 @@ export function historiqueCheques(engagements = []) {
 export function alertesEcheances(engagements = [], aujourdhui) {
   const res = [];
   for (const e of engagements) {
-    if (e.annule || !(e.statut === "a_payer" || e.statut === "cheque_emis")) continue;
+    if (e.annule || !["a_payer", "en_caisse", "cheque_emis"].includes(e.statut)) continue;
     const d = e.statut === "cheque_emis" ? e.cheque?.encaissementPrevu || e.echeance : e.echeance;
     if (!estDate(d)) continue;
     const j = joursEntre(aujourdhui, d);

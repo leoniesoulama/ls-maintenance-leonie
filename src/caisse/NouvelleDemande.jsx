@@ -25,6 +25,7 @@ import {
   achatsRepetes, texteRepetition,
   personnesTransport, SENS_TRAJET, sensDe, typeTransport, nomAvecFonction, chauffeurExige, chauffeurPropose, estServiceHse, postesHse, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
   justificatifsEnRetard, texteRetardJustificatif,
+  estServiceFinancier, estDemandeFinance, estTypeFinance, SERVICE_FINANCE,
 } from "../../functions/shared/caisse/index.js";
 import { messageErreur } from "../session";
 import { ENGINS, REGISTRE, FAMILLES, getEngin, listeVivante } from "../data/parc";
@@ -244,7 +245,7 @@ const ecrireBrouillon = (f, cle = CLE_BROUILLON) => { try { if (f) localStorage.
 // Ration : la date de la ligne est celle de la ration (jour travaillé sur le site), jamais préremplie avec la date du jour
 // (demande de la comptabilité du 10/11/2026) ; une nouvelle ligne reprend la date de la ligne précédente.
 function ligneVide(k, config, date) {
-  if (!estTypePieces(k)) return { lib: "", mt: "", date: k === "ration" || k === "route" ? date || "" : date || aujourdhui(), benef: "", poste: "", engin: "", nature: "", trajet: "" };
+  if (!estTypePieces(k)) return { lib: "", mt: "", date: k === "ration" || k === "route" ? date || "" : date || aujourdhui(), benef: "", poste: "", engin: "", nature: "", trajet: "", ref: "", engins: [] };
   const famPneu = config.catalogue.find((c) => norm(c.fam).startsWith("pneu"));
   return {
     lib: "", mt: "",
@@ -268,7 +269,8 @@ function formulaireDe(d, config, executants) {
   return {
     type: d.type, service: d.service, sites: listeSites(d), date: d.date, objet: d.objet, camions: listeCamions(d),
     lignes: (d.lignes || []).map((l) => {
-      if (!pieces) return { lib: l.lib, mt: String(l.mt), date: l.date || "", benef: l.benef || "", poste: l.poste || "", engin: l.engin || "", nature: l.nature || "", chauffeur: l.chauffeur || "", wave: l.wave || "" };
+      if (!pieces) return { lib: l.lib, mt: String(l.mt), date: l.date || "", benef: l.benef || "", poste: l.poste || "", engin: l.engin || "", nature: l.nature || "", chauffeur: l.chauffeur || "", wave: l.wave || "",
+        ref: l.ref || "", engins: Array.isArray(l.engins) ? l.engins : [] };
       const p = l.piece || {};
       const fam = config.catalogue.find((c) => c.fam === p.fam);
       const dansListe = fam && fam.pieces.includes(p.nom);
@@ -331,6 +333,11 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
   // initial (15/12/2026) : demande préremplie (transport d'un remplaçant), brouillon à part, jamais celui de la Caisse
   const cleBrouillon = initial?.ref ? `${CLE_BROUILLON}-r-${initial.ref}` : serviceImpose ? `${CLE_BROUILLON}-${serviceImpose}` : CLE_BROUILLON;
   if (typesPermis) config = { ...config, types: config.types.filter((t) => typesPermis.includes(t.k)) };
+  // Paiements du service financier (22/12/2026) : types et service Comptabilité réservés à la RAF, la comptabilité,
+  // la Direction et le support (sauf une demande financière déjà existante qu'on modifie)
+  if (!estServiceFinancier(utilisateur) && !(modif && estDemandeFinance(modif))) {
+    config = { ...config, types: config.types.filter((t) => !estTypeFinance(t.k)), services: config.services.filter((x) => x.nom !== SERVICE_FINANCE) };
+  }
   // Planning (SAF, 29/10/2026) : pas de droit à la nourriture sans inscription au planning (blocage activé par la Direction)
   const planning = usePlanning();
   const casesPlanning = useCasesPlanning();
@@ -615,6 +622,12 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
             </button>
           ))}
         </div>
+        {estDemandeFinance(f) && (
+          <div className="rounded-2xl border-2 border-violet-200 bg-violet-50 p-3 text-sm text-violet-900 flex gap-2">
+            <ShieldCheck className="w-5 h-5 shrink-0 text-violet-700" />
+            <span><b>Paiement du service financier.</b> Validé par M. ou Mme SOULAMA seulement, puis payé par la caisse. Seuls le service financier et la Direction le voient.</span>
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Champ label="Service" requis icone={Building2} teinte="indigo">
             {serviceImpose ? <div className={`${classeChamp} bg-slate-50 font-bold text-slate-700`}>{libelleService || serviceImpose}</div> : (
@@ -744,8 +757,12 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
           {sorte === "admin" && <p className="text-xs text-slate-500">Une ligne par personne : date, bénéficiaire, transport ou ration, montant.</p>}
           {sorte === "maintenance" && <p className="text-xs text-slate-500">Sur chaque ligne : le libellé, le camion ou l’engin concerné{f.type === "prestation" ? " (facultatif pour une prestation de service)" : " (ou « Équipement sans immatriculation » : Karcher, groupe électrogène…)"}, puis le montant.</p>}
           {carburant && <p className="text-xs text-slate-500">Sur chaque ligne : le libellé, le chauffeur qui reçoit le carburant (s’il s’agit d’un chauffeur), puis le montant.</p>}
+          {sorte === "finance" && <p className="text-xs text-slate-500">Un paiement peut régler plusieurs objets : une ligne par objet (facture, échéance, taxe…), avec sa référence, le ou les véhicules concernés (facultatif) et son montant.</p>}
           {f.lignes.map((l, i) => (pieces
             ? <LignePiece key={i} l={l} config={config} onChange={(c) => majPiece(i, c)} onRetirer={() => retirerLigne(i)} />
+            : sorte === "finance" ? (
+              <LigneFinance key={i} n={i + 1} l={l} onChange={(c) => majLigne(i, { ...l, ...c })} onRetirer={() => retirerLigne(i)} />
+            )
             : sorte === "ration" || sorte === "admin" ? (
               <LignePersonne key={i} n={i + 1} l={l} sorte={sorte} personnes={pointage ? presents(l.date) : personnes} config={config} waves={waves} onChange={(c) => majLigne(i, { ...l, ...c })} onRetirer={() => retirerLigne(i)} />
             ) : sorte === "route" ? (
@@ -1488,6 +1505,28 @@ export function CompteursCarburant({ releves, connus, photos, certifie, onValeur
         <input type="checkbox" checked={certifie} onChange={(x) => onCertifie(x.target.checked)} className="mt-0.5 w-5 h-5 accent-emerald-600" />
         <span>Je certifie que la photo montre le compteur du véhicule, prise maintenant, et que le chiffre saisi est celui du compteur.</span>
       </label>
+    </div>
+  );
+}
+
+/** Ligne d'un paiement du service financier : objet, référence, véhicules concernés (plusieurs), montant (22/12/2026) */
+function LigneFinance({ n, l, onChange, onRetirer }) {
+  const complete = String(l.lib || "").trim().length >= 2 && Number(l.mt) > 0;
+  return (
+    <div className={`rounded-2xl border-2 p-3 space-y-2 ${complete ? "border-emerald-200 bg-emerald-50/30" : "border-slate-200 bg-white"}`}>
+      <div className="flex items-center gap-2">
+        <span className="w-7 h-7 rounded-full bg-violet-100 text-violet-700 text-xs font-black flex items-center justify-center shrink-0">{n}</span>
+        <span className="flex-1 text-sm font-black text-[#0B1E45] mot-entier">Objet {n}</span>
+        <button type="button" onClick={onRetirer} aria-label="Supprimer la ligne" className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100"><X className="w-4 h-4" /></button>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_12rem] gap-2">
+        <input value={l.lib || ""} onChange={(e) => onChange({ lib: e.target.value })} placeholder="Objet (ex. Facture pneus novembre, traite n° 3, CNPS du mois…)" className={`${classeSaisie} min-w-0`} />
+        <input value={l.ref || ""} onChange={(e) => onChange({ ref: e.target.value })} placeholder="N° de facture / référence" className={`${classeSaisie} min-w-0`} />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_9rem] gap-2 items-start">
+        <ChoixEngins valeurs={Array.isArray(l.engins) ? l.engins : []} cas={[]} onChange={(engins) => onChange({ engins })} />
+        <input type="number" inputMode="numeric" min="0" step="1" value={l.mt} onChange={(e) => onChange({ mt: e.target.value })} placeholder="Montant" className={`${classeSaisie} min-w-0`} />
+      </div>
     </div>
   );
 }

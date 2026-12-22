@@ -1,4 +1,5 @@
 // Circuit de validation d'une demande : accord préalable du service, puis palier selon le total.
+import { estDemandeFinance } from "./finance.js";
 import { ROLES } from "./config-defaut.js";
 import { CIRCUIT_TRANSPORT_RATION, TYPES_N1_OPERATION } from "./config.js";
 import { siteActuel } from "../sites.js";
@@ -133,6 +134,8 @@ export function ajusterCircuitN1Rh(d, now) {
  * @returns {{ palier: object, etapes: Array<{label, roles, fait: null}> }}
  */
 export function circuitPour(service, total, config, typeK = null, sites = []) {
+  // Paiements du service financier (22/12/2026) : validés par M. ou Mme SOULAMA seulement (un seul suffit)
+  if (estDemandeFinance({ service, type: typeK })) return { palier: palierPour(total, config.seuils), etapes: avecValidationFinale([]) };
   const c = circuitDeBase(service, total, config, typeK);
   if (estHse(service)) return { ...c, etapes: [etapeHse(), ...c.etapes] };
   if (confirmationOperationsExigee(typeK, sites)) return { ...c, etapes: [etapeOperations(), ...c.etapes] };

@@ -1,5 +1,6 @@
 // Contrôles à la saisie d'une demande : « ok », « warn » (avertit) ou « ko » (bloque l'envoi).
 // Repris à l'identique du prototype (caisse-ls-original.html, checksFor).
+import { estDemandeFinance } from "./finance.js";
 import { CONSTANTES } from "./config-defaut.js";
 import { circuitPour, plafondPrecedent } from "./circuit.js";
 import { estMobileMoney, modePermis, MESSAGE_RATION_WAVE } from "./montants.js";
@@ -223,7 +224,8 @@ export function controlerDemande(v, ctx) {
   // exigée à la création d'une demande (ex. carburant) ; seules les rations (liste justifiée) et le palier à devis l'exigent.
   // Rations (16/12/2026) : aucun justificatif, ni à la création ni après le paiement
   const ration = t.k === "ration" || v.type === "ration";
-  const photoExigee = !ration && circ.palier.photo;
+  // Paiements du service financier (22/12/2026) : facture jointe après le paiement, jamais exigée à la création
+  const photoExigee = !ration && !estDemandeFinance(v) && circ.palier.photo;
   if (ration) { /* rien à joindre */ } else if (!photoExigee && t.photo && !photos.length) warn("Facture ou reçu à joindre après le paiement (pièce justificative)");
   else if (photoExigee) {
     photos.length > 0

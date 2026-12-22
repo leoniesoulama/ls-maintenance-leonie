@@ -379,6 +379,17 @@ export const QUESTIONS = [
       { t: "Étape 3 : fournisseur, mode de paiement, bénéficiaire, photos. Étape 4 : vérifiez le récapitulatif et envoyez.",
         img: { e: "CAISSE", t: "4. Envoi", b: [["carte", "Total", "45 000 F"], ["frise", ["N1", "RAF", "SOULAMA"], 0], ["bouton", "Envoyer la demande", "orange"]], f: 2 } },
     ] },
+  { id: "paiement-service-financier", module: "caisse", q: "Comment le service financier demande-t-il un paiement (fournisseur, CNPS, impôts, banque, charges) ?", mots: ["service financier", "comptabilite", "fournisseur", "sous-traitant", "cnps", "impot", "taxe", "banque", "traite", "pret", "assurance", "loyer", "electricite", "facture", "plusieurs vehicules", "plusieurs objets", "a payer", "echeancier"], cible: { module: "caisse", vue: "nouvelle" },
+    etapes: [
+      { t: "Caisse > « Nouvelle » : choisissez la nature (Facture fournisseur / sous-traitant, CNPS, Impôts et taxes, Banque, Charges fixes). Ces natures sont réservées à la RAF, à la comptabilité et à la Direction.",
+        img: { e: "CAISSE", t: "Nature de la dépense", b: [["tuiles", ["Facture fournisseur", "CNPS", "Impôts et taxes", "Banque", "Charges fixes"]], ["alerte", "Validé par la Direction seulement", "violet"]], f: 0 } },
+      { t: "Un paiement peut régler plusieurs objets : une ligne par facture ou échéance, avec sa référence, le ou les véhicules concernés et le montant.",
+        img: { e: "CAISSE", t: "Objet 1", b: [["champ", "Objet", "Facture pneus novembre"], ["champ", "N° de facture", "F-101"], ["champ", "Véhicules", "2 engins cochés"], ["champ", "Montant", "300 000"]], f: 2 } },
+      { t: "La demande est validée par la Direction seulement, puis payée par la caisse. Le reste de l'entreprise ne la voit pas.",
+        img: { e: "CAISSE", t: "Circuit", b: [["frise", ["Validation de la Direction", "Paiement"]]], f: 0 } },
+      { t: "Une dépense de Financier > « À payer » s'envoie en Caisse en un geste : « Envoyer en Caisse pour paiement ». Elle passe « chèque émis » ou « payée » dès que la caisse la paie.",
+        img: { e: "FINANCIER", t: "Dépense à payer", b: [["bouton", "Envoyer en Caisse pour paiement", "orange"]], f: 0 } },
+    ] },
   { id: "demande-ration-caisse", module: "caisse", q: "Comment faire une demande de ration dans la Caisse ?", mots: ["ration", "plat", "nourriture", "demande de ration"], cible: { module: "caisse", vue: "nouvelle" },
     etapes: [
       { t: "Nature « Ration ». Pour chaque ligne : la date de la ration (le jour où la personne a travaillé), puis le nom.",
@@ -1243,6 +1254,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-22", version: 560, titre: "Tous les paiements passent par la Caisse, y compris ceux du service financier", texte: "Nouvelles natures réservées au service financier : facture fournisseur / sous-traitant, CNPS, impôts et taxes, banque (traite, prêt, frais), charges fixes. Elles sont validées par la Direction seulement et cachées au reste de l'entreprise. Un paiement peut régler plusieurs objets, chacun avec ses véhicules. Les dépenses « À payer » du Financier s'envoient en Caisse en un geste.", question: "paiement-service-financier" },
   { date: "2026-12-22", version: 559, titre: "Comptabilité et trésorerie : un tableau de bord et tous les onglets du service financier", texte: "La carte « Comptabilité et trésorerie » de l'accueil ouvre un écran pour le service financier et la Direction : position de trésorerie (Wave, espèces, banques), créances clients, dépenses à payer, points à voir tout de suite, puis tous les onglets rangés par rubrique : Caisse, Factures et recouvrement, Dépenses et fournisseurs, Banque et obligations, Paie, Analyse.", question: "comptabilite-tresorerie" },
   { date: "2026-12-22", version: 558, titre: "Opérations : listes des camions et des personnes à télécharger", texte: "Dans le détail d'un chiffre de l'accueil des Opérations, « Télécharger en PDF » ou « en Excel » donne la liste : camions immobilisés avec leur cause, puis au travail et disponibles ; ou personnes sur le site, au travail et pas au travail.", question: "extraire-camions-personnes" },
   { date: "2026-12-22", version: 557, titre: "Financier : factures clients, recouvrement et échéancier des chèques", texte: "Deux nouveaux onglets dans le Financier. « Recouvr. » : chaque facture client, les paiements reçus, les relances et l'âge des créances, client par client. « À payer » : les dépenses à régler par chèque, traite ou virement avec leur échéance, puis le chèque émis et son débit. Le point des arriérés, les factures 2026, les dettes fournisseurs et les sous-traitants du Drive peuvent y être repris une fois par la Direction.", question: "recouvrement-clients" },

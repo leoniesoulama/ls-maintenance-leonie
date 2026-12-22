@@ -49,7 +49,7 @@ import { accesRH } from "../functions/shared/rh/index.js";
 import { accesRhAujourdhui, ouvreRhAujourdhui } from "../functions/shared/rh/aujourdhui.js";
 const MonDossier = lazy(() => import("./rh/DossiersRH").then((m) => ({ default: m.MonDossier })));
 import { TYPES_INCIDENT_PNEU } from "../functions/shared/rh/tracabilite.js";
-import { suivrePersonnel } from "./caisse/caisse-service";
+import { suivrePersonnel, definirLecteurCaisse } from "./caisse/caisse-service";
 import { personnesOps, estChauffeur } from "../functions/shared/operations/index.js";
 const FinancierApp = lazy(() => import("./financier/FinancierApp"));
 const TresorerieApp = lazy(() => import("./tresorerie/TresorerieApp"));
@@ -1418,7 +1418,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 559 — 22/12/2026`;
+  const VERSION = `VERSION 560 — 22/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1582,6 +1582,8 @@ export default function App() {
       <RapportMaintenance integre haut={haut} session={session} onToast={showToast} onOuvrir={ouvrirDansMaintenance} />
     </Suspense>
   );
+  // Paiements du service financier : listes de la Caisse filtrées selon la personne (22/12/2026)
+  definirLecteurCaisse(session);
   definirContexteAide({ modules, engins: ENGINS, personnes: (annuaire || []).filter((p) => p.actif !== false), sites: SITES, espace, ouvrir: ouvrirCible, session });
   const piedPanne = (e) => (e && ["panne", "accident"].includes(e.type) ? <BoutonsPanne e={e} session={session} cfgOps={configOps} /> : null);
   const ficheSaisie = (e, fermer, pied = null) => (
