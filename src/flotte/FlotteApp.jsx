@@ -27,6 +27,7 @@ import { MaintenancierPanne, DetailsPanne, estPanneAffichable } from "../mainten
 import { resumeIntervention } from "../../functions/shared/maintenance/intervention.js";
 import { trouverPanne } from "../../functions/shared/maintenance/trouver-panne.js";
 import FichiersFlotte from "./FichiersFlotte";
+import RelevesCompteurs from "../maintenance/RelevesCompteurs";
 import { DetailJoursTravailles } from "../JoursTravailles";
 import { BandeauCA, DetailCA } from "../ChiffreAffaires";
 import { useVuePersistante } from "../vuePersistante";
@@ -490,6 +491,8 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
       <main className="max-w-5xl mx-auto px-4 py-4 space-y-3">
         {vueFlotte === "fichiers" && !engin ? (
           <FichiersFlotte onRetour={() => setVueFlotte("liste")} onEngin={(id) => setEnginId(id)} />
+        ) : vueFlotte === "releves" && !engin ? (
+          <div className="-m-4"><RelevesCompteurs onBack={() => setVueFlotte("liste")} libelleRetour="Flotte" onToast={onToast} onDossier={(id) => { setVueFlotte("liste"); setEnginId(id); }} /></div>
         ) : engin ? (
           <Dossier key={engin.id} engin={engin} etatParc={etatDe.get(cleMateriel(engin.id))} entries={entries} pneus={pneus} journalPneus={journalPneus}
             rendreFiche={rendreFiche} session={session} peutAjouter={peutAjouter} onToast={onToast} onRetour={() => setEnginId(null)} />
@@ -499,6 +502,11 @@ export default function FlotteApp({ session, onMenu, entries = [], pneus = {}, j
             <button onClick={() => setVueFlotte("fichiers")} className="w-full py-3 px-4 rounded-2xl bg-white border-2 border-slate-200 text-[#0B1E45] font-bold text-sm flex items-center gap-3 shadow-sm">
               <span className="w-9 h-9 rounded-xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center"><FileText className="w-5 h-5" /></span>
               <span className="flex-1 text-left">Fichiers de la flotte<span className="block text-[11px] font-normal text-slate-500">Tous les documents de tous les engins dans une seule liste</span></span>
+              <ChevronRight className="w-4 h-4 text-slate-400" />
+            </button>
+            <button onClick={() => setVueFlotte("releves")} className="w-full py-3 px-4 rounded-2xl bg-white border-2 border-slate-200 text-[#0B1E45] font-bold text-sm flex items-center gap-3 shadow-sm">
+              <span className="w-9 h-9 rounded-xl bg-ls-orange-50 text-ls-orange-600 flex items-center justify-center"><Gauge className="w-5 h-5" /></span>
+              <span className="flex-1 text-left">Kilomètres et compteurs horaires<span className="block text-[11px] font-normal text-slate-500">Tous les relevés km et heures, à télécharger en PDF ou en Excel</span></span>
               <ChevronRight className="w-4 h-4 text-slate-400" />
             </button>
             <p className="flex items-center justify-center gap-1.5 text-xs font-bold text-[#0B1E45] text-center"><MapPin className="w-3.5 h-3.5 text-ls-orange-500 shrink-0" />Chiffres : {libellePerimetre}{famille ? ` · ${familleDe(famille)}` : ""}{modeSite && jourLib ? ` · ${jourLib}` : ""}</p>

@@ -149,6 +149,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     ["dispo", "Tableau de bord", LayoutDashboard, aller("dispo"), tableau ? "Camions qui peuvent travailler, urgences, pannes, pièces, préventif" : "État de chaque camion et engin, site par site"],
     tableau && ["dispo_sites", "Pannes en cours, site par site", MapPin, aller("dispo_sites"), "Déclarer « Réparé », changer l'état d'un camion, remise en service"],
     ["planification", "Planification", CalendarDays, aller("planification"), "Prochaines vidanges d'après le kilométrage journalier moyen"],
+    ["releves_compteurs", "Kilomètres et compteurs horaires", Gauge, aller("releves_compteurs"), "Relevés km et heures de toute la flotte, PDF et Excel"],
     ["tickets", "Tickets de panne", Siren, aller("tickets"), "Toutes les pannes, accidents et incidents, avec leurs coûts", pannes],
     ["pannes_categories", "Pannes par catégorie", Layers, aller("pannes_categories"), "Système, organe, cause ; les pannes qui reviennent"],
     ["open", "Tâches ouvertes", ClipboardList, aller("open"), "Pannes, réparations et attentes de pièces à fermer", tachesOuvertes],
@@ -165,6 +166,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   ]} />;
   if (porte === "parc") return <PagePorte porte="parc" onRetour={() => setPorte(null)} entrees={[
     ["planification", "Planification de la maintenance", CalendarDays, aller("planification"), "Vidanges prévues d'après le kilométrage journalier moyen"],
+    ["releves_compteurs", "Kilomètres et compteurs horaires", Gauge, aller("releves_compteurs"), "Tous les relevés km et heures, à télécharger en PDF ou en Excel"],
     ["flotte", "Flotte : camions et engins", Truck, aller("flotte"), "Registre du parc : ajouter, modifier, retirer"],
     ["entretien", "Vidanges et compteurs", Gauge, aller("entretien"), "Dernier relevé et prochaine vidange de chaque engin"],
     ["administratif", "Documents des engins", FileText, aller("administratif"), "Touchez un engin pour voir ses papiers"],

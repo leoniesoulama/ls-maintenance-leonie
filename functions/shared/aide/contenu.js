@@ -799,6 +799,15 @@ export const QUESTIONS = [
       { t: "« À compléter » : il manque une vidange enregistrée avec son compteur, ou des relevés récents. Enregistrez la vidange avec le compteur dans la Maintenance.",
         img: { e: "MAINTENANCE", t: "Planification de la maintenance", b: [["alerte", "Aucune vidange enregistrée"], ["bouton", "Recalculer", "bleu"]], f: 1 } },
     ] },
+  { id: "releves-compteurs", module: "maintenance", q: "Comment télécharger tous les kilomètres et compteurs horaires en PDF ou en Excel ?", mots: ["kilometre", "km", "horodateur", "horametre", "compteur", "heures", "releve", "extraire", "telecharger", "pdf", "excel"], cible: { module: "maintenance", vue: "releves_compteurs" },
+    etapes: [
+      { t: "Dans la Maintenance, ouvrez « Parc et rapports » (ou « Suivre ») puis « Kilomètres et compteurs horaires ». Aussi dans le module Flotte, en haut de la liste.",
+        img: { e: "MAINTENANCE", t: "Parc et rapports", b: [["liste", ["Planification de la maintenance", "Kilomètres et compteurs horaires", "Flotte : camions et engins"], ""]], f: 0 } },
+      { t: "Choisissez la période (ce mois-ci, le mois dernier, 3 mois ou des dates au choix), le site si besoin, puis touchez « Afficher les relevés ».",
+        img: { e: "MAINTENANCE", t: "Kilomètres et compteurs horaires", b: [["champ", "Période", "Ce mois-ci"], ["champ", "Site", "Tous les sites"], ["bouton", "Afficher les relevés", "bleu"]], f: 2 } },
+      { t: "Chaque engin montre son premier et son dernier relevé, ce qu'il a parcouru et sa moyenne par journée ; en dessous, chaque relevé jour par jour (pointage des chauffeurs et saisies de la Maintenance). Touchez « Télécharger en PDF » ou « en Excel ». Touchez un engin pour ne télécharger que lui.",
+        img: { e: "MAINTENANCE", t: "Kilomètres et compteurs horaires", b: [["tuiles", ["Engins", "Kilomètres", "Heures", "Relevés"], 1], ["bouton", "Télécharger en PDF", "rouge"], ["bouton", "Télécharger en Excel", "vert"]], f: 1 } },
+    ] },
   { id: "financier-cheque", module: "financier", q: "Comment enregistrer un chèque client ?", mots: ["cheque", "client", "depose", "encaisse", "banque"], cible: { module: "financier", vue: "client" },
     etapes: [
       { t: "Onglet « Clients » → « Nouveau ». Client, numéro du chèque, banque, montant, photo.",
@@ -1345,6 +1354,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-22", version: 571, titre: "Tous les kilomètres et compteurs horaires en PDF ou en Excel", texte: "Nouvel écran « Kilomètres et compteurs horaires » (Maintenance > Parc et rapports, et module Flotte) : pour une période au choix (jusqu'à 6 mois) et un site, chaque engin avec son premier et son dernier relevé, ce qu'il a parcouru et sa moyenne par journée, puis chaque relevé jour par jour (pointage des chauffeurs et saisies de la Maintenance). Tout se télécharge en PDF ou en Excel, ou pour un seul engin.", question: "releves-compteurs" },
   { date: "2026-12-22", version: 570, titre: "Courses de l'Abidjanaise : les courses faites restent visibles", texte: "Dans le module Coursiers, une course de l'appli de l'Abidjanaise confirmée par le coursier ne disparaît plus : elle passe dans « Effectuées aujourd'hui », compte dans « faites aujourd'hui » du coursier et reste dans son historique (14 jours), avec l'heure, le moyen, la personne à qui c'est remis, la photo et la position.", question: "faire-course" },
   { date: "2026-12-22", version: 569, titre: "Rapports sur WhatsApp, pannes visibles d'un coup d'œil, dossier ouvert à tous", texte: "Pannes, immobilisations, rapports d'activité, rapport de la Maintenance, tableau de bord HSE, listes des Opérations et chaque fiche : bouton « Envoyer sur WhatsApp » (le PDF et un résumé, vous choisissez le groupe LS). Dans l'Historique, chaque panne montre son détail sans l'ouvrir, et « Rapport des pannes affichées » donne un PDF avec la fiche de chaque panne. En repos ou en congé, chacun entre dans son dossier et peut demander un prêt ou une avance.", question: "rapport-whatsapp" },
   { date: "2026-12-22", version: 568, titre: "Chèques remis pas encore passés : compte à rebours", texte: "Chaque chèque remis (ou reçu) a une date prévue de passage sur le compte : la comptabilité et la Direction sont prévenues 3 jours avant, la veille et le jour même. La date se change sur le chèque (la Direction est prévenue), comme le type de paiement. Un achat de l'échéancier peut se payer en plusieurs chèques.", question: "cheques-compte-a-rebours" },

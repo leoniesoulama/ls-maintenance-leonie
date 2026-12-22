@@ -3,10 +3,11 @@ import { describe, it, expect, vi } from "vitest";
 // Petite base simulée : documents par collection, requêtes where (==, in, >=, array-contains-any)
 const donnees = {};
 const champ = (o, chemin) => chemin.split(".").reduce((x, k) => (x == null ? undefined : x[k]), o);
-const filtre = (op, v, x) => op === "==" ? x === v : op === "in" ? v.includes(x) : op === ">=" ? x >= v
+const filtre = (op, v, x) => op === "==" ? x === v : op === "in" ? v.includes(x) : op === ">=" ? x >= v : op === "<=" ? x <= v
   : op === "array-contains-any" ? Array.isArray(x) && x.some((y) => v.includes(y)) : false;
 const requete = (col, conds = []) => ({
   where: (c, op, v) => requete(col, [...conds, [c, op, v]]),
+  select: () => requete(col, conds),
   get: async () => ({ docs: Object.entries(donnees[col] || {}).filter(([, d]) => conds.every(([c, op, v]) => filtre(op, v, champ(d, c))))
     .map(([id, d]) => ({ id, data: () => d })) }),
 });
@@ -93,5 +94,22 @@ describe("documents de l'engin", () => {
     expect(donnees.flotte_documents[id].retire.motif).toBe("doublon");
     const r = await appel({ uid: "coord", token: { actif: true } }, { immat: "AA-721-FZ01" });
     expect(r.documents.map((d) => d.id)).not.toContain(id);
+  });
+});
+
+describe("relevés des compteurs (km et heures)", () => {
+  const releves = (data) => COMMANDES_FLOTTE.relevesCompteurs({ auth: { uid: "coord", token: { actif: true } }, data });
+  it("rend le pointage et les saisies de la Maintenance de la période, sans les journées retournées", async () => {
+    donnees.pointage_jours.k1 = { date: "2026-12-10", nom: "A", site: "Tongon", etat: "validee", details: { vehicule: "AA-721-FZ01", compteur: 1000 }, soir: { compteurFin: 1150 } };
+    donnees.pointage_jours.k2 = { date: "2026-12-11", nom: "B", etat: "retournee", details: { vehicule: "AA-721-FZ01", compteur: 1150 } };
+    donnees.pointage_jours.k3 = { date: "2026-11-01", nom: "C", etat: "validee", details: { vehicule: "AA-721-FZ01", compteur: 5 } };
+    donnees.entries = { e1: { type: "vidange", camion: "AA-721-FZ01", km: 1160, ts: Date.parse("2026-12-12T08:00:00Z"), site: "Tongon" } };
+    const r = await releves({ du: "2026-12-01", au: "2026-12-15" });
+    expect(r.releves).toHaveLength(2);
+    expect(r.releves[0].slice(0, 7)).toEqual(["2026-12-10", "AA-721-FZ01", "km", 1000, 1150, null, 150]);
+    expect(r.releves[1][5]).toBe(1160);
+  });
+  it("refuse plus de 31 jours par demande", async () => {
+    await expect(releves({ du: "2026-10-01", au: "2026-12-01" })).rejects.toThrow(/31 jours/);
   });
 });

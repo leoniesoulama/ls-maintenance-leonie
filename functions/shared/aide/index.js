@@ -216,6 +216,7 @@ export const ECRANS_MODULES = {
     ["pneus", "Pneus", "schéma, position de chaque pneu, journal"],
     ["dispo", "Disponibilité du parc", "camions sur site, immobilisés, pannes du site, freinage signalé, réparé"],
     ["planification", "Planification", "vidanges prévues, kilométrage journalier moyen, entretien"],
+    ["releves_compteurs", "Kilomètres et compteurs horaires", "relevés km et heures (horodateur), toute la flotte, PDF et Excel"],
     ["journal", "Enregistrer la journée", "journal du jour, RAS"],
     ["administratif", "Documents des engins", "visite technique, assurance, carte de transport"],
     ["control", "Contrôle", "saisies à valider, achats"],

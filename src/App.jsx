@@ -60,6 +60,7 @@ const DepensesMaintenance = lazy(() => import("./financier/Depenses").then((m) =
 import { voitDepensesMaintenance } from "./financier/accesDepenses.js";
 import { AccueilTuiles, TableauDispo, JournalJour, FicheDiagnostic } from "./maintenance/ParcMaintenance";
 import Planification from "./maintenance/Planification";
+import RelevesCompteurs from "./maintenance/RelevesCompteurs";
 import { DemandesPieces } from "./maintenance/DemandesPieces";
 import { choisirSitePrefere } from "./sitePrefere";
 import { correspondRecherche } from "../functions/shared/caisse/outils.js";
@@ -1427,7 +1428,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 570 — 22/12/2026`;
+  const VERSION = `VERSION 571 — 22/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1953,6 +1954,7 @@ export default function App() {
           </div>
         )}
         {view === "depenses" && <Suspense fallback={<Chargement />}><DepensesMaintenance onBack={() => setView("synthese")} /></Suspense>}
+        {view === "releves_compteurs" && <RelevesCompteurs sites={SITES} onBack={() => setView("home")} onToast={showToast} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "planification" && <Planification sites={SITES} onBack={() => setView("home")} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "dispo" && tableauNeuf && (
           <div className="p-4">{tableauMaintenance(

@@ -20,6 +20,7 @@ import { caEngin } from "./shared/flotte/chiffre-affaires.js";
 import { donneesDrive } from "./donnees-drive.js";
 import { accesRapportQuotidien } from "./shared/rapports/quotidien.js";
 import { NOMS_RAPPORT_QUOTIDIEN } from "./noms-acces.js";
+import { relevesDeLaJournee, relevesDeLaSaisie, compacter, trierReleves, controlerPeriode, MAX_JOURS_APPEL } from "./shared/maintenance/releves-compteurs.js";
 import { nettoyerDocument, controlerDocument, peutAjouterDocument, peutRetirerDocument, dossierDocument, DOSSIERS_SAISIE, fichiersFlotte } from "./shared/flotte/documents.js";
 
 const db = () => getFirestore();
@@ -221,4 +222,41 @@ async function planificationMaintenance(request) {
   return { plan, maintenant, manques, joursMoyenne: JOURS_MOYENNE };
 }
 
-export const COMMANDES_FLOTTE = { planificationMaintenance, dossierEngin, ajouterDocumentFlotte, retirerDocumentFlotte, fichiersDeLaFlotte };
+/**
+ * Relevés des compteurs (22/12/2026, Mme SOULAMA : « extraire l'ensemble km et horodateur en PDF et Excel ») :
+ * chaque compteur pointé par les chauffeurs (matin, fin de journée, changement de camion, second service) et chaque
+ * km ou heure noté dans une saisie de la Maintenance, du `du` au `au` (31 jours au plus par appel : l'écran découpe).
+ * Réponse compacte (une ligne = un tableau) pour rester sous la taille d'une réponse.
+ */
+const TYPES_AVEC_COMPTEUR = ["vidange", "releve_compteur", "maintenance_journaliere", "reparation", "panne", "lavage", "piece_changee", "accident",
+  "attente_piece", "incident_pneu", "rebut", "piece_recue", "document_admin"];
+let memoSaisies = null;
+async function saisiesAvecCompteur() {
+  if (memoSaisies && Date.now() - memoSaisies.at < 120000) return memoSaisies.liste;
+  const s = await db().collection("entries").where("type", "in", TYPES_AVEC_COMPTEUR).select("type", "camion", "km", "heures", "ts", "site", "maintenancier").get();
+  const liste = docs(s).filter((e) => e.camion && (e.km != null || e.heures != null));
+  memoSaisies = { at: Date.now(), liste };
+  return liste;
+}
+async function relevesCompteurs(request) {
+  await contexte(request);
+  const du = String(request.data?.du || ""); const au = String(request.data?.au || "");
+  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const ko = controlerPeriode(du, au, aujourdhui);
+  if (ko) refus(ko);
+  if ((Date.parse(au) - Date.parse(du)) / 86400000 + 1 > MAX_JOURS_APPEL) refus(`Au plus ${MAX_JOURS_APPEL} jours par demande.`);
+  const manques = [];
+  const [jours, saisies] = await Promise.all([
+    lire("pointage", async () => docs(await db().collection("pointage_jours").where("date", ">=", du).where("date", "<=", au)
+      .select("date", "nom", "site", "etat", "service", "details", "soir", "second").get()), manques),
+    lire("saisies", saisiesAvecCompteur, manques),
+  ]);
+  const debut = Date.parse(`${du}T00:00:00Z`); const fin = Date.parse(`${au}T23:59:59Z`);
+  const rows = trierReleves([
+    ...jours.flatMap(relevesDeLaJournee),
+    ...saisies.flatMap((e) => { const ms = msDe(e.ts); return ms >= debut && ms <= fin ? relevesDeLaSaisie(e, ms) : []; }),
+  ]);
+  return { du, au, releves: rows.map(compacter), manques };
+}
+
+export const COMMANDES_FLOTTE = { relevesCompteurs, planificationMaintenance, dossierEngin, ajouterDocumentFlotte, retirerDocumentFlotte, fichiersDeLaFlotte };
