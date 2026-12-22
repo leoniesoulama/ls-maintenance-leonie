@@ -305,3 +305,37 @@ export const estRhHse = (u, configRH) => !!u?.uid && (configRH?.habiliteUids || 
 export const gereStocksHse = (u, configRH) => !!u && (u.support === true || u.roleCaisse === "HSE" || estRhHse(u, configRH));
 /** Consulte : en plus, le service financier (RAF, comptabilité) et la Direction */
 export const voitStocksHse = (u, configRH) => gereStocksHse(u, configRH) || ["RAF", "CAISSE", "DG"].includes(u?.roleCaisse);
+
+// ---------------------------------------------------------------- Dotation de plusieurs articles (v566)
+// Mme SOULAMA, 22/12/2026 : « à chaque fois qu'ils doivent enregistrer un EPI, ils sont obligés de rentrer dans chaque
+// section pour une seule personne ; il faudrait enregistrer pour une seule personne plusieurs EPI en même temps ».
+// Une remise = une personne, un site, une date, plusieurs articles (EPI et équipements de vie mêlés) ; chaque article
+// reste un mouvement de sortie à part (historique, retours, fiche salarié inchangés), relié par un numéro de remise.
+export const MAX_LIGNES_DOTATION = 30;
+
+/**
+ * @param v { site, date, beneficiaireCle, observations, receptionConfirmee, motif (EPI), etat (vie),
+ *            lignes: [{ rubrique, designation, taille, quantite, motif?, etat? }] }
+ * @returns { mouvements: [mouvement de sortie nettoyé], erreur }
+ */
+export function sortiesGroupees(v = {}, { aujourdhui, sites = [] } = {}) {
+  const lignes = Array.isArray(v.lignes) ? v.lignes.slice(0, MAX_LIGNES_DOTATION + 1) : [];
+  if (!lignes.length) return { mouvements: [], erreur: "Cocher au moins un article remis." };
+  if (lignes.length > MAX_LIGNES_DOTATION) return { mouvements: [], erreur: `${MAX_LIGNES_DOTATION} articles au plus par remise.` };
+  const parCle = new Map();
+  for (const l of lignes) {
+    const m = nettoyerMouvement({ ...l, sorte: "sortie", site: v.site, date: v.date, beneficiaireCle: v.beneficiaireCle, observations: v.observations,
+      receptionConfirmee: v.receptionConfirmee, motif: l.motif || v.motif, etat: l.etat || v.etat });
+    const erreur = controlerMouvement(m, { aujourdhui, sites });
+    if (erreur) return { mouvements: [], erreur: m.designation ? `${libelleArticle(m)} : ${erreur}` : erreur };
+    const deja = parCle.get(m.cle);
+    if (deja) deja.quantite += m.quantite; else parCle.set(m.cle, m);
+  }
+  return { mouvements: [...parCle.values()], erreur: null };
+}
+
+/** Texte de la notification au service financier pour une remise de plusieurs articles */
+export function texteRemise(mouvements, { beneficiaire, site, date, par, valeur }) {
+  const liste = mouvements.map((m) => `${libelleArticle(m)} × ${m.quantite}`).join(", ");
+  return `${date} · ${site} · remis à ${beneficiaire} par ${par} : ${liste}. Valeur ${Math.round(valeur).toLocaleString("fr-FR")} F. Pas de nouveau décaissement.`;
+}

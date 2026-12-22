@@ -147,4 +147,29 @@ describe("Stocks HSE (serveur)", () => {
     await C.corrigerMouvementHse(req("hse", { id: e, motif: "Erreur de quantité" }, "HSE"));
     expect(stock()).toMatchObject({ quantite: 0, valeur: 0 });
   });
+
+  it("v566 : plusieurs articles remis à une même personne en une fois (EPI et équipements de vie), une seule notification", async () => {
+    await C.enregistrerMouvementHse(req("hse", ENTREE, "HSE"));
+    await C.enregistrerMouvementHse(req("hse", { ...ENTREE, designation: "Gilet réfléchissant", prixUnitaire: 2000 }, "HSE"));
+    await C.enregistrerMouvementHse(req("hse", { ...ENTREE, rubrique: "vie", designation: "Matelas", prixUnitaire: 30000, quantite: 3 }, "HSE"));
+    envoyes.length = 0;
+    const r = await C.enregistrerSortiesHse(req("hse", { site: "Tongon", date: auj, beneficiaireCle: ALI, motif: "premiere", etat: "neuf", receptionConfirmee: true,
+      lignes: [{ rubrique: "epi", designation: "Casque de chantier", quantite: 1 }, { rubrique: "epi", designation: "Gilet réfléchissant", quantite: 2 }, { rubrique: "vie", designation: "Matelas", quantite: 1 }] }, "HSE"));
+    expect(r.ids).toHaveLength(3);
+    expect(r.valeur).toBe(5000 + 4000 + 30000);
+    const sorties = mvts().filter((m) => m.sorte === "sortie");
+    expect(sorties).toHaveLength(3);
+    expect(new Set(sorties.map((m) => m.remise)).size).toBe(1);
+    expect(sorties.find((m) => m.designation === "Matelas")).toMatchObject({ etat: "neuf", beneficiaire: { nom: "KONE ALI" } });
+    expect(sorties.find((m) => m.designation === "Gilet réfléchissant")).toMatchObject({ motif: "premiere", quantite: 2 });
+    expect(stock()).toMatchObject({ quantite: 9 });
+    expect(envoyes).toHaveLength(1);
+    expect(envoyes[0].data.corps).toMatch(/Casque de chantier × 1, Gilet réfléchissant × 2, Matelas × 1/);
+    // tout ou rien : un article en stock insuffisant bloque la remise entière
+    await expect(C.enregistrerSortiesHse(req("hse", { site: "Tongon", date: auj, beneficiaireCle: ALI, motif: "renouvellement",
+      lignes: [{ rubrique: "epi", designation: "Casque de chantier", quantite: 1 }, { rubrique: "vie", designation: "Matelas", quantite: 5, etat: "neuf" }] }, "HSE"))).rejects.toThrow(/Matelas.*insuffisant/);
+    expect(stock()).toMatchObject({ quantite: 9 });
+    await expect(C.enregistrerSortiesHse(req("hse", { site: "Tongon", date: auj, beneficiaireCle: ALI, lignes: [] }, "HSE"))).rejects.toThrow(/au moins un article/);
+    await expect(C.enregistrerSortiesHse(req("raf", { site: "Tongon", date: auj, beneficiaireCle: ALI, motif: "premiere", lignes: [{ rubrique: "epi", designation: "Casque de chantier", quantite: 1 }] }, "RAF"))).rejects.toMatchObject({ code: "permission-denied" });
+  });
 });

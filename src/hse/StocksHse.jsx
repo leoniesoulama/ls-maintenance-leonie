@@ -169,63 +169,56 @@ const SelectArticle = ({ value, onChange, liste }) => (
 );
 
 // ---------------------------------------------------------------- Sortie / dotation
-function FormSortie({ rubrique, stocks, mouvements, sites, personnes, session, onToast }) {
-  const vide = { site: "", date: aujourdhui(), stock: "", quantite: "1", beneficiaire: "", motif: "", etat: "neuf", observations: "", reception: false };
+// v566 (Mme SOULAMA, 22/12/2026) : plusieurs articles remis à une même personne en une seule fois, EPI et équipements
+// de vie mêlés : on coche les articles, on règle les quantités, un seul enregistrement (commande enregistrerSortiesHse).
+export function FormSortie({ rubrique, stocks, mouvements, sites, personnes, session, onToast }) {
+  const vide = { site: "", date: aujourdhui(), beneficiaire: "", motif: "", etat: "neuf", observations: "", reception: false };
   const [f, setF] = useState(vide);
+  const [choix, setChoix] = useState({}); // id du stock → quantité
+  const [cherche, setCherche] = useState("");
   const [occupe, envoyer] = useEnvoi(onToast);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
-  const liste = disponibles(stocks, f.site, rubrique);
-  const st = stocks.find((s) => s.id === f.stock);
+  const ordre = rubrique === "vie" ? ["vie", "epi"] : ["epi", "vie"];
+  const enStock = useMemo(() => ordre.flatMap((r) => disponibles(stocks, f.site, r)), [stocks, f.site, rubrique]);
+  const visibles = enStock.filter((x) => !cherche.trim() || libelleArticle(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(cherche.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
   const p = personnes.find((x) => x.cle === f.beneficiaire);
-  const precedentes = useMemo(() => (f.beneficiaire ? ficheSalarie(mouvements, f.beneficiaire).dotations.filter((d) => !st || d.cle === st.cle) : []), [mouvements, f.beneficiaire, st]);
+  const dotations = useMemo(() => (f.beneficiaire ? ficheSalarie(mouvements, f.beneficiaire).dotations : []), [mouvements, f.beneficiaire]);
+  const coches = enStock.filter((x) => choix[x.id] > 0);
+  const avecEpi = coches.some((x) => x.rubrique === "epi");
+  const avecVie = coches.some((x) => x.rubrique === "vie");
+  const trop = coches.filter((x) => choix[x.id] > x.quantite);
+  const valeur = coches.reduce((t, x) => t + pmp(x) * (choix[x.id] || 0), 0);
+  const nbUnites = coches.reduce((t, x) => t + (choix[x.id] || 0), 0);
+  const basculer = (x) => setChoix((c) => { const n = { ...c }; if (n[x.id] > 0) delete n[x.id]; else n[x.id] = 1; return n; });
+  const quantite = (x, q) => setChoix((c) => ({ ...c, [x.id]: Math.max(1, Math.min(999, q)) }));
   const valider = async () => {
-    if (!st) { onToast?.("Choisir l'article.", "err"); return; }
-    const r = await envoyer("enregistrerMouvementHse", { sorte: "sortie", rubrique, site: f.site, date: f.date, designation: st.designation, taille: st.taille || "",
-      quantite: Number(f.quantite), beneficiaireCle: f.beneficiaire, motif: rubrique === "epi" ? f.motif : "", etat: rubrique === "vie" ? f.etat : "",
-      observations: f.observations, receptionConfirmee: f.reception }, "Sortie enregistrée : le service financier est prévenu.");
-    if (r) setF({ ...vide, site: f.site, date: f.date });
+    if (!coches.length) { onToast?.("Cochez au moins un article remis.", "err"); return; }
+    const r = await envoyer("enregistrerSortiesHse", {
+      site: f.site, date: f.date, beneficiaireCle: f.beneficiaire, motif: avecEpi ? f.motif : "", etat: avecVie ? f.etat : "",
+      observations: f.observations, receptionConfirmee: f.reception,
+      lignes: coches.map((x) => ({ rubrique: x.rubrique, designation: x.designation, taille: x.taille || "", quantite: choix[x.id] })),
+    }, `Remise enregistrée : ${coches.length} article${coches.length > 1 ? "s" : ""} pour ${p?.nom || "le bénéficiaire"}. Le service financier est prévenu.`);
+    if (r) { setF({ ...vide, site: f.site, date: f.date }); setChoix({}); setCherche(""); }
   };
-  const trop = st && Number(f.quantite) > st.quantite;
+  const derniere = (x) => dotations.find((d) => d.cle === x.cle);
+  const manque = !f.site ? "le site" : !f.beneficiaire ? "le bénéficiaire" : !coches.length ? "au moins un article" : avecEpi && !f.motif ? "le motif" : avecVie && !f.etat ? "l'état du matériel" : "";
   return (
     <div className="space-y-3">
-      <Banniere Icone={PackageMinus} couleur="orange" titre={rubrique === "epi" ? "Sortie de stock / dotation" : "Attribution au personnel"} sousTitre={`${RUBRIQUES[rubrique].libelle} · remise de matériel à un salarié`}
-        pastilles={[f.site && `📍 ${f.site}`, st && `📦 ${libelleArticle(st)}`, Number(f.quantite) > 0 && `× ${f.quantite}`, p && `👤 ${p.nom}`]} />
+      <Banniere Icone={PackageMinus} couleur="orange" titre="Remise de matériel à une personne" sousTitre="Cochez tout ce que vous lui remettez : EPI et équipements de vie, en une seule fois"
+        pastilles={[f.site && `📍 ${f.site}`, p && `👤 ${p.nom}`, coches.length > 0 && `📦 ${coches.length} article${coches.length > 1 ? "s" : ""} · ${nbUnites} unité${nbUnites > 1 ? "s" : ""}`]} />
       <Bloc Icone={MapPin} titre="Où et quand" teinte="bleu">
         <div className="grid sm:grid-cols-2 gap-3">
-          <Champ label="Site" requis><SelectSite value={f.site} onChange={(v) => setF((x) => ({ ...x, site: v, stock: "" }))} sites={sites} /></Champ>
+          <Champ label="Site" requis><SelectSite value={f.site} onChange={(v) => { setF((x) => ({ ...x, site: v })); setChoix({}); }} sites={sites} /></Champ>
           <Champ label="Date" requis><input type="date" value={f.date} max={aujourdhui()} onChange={(e) => set("date", e.target.value)} className={classeChamp} /></Champ>
         </div>
-      </Bloc>
-      <Bloc Icone={Package} titre="Matériel remis" teinte="orange">
-        {f.site ? <Champ label="Article" requis><SelectArticle value={f.stock} onChange={(v) => set("stock", v)} liste={liste} /></Champ>
-          : <p className="text-xs text-slate-500">Choisissez d'abord le site : seuls ses articles en stock sont proposés.</p>}
-        {st && (
-          <div className="grid grid-cols-2 gap-2">
-            <Tuile libelle="Disponible" valeur={st.quantite} sous="sur ce site" Icone={Boxes} teinte="sarcelle" alerte={stockFaible(st)} />
-            <Tuile libelle="Prix moyen" valeur={fcfa(pmp(st))} sous="par unité" Icone={Banknote} teinte="vert" />
-          </div>
-        )}
-        <Champ label={`Quantité remise${st ? ` (${st.quantite} disponible${st.quantite > 1 ? "s" : ""})` : ""}`} requis>
-          <input type="number" min="1" max={st?.quantite || undefined} inputMode="numeric" value={f.quantite} onChange={(e) => set("quantite", e.target.value)} className={classeChamp} />
-        </Champ>
-        {trop && <p className="text-xs font-bold text-red-700 rounded-xl bg-red-50 border border-red-200 px-3 py-2 flex items-center gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0" />Impossible de sortir plus que le stock disponible du site.</p>}
-        {rubrique === "epi" ? (
-          <Champ label="Motif" requis>
-            <ChoixBoutons value={f.motif} onChange={(v) => set("motif", v)} colonnes={2} options={Object.entries(MOTIFS_SORTIE).map(([k, l]) => [k, l, ICONES_MOTIF[k]])} />
-          </Champ>
-        ) : (
-          <Champ label="État du matériel remis" requis>
-            <ChoixBoutons value={f.etat} onChange={(v) => set("etat", v)} couleur="vert" options={Object.entries(ETATS_SORTIE).map(([k, l]) => [k, l, k === "neuf" ? Sparkles : RefreshCw])} />
-          </Champ>
-        )}
       </Bloc>
       <Bloc Icone={User} titre="Bénéficiaire" teinte="rose">
         <Champ label="Bénéficiaire (chauffeur ou salarié)" requis><SelectPersonne value={f.beneficiaire} onChange={(v) => set("beneficiaire", v)} personnes={personnes} /></Champ>
         {p && <CartePersonne nom={p.nom} fonction={p.poste} infos={[p.categorie, "matricule RH repris automatiquement"].filter(Boolean).join(" · ")} />}
-        {precedentes.length > 0 && (
+        {dotations.length > 0 && (
           <div className="rounded-2xl bg-amber-50 border border-amber-200 border-l-[5px] border-l-amber-400 p-3 text-xs text-amber-900 space-y-1.5">
-            <b className="flex items-center gap-1.5"><History className="w-4 h-4" />Dotations précédentes{st ? " de cet article" : ""} ({precedentes.length})</b>
-            {precedentes.slice(0, 5).map((d) => (
+            <b className="flex items-center gap-1.5"><History className="w-4 h-4" />Déjà remis à cette personne ({dotations.length})</b>
+            {dotations.slice(0, 6).map((d) => (
               <div key={d.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg bg-white/70 px-2 py-1">
                 <b>{jour(d.date)}</b><span>{libelleArticle(d)} × {d.quantite}</span><span className="text-amber-700">{d.situation}{d.motif ? ` · ${MOTIFS_SORTIE[d.motif]}` : ""}</span>
               </div>
@@ -233,12 +226,66 @@ function FormSortie({ rubrique, stocks, mouvements, sites, personnes, session, o
           </div>
         )}
       </Bloc>
-      <Bloc Icone={ClipboardCheck} titre="Remise" teinte="vert">
-        <Champ label="Observations"><textarea value={f.observations} onChange={(e) => set("observations", e.target.value)} rows={2} className={classeChamp} /></Champ>
-        <CaseConfirmation checked={f.reception} onChange={(v) => set("reception", v)} titre="Le bénéficiaire confirme la réception" detail={`Agent qui remet le matériel : ${session.nom}`} />
-        {st && Number(f.quantite) > 0 && <LigneTotal libelle="Valeur estimée" valeur={fcfa(pmp(st) * Number(f.quantite))} detail="Prix moyen du stock du site. Pas de nouveau décaissement." couleur="orange" />}
+      <Bloc Icone={Package} titre="Articles remis" teinte="orange">
+        {!f.site ? <p className="text-xs text-slate-500">Choisissez d'abord le site : ses articles en stock s'affichent ici, il suffit de les cocher.</p>
+          : !enStock.length ? <p className="text-xs text-slate-500 rounded-xl border border-dashed border-slate-300 p-3 text-center">Aucun article en stock sur ce site.</p>
+          : (
+            <div className="space-y-2">
+              {enStock.length > 8 && <Recherche value={cherche} onChange={setCherche} placeholder="Chercher un article (casque, gants, matelas…)" />}
+              {ordre.map((r) => {
+                const liste = visibles.filter((x) => x.rubrique === r);
+                if (!liste.length) return null;
+                const IconeR = r === "epi" ? HardHat : BedDouble;
+                return (
+                  <div key={r}>
+                    <div className="text-[11px] font-black text-[#0B1E45] mb-1 flex items-center gap-1.5"><IconeR className="w-3.5 h-3.5 text-ls-orange-500" />{RUBRIQUES[r].court}</div>
+                    <div className="space-y-1.5">
+                      {liste.map((x) => {
+                        const q = choix[x.id] || 0; const pris = q > 0; const d = derniere(x);
+                        return (
+                          <div key={x.id} className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 transition ${pris ? (q > x.quantite ? "border-red-300 bg-red-50" : "border-ls-orange-300 bg-orange-50") : "border-slate-200 bg-white"}`}>
+                            <button type="button" onClick={() => basculer(x)} aria-pressed={pris} className="flex items-center gap-2 flex-1 min-w-0 text-left">
+                              <span className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 ${pris ? "bg-gradient-to-br from-ls-orange-500 to-ls-orange-600 border-ls-orange-600 text-white" : "border-slate-300 bg-white"}`}>{pris && <CheckCircle2 className="w-4 h-4" />}</span>
+                              <span className="min-w-0">
+                                <span className="block text-sm font-bold text-[#0B1E45] mot-entier">{libelleArticle(x)}</span>
+                                <span className={`block text-[11px] ${stockFaible(x) ? "text-red-600 font-bold" : "text-slate-500"}`}>{x.quantite} en stock{d ? ` · déjà reçu le ${jour(d.date)}` : ""}</span>
+                              </span>
+                            </button>
+                            {pris && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button type="button" onClick={() => quantite(x, q - 1)} className="w-8 h-8 rounded-lg bg-white border border-slate-200 font-black text-slate-700">−</button>
+                                <input type="number" min="1" inputMode="numeric" value={q} onChange={(e) => quantite(x, Number(e.target.value) || 1)} className="w-11 h-8 rounded-lg border border-slate-200 text-center text-sm font-black font-chiffres" />
+                                <button type="button" onClick={() => quantite(x, q + 1)} className="w-8 h-8 rounded-lg bg-white border border-slate-200 font-black text-slate-700">+</button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        {trop.length > 0 && <p className="text-xs font-bold text-red-700 rounded-xl bg-red-50 border border-red-200 px-3 py-2 flex items-center gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0" />Plus que le stock du site : {trop.map((x) => `${libelleArticle(x)} (${x.quantite} disponible${x.quantite > 1 ? "s" : ""})`).join(", ")}.</p>}
+        {avecEpi && (
+          <Champ label="Motif (pour les EPI)" requis>
+            <ChoixBoutons value={f.motif} onChange={(v) => set("motif", v)} colonnes={2} options={Object.entries(MOTIFS_SORTIE).map(([k, l]) => [k, l, ICONES_MOTIF[k]])} />
+          </Champ>
+        )}
+        {avecVie && (
+          <Champ label="État des équipements de vie remis" requis>
+            <ChoixBoutons value={f.etat} onChange={(v) => set("etat", v)} couleur="vert" options={Object.entries(ETATS_SORTIE).map(([k, l]) => [k, l, k === "neuf" ? Sparkles : RefreshCw])} />
+          </Champ>
+        )}
       </Bloc>
-      <BoutonValider occupe={occupe} onClick={valider} disabled={trop}><PackageMinus className="w-4 h-4" /> Enregistrer la sortie</BoutonValider>
+      <Bloc Icone={ClipboardCheck} titre="Remise" teinte="vert">
+        <Champ label={f.motif === "autre" ? "Observations (préciser le motif)" : "Observations"} requis={f.motif === "autre"}><textarea value={f.observations} onChange={(e) => set("observations", e.target.value)} rows={2} className={classeChamp} /></Champ>
+        <CaseConfirmation checked={f.reception} onChange={(v) => set("reception", v)} titre="Le bénéficiaire confirme la réception" detail={`Agent qui remet le matériel : ${session.nom}`} />
+        {coches.length > 0 && <LigneTotal libelle={`Valeur estimée (${coches.length} article${coches.length > 1 ? "s" : ""})`} valeur={fcfa(valeur)} detail="Prix moyen du stock du site. Pas de nouveau décaissement." couleur="orange" />}
+      </Bloc>
+      {manque && <p className="text-[11px] text-slate-500 text-center">À indiquer : {manque}.</p>}
+      <BoutonValider occupe={occupe} onClick={valider} disabled={trop.length > 0 || !!manque}><PackageMinus className="w-4 h-4" /> Enregistrer la remise{coches.length ? ` (${coches.length} article${coches.length > 1 ? "s" : ""})` : ""}</BoutonValider>
     </div>
   );
 }
@@ -660,7 +707,7 @@ function TableauDeBordHse({ stocks, mouvements, sites }) {
 
 // ---------------------------------------------------------------- Écran principal des stocks
 const ONGLETS = [
-  ["etat", "État du stock", "bleu"], ["entree", "Entrée", "vert"], ["sortie", "Sortie", "orange"], ["retour", "Retour", "ciel"], ["transfert", "Transfert", "violet"],
+  ["etat", "État du stock", "bleu"], ["entree", "Entrée", "vert"], ["sortie", "Remise", "orange"], ["retour", "Retour", "ciel"], ["transfert", "Transfert", "violet"],
   ["historique", "Historique", "indigo"], ["salaries", "Salariés", "rose"], ["bord", "Tableau de bord", "sarcelle"],
 ];
 const ECRITURE = ["entree", "sortie", "retour", "transfert"];

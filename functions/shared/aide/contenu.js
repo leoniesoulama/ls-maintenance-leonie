@@ -409,6 +409,15 @@ export const QUESTIONS = [
       { t: "L'export « SAISIE CAISSE » des opérations journalières met une ligne par objet, avec le service, le poste, la catégorie et le type de sa catégorie.",
         img: { e: "CAISSE", t: "Opérations journalières", b: [["bouton", "Export SAISIE CAISSE", "bleu"]], f: 0 } },
     ] },
+  { id: "remise-plusieurs-epi", module: "hse", q: "Comment remettre plusieurs EPI à une personne en une seule fois ?", mots: ["epi", "remise", "dotation", "sortie", "plusieurs", "casque", "chaussures", "gilet", "matelas", "kit"], cible: { module: "hse", vue: "stocks" },
+    etapes: [
+      { t: "HSE > Stocks et dotations > Remise : choisissez le site, la date et la personne. Ce qu'elle a déjà reçu s'affiche.",
+        img: { e: "HSE", t: "Remise de matériel", b: [["liste", "Site", "Tongon"], ["liste", "Bénéficiaire", "KONE ALI"]], f: 1 } },
+      { t: "Cochez tous les articles remis, EPI et équipements de vie ensemble, et réglez la quantité de chacun avec − et +.",
+        img: { e: "HSE", t: "Articles remis", b: [["case", "Casque de chantier", true], ["case", "Chaussures de sécurité (42)", true], ["case", "Matelas", true]], f: 0 } },
+      { t: "Choisissez le motif (pour les EPI) et l'état (pour les équipements de vie), puis « Enregistrer la remise » : tout est enregistré en une fois, le service financier reçoit une seule notification.",
+        img: { e: "HSE", t: "Remise", b: [["choix", ["Première dotation", "Renouvellement"], 0], ["bouton", "Enregistrer la remise (3 articles)", "orange"]], f: 1 } },
+    ] },
   { id: "plan-pneus-3d", module: "maintenance", q: "Comment voir les pneus d'un camion en 3D, enregistrer un numéro de série ou faire une rotation ?", mots: ["pneu", "pneus", "plan", "3d", "numero de serie", "serie", "rotation", "permutation", "poser", "position"], cible: { module: "maintenance", vue: "pneus" },
     etapes: [
       { t: "Maintenance > Pneus : choisissez le camion. Ses pneus s'affichent en 3D, l'avant en haut. La couleur de l'étiquette dit l'état du pneu (neuf, rechapé, occasion, réparé, usé en rouge) ; une étiquette en pointillés = position sans numéro enregistré.",
@@ -1291,6 +1300,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-22", version: 566, titre: "Plusieurs EPI pour une personne en une seule fois", texte: "Dans HSE > Stocks et dotations > Remise, on choisit la personne puis on coche tous les articles qu'on lui remet (EPI et équipements de vie ensemble), avec la quantité de chacun. Un seul enregistrement, une seule notification au service financier.", question: "remise-plusieurs-epi" },
   { date: "2026-12-22", version: 565, titre: "Couleurs du tableau de bord et plan des pneus en 3D", texte: "Les images de la déclaration de panne ont les couleurs d'un tableau de bord de camion : fond noir, voyant rouge (danger), jaune (attention) ou bleu (information). Pour un pneu, le chauffeur touche exactement le pneu sur un plan en 3D et peut écrire le numéro lu sur le pneu. Dans Maintenance > Pneus, le même plan en 3D : numéro de chaque pneu, enregistrement des numéros lus par les chauffeurs, rotation en touchant deux pneus.", question: "plan-pneus-3d" },
   { date: "2026-12-22", version: 564, titre: "Déclarer une panne avec des images en 3D", texte: "Le chauffeur touche l'image de ce qui se passe (ne démarre pas, fuite d'air, freins faibles…), puis touche sur un camion dessiné en 3D l'endroit du problème, qui s'allume en orange. Pour un engin de chantier, une pelle en 3D. Plus besoin de lire de longues listes.", question: "declarer-panne-chauffeur" },
   { date: "2026-12-22", version: 563, titre: "Pannes mieux classées : symptôme, système, organe, cause", texte: "Chaque panne se déclare avec son symptôme et son système (le chauffeur s'arrête là), puis la Maintenance précise le sous-système et l'organe (ex. Freinage › Circuit d'air › Compresseur). À la fermeture, la cause est obligatoire : usure, conduite, défaut d'entretien, pièce défectueuse… Nouvel écran « Pannes par catégorie » : ce qui tombe le plus en panne, les jours d'immobilisation, et les pannes qui reviennent sur le même engin en moins de 30 jours.", question: "pannes-categories" },

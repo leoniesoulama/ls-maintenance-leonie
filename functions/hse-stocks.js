@@ -9,7 +9,7 @@ import { getMessaging } from "firebase-admin/messaging";
 import { journaliser } from "./journal-notifications.js";
 import {
   SORTES, MOTIFS_SORTIE, nettoyerMouvement, controlerMouvement, cleStock, stockVide, appliquerEntree, appliquerSortie, appliquerTransfert,
-  controlerRetour, decisionInitialeRetour, appliquerReintegration, inverserMouvement, libelleArticle, gereStocksHse,
+  controlerRetour, decisionInitialeRetour, appliquerReintegration, inverserMouvement, libelleArticle, gereStocksHse, sortiesGroupees, texteRemise,
 } from "./shared/hse/stocks.js";
 import { personnesOps } from "./shared/operations/index.js";
 import { fusionnerConfigRH } from "./shared/rh/index.js";
@@ -133,6 +133,47 @@ async function enregistrerMouvementHse(request) {
   return { ok: true, id: ref.id };
 }
 
+/** v566 : remise de plusieurs articles (EPI et équipements de vie) à une même personne, en une seule fois */
+async function enregistrerSortiesHse(request) {
+  const u = await gestionnaire(request);
+  const v = request.data || {};
+  const { mouvements, erreur } = sortiesGroupees(v, { aujourdhui: aujourdhui(), sites: await lireSites() });
+  if (erreur) refus(erreur);
+  const beneficiaire = await personneDe(mouvements[0].beneficiaireCle);
+  const now = Date.now();
+  const remise = `RM-${now.toString(36).toUpperCase()}`;
+  const refs = mouvements.map(() => db().collection("hse_mouvements").doc());
+  let valeurTotale = 0;
+  await db().runTransaction(async (tx) => {
+    const rs = mouvements.map((m) => db().doc(`hse_stocks/${cleStock(m.site, m.cle)}`));
+    const lus = [];
+    for (const r of rs) lus.push(await tx.get(r));
+    const ecritures = mouvements.map((m, i) => {
+      let res;
+      try { res = appliquerSortie(lus[i].exists ? lus[i].data() : null, m.quantite); } catch (e) { refus(`${libelleArticle(m)} : ${e.message}`); }
+      return res;
+    });
+    valeurTotale = 0;
+    mouvements.forEach((m, i) => {
+      const res = ecritures[i];
+      valeurTotale += res.valeur;
+      const article = { cle: m.cle, rubrique: m.rubrique, designation: m.designation, taille: m.taille };
+      tx.set(rs[i], { ...res.stock, majLe: now });
+      tx.set(refs[i], { par: signature(u), at: now, annule: null, observations: m.observations, date: m.date, quantite: m.quantite,
+        histo: [{ at: now, par: signature(u), action: `${SORTES.sortie} enregistrée (remise ${remise}, ${mouvements.length} article${mouvements.length > 1 ? "s" : ""})` }],
+        sorte: "sortie", ...article, site: m.site, prixUnitaire: res.prixUnitaire, montant: res.valeur, beneficiaire, motif: m.motif, etat: m.etat,
+        receptionConfirmee: m.receptionConfirmee, receptionLe: m.receptionConfirmee ? now : null, retourne: 0, remise });
+    });
+  });
+  const m0 = mouvements[0];
+  await prevenirFinances({
+    titre: `📦 Remise HSE : ${mouvements.length} article${mouvements.length > 1 ? "s" : ""} à ${beneficiaire.nom}`,
+    corps: texteRemise(mouvements, { beneficiaire: beneficiaire.nom, site: m0.site, date: m0.date, par: u.nom, valeur: valeurTotale }),
+    tag: `hse-remise-${remise}`,
+  }).catch((e) => console.error("Notification HSE :", e));
+  return { ok: true, remise, ids: refs.map((r) => r.id), valeur: valeurTotale };
+}
+
 /** Confirmation de réception d'une dotation par le bénéficiaire */
 async function confirmerReceptionHse(request) {
   const u = await gestionnaire(request);
@@ -214,4 +255,4 @@ async function reglerSeuilHse(request) {
   return { ok: true };
 }
 
-export const COMMANDES_HSE_STOCKS = { enregistrerMouvementHse, confirmerReceptionHse, deciderRetourHse, corrigerMouvementHse, reglerSeuilHse };
+export const COMMANDES_HSE_STOCKS = { enregistrerMouvementHse, enregistrerSortiesHse, confirmerReceptionHse, deciderRetourHse, corrigerMouvementHse, reglerSeuilHse };

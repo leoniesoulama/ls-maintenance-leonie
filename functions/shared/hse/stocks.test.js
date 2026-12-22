@@ -153,3 +153,20 @@ describe("Stocks HSE : droits", () => {
     expect(voitStocksHse({ uid: "x", roleCaisse: "SUP" }, configRH)).toBe(false);
   });
 });
+
+import { sortiesGroupees, MAX_LIGNES_DOTATION } from "./stocks.js";
+describe("v566 : remise de plusieurs articles à une personne", () => {
+  const base = { site: "Tongon", date: "2026-12-20", beneficiaireCle: "P_A", motif: "premiere", etat: "neuf" };
+  it("une ligne par article, motif pour les EPI, état pour les équipements de vie, même article additionné", () => {
+    const { mouvements, erreur } = sortiesGroupees({ ...base, lignes: [{ rubrique: "epi", designation: "Gants", quantite: 1 }, { rubrique: "vie", designation: "Matelas", quantite: 1 }, { rubrique: "epi", designation: "Gants", quantite: 2 }] }, { aujourdhui: "2026-12-22", sites: ["Tongon"] });
+    expect(erreur).toBeNull();
+    expect(mouvements).toHaveLength(2);
+    expect(mouvements[0]).toMatchObject({ designation: "Gants", quantite: 3, motif: "premiere", sorte: "sortie" });
+    expect(mouvements[1]).toMatchObject({ designation: "Matelas", etat: "neuf" });
+  });
+  it("refus : aucun article, trop d'articles, motif manquant (nommé avec l'article)", () => {
+    expect(sortiesGroupees({ ...base, lignes: [] }).erreur).toMatch(/au moins un article/);
+    expect(sortiesGroupees({ ...base, lignes: Array.from({ length: MAX_LIGNES_DOTATION + 1 }, (_, i) => ({ rubrique: "epi", designation: `A${i}`, quantite: 1 })) }).erreur).toMatch(/au plus/);
+    expect(sortiesGroupees({ ...base, motif: "", lignes: [{ rubrique: "epi", designation: "Gants", quantite: 1 }] }, { aujourdhui: "2026-12-22" }).erreur).toMatch(/^Gants : .*motif/);
+  });
+});
