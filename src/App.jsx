@@ -66,6 +66,7 @@ import { correspondRecherche } from "../functions/shared/caisse/outils.js";
 import { ListeTickets } from "./maintenance/Tickets";
 import { PiecesDirection } from "./maintenance/PiecesDirection";
 import { PannesChauffeurs } from "./maintenance/PannesChauffeurs";
+import { PannesCategories } from "./maintenance/PannesCategories";
 const PlanningApp = lazy(() => import("./planning/PlanningApp"));
 import { suivreMonPlanning } from "./planning/planning-service";
 import { estPneu, MESSAGE_PNEU, MESSAGE_ACHAT_PAR_DEMANDE } from "../functions/shared/maintenance/pieces.js";
@@ -92,6 +93,8 @@ import { commandeMnt } from "./maintenance/maintenance-service";
 import { PNEU_CONFIGS, pneuConfigs, schemaPneus, TIRE_W, TIRE_H } from "../functions/shared/maintenance/schema-pneus.js";
 import { RapportsMaintenance } from "./maintenance/RapportsMaintenance";
 import { statutPhotos, LIBELLES_PHOTO, TYPES_ACCIDENT, GRAVITES, diagnosticComplet } from "../functions/shared/maintenance/etats.js";
+import { manquesCategoriePanne } from "../functions/shared/maintenance/categories-pannes.js";
+import ClassementPanne from "./maintenance/ClassementPanne";
 const OperationsApp = lazy(() => import("./operations/OperationsApp"));
 // Module Flotte (12/12/2026) : dossier complet de chaque engin
 const FlotteApp = lazy(() => import("./flotte/FlotteApp"));
@@ -673,7 +676,7 @@ const otPieces = (entries, otNumero) =>
 // MAIN COMPONENT
 // =====================================================================
 /** Vues Maintenance ouvrables par un lien (« /?vue=dispo ») */
-const VUES_LIEN = ["dispo", "journal", "pieces", "rapports", "pneus", "entretien", "administratif", "sites", "tickets", "direction_pieces", "chauffeurs_pannes", "flotte"];
+const VUES_LIEN = ["dispo", "journal", "pieces", "rapports", "pneus", "entretien", "administratif", "sites", "tickets", "direction_pieces", "chauffeurs_pannes", "pannes_categories", "flotte"];
 export default function App() {
   const [view, setView] = useVuePersistante("maintenance", () => {
     // Lien d'une notification Maintenance (ex. « /?vue=dispo ») : ouvre directement la vue
@@ -1418,7 +1421,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 562 — 22/12/2026`;
+  const VERSION = `VERSION 563 — 22/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1947,6 +1950,7 @@ export default function App() {
         {view === "journal" && <JournalJour session={session} cfgOps={configOps} sites={SITES} personnes={(annuaire || []).filter((p) => p.actif !== false)}
           onBack={() => setView("home")} onToast={showToast} onPanneCreee={(id) => { setView("home"); setFicheDiagId(id); }} />}
         {view === "rapports" && <RapportsMaintenance session={session} sites={SITES} entries={entries} journalPneus={journalPneus} onBack={() => setView("home")} onToast={showToast} onDetail={(e) => setFicheId(e.id)} />}
+        {view === "pannes_categories" && <PannesCategories entries={entries} sites={SITES} onBack={() => setView("home")} onDetail={(e) => setFicheId(e.id)} onToast={showToast} />}
         {view === "chauffeurs_pannes" && <PannesChauffeurs entries={entries} sites={SITES} onBack={() => setView("home")} onDetail={(e) => setFicheId(e.id)} onOuvrirDemande={(id) => { setPiecesOuvrir(id); setView("pieces"); }} />}
         {view === "direction_pieces" && <PiecesDirection session={session || {}} entries={entries} stock={stock} sites={SITES} onBack={() => setView("home")} onToast={showToast} />}
         {view === "flotte" && <FlotteParc session={session || {}} cfgOps={configOps} onBack={() => setView("home")} onToast={showToast}
@@ -3097,6 +3101,9 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   const [dateIncident, setDateIncident] = useState("");
   const [panneLiee, setPanneLiee] = useState("");
   const [chauffeurPneu, setChauffeurPneu] = useState("");
+  // Classement de la panne (v563) : système, sous-système, organe, symptôme, cause
+  const [classement, setClassement] = useState({ diag_systeme: "", diag_sous_systeme: "", diag_composant: "", diag_symptome: "", diag_cause_cat: "" });
+  const manquesPanne = type === "panne" ? manquesCategoriePanne(classement, "maintenance") : [];
   const [intervenantPneu, setIntervenantPneu] = useState(MAINTENANCIERS.includes(me) ? me : "");
   // Formation du 19/10/2026 (point 13) : options de la journalière, types de dépannage, saisie groupée
   const [prestationsJour, setPrestationsJour] = useState([]);
@@ -3230,6 +3237,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
     && (isAccident ? (camion && accidentType && accidentGravite && description.trim().length > 0) : true)
     // SAF, 29/10/2026 : chauffeur présent sur le camion obligatoire pour déclarer une panne
     && (type === "panne" ? chauffeurPneu.trim().length > 0 : true)
+    && (type === "panne" ? !manquesPanne.length : true)
     && (isLavage ? aEngin : true)
     && (enGroupe ? camionsGroupe.length >= 2 : true)
     && (estAchat ? fournisseur.trim().length > 0 : true)
@@ -3253,6 +3261,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   if (siteManque) koEtapes[2].push(isRecue ? "Choisir le magasin (site) qui reçoit la pièce" : "Choisir le site");
   if (compteurManque) koEtapes[2].push("Saisir le kilométrage ou les heures moteur");
   if (type === "panne" && !chauffeurPneu.trim()) koEtapes[2].push("Choisir le chauffeur présent sur le camion");
+  for (const m of manquesPanne) koEtapes[3].push(`Indiquer ${m}`);
   if (isAccident && !accidentType) koEtapes[3].push("Choisir la nature de l’accident");
   if (isAccident && !accidentGravite) koEtapes[3].push("Choisir la gravité");
   if (isIncidentPneu && !incidentType) koEtapes[3].push("Choisir le type d’incident");
@@ -3412,6 +3421,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
       intervenant_pneu: isIncidentPneu ? String(intervenantPneu).split(" (")[0] : undefined,
       prestations_jour: isDaily && prestationsJour.length ? prestationsJour.map((id) => PRESTATIONS_JOUR.find((p) => p.id === id)?.label || id) : undefined,
       types_depannage: (type === "panne" || type === "reparation") && typesDepannage.length ? typesDepannage : undefined,
+      ...(type === "panne" ? Object.fromEntries(Object.entries(classement).filter(([, v]) => String(v || "").trim())) : {}),
       // Accident / incident (V5 §9) : l'immobilisation rend le matériel indisponible (panne ou arrêt complet)
       accident_type: isAccident ? accidentType : undefined,
       accident_gravite: isAccident ? accidentGravite : undefined,
@@ -3848,6 +3858,12 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
               <ChoixChauffeur value={chauffeurPneu} onChange={setChauffeurPneu} chauffeurs={chauffeurs} engin={camion} encadrement={encadrement}
                 className={`w-full px-3 py-2.5 rounded-xl border bg-white ${!chauffeurPneu.trim() ? "border-red-300" : "border-slate-200"} text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none`} />
               {!chauffeurPneu.trim() && <p className="text-xs text-red-700 mt-1">Obligatoire : la panne ne peut pas être déclarée sans le chauffeur.</p>}
+            </section>
+          )}
+          {type === "panne" && vis(3) && (
+            <section>
+              <SectionLabel icone={Layers} teinte="rose" sous="Pour savoir ce qui tombe le plus souvent en panne">Ce qui est en panne <span className="text-red-600">*</span></SectionLabel>
+              <ClassementPanne valeur={classement} onChange={setClassement} etape="maintenance" />
             </section>
           )}
           {/* Ordre de travail : nature, priorité, intervenants, dépenses */}

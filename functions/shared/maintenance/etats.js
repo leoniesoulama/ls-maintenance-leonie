@@ -142,10 +142,12 @@ export const SYSTEMES = {
   hydraulique: ["Pompe", "Vérins", "Flexibles / raccords", "Distributeur"],
   pneumatiques: ["Pneu", "Jante", "Moyeu / roulement"],
   carrosserie: ["Cabine", "Benne / plateau", "Châssis", "Vitrage"],
+  equipement: ["Godet, lame, outil", "Bras, flèche", "Chenilles, train de roulement", "Tourelle, rotation"],
   autre: ["Autre"],
 };
 export const NOMS_SYSTEMES = { moteur: "Moteur", transmission: "Transmission", freinage: "Freinage", direction: "Direction", suspension: "Suspension",
-  electricite: "Électricité", hydraulique: "Hydraulique", pneumatiques: "Pneumatiques", carrosserie: "Carrosserie / châssis", autre: "Autre" };
+  electricite: "Électricité", hydraulique: "Hydraulique", pneumatiques: "Pneumatiques", carrosserie: "Carrosserie / châssis",
+  equipement: "Équipement d'engin", autre: "Autre" };
 /** Diagnostic à compléter : système, sous-système et symptôme manquants */
 export const diagnosticComplet = (e) => !!(e?.diag_systeme && e?.diag_sous_systeme && String(e?.diag_symptome || "").trim());
 

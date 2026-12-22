@@ -7,6 +7,7 @@
 //   redevient opérationnel, les Opérations du site et la Direction sont prévenues, et le chauffeur aussi : il peut
 //   reprendre le travail. Logique : shared/maintenance/reparation.js.
 // =============================================================
+import { nettoyerCategoriePanne, manquesCategoriePanne, messageCategoriePanne } from "./shared/maintenance/categories-pannes.js";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { indicateursAccueilOps } from "./shared/operations/indicateurs-accueil.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
@@ -156,6 +157,17 @@ async function declarerRepare(request) {
   }
   if (!cleMateriel(immat)) refus("Camion manquant.");
   if (!complete && !entree) refus("Une réparation partielle se note sur la fiche de la panne.");
+  // v563 : classement de la panne (système, sous-système, organe, cause) ; obligatoire pour fermer entièrement une panne
+  // (une ancienne version de l'application, qui ne l'envoie pas, passe encore)
+  let classement = null;
+  if (entree && v.classement && typeof v.classement === "object") {
+    classement = nettoyerCategoriePanne({ ...entree, ...v.classement });
+    delete classement.diag_symptome;
+    if (complete) {
+      const manques = manquesCategoriePanne(classement, "fermeture");
+      if (manques.length) refus(messageCategoriePanne(manques));
+    }
+  }
   // Pièces (21/12/2026) : posée ou remise en stock, et ce que devient l'ancienne ; contrôlées avant toute écriture
   let piecesFiche = null;
   if (v.pieces !== undefined) {
@@ -166,7 +178,10 @@ async function declarerRepare(request) {
     if (pb) refus(pb);
     piecesFiche = { achat: piecesFiche.achat, pieces: await appliquerPieces({ u, entree, immat, pieces: piecesFiche, fiche, at }), at, par: { uid: u.uid, nom: u.nom } };
   }
-  if (!complete) return reparationPartielle({ u, cfg, entree, immat, note, fiche, at, pieces: piecesFiche });
+  if (!complete) {
+    if (classement && Object.keys(classement).length) await db().doc(`entries/${entree.id}`).update(classement);
+    return reparationPartielle({ u, cfg, entree, immat, note, fiche, at, pieces: piecesFiche });
+  }
   // Le camion : remis en service, sauf si une autre panne est encore ouverte sur lui
   const m = (await db().doc(`mnt_parc/${cleMateriel(immat)}`).get()).data();
   const autrePanne = m?.panneActive && (!entree || m.panneActive !== entree.id);
@@ -182,7 +197,8 @@ async function declarerRepare(request) {
     const ajouts = reparateurs.filter((n) => !deja.has(cleSansOrdre(n)));
     await db().doc(`entries/${entree.id}`).update({
       statut: "termine", closed_at: new Date(dateRep).toISOString(), closed_by: u.nom, resolution_note: note, duration_ms: Math.max(0, dateRep - debut),
-      repare: { par, at, note, ...fiche }, reparateurs, ...(piecesFiche ? { pieces_fermeture: piecesFiche } : {}),
+      repare: { par, at, note, ...fiche }, reparateurs, ...(piecesFiche ? { pieces_fermeture: piecesFiche } : {}), ...(classement || {}),
+      ...(classement && classement.diag_composant ? { diagnostic_a_completer: false } : {}),
       ...(ajouts.length ? { ot_intervenants: [...(Array.isArray(entree.ot_intervenants) ? entree.ot_intervenants : []), ...ajouts] } : {}),
       cycle: FieldValue.arrayUnion(etapeCycle("reparation", { at, par, note: `${texteReparation(fiche)} : ${note}${piecesFiche ? `. Pièces : ${textePiecesFermeture(piecesFiche)}` : ""}` }), ...(autrePanne ? [] : [etapeCycle("cloture", { at: at + 1000, par, note: "Remis en service : déclaré réparé" })])),
     });

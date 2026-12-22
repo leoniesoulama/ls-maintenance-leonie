@@ -3,6 +3,7 @@
 // multi-sites, journal quotidien (« Enregistrer la journée »), remise en service à deux attestations, fiche de
 // diagnostic d'une panne. Logique : functions/shared/maintenance/etats.js ; écritures : functions/maintenance-parc.js.
 // =============================================================
+import ClassementPanne from "./ClassementPanne";
 import { MaintenancierPanne, DetailsPanne } from "./InfosPanne";
 import { sitePrefere, retenirSite } from "../sitePrefere";
 import Select from "../Select";
@@ -149,6 +150,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     tableau && ["dispo_sites", "Pannes en cours, site par site", MapPin, aller("dispo_sites"), "Déclarer « Réparé », changer l'état d'un camion, remise en service"],
     ["planification", "Planification", CalendarDays, aller("planification"), "Prochaines vidanges d'après le kilométrage journalier moyen"],
     ["tickets", "Tickets de panne", Siren, aller("tickets"), "Toutes les pannes, accidents et incidents, avec leurs coûts", pannes],
+    ["pannes_categories", "Pannes par catégorie", Layers, aller("pannes_categories"), "Système, organe, cause ; les pannes qui reviennent"],
     ["open", "Tâches ouvertes", ClipboardList, aller("open"), "Pannes, réparations et attentes de pièces à fermer", tachesOuvertes],
     ["alertes", "Alertes", Bell, aller("alertes"), "Échéances, vidanges, photos manquantes, ruptures de stock"],
     pilotage && ["sites", "Contrôle des sites", Building2, aller("sites"), "Quels sites ont saisi leur journée aujourd'hui"],
@@ -166,6 +168,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     ["flotte", "Flotte : camions et engins", Truck, aller("flotte"), "Registre du parc : ajouter, modifier, retirer"],
     ["entretien", "Vidanges et compteurs", Gauge, aller("entretien"), "Dernier relevé et prochaine vidange de chaque engin"],
     ["administratif", "Documents des engins", FileText, aller("administratif"), "Touchez un engin pour voir ses papiers"],
+    ["pannes_categories", "Pannes par catégorie", Layers, aller("pannes_categories"), "Ce qui tombe en panne : système, organe, cause, pannes qui reviennent"],
     voitPannesChauffeurs(session) && ["chauffeurs_pannes", "Pannes par chauffeur", UserX, aller("chauffeurs_pannes"), "Les chauffeurs les plus concernés par les pannes"],
     pilotage && ["rapports", "Rapports et coûts", History, aller("rapports"), "Disponibilité, délais des pièces, exports"],
     pilotage && ["synthese", "Synthèse et rapport du mois", BarChart3Icone, onSynthese, "Chiffres du mois, rapport à imprimer"],
@@ -790,7 +793,7 @@ export function JournalJour({ session, cfgOps, sites, personnes, onBack, onToast
 
 // ---------------------------------------------------------------- Fiche de diagnostic d'une panne (§8)
 export function FicheDiagnostic({ entree, onEnregistrer, onAjouterPhoto, onDemanderPieces, onClose }) {
-  const [v, setV] = useState({ diag_systeme: "", diag_sous_systeme: "", diag_composant: "", diag_symptome: "", diag_gravite: "", diag_cause: "", diag_action: "",
+  const [v, setV] = useState({ diag_systeme: "", diag_sous_systeme: "", diag_composant: "", diag_symptome: "", diag_cause_cat: "", diag_gravite: "", diag_cause: "", diag_action: "",
     immobilise: true, risque_hse: false, survenue_le: "", ...Object.fromEntries(Object.entries(entree).filter(([k]) => k.startsWith("diag_") || ["immobilise", "risque_hse", "survenue_le"].includes(k))) });
   const [envoi, setEnvoi] = useState(false);
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
@@ -807,19 +810,14 @@ export function FicheDiagnostic({ entree, onEnregistrer, onAjouterPhoto, onDeman
       {entree.type === "panne" && (<div className="space-y-3 mb-3">
       {entree.description && <div className="flex gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700"><MessageSquare className="w-4 h-4 text-slate-400 shrink-0 mt-px" /><span className="min-w-0 mot-entier">{entree.description}</span></div>}
       <Bloc Icone={Stethoscope} titre="Diagnostic" teinte="rose">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <ChampI label="Système" Icone={Layers} teinte="bleu"><Select value={v.diag_systeme} onChange={(e) => setV((y) => ({ ...y, diag_systeme: e.target.value, diag_sous_systeme: "" }))} className={classeChamp}><option value="">Choisir…</option>{Object.keys(SYSTEMES).map((k) => <option key={k} value={k}>{NOMS_SYSTEMES[k]}</option>)}</Select></ChampI>
-          <ChampI label="Sous-système" Icone={Layers} teinte="indigo"><Select value={v.diag_sous_systeme} onChange={(e) => set("diag_sous_systeme", e.target.value)} className={classeChamp} disabled={!v.diag_systeme}><option value="">Choisir…</option>{(SYSTEMES[v.diag_systeme] || []).map((x) => <option key={x} value={x}>{x}</option>)}</Select></ChampI>
-          <ChampI label="Composant" Icone={Wrench} teinte="orange"><input value={v.diag_composant} onChange={(e) => set("diag_composant", e.target.value)} className={classeChamp} /></ChampI>
-          <ChampI label="Symptôme" Icone={Activity} teinte="ambre"><input value={v.diag_symptome} onChange={(e) => set("diag_symptome", e.target.value)} className={classeChamp} /></ChampI>
-        </div>
+        <ClassementPanne valeur={v} onChange={(x) => setV((y) => ({ ...y, ...x }))} etape="maintenance" />
         <ChampI label="Gravité" Icone={Siren} teinte="rose">
           <ChoixBoutons options={Object.entries(GRAVITES)} value={v.diag_gravite} onChange={(x) => set("diag_gravite", x)} couleur="orange" colonnes={4} />
         </ChampI>
         <ChampI label="Survenue réelle (si connue)" Icone={CalendarDays} teinte="violet"><input type="datetime-local" value={v.survenue_le ? v.survenue_le.slice(0, 16) : ""} onChange={(e) => set("survenue_le", e.target.value)} className={classeChamp} /></ChampI>
       </Bloc>
       <Bloc Icone={Wrench} titre="Cause et action" teinte="orange">
-        <ChampI label="Cause présumée ou confirmée" Icone={FileText} teinte="ambre"><input value={v.diag_cause} onChange={(e) => set("diag_cause", e.target.value)} className={classeChamp} /></ChampI>
+        <ChampI label="Précision sur la cause" Icone={FileText} teinte="ambre"><input value={v.diag_cause} onChange={(e) => set("diag_cause", e.target.value)} className={classeChamp} /></ChampI>
         <ChampI label="Action demandée" Icone={ListChecks} teinte="sarcelle"><input value={v.diag_action} onChange={(e) => set("diag_action", e.target.value)} className={classeChamp} /></ChampI>
         <div className="space-y-2">
           <CaseConfirmation checked={!!v.immobilise} onChange={(x) => set("immobilise", x)} titre="Matériel immobilisé" detail="Le matériel ne peut pas travailler" couleur="bleu" />

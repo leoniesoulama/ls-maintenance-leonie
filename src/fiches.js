@@ -3,6 +3,8 @@
 // d'achat, journée de pointage. Chaque fonction renvoie { titre, sousTitre, rubrique, sections, photos, signatures,
 // nomFichier } ; rien n'est recalculé côté serveur : la fiche montre ce que la personne voit déjà.
 // =============================================================
+import { NOMS_SYSTEMES as NOMS_SYSTEMES_PANNE } from "../functions/shared/maintenance/etats.js";
+import { nomCause, origineCause, ORIGINES_CAUSE } from "../functions/shared/maintenance/categories-pannes.js";
 import { chronologie, ETAPES_CYCLE, etatTicket, intervenantsDe } from "../functions/shared/maintenance/cycle.js";
 import { TYPES_ACCIDENT, GRAVITES, SYSTEMES } from "../functions/shared/maintenance/etats.js";
 import { libelleNouvelle, libelleAncienne } from "../functions/shared/maintenance/pieces-fermeture.js";
@@ -91,8 +93,8 @@ export function ficheEntree(e, { types = [], statuts = [], checklists = {} } = {
     body: lignesP.map((p) => [p.designation, String(p.qte), p.source === "stock" ? "Stock du site" : `Achat ${p.pdr || ""}`.trim(), libelleNouvelle(p.nouvelle), p.nouvelle === "posee" ? libelleAncienne(p.ancienne) : "—", p.fait || ""]) } });
   if (Array.isArray(e.ot_depenses) && e.ot_depenses.length) sections.push({ titre: "Dépenses de l'OT", tableau: { head: ["Libellé", "Catégorie", "Montant", "Par", "Date"], body: e.ot_depenses.map((d) => [d.libelle, d.categorie, F(d.montant), nom(d.par), dateLisible(d.date, false)]) } });
   sections.push({ titre: "Diagnostic", lignes: Object.keys(e).filter((k) => k.startsWith("diag_")).map((k) => {
-    const libelles = { diag_systeme: "Système", diag_sous_systeme: "Sous-système", diag_composant: "Composant", diag_symptome: "Symptôme", diag_gravite: "Gravité", diag_cause: "Cause", diag_action: "Action" };
-    const v = k === "diag_gravite" ? GRAVITES[e[k]] || e[k] : k === "diag_systeme" ? (SYSTEMES[e[k]] ? e[k] : e[k]) : e[k];
+    const libelles = { diag_systeme: "Système", diag_sous_systeme: "Sous-système", diag_composant: "Organe", diag_symptome: "Symptôme", diag_gravite: "Gravité", diag_cause_cat: "Cause", diag_cause: "Précision sur la cause", diag_action: "Action" };
+    const v = k === "diag_gravite" ? GRAVITES[e[k]] || e[k] : k === "diag_systeme" ? (NOMS_SYSTEMES_PANNE[e[k]] || e[k]) : k === "diag_cause_cat" ? (nomCause(e[k]) ? `${nomCause(e[k])} (${ORIGINES_CAUSE[origineCause(e[k])]})` : e[k]) : e[k];
     return L(k, libelles[k] || k.replace("diag_", "").replace(/_/g, " "), v);
   }) });
   sections.push({ titre: "Accident / incident", lignes: [

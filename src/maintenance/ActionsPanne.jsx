@@ -5,6 +5,8 @@
 // Un seul hôte (monté par App) répond à ouvrirActionPanne() depuis tout écran : cartes, fiches, pannes du site, tickets.
 // Serveur : functions/reparations.js (affecterPanne, declarerRepare) ; règles : shared/maintenance/reparation.js.
 // =============================================================
+import ClassementPanne from "./ClassementPanne";
+import { manquesCategoriePanne, messageCategoriePanne } from "../../functions/shared/maintenance/categories-pannes.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { Users, CheckCircle2, Wrench, CalendarClock, Loader2, Truck, Hourglass, XCircle, Package, Plus, Trash2, Recycle } from "lucide-react";
 import Select from "../Select";
@@ -254,16 +256,21 @@ export function FenetreFermerPanne({ e, ligne, groupes, personnes, onToast, onCl
   const [roule, setRoule] = useState(null);
   const [envoi, setEnvoi] = useState(false);
   const [pieces, setPieces] = useState({ achat: null, choix: {}, libres: [] });
+  // Classement de la panne (v563) : ce qui était vraiment en panne et pourquoi, obligatoire pour une panne entièrement réparée
+  const [classement, setClassement] = useState(() => ({ diag_systeme: e?.diag_systeme || "", diag_sous_systeme: e?.diag_sous_systeme || "",
+    diag_composant: e?.diag_composant || "", diag_cause_cat: e?.diag_cause_cat || "" }));
+  const manquesClassement = e && complete !== false ? manquesCategoriePanne(classement, "fermeture") : [];
   const immat = String(e?.camion || ligne?.immat || "").toUpperCase();
   const chauffeurs = ligne?.chauffeurs || [];
   const debut = msDe(e?.ts);
   const piecesEnvoi = piecesAEnvoyer(pieces);
   const erreurPieces = controlerPiecesFermeture(piecesEnvoi, { complete: complete !== false });
-  const erreur = controlerFermeture({ note, reparateurs, date, complete, reste, roule: complete === false ? roule : undefined }, { debut, maintenant: Date.now() }) || erreurPieces;
+  const erreur = controlerFermeture({ note, reparateurs, date, complete, reste, roule: complete === false ? roule : undefined }, { debut, maintenant: Date.now() }) || erreurPieces || messageCategoriePanne(manquesClassement);
   const valider = async () => {
     setEnvoi(true);
     try {
-      const fiche = { note, reparateurs: nettoyerReparateurs(reparateurs), date, complete, ...(complete === false ? { reste, roule } : {}), pieces: piecesEnvoi };
+      const fiche = { note, reparateurs: nettoyerReparateurs(reparateurs), date, complete, ...(complete === false ? { reste, roule } : {}), pieces: piecesEnvoi,
+        ...(e ? { classement } : {}) };
       const r = await appeler("declarerRepare", e ? { entreeId: e.id, ...fiche } : { immat: ligne.immat, chauffeurs, ...fiche });
       onToast(r.partielle
         ? `🔧 Réparation partielle notée : la panne reste ouverte. ${r.roule ? `${immat} travaille en attendant.` : `${immat} reste immobilisé.`}`
@@ -300,6 +307,11 @@ export function FenetreFermerPanne({ e, ligne, groupes, personnes, onToast, onCl
               <OuiNon valeur={roule} onChange={setRoule} oui="Oui, il travaille" non="Non, il reste immobilisé" />
             </Champ>
           </>
+        )}
+        {e && (
+          <Champ label={complete === false ? "Ce qui est en panne (facultatif pour l'instant)" : "Ce qui était en panne et pourquoi"} requis={complete !== false}>
+            <ClassementPanne valeur={classement} onChange={setClassement} etape="fermeture" />
+          </Champ>
         )}
         <BlocPieces e={e} complete={complete} valeur={pieces} onChange={setPieces} />
         <div className={`rounded-xl px-3 py-2 text-[12.5px] ${complete === false ? "bg-amber-50 border border-amber-200 text-amber-900" : "bg-emerald-50 border border-emerald-200 text-emerald-900"}`}>

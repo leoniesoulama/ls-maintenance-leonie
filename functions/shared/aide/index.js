@@ -209,6 +209,7 @@ export const ECRANS_MODULES = {
     ["new", "Nouvelle saisie", "panne, réparation, journalière, vidange, accident"],
     ["open", "Tâches ouvertes", "fermer, modifier une tâche"],
     ["tickets", "Tickets de panne", "pannes, incidents, accidents"],
+    ["pannes_categories", "Pannes par catégorie", "système, organe, symptôme, cause, pannes qui reviennent, immobilisation"],
     ["pieces", "Demandes d'achat", "pièces, visas, réception, montage"],
     ["stock_general", "Stock général", "par site, par rayon, entrées et sorties"],
     ["pneus", "Pneus", "schéma, position de chaque pneu, journal"],

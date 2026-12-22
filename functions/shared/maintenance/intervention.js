@@ -5,7 +5,8 @@
 // par le serveur (immobilisations, rapports).
 // =============================================================
 
-import { GRAVITES as LIBELLES_GRAVITE } from "./etats.js";
+import { GRAVITES as LIBELLES_GRAVITE, NOMS_SYSTEMES } from "./etats.js";
+import { nomCause } from "./categories-pannes.js";
 import { textePiecesFermeture } from "./pieces-fermeture.js";
 
 const msDe = (t) => (typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) || null : typeof t?.toMillis === "function" ? t.toMillis()
@@ -105,7 +106,7 @@ export function textePieces(e) {
 export function detailsPanne(e) {
   if (!e) return [];
   const r = resumeIntervention(e);
-  const diag = [e.diag_systeme, e.diag_sous_systeme, e.diag_composant].map((x) => String(x || "").trim()).filter(Boolean).join(" › ");
+  const diag = [NOMS_SYSTEMES[e.diag_systeme] || e.diag_systeme, e.diag_sous_systeme, e.diag_composant].map((x) => String(x || "").trim()).filter(Boolean).join(" › ");
   const depannage = Array.isArray(e.types_depannage) ? e.types_depannage.filter(Boolean).join(", ") : "";
   const reste = r.ferme ? "" : (r.partielles.at(-1)?.reste || "");
   const travaux = r.repare?.note || r.partielles.at(-1)?.note || "";
@@ -113,7 +114,7 @@ export function detailsPanne(e) {
     { cle: "constat", libelle: "Constat", valeur: String(e.description || "").trim() },
     { cle: "diagnostic", libelle: "Diagnostic", valeur: diag },
     { cle: "symptome", libelle: "Symptôme", valeur: String(e.diag_symptome || "").trim() },
-    { cle: "cause", libelle: "Cause", valeur: String(e.diag_cause || "").trim() },
+    { cle: "cause", libelle: "Cause", valeur: [nomCause(e.diag_cause_cat), String(e.diag_cause || "").trim()].filter(Boolean).join(" : ") },
     { cle: "gravite", libelle: "Gravité", valeur: LIBELLES_GRAVITE[e.diag_gravite || e.gravite] || String(e.diag_gravite || e.gravite || "") },
     { cle: "depannage", libelle: "Dépannage", valeur: depannage },
     { cle: "action", libelle: "Action prévue", valeur: r.ferme ? "" : String(e.diag_action || "").trim() },

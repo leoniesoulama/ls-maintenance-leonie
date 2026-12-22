@@ -14,6 +14,7 @@
 // La Maintenance est la seule source de l'état technique (réponse de David du 17/10/2026) : chaque indisponibilité est
 // recopiée en créneau dans ops_etats_camions (source « maintenance ») pour la planification des Opérations.
 // =============================================================
+import { nettoyerCategoriePanne, manquesCategoriePanne, messageCategoriePanne } from "./shared/maintenance/categories-pannes.js";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { journaliser } from "./journal-notifications.js";
 import { getMessaging } from "firebase-admin/messaging";
@@ -385,6 +386,12 @@ async function declarerPanneTerrain(request) {
   const chauffeur = texte(v.chauffeur, 100).toUpperCase();
   if (chauffeur.length < 3) refus("Indiquer le chauffeur présent sur le camion.");
   const gravite = GRAVITES[v.gravite] ? v.gravite : "moyenne";
+  // v563 : symptôme et système obligatoires (une ancienne version de l'application, qui n'envoie pas ces champs, passe encore)
+  const classement = nettoyerCategoriePanne(v);
+  if (v.diag_systeme !== undefined) {
+    const manques = manquesCategoriePanne(classement, "terrain");
+    if (manques.length) refus(messageCategoriePanne(manques));
+  }
   const photo = typeof v.photo?.path === "string" && v.photo.path.startsWith("photos/pointage/") && String(v.photo.url || "").startsWith("https://firebasestorage.googleapis.com/") ? String(v.photo.url) : null;
   const compteur = Number(String(v.compteur ?? "").replace(/\s/g, "").replace(",", "."));
   const m = (await db().doc(`mnt_parc/${cle}`).get()).data();
@@ -398,13 +405,13 @@ async function declarerPanneTerrain(request) {
   // Une panne roulante est active et on déclare cette fois le camion immobilisé : la panne devient bloquante
   if (m?.panneActive && m.panneRoulante?.id === m.panneActive && !roule) {
     await db().doc(`entries/${m.panneActive}`).update({ roule: false, roule_fin: now,
-      signalements: FieldValue.arrayUnion({ at: now, par: signature(u), description, gravite, photo, origine: "pointage", chauffeur, immobilise: true }),
+      signalements: FieldValue.arrayUnion({ at: now, par: signature(u), description, gravite, photo, origine: "pointage", chauffeur, immobilise: true, ...classement }),
       cycle: FieldValue.arrayUnion(etapeCycle("declaration", { at: now, par: signature(u), note: `Camion immobilisé : ${couperAuMot(description, 120)}` })) });
     // Le déclencheur des saisies (roule : true → false) immobilise le camion
     return { ok: true, id: m.panneActive, existant: true, immobilise: true };
   }
   if (m?.panneActive) {
-    await db().doc(`entries/${m.panneActive}`).update({ signalements: FieldValue.arrayUnion({ at: now, par: signature(u), description, gravite, photo, origine: "pointage", chauffeur }),
+    await db().doc(`entries/${m.panneActive}`).update({ signalements: FieldValue.arrayUnion({ at: now, par: signature(u), description, gravite, photo, origine: "pointage", chauffeur, ...classement }),
       cycle: FieldValue.arrayUnion(etapeCycle("declaration", { at: now, par: signature(u), note: `Nouveau signalement (Pointage) : ${couperAuMot(description, 120)}` })) });
     const cfg = await lireCfgOps();
     await prevenir(await uidsResponsablesMaintenance(cfg), { titre: `🛠️ ${immat} : nouveau signalement`, corps: couperAuMot(`${u.nom} · ${description}`, 140), tag: `mnt-signal-${m.panneActive}` }, "/").catch(() => {});
@@ -412,7 +419,7 @@ async function declarerPanneTerrain(request) {
   }
   const ref = db().collection("entries").doc();
   await ref.set({ ts: Timestamp.fromMillis(now), type: "panne", maintenancier: u.nom, camion: immat, site, description, statut: "en_cours", gravite,
-    closed_at: null, closed_by: null, resolution_note: null, duration_ms: null, origine: "pointage", declarant: signature(u), chauffeur_nom: chauffeur, photoURL: photo, t0: now, diagnostic_a_completer: true, ...(lieu ? { lieu } : {}), ...(roule ? { roule: true, roule_depuis: now } : {}),
+    closed_at: null, closed_by: null, resolution_note: null, duration_ms: null, origine: "pointage", declarant: signature(u), chauffeur_nom: chauffeur, photoURL: photo, t0: now, diagnostic_a_completer: true, ...classement, ...(lieu ? { lieu } : {}), ...(roule ? { roule: true, roule_depuis: now } : {}),
     ...(Number.isFinite(compteur) && compteur > 0 ? { [v.unite === "h" ? "heures" : "km"]: compteur } : {}) });
   return { ok: true, id: ref.id, existant: false, roule };
 }
@@ -435,7 +442,7 @@ export const onAffectationVehicule = onDocumentWritten({ document: "ops_affectat
   await ref.set(m ? { site, ...infos } : { cle, immat: a?.nom || cle, categorie: "camion", ...infos, site, etat: "a_confirmer", depuis: Date.now(), episode: null, retour: null, confirmeLe: null, panneActive: null, creneauOps: null }, { merge: true });
 });
 
-const champsMetier = ["statut", "description", "diag_systeme", "diag_sous_systeme", "diag_composant", "diag_symptome", "diag_gravite", "diag_cause", "diag_action", "photoURL", "closed_at"];
+const champsMetier = ["statut", "description", "diag_systeme", "diag_sous_systeme", "diag_composant", "diag_symptome", "diag_cause_cat", "diag_gravite", "diag_cause", "diag_action", "photoURL", "closed_at"];
 /**
  * Saisies de la Maintenance : une panne ouverte rend le matériel indisponible (ticket = la saisie), un accident avec
  * immobilisation aussi ; un entretien ou un lavage déclaré indisponible aussi ; T0 des preuves photo ; activité 24 h ;

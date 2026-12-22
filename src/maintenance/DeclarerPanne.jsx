@@ -16,12 +16,14 @@ import { GRAVITES } from "../../functions/shared/maintenance/etats.js";
 import { QUESTION_ROULANTE, REPONSES_ROULANTE, MESSAGE_ROULANTE } from "../../functions/shared/maintenance/panne-roulante.js";
 import { ChoixBoutons } from "../hse/habillageHse";
 import { corrigerTexte } from "../correction.js";
+import ClassementPanne from "./ClassementPanne";
+import { manquesCategoriePanne } from "../../functions/shared/maintenance/categories-pannes.js";
 
 const OPTIONS_ENGINS = listeVivante(() => FAMILLES.map((f) => ({ famille: f.label, engins: ENGINS.filter((e) => e.famille === f.id && e.compteur) })).filter((g) => g.engins.length));
 
 /** Déclaration d'une panne ou d'un problème par le conducteur : ticket unique de la Maintenance (responsable prévenu) */
 export function FenetrePanne({ vehicule, site, chauffeurDefaut = "", onToast, onClose }) {
-  const [v, setV] = useState({ immat: vehicule, description: "", gravite: "moyenne", compteur: "", horsSite: false, lieu: "", chauffeur: chauffeurDefaut, roule: null });
+  const [v, setV] = useState({ immat: vehicule, description: "", gravite: "moyenne", compteur: "", horsSite: false, lieu: "", chauffeur: chauffeurDefaut, roule: null, diag_symptome: "", diag_systeme: "" });
   // SAF, 29/10/2026 : chauffeur présent sur le camion obligatoire, choisi dans la liste des chauffeurs (saisie libre si la liste n'est pas lisible)
   const [personnel, setPersonnel] = useState(null);
   useEffect(() => suivrePersonnel(setPersonnel), []);
@@ -66,6 +68,7 @@ export function FenetrePanne({ vehicule, site, chauffeurDefaut = "", onToast, on
           </Select>
         ) : <input value={v.chauffeur} onChange={(e) => setV({ ...v, chauffeur: e.target.value.toUpperCase() })} className={classeChamp} placeholder="Nom du chauffeur" />}
       </Champ>
+      <div className="mb-2"><ClassementPanne valeur={v} onChange={(x) => setV({ ...v, diag_symptome: x.diag_symptome, diag_systeme: x.diag_systeme })} etape="terrain" /></div>
       <Champ label="Ce qui se passe" requis><textarea value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} rows={3} className={classeChamp} placeholder="Bruit, fuite, voyant allumé, ne démarre pas…" /></Champ>
       <Champ label={QUESTION_ROULANTE} requis>
         <ChoixBoutons options={[["oui", REPONSES_ROULANTE.oui], ["non", REPONSES_ROULANTE.non]]} value={v.roule} onChange={(x) => setV({ ...v, roule: x })} colonnes={1} />
@@ -80,7 +83,7 @@ export function FenetrePanne({ vehicule, site, chauffeurDefaut = "", onToast, on
         <input type="file" accept="image/*" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
       </label>
       <p className="text-xs text-slate-500 mb-2">La panne est enregistrée dans la Maintenance (un seul ticket par panne). Le responsable Maintenance affecte un maintenancier.</p>
-      <button disabled={envoi || !v.immat || !v.roule || v.chauffeur.trim().length < 3 || v.description.trim().length < 5 || (v.horsSite && v.lieu.trim().length < 2)} onClick={envoyer} className="w-full py-3.5 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none flex items-center justify-center gap-2">{envoi ? "Envoi…" : "Déclarer"}</button>
+      <button disabled={envoi || !v.immat || !v.roule || manquesCategoriePanne(v, "terrain").length > 0 || v.chauffeur.trim().length < 3 || v.description.trim().length < 5 || (v.horsSite && v.lieu.trim().length < 2)} onClick={envoyer} className="w-full py-3.5 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none flex items-center justify-center gap-2">{envoi ? "Envoi…" : "Déclarer"}</button>
     </Fenetre>
   );
 }
