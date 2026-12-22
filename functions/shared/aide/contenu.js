@@ -541,6 +541,15 @@ export const QUESTIONS = [
       { t: "Touchez un chiffre : la liste détaillée s'ouvre dessous.",
         img: { e: "OPÉRATIONS", t: "Immobilisés · 3", b: [["liste", ["AA-000-XX01 · 2 j · Fuite", "AA-000-XX03 · 5 j · Pneus"]]], f: 0 } },
     ] },
+  { id: "extraire-camions-personnes", module: "operations", q: "Comment télécharger en PDF la liste des camions immobilisés (avec la cause) et au travail, ou des personnes sur le site ?", mots: ["pdf", "excel", "telecharger", "extraire", "liste", "camions", "immobilises", "cause", "au travail", "personnes", "sur site", "imprimer"], cible: { module: "operations", vue: "accueil" },
+    etapes: [
+      { t: "À l'accueil des Opérations, choisissez le site (ou « Tous les sites ») et le jour, puis touchez « Immobilisés » ou « Sur le site » dans la carte Camions et engins.",
+        img: { e: "OPÉRATIONS", t: "Camions et engins", b: [["tuiles", ["Sur le site 24", "Immobilisés 5", "Disponibles 6"]]], f: 0 } },
+      { t: "Sous le titre de la liste, touchez « Télécharger en PDF » (ou en Excel). Le fichier donne d'abord les camions immobilisés avec leur cause, depuis quand, le maintenancier et le chauffeur, puis les camions au travail et les disponibles.",
+        img: { e: "OPÉRATIONS", t: "Camions immobilisés — 5 résultats", b: [["bouton", "Télécharger en PDF", "rouge"], ["bouton", "Télécharger en Excel", "vert"]], f: 0 } },
+      { t: "Pour les personnes, touchez « Sur le site » dans la carte Personnel et pointages, puis « Télécharger en PDF » : les personnes au travail, puis celles sur le site sans travailler, avec leur fonction, leur situation et l'état du pointage.",
+        img: { e: "OPÉRATIONS", t: "Personnes sur le site", b: [["tuiles", ["Sur le site 40", "Au travail 35", "Pas au travail 5"]], ["bouton", "Télécharger en PDF", "rouge"]], f: 0 } },
+    ] },
   { id: "suivi-convois", module: "operations", q: "Comment suivre un convoi (vidéosurveillance) et faire son rapport de mission ?", mots: ["suivi des convois", "videosurveillance", "camera", "gps", "mission", "relève", "releve", "dechargement", "reception", "stationnement", "rapport de mission", "position"], cible: { module: "operations", vue: "suivi_convois" },
     etapes: [
       { t: "Opérations > « Suivi des convois ». En haut, quatre chiffres : convois en cours, véhicules en attente de déchargement, alertes ouvertes, points de suivi échus. Touchez un chiffre pour sa liste.",
@@ -1223,6 +1232,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-22", version: 558, titre: "Opérations : listes des camions et des personnes à télécharger", texte: "Dans le détail d'un chiffre de l'accueil des Opérations, « Télécharger en PDF » ou « en Excel » donne la liste : camions immobilisés avec leur cause, puis au travail et disponibles ; ou personnes sur le site, au travail et pas au travail.", question: "extraire-camions-personnes" },
   { date: "2026-12-22", version: 557, titre: "Financier : factures clients, recouvrement et échéancier des chèques", texte: "Deux nouveaux onglets dans le Financier. « Recouvr. » : chaque facture client, les paiements reçus, les relances et l'âge des créances, client par client. « À payer » : les dépenses à régler par chèque, traite ou virement avec leur échéance, puis le chèque émis et son débit. Le point des arriérés, les factures 2026, les dettes fournisseurs et les sous-traitants du Drive peuvent y être repris une fois par la Direction.", question: "recouvrement-clients" },
   { date: "2026-12-21", version: 556, titre: "Notifications : une case « J'ai lu », la Direction informée au bout de 24 h", texte: "Chaque notification a une case « J'ai lu » à cocher. Si rien n'est coché au bout de 24 h, la personne reçoit un rappel et la Direction une alerte regroupée (au plus toutes les 3 heures) ; la synthèse des notifications montre qui n'a pas lu.", question: "lecture-notifications" },
   { date: "2026-12-21", version: 555, titre: "HSE : de nouvelles notifications à tous les comptes HSE", texte: "Accidents, incidents pneu, malades sur site, fatigue (fin de rotation, 22 jours sans repos, jour puis nuit), reprise après un test d'alcool positif, camion bloqué qu'on essaie d'utiliser, arrivée sur un site. Chaque matin : chauffeurs sans rapport du soir, défauts répétés, papiers expirés, ÉPI au seuil, permis qui expirent, sites sans quart d'heure sécurité.", question: "notifications-hse" },

@@ -10,6 +10,8 @@ import Logo from "../Logo";
 import Select from "../Select";
 import { INDICATEURS_OPS, STATUTS_POINTAGE_OPS, texteSuperviseur } from "../../functions/shared/operations/indicateurs-accueil.js";
 import { joursAttente, JOURS_URGENT } from "../../functions/shared/bons/index.js";
+import { exportIndicateur } from "../../functions/shared/operations/export-exploitation.js";
+import BoutonsExport from "../ExportRapport";
 
 const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -223,7 +225,7 @@ function TableDetail({ colonnes: cols, lignes, vide, onLigne }) {
 }
 
 /** Détail de l'indicateur choisi, juste sous les cartes */
-function Detail({ k, x, tousSites, onLigne, pied, actionBon }) {
+function Detail({ k, x, tousSites, onLigne, pied, actionBon, exporter }) {
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [k, x?.nombre]);
   const def = INDICATEURS_OPS[k];
@@ -241,6 +243,14 @@ function Detail({ k, x, tousSites, onLigne, pied, actionBon }) {
         {x && !x.chargement && !x.indisponible && <span className="text-[15px] sm:text-[19px] text-slate-700">— {nf(x.nombre)} résultat{x.nombre > 1 ? "s" : ""}</span>}
       </h2>
       {x?.note && <p className="mt-2 px-1 text-[11.5px] text-amber-800 flex gap-1.5"><Info className="w-3.5 h-3.5 shrink-0 mt-px" />{x.note}</p>}
+      {/* 22/12/2026 : la liste ouverte se télécharge (camions : immobilisés avec leur cause, puis au travail ; personnes sur le site) */}
+      {exporter && x && !x.chargement && !x.indisponible && (
+        <div className="mt-3 px-1 space-y-1">
+          <p className="text-[11.5px] font-bold text-slate-600">{["vehicules", "immobilises", "disponibles"].includes(k) ? "Télécharger les camions et engins : immobilisés (avec la cause), au travail, disponibles"
+            : ["surplace", "autravail", "pasautravail"].includes(k) ? "Télécharger les personnes sur le site : au travail et pas au travail" : "Télécharger cette liste"}</p>
+          <BoutonsExport compact auteur={exporter.auteur} rubrique="OPÉRATIONS" onToast={exporter.onToast} obtenir={() => exportIndicateur(k, exporter.donnees())} />
+        </div>
+      )}
       <div className="mt-3">
         {!x || x.chargement ? (
           <div className="py-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Chargement…</div>
@@ -267,7 +277,7 @@ function Detail({ k, x, tousSites, onLigne, pied, actionBon }) {
  * ind = résultat de indicateursAccueilOps ; choix / onChoix = indicateur ouvert ; onLigne(k, ligne) ; cliquable(k) ;
  * piedDetail(k) = actions sous le détail ; demo = aperçu de la maquette (mention « Données de démonstration »).
  */
-export default function AccueilOperations({ site, sites, onSite, date, aujourdhui, onDate, ind, choix, onChoix, onLigne, cliquable = () => false, piedDetail, actionBon = null, demo = false, apresCartes = null, children }) {
+export default function AccueilOperations({ site, sites, onSite, date, aujourdhui, onDate, ind, choix, onChoix, onLigne, cliquable = () => false, piedDetail, actionBon = null, demo = false, apresCartes = null, exporter = null, children }) {
   const refDetail = useRef(null);
   const choisir = (k) => {
     onChoix(k);
@@ -284,7 +294,8 @@ export default function AccueilOperations({ site, sites, onSite, date, aujourdhu
       {apresCartes}
       <div ref={refDetail} className="scroll-mt-4">
         {choix && INDICATEURS_OPS[choix] && (
-          <Detail k={choix} x={ind?.[choix]} tousSites={!site} onLigne={cliquable(choix) ? (l) => onLigne(choix, l) : undefined} pied={piedDetail ? piedDetail(choix) : null} actionBon={actionBon} />
+          <Detail k={choix} x={ind?.[choix]} tousSites={!site} onLigne={cliquable(choix) ? (l) => onLigne(choix, l) : undefined} pied={piedDetail ? piedDetail(choix) : null} actionBon={actionBon}
+            exporter={exporter ? { ...exporter, donnees: () => ({ ind, site: site || "", date }) } : null} />
         )}
       </div>
       {children}

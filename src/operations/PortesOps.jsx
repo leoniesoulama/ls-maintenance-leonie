@@ -304,7 +304,7 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
       <AccueilOperations site={filtre.site} sites={ctx.contextes || []} onSite={(s) => onFiltre({ site: s })}
         date={date} aujourdhui={aujourdhui} onDate={(d) => onFiltre(d === aujourdhui ? { periode: "jour", date: "" } : { periode: "date", date: d })}
         ind={ind} choix={choix} onChoix={setChoix} onLigne={onLigne} cliquable={(k) => !["surplace", "autravail", "pasautravail"].includes(k)} piedDetail={piedDetail} actionBon={actionBon}
-        apresCartes={carteCa}>
+        apresCartes={carteCa} exporter={{ auteur: ctx.u?.nom, onToast: ctx.onToast }}>
         {dtCa.fenetre}
         {remiseBon && <FenetreRemise bon={remiseBon} onClose={() => setRemiseBon(null)} onFait={() => { setRemiseBon(null); setTourBons((n) => n + 1); }} onToast={ctx.onToast} />}
         {/* 21/12/2026 : CA par jour, par mois et pour le mois en cours ; rapport d'exploitation en PDF ou Excel */}
