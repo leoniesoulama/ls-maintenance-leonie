@@ -133,7 +133,10 @@ export const CARTES_GENERAL = [
     { k: "comptes", titre: "Comptes et droits", sous: "Accès de chaque collaborateur", module: "maintenance", vue: "comptes",
       acces: (ctx) => a("maintenance")(ctx) && !!ctx.u && (ctx.u.support === true || ["DG", "RAF"].includes(ctx.u.roleCaisse)) },
   ] },
-  { k: "comptabilite", titre: "Comptabilité et trésorerie", sous: "Caisse : à valider, à payer, payées", direct: true, rubriques: [
+  // Comptabilité et trésorerie (22/12/2026) : tableau de bord et onglets du service financier (Caisse, factures et
+  // recouvrement, dépenses, banques, paie, analyse) ; sans accès au Financier, la carte ouvre la Caisse comme avant
+  { k: "comptabilite", titre: "Comptabilité et trésorerie", sous: "Trésorerie, caisse, factures, recouvrement, banques", direct: true, rubriques: [
+    { k: "tresorerie", titre: "Comptabilité et trésorerie", sous: "Tableau de bord et tous les onglets du service financier", module: "tresorerie", acces: a("tresorerie") },
     { k: "caisse", titre: "Caisse", sous: "Demandes de dépenses, validations, paiements", module: "caisse", vue: "liste", acces: a("caisse") },
     { k: "financier", titre: "Financier", sous: "Banques, chèques, CNPS, impôts", module: "financier", acces: a("financier") },
     { k: "caisseaa", titre: "Caisse AA", sous: "Caisse de L'Abidjanaise d'Assurances", module: "caisseaa", acces: a("caisseaa") },

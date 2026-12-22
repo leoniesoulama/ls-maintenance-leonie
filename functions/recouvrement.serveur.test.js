@@ -158,3 +158,30 @@ describe("Échéancier des dépenses — chèques émis, payés, alertes", () =>
     expect(docs("notifications")[0].titre).toMatch(/1 dépense/);
   });
 });
+
+describe("Comptabilité et trésorerie — tableau de bord (syntheseTresorerie)", () => {
+  it("réunit caisse, banques, recouvrement, dépenses à payer et bons ; refusé aux autres rôles", async () => {
+    const { COMMANDES_TRESORERIE: T } = await import("./tresorerie.js");
+    ecrire("caisse_solde/actuel", { montant: 900000 });
+    ecrire("caisse_solde/especes", { montant: 100000 });
+    ecrire("demandes/d1", { statut: "attente", etat: "attente", total: 40000 });
+    ecrire("demandes/d2", { statut: "valide", etat: "a_payer", total: 250000 });
+    ecrire("demandes/d3", { statut: "valide", etat: "a_payer", total: 999999, entrainement: true });
+    ecrire("demandes/d4", { statut: "paye", etat: "paye_attente", total: 60000 });
+    ecrire("caisse_mouvements/m1", { type: "paiement", montant: -70000, at: Date.now() });
+    ecrire("bons/b1", { statut: "attendu", confirmeLe: Date.now() });
+    await R.enregistrerFactureFin(CPT({ client: "CLIENT A", num: "F-9", date: "2026-11-01", nature: "Location", net: 500000 }));
+    await R.enregistrerEngagementFin(RAF({ fournisseur: "FOURNISSEUR X", designation: "Pneus", date: "2026-12-01", montant: 300000, modePrevu: "cheque", echeance: "2026-12-01" }));
+    const s = await T.syntheseTresorerie(CPT({}));
+    expect(s.caisse.wave).toBe(900000);
+    expect(s.caisse.aValider.nb).toBe(1);
+    expect(s.caisse.aPayer).toMatchObject({ nb: 1, total: 250000 });
+    expect(s.caisse.sansJustificatif.nb).toBe(1);
+    expect(s.caisse.payeMois.total).toBe(70000);
+    expect(s.recouvrement.total).toBe(500000);
+    expect(s.depenses.total).toBe(300000);
+    expect(s.bons.attendus).toBe(1);
+    expect(s.banques.liste).toHaveLength(1);
+    await expect(T.syntheseTresorerie(req("sup", {}, "SUP"))).rejects.toThrow(/RAF/);
+  });
+});

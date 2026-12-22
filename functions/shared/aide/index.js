@@ -54,7 +54,7 @@ export function cleModuleDepuisLibelle(libelle) {
   if (!n) return "";
   const table = [
     ["maintenance", "maintenance"], ["coursier", "coursiers"], ["flotte", "flotte"], ["planning", "planning"], ["parametre", "parametres"],
-    ["caisse aa", "caisseaa"], ["abidjanaise", "caisseaa"], ["caisse", "caisse"], ["mon dossier", "dossier"], ["ressources humaines", "rh"],
+    ["caisse aa", "caisseaa"], ["tresorerie", "tresorerie"], ["abidjanaise", "caisseaa"], ["caisse", "caisse"], ["mon dossier", "dossier"], ["ressources humaines", "rh"],
     ["financier", "financier"], ["repertoire", "repertoire"], ["rapport", "rapports"], ["operation", "operations"], ["pointage", "pointage"], ["hse", "hse"], ["terrain", "terrain"],
   ];
   for (const [mot, k] of table) if (n.includes(mot)) return k;
@@ -123,6 +123,9 @@ export const ECRANS_MODULES = {
   ],
   rapport_hse: [
     ["liste", "Rapport journalier HSE", "rapports des sites, à viser, activités, contrôles alcool et fatigue, inspections refusées"],
+  ],
+  tresorerie: [
+    ["tableau", "Comptabilité et trésorerie", "position de trésorerie, caisse, factures, recouvrement, banques, dépenses à payer, tous les onglets"],
   ],
   financier: [
     ["recouvrement", "Recouvrement clients", "factures clients, paiements reçus, relances, créances"],

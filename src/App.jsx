@@ -52,6 +52,7 @@ import { TYPES_INCIDENT_PNEU } from "../functions/shared/rh/tracabilite.js";
 import { suivrePersonnel } from "./caisse/caisse-service";
 import { personnesOps, estChauffeur } from "../functions/shared/operations/index.js";
 const FinancierApp = lazy(() => import("./financier/FinancierApp"));
+const TresorerieApp = lazy(() => import("./tresorerie/TresorerieApp"));
 import { accesFinancier } from "../functions/shared/financier/index.js";
 const HseApp = lazy(() => import("./hse/HseApp"));
 import { accesHse, estValideurHse, redigeRapportHse, ouvrirMonRapportHse } from "./hse/acces.js";
@@ -1417,7 +1418,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 558 — 22/12/2026`;
+  const VERSION = `VERSION 559 — 22/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1468,6 +1469,8 @@ export default function App() {
     ? [(session.roleMaintenance || ["CAISSE", "RAF"].includes(session.roleCaisse)) && "maintenance", session.roleCaisse && "caisse",
       accesPointage({ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }, configPointage && avecCoordinateurs(configPointage, configOps), equipesPointage,
         { inscrit: !!monPlanning && !monPlanning.retire, habiliteUids: configRH?.habiliteUids || [] }) && "pointage", configRH && (accesRH(session, configRH) || accesRhAujourdhui(session, configRH)) && "rh", configOps && accesOps(session, configOps) && "operations", accesFinancier(session) && "financier",
+      // Comptabilité et trésorerie (22/12/2026) : tableau de bord et onglets du service financier
+      accesFinancier(session) && "tresorerie",
       // Module HSE (SAF, 04/11/2026) : profil HSE, comptabilité, Direction, support ; service RH (05/11/2026)
       accesHse(session, configRH) && "hse",
       // Flotte : dossier de chaque engin (Direction, finances, Maintenance, Opérations)
@@ -1702,7 +1705,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "reparateurs" || moduleActif === "demo_chauffeur" || moduleActif === "voir_comme") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "tresorerie" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "reparateurs" || moduleActif === "demo_chauffeur" || moduleActif === "voir_comme") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1722,6 +1725,8 @@ export default function App() {
               onOuvrirDemande={modules.includes("caisse") ? (id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } choisirModule("caisse"); } : null}
               autresModules={["pointage", "planning"].filter((m) => modules.includes(m))} onModule={choisirModule} />
           : moduleActif === "financier" ? <FinancierApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "tresorerie" ? <TresorerieApp session={session} payeur={!!monCompte?.payeur} modules={modules} onMenu={() => setMenuOuvert(true)} onToast={showToast}
+              onOuvrir={(c) => (modules.includes(c.module) ? ouvrirCible(c) : showToast("Ce module n'est pas ouvert pour votre compte.", "err"))} />
           : moduleActif === "hse" ? <HseApp session={session} configRH={configRH} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "planning" ? <PlanningApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "dossier" ? <MonDossier session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
