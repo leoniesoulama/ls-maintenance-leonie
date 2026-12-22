@@ -228,7 +228,7 @@ export function ChequesEnAttente({ ops, cfg, ouvrirFiche, onToast }) {
         </Carte>
       ))}
       {!s.lignes.length && <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-6 text-center text-sm text-slate-500 flex items-center justify-center gap-2"><Inbox aria-hidden className="w-4 h-4 text-slate-400 shrink-0" />Aucun chèque en attente de passage.</p>}
-      <BoutonsExport nom={`Cheques_en_attente_${jour}`} lignes={lignesExport} rubrique="CHÈQUES EN ATTENTE" onToast={onToast} />
+      <BoutonsExport whatsapp={false} nom={`Cheques_en_attente_${jour}`} lignes={lignesExport} rubrique="CHÈQUES EN ATTENTE" onToast={onToast} />
       {dt.fenetre}
     </div>
   );

@@ -6,6 +6,8 @@
 // Logique : functions/shared/maintenance/reparation.js ; serveur : functions/reparations.js (declarerRepare).
 // =============================================================
 import { MaintenancierPanne, DetailsPanne } from "./InfosPanne";
+import BoutonsExport from "../ExportRapport";
+import { lignesRapportPannes, pannesDesLignes } from "../../functions/shared/maintenance/rapport-pannes.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Truck, Wrench, CheckCircle2, XCircle, User, Users, Clock, FileText, Siren, Inbox, Loader2, ShieldCheck } from "lucide-react";
 import { Carte, Fenetre, classeChamp } from "../caisse/ui";
@@ -203,6 +205,10 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
   return (
     <Carte titre={`Pannes en cours${site ? ` à ${site}` : ""} (${lignes.length})`} Icone={Siren} classe="bg-red-100 text-red-700">
       <p className="text-[11.5px] text-slate-500 -mt-1">Déclarées par les chauffeurs au pointage, le journal du jour, les Opérations ou la Maintenance.{peut ? " Touchez « Réparé » quand le camion peut repartir : le superviseur et le chauffeur confirment ensuite." : ""}</p>
+      {lignes.length > 0 && (
+        <BoutonsExport compact rubrique="MAINTENANCE" onToast={onToast} nom={`Pannes_${site || "tous_sites"}_${new Date().toISOString().slice(0, 10)}`}
+          lignes={() => lignesRapportPannes(pannesDesLignes(lignes), { titre: `Pannes et immobilisations${site ? ` — ${site}` : " — tous les sites"}` })} />
+      )}
       <EnPanneAuTravail liste={aVerifier} site={site} peut={peutRegul} onToast={onToast} onFait={relire} />
       <ReparationsAConfirmer site={site} onToast={onToast} demo={repDemo} cle={tour} />
       {!lignes.length ? (
@@ -226,7 +232,7 @@ export default function PannesSite({ site = "", entries = [], presences = null, 
                   <div className="text-[11px] text-slate-500 mt-0.5 mot-entier">{l.origine}{l.declarant ? ` · ${l.declarant}` : ""} · {jjh(l.depuis)}{l.signalements ? ` · ${l.signalements} signalement(s)` : ""}{l.sorte === "pointage" ? " · pas encore de ticket" : ""}</div>
                   {l.chauffeurs.length > 0 && <div className="text-[11px] text-slate-600 mt-0.5 inline-flex items-center gap-1"><User className="w-3 h-3" />Chauffeur : {l.chauffeurs.join(", ")}</div>}
                   {l.sorte === "ticket" && l.entree && <MaintenancierPanne e={l.entree} className="mt-0.5" />}
-                  {l.sorte === "ticket" && l.entree && <DetailsPanne e={l.entree} sansConstat={!!l.description} max={5} />}
+                  {l.sorte === "ticket" && l.entree && <DetailsPanne e={l.entree} sansConstat={!!l.description} max={12} />}
                   {l.freinage && <SuiviFreinage f={l.freinage} />}
                 </div>
               </div>

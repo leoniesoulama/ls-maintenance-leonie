@@ -5,12 +5,13 @@
 // =====================================================================
 import React, { useEffect, useState } from "react";
 import {
-  MapPin, CalendarClock, FileText, Lock, User, Phone, Briefcase, CalendarDays, FolderOpen, Wallet, ChevronRight, Inbox, RefreshCw, Truck,
+  MapPin, CalendarClock, FileText, Lock, User, Phone, Briefcase, CalendarDays, FolderOpen, Wallet, ChevronRight, Inbox, RefreshCw, Truck, HandCoins,
 } from "lucide-react";
 import { ChargementZone } from "../habillage";
 import VerrouModule from "../VerrouModule";
 import { appeler, messageErreur } from "../session";
 import { JoursTravaillesPersonne } from "../JoursTravailles";
+import DemandeAvance from "./DemandeAvance";
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const libelleMois = (m) => { const [a, n] = String(m || "").split("-"); return MOIS[Number(n) - 1] ? `${MOIS[Number(n) - 1][0].toUpperCase()}${MOIS[Number(n) - 1].slice(1)} ${a}` : m || "Fiche de paie"; };
@@ -61,8 +62,9 @@ function CarteMontee({ m }) {
   );
 }
 
-export default function DossierAdministratif({ session, onToast, onJours = null }) {
+export default function DossierAdministratif({ session, onToast, onJours = null, avecAvance = true }) {
   const [d, setD] = useState(null);
+  const [avance, setAvance] = useState(false);
   const [erreur, setErreur] = useState("");
   const [paieOuverte, setPaieOuverte] = useState(false);
   const [demandeCode, setDemandeCode] = useState(false);
@@ -121,6 +123,16 @@ export default function DossierAdministratif({ session, onToast, onJours = null 
           </ul>
         )}
       </Section>
+
+      {/* Prêt ou avance à tout moment, même en repos ou en congé (Mme SOULAMA, 22/12/2026) */}
+      {avecAvance && (
+        <Section Icone={HandCoins} teinte="from-purple-700 to-purple-500" titre="Demander un prêt ou une avance"
+          droite={!avance ? <button onClick={() => setAvance(true)} className="px-3 py-1.5 rounded-xl bg-purple-50 text-purple-800 text-xs font-black">Faire une demande</button> : null}>
+          {!avance
+            ? <p className="text-[12.5px] text-slate-500">À tout moment, même en repos ou en congé. Les règles restent les mêmes : prêt après 1 an d'ancienneté, avances payées 100 000 F au plus sur 3 mois.</p>
+            : <DemandeAvance session={session} site={d.identite?.site || ""} onToast={onToast} onFini={() => setAvance(false)} sansCarte />}
+        </Section>
+      )}
 
       <Section Icone={User} teinte="from-ls-blue-700 to-ls-blue-500" titre="Mes informations">
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">

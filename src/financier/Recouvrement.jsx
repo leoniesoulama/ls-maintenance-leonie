@@ -108,7 +108,7 @@ export function RecouvrementClients({ u, onToast }) {
       {onglet === "encaissements" && <ListeEncaissements d={d} />}
       {onglet === "relances" && <ListeRelances d={d} s={s} onRelance={() => setFenetre({ type: "relance" })} />}
 
-      <BoutonsExport nom={`Recouvrement_${d.jour}`} lignes={() => lignesExportRecouvrement(s)} rubrique="RECOUVREMENT" onToast={onToast} />
+      <BoutonsExport whatsapp={false} nom={`Recouvrement_${d.jour}`} lignes={() => lignesExportRecouvrement(s)} rubrique="RECOUVREMENT" onToast={onToast} />
 
       {ficheClient && <FicheClient c={ficheClient} d={d} onClose={() => setClient(null)} setFenetre={setFenetre} />}
       {fenetre?.type === "encaissement" && <FenetreEncaissement d={d} initial={fenetre.initial} agir={agir} onClose={() => setFenetre(null)} />}
@@ -509,7 +509,7 @@ export function EcheancierDepenses({ u, cfg, onToast }) {
         { titre: "Payée le", rendu: (e) => jourFr(e.paiement?.date || e.date) }, { titre: "Bénéficiaire", rendu: (e) => <span className="mot-entier">{e.fournisseur}</span> },
         { titre: "Objet", rendu: (e) => <span className="mot-entier text-[12px]">{e.designation}</span> }, { titre: "Montant", classe: "text-right", rendu: (e) => fcfa(e.montant) },
       ]} />}
-      <BoutonsExport nom={`Echeancier_depenses_${d.jour}`} lignes={() => lignesExportEngagements(s)} rubrique="ÉCHÉANCIER DES DÉPENSES" onToast={onToast} />
+      <BoutonsExport whatsapp={false} nom={`Echeancier_depenses_${d.jour}`} lignes={() => lignesExportEngagements(s)} rubrique="ÉCHÉANCIER DES DÉPENSES" onToast={onToast} />
       {fenetre?.type === "saisie" && <FenetreEngagement initial={fenetre.initial} agir={agir} onClose={() => setFenetre(null)} />}
       {fenetre?.type === "engagement" && fenetre.e && <FicheEngagement e={fenetre.e} d={d} cfg={cfg} agir={agir} onClose={() => setFenetre(null)} onModifier={(e) => setFenetre({ type: "saisie", initial: e })} />}
       {dt.fenetre}

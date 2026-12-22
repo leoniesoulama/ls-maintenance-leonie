@@ -308,7 +308,7 @@ export function Rentabilite({ r, erreur, periode, setPeriode, recharger, onToast
   return (
     <>
       <EnTetePage Icone={Gauge} titre="Coefficients d'exploitation" sousTitre={`Charges directes sur le chiffre d'affaires HT : objectif ${o.objectifDirect} % au plus, marge directe ${o.margeDirecte} %`}
-        action={<BoutonsExport nom={`Pilotage_${r.periode}`} lignes={() => [[`Coefficients d'exploitation — ${titrePeriode(r.periode)}`], [], ...lignesExportPilotage(r, r.periode)]} rubrique="PILOTAGE · RENTABILITÉ" onToast={onToast} />} />
+        action={<BoutonsExport whatsapp={false} nom={`Pilotage_${r.periode}`} lignes={() => [[`Coefficients d'exploitation — ${titrePeriode(r.periode)}`], [], ...lignesExportPilotage(r, r.periode)]} rubrique="PILOTAGE · RENTABILITÉ" onToast={onToast} />} />
       <ChoixPeriode r={r} periode={periode} setPeriode={setPeriode} />
       <JoursManquants r={r} recharger={recharger} onToast={onToast} />
 
@@ -453,7 +453,7 @@ export function Engins({ r, erreur, periode, setPeriode, onOuvrir }) {
         </Select>
       </div>
       <Carte titre={`Camions et engins (${liste.length})`} Icone={Truck}>
-        <div className="mb-2 max-w-md ml-auto"><BoutonsExport compact nom={`Pilotage_engins_${r.periode}`} lignes={() => [[`Ratio maintenance des engins — ${titrePeriode(r.periode)}`], [], ...lignesExportEngins({ engins: liste }, r.periode)]} rubrique="PILOTAGE · ENGINS" /></div>
+        <div className="mb-2 max-w-md ml-auto"><BoutonsExport whatsapp={false} compact nom={`Pilotage_engins_${r.periode}`} lignes={() => [[`Ratio maintenance des engins — ${titrePeriode(r.periode)}`], [], ...lignesExportEngins({ engins: liste }, r.periode)]} rubrique="PILOTAGE · ENGINS" /></div>
         <Tableau lignes={liste} cle={(e) => e.cle} onLigne={voir} largeurMin={680} vide="Aucun camion ni engin pour ce filtre."
           colonnes={[
             { titre: "Immatriculation", rendu: (e) => <span className="font-mono font-bold text-[#0B1E45]">{e.nom}{onOuvrir && !e.horsRegistre && <button onClick={(ev) => { ev.stopPropagation(); onOuvrir({ module: "flotte", engin: e.nom }); }} className="ml-1.5 text-ls-blue-600 align-middle" title="Dossier de l'engin"><ExternalLink className="w-3.5 h-3.5 inline" /></button>}</span> },

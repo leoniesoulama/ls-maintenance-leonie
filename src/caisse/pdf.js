@@ -160,7 +160,8 @@ export async function nouveauDocument(titre, sousTitre, auteur, paysage = false,
     doc.text(t(titreSection.toUpperCase()), 12, yy);
     doc.lastAutoTable = { ...(doc.lastAutoTable || {}), finalY: yy - 2 };
   };
-  const enregistrer = (nom) => {
+  // `blob: true` : le PDF est rendu (Blob) au lieu d'être téléchargé, pour l'envoyer sur WhatsApp (22/12/2026)
+  const enregistrer = (nom, { blob = false } = {}) => {
     const n = doc.getNumberOfPages();
     for (let i = 1; i <= n; i++) {
       doc.setPage(i);
@@ -169,7 +170,10 @@ export async function nouveauDocument(titre, sousTitre, auteur, paysage = false,
       doc.setTextColor(120, 120, 120);
       doc.text(t(`${titre} — page ${i} / ${n}`), largeur / 2, doc.internal.pageSize.getHeight() - 7, { align: "center" });
     }
-    doc.save(nom.replace(/[^\w.-]+/g, "_"));
+    const propre = nom.replace(/[^\w.-]+/g, "_");
+    if (blob) return { blob: doc.output("blob"), nom: propre };
+    doc.save(propre);
+    return null;
   };
   return { doc, tableau, section, enregistrer, y };
 }

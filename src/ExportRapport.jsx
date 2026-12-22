@@ -5,9 +5,10 @@
 // =============================================================
 import React, { useState } from "react";
 import { FileText, FileSpreadsheet } from "lucide-react";
+import { IconeWhatsApp, partagerSurWhatsApp, LienWhatsApp } from "./PartageWhatsApp";
 import { nouveauDocument } from "./caisse/pdf";
 import { telechargerXlsx } from "./xlsx";
-import { sectionsDesLignes, texteCellule, enPaysage } from "../functions/shared/export-lignes.js";
+import { sectionsDesLignes, texteCellule, enPaysage, texteWhatsApp } from "../functions/shared/export-lignes.js";
 
 const nomPropre = (n) => String(n || "Rapport").replace(/\.(csv|xlsx|pdf)$/i, "").replace(/[^\w.-]+/g, "_");
 
@@ -17,7 +18,7 @@ export function exporterExcel(nom, lignes, feuille = "Rapport") {
 }
 
 /** PDF : en-tête LS, titre et période, puis un tableau par bloc */
-export async function exporterPdf(nom, lignes, { auteur = "", rubrique = "RAPPORT D'EXPLOITATION" } = {}) {
+export async function exporterPdf(nom, lignes, { auteur = "", rubrique = "RAPPORT D'EXPLOITATION", blob = false } = {}) {
   const { titre, sousTitre, sections } = sectionsDesLignes(lignes);
   const { tableau, section, enregistrer } = await nouveauDocument(titre || "Rapport", sousTitre, auteur, enPaysage(sections), rubrique);
   for (const s of sections) {
@@ -32,15 +33,22 @@ export async function exporterPdf(nom, lignes, { auteur = "", rubrique = "RAPPOR
       styles: { fontSize: n > 9 ? 7.5 : 8.5 },
     });
   }
-  enregistrer(`${nomPropre(nom)}.pdf`);
+  return enregistrer(`${nomPropre(nom)}.pdf`, { blob });
+}
+
+/** Envoi sur WhatsApp : le PDF du rapport et un résumé écrit (22/12/2026) */
+export async function envoyerRapportWhatsApp(nom, lignes, { auteur = "", rubrique } = {}) {
+  const pdf = await exporterPdf(nom, lignes, { auteur, rubrique, blob: true });
+  return partagerSurWhatsApp({ texte: texteWhatsApp(lignes, { signature: "— LS Logistic & Transport" }), pdf });
 }
 
 /**
  * Deux boutons côte à côte : PDF et Excel. `lignes` est une fonction (les lignes au moment du clic) ou null (désactivé).
  * Placé dans `action` d'EnTetePage, les deux boutons prennent toute la largeur à parts égales.
  */
-export default function BoutonsExport({ nom, lignes, obtenir, auteur = "", rubrique, onToast, compact = false }) {
+export default function BoutonsExport({ nom, lignes, obtenir, auteur = "", rubrique, onToast, compact = false, whatsapp = true }) {
   const [enCours, setEnCours] = useState("");
+  const [lienBloque, setLienBloque] = useState("");
   // obtenir : () => { nom, lignes } | null, lu au moment du clic (rapport d'un onglet enfant)
   const pret = typeof lignes === "function" || typeof obtenir === "function";
   const lancer = async (format) => {
@@ -50,6 +58,12 @@ export default function BoutonsExport({ nom, lignes, obtenir, auteur = "", rubri
       const x = obtenir ? obtenir() : { nom, lignes };
       const l = typeof x?.lignes === "function" ? x.lignes() : x?.lignes;
       if (!l) { onToast?.("Le rapport n'est pas encore prêt : réessayez dans un instant.", "err"); return; }
+      if (format === "whatsapp") {
+        const r = await envoyerRapportWhatsApp(x.nom || nom, l, { auteur, rubrique });
+        setLienBloque(r?.bloque ? r.lien : "");
+        if (r?.message) onToast?.(r.message);
+        return;
+      }
       if (format === "pdf") await exporterPdf(x.nom || nom, l, { auteur, rubrique });
       else exporterExcel(x.nom || nom, l);
       onToast?.(format === "pdf" ? "PDF téléchargé" : "Fichier Excel téléchargé");
@@ -61,13 +75,19 @@ export default function BoutonsExport({ nom, lignes, obtenir, auteur = "", rubri
     ? "flex-1 px-3 py-2 rounded-xl text-xs font-black text-white flex items-center justify-center gap-1.5 shadow-sm disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"
     : "flex-1 py-3 rounded-2xl font-black text-white flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none";
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       <button type="button" onClick={() => lancer("pdf")} disabled={!pret || !!enCours} className={`${base} bg-gradient-to-r from-red-600 to-red-500`}>
         <FileText className="w-4 h-4" /> {enCours === "pdf" ? "PDF…" : "Télécharger en PDF"}
       </button>
       <button type="button" onClick={() => lancer("excel")} disabled={!pret || !!enCours} className={`${base} bg-gradient-to-r from-emerald-600 to-emerald-500`}>
         <FileSpreadsheet className="w-4 h-4" /> {enCours === "excel" ? "Excel…" : "Télécharger en Excel"}
       </button>
+      {whatsapp && (
+        <button type="button" onClick={() => lancer("whatsapp")} disabled={!pret || !!enCours} className={`${base} basis-full sm:basis-0 bg-gradient-to-r from-[#128C7E] to-[#25D366]`}>
+          <IconeWhatsApp className="w-4 h-4" /> {enCours === "whatsapp" ? "Préparation…" : "Envoyer sur WhatsApp"}
+        </button>
+      )}
+      {lienBloque && <div className="basis-full"><LienWhatsApp lien={lienBloque} onClose={() => setLienBloque("")} /></div>}
     </div>
   );
 }

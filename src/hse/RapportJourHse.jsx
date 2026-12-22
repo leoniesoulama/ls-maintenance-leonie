@@ -21,7 +21,8 @@ import { ChargementZone, BoutonRetour } from "../habillage";
 import BoutonsPhoto from "../pointage/BoutonsPhoto";
 import Select from "../Select";
 import { confirmer, demanderTexte } from "../Dialogues";
-import { exporterFiche } from "../FicheActivite";
+import { exporterFiche, envoyerFicheWhatsApp } from "../FicheActivite";
+import { IconeWhatsApp, LienWhatsApp } from "../PartageWhatsApp";
 import { sitePrefere, retenirSite } from "../sitePrefere";
 import { consommerLien } from "../lienEntrant";
 import { CLE_RAPPORT_DIRECT } from "./acces.js";
@@ -563,6 +564,7 @@ function sectionsPdf(r, faits, resume) {
 
 // ---------------------------------------------------------------- Rapport d'un site
 function RapportSite({ date, site, onRetour, onToast, auteur, section = "", onInspections }) {
+  const [lienWa, setLienWa] = useState("");
   const [d, setD] = useState(null);
   const [erreur, setErreur] = useState("");
   const [brouillon, setBrouillon] = useState(null);
@@ -635,20 +637,27 @@ function RapportSite({ date, site, onRetour, onToast, auteur, section = "", onIn
     if (!motif) return;
     try { await appeler("annulerControleHse", { date, site, id: c.id, motif }); await charger(); } catch (e) { onToast?.(messageErreur(e), "err"); }
   };
-  const pdf = () => exporterFiche({ titre: `Rapport journalier HSE — ${site}`, sousTitre: `${jour(date)} · ${LIBELLE_STATUT[r.statut]}`, rubrique: "SERVICE HSE",
+  const fichePdf = () => ({ titre: `Rapport journalier HSE — ${site}`, sousTitre: `${jour(date)} · ${LIBELLE_STATUT[r.statut]}`, rubrique: "SERVICE HSE",
     nomFichier: `rapport-hse-${site}-${date}`, auteur,
     sections: sectionsPdf(r, f, resume),
     photos: [
       ...photos.map((p) => ({ ...p, libelle: `${CATEGORIES_PHOTO[p.categorie] || "Photo"}${p.legende ? ` — ${p.legende}` : ""}` })),
       ...(r.activites || []).flatMap((a) => [...(a.feuilles || []).map((p) => ({ ...p, libelle: `Feuille de présence — ${a.theme}` })), ...(a.photos || []).map((p) => ({ ...p, libelle: a.theme }))]),
     ] });
+  const pdf = () => exporterFiche(fichePdf());
+  // Envoi au groupe WhatsApp de LS (22/12/2026) : le PDF et le résumé
+  const whatsapp = async () => { try { const x = await envoyerFicheWhatsApp(fichePdf()); setLienWa(x?.bloque ? x.lien : ""); if (x?.message) onToast?.(x.message); } catch (e) { onToast?.(messageErreur(e), "err"); } };
   const controles = (r.controles || []).slice().sort((a, b) => b.at - a.at);
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <BoutonRetour onClick={onRetour}>Rapports du jour</BoutonRetour>
-        <button onClick={pdf} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-sm text-sm font-bold text-ls-blue-700"><Download className="w-4 h-4" /> PDF</button>
+        <span className="flex gap-1.5">
+          <button onClick={pdf} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-sm text-sm font-bold text-ls-blue-700"><Download className="w-4 h-4" /> PDF</button>
+          <button onClick={whatsapp} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-[#128C7E] to-[#25D366] shadow-sm text-sm font-bold text-white"><IconeWhatsApp className="w-4 h-4" /> WhatsApp</button>
+        </span>
       </div>
+      {lienWa && <LienWhatsApp lien={lienWa} onClose={() => setLienWa("")} />}
       <div className="rounded-3xl bg-gradient-to-br from-ls-blue-700 to-ls-blue-500 text-white p-4 shadow-lg space-y-2">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">

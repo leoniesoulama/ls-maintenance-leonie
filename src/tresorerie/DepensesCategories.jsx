@@ -107,7 +107,7 @@ export default function DepensesCategories({ onOuvrirDemande, onToast }) {
           ))}
         </div>
         <div className="mt-3">
-          <BoutonsExport nom={`Depenses par categorie ${mois}`} lignes={() => lignesExportCategories(r, `${nomPerimetre} par catégorie — ${titreMois(mois)}`)} rubrique="COMPTABILITÉ" onToast={onToast} />
+          <BoutonsExport whatsapp={false} nom={`Depenses par categorie ${mois}`} lignes={() => lignesExportCategories(r, `${nomPerimetre} par catégorie — ${titreMois(mois)}`)} rubrique="COMPTABILITÉ" onToast={onToast} />
         </div>
       </>)}
       {dt.fenetre}

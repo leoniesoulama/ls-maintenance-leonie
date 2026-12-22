@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { EnTeteAccueil, Banniere, GrandBouton, PetitBouton, CarteModeEmploi } from "../accueils/Accueils";
 import DossierAdministratif from "../accueils/DossierAdministratif";
+import DemandeAvance from "../accueils/DemandeAvance";
 import MesBennages from "./MesBennages";
 import { consommerLien } from "../lienEntrant";
 import { EnTeteModule, EnTetePage, BarreBas, BoutonRetour, ChargementZone, ValeurAjustee } from "../habillage";
@@ -250,33 +251,7 @@ function FormTransport({ session, sites, site: siteDefaut, onToast, onFini }) {
 }
 
 function FormAvance({ session, site, onToast, onFini }) {
-  const [sorte, setSorte] = useState("avance");
-  const [motif, setMotif] = useState("");
-  const [montant, setMontant] = useState("");
-  const [wave, setWave] = useState(() => waveConnu(session.uid));
-  const { enCours, envoyer } = useEnvoi(onToast);
-  return (
-    <Carte titre="Demander un prêt ou une avance" Icone={HandCoins}>
-      <div className="grid grid-cols-2 gap-2">
-        {Object.entries(SORTES_AVANCE).map(([k, l]) => (
-          <button key={k} onClick={() => setSorte(k)}
-            className={`rounded-2xl border-2 py-3 text-sm font-black ${sorte === k ? "border-purple-500 bg-purple-50 text-purple-900" : "border-slate-200 bg-white text-slate-700"}`}>{l}</button>
-        ))}
-      </div>
-      <Champ label="Pourquoi en avez-vous besoin ?" requis><textarea value={motif} onChange={(e) => setMotif(e.target.value)} rows={2} className={classeChamp} /></Champ>
-      <ChampMontant value={montant} onChange={setMontant} />
-      <ChampWave value={wave} onChange={setWave} />
-      <p className="text-xs text-slate-500">La demande est étudiée par la RAF puis par la Direction. Vous recevez la réponse dans « Mes jours et rations ».</p>
-      <p className="text-xs font-bold text-purple-800">{sorte === "pret" ? "Prêt : au moins 1 an d’ancienneté (date d’embauche du dossier RH)." : "Avance : 100 000 F au plus d’avances payées sur 3 mois ; une fois ce plafond atteint, plus de demande pendant 3 mois."}</p>
-      <BoutonEnvoi enCours={enCours}
-        onClick={async () => {
-          const r = await envoyer("demanderAvanceTerrain", { sorte, motif, montant, wave, site }, "✅ Demande envoyée");
-          if (r) { garderWave(session.uid, wave); onFini(); }
-        }}>
-        Envoyer ma demande
-      </BoutonEnvoi>
-    </Carte>
-  );
+  return <DemandeAvance session={session} site={site} onToast={onToast} onFini={onFini} />;
 }
 
 function MesJours({ onToast }) {

@@ -1306,6 +1306,31 @@ export const QUESTIONS = [
       { t: "Sur le même chèque : « Changer le type de paiement » (chèque ou virement, la Direction est prévenue) et « Plusieurs chèques » pour répartir le paiement en plusieurs chèques, chacun avec sa date.",
         img: { e: "FINANCIER", t: "Chèque fournisseur", b: [["bouton", "Changer le type de paiement"], ["bouton", "Plusieurs chèques"]], f: 0 } },
     ] },
+  { id: "rapport-whatsapp", module: "general", q: "Comment envoyer un rapport (pannes, activité, HSE, Opérations) sur le groupe WhatsApp de LS ?", mots: ["whatsapp", "groupe", "envoyer", "partager", "pdf", "rapport", "pannes", "immobilisations", "immobilises", "activite", "hse", "operations", "excel"],
+    etapes: [
+      { t: "Sous chaque rapport (pannes de l'Historique, pannes du site, rapport d'activité, rapport de la Maintenance, tableau de bord HSE, détail d'un chiffre de l'accueil des Opérations), trois boutons : « Télécharger en PDF », « en Excel » et « Envoyer sur WhatsApp ».",
+        img: { e: "MAINTENANCE", t: "Rapport des pannes affichées", b: [["bouton", "Télécharger en PDF"], ["bouton", "Télécharger en Excel"], ["bouton", "Envoyer sur WhatsApp"]], f: 2 } },
+      { t: "Sur un téléphone, « Envoyer sur WhatsApp » ouvre le partage avec le PDF et un résumé écrit : touchez WhatsApp, puis le groupe LS, puis Envoyer. L'application ne peut pas publier toute seule dans un groupe : c'est vous qui choisissez le groupe.",
+        img: { e: "PARTAGE", t: "Partager le rapport", b: [["tuiles", ["WhatsApp", "E-mail", "Autre"]], ["carte", "Groupe LS"]], f: 0 } },
+      { t: "Sur un ordinateur, WhatsApp s'ouvre avec le résumé écrit et le PDF est téléchargé : joignez-le dans la conversation du groupe. Une fiche (panne, convoi…) a aussi son bouton WhatsApp à côté de « Rapport PDF ».",
+        img: { e: "FICHE", t: "Panne PAN-2026-12-0001", b: [["bouton", "Rapport PDF"], ["bouton", "WhatsApp"]], f: 1 } },
+    ] },
+  { id: "pannes-visibles", module: "maintenance", q: "Où voir le détail d'une panne sans ouvrir sa fiche ?", mots: ["panne", "detail", "historique", "voir", "immobilise", "chauffeur", "declaree", "depuis"], cible: { module: "maintenance", vue: "history" },
+    etapes: [
+      { t: "Dans Historique (et dans Pannes du site), chaque panne affiche directement : depuis quand le camion est immobilisé (ou s'il roule encore, ou la date de fermeture), la date et l'heure, le site, le chauffeur présent et qui l'a déclarée.",
+        img: { e: "MAINTENANCE", t: "Historique", b: [["carte", "Panne · AA-000-XX01 · Immobilisé depuis 3 j"], ["etat", "Chauffeur : CHAUFFEUR EXEMPLE"]], f: 0 } },
+      { t: "Dessous, le constat en entier, puis le diagnostic, le symptôme, la cause, les pièces, le maintenancier et ce qui reste à faire. « Rapport des pannes affichées » donne tout cela en PDF, avec une fiche par panne.",
+        img: { e: "MAINTENANCE", t: "Rapport des pannes affichées (14)", b: [["bouton", "Télécharger en PDF"]], f: 0 } },
+    ] },
+  { id: "dossier-toujours-accessible", module: "general", q: "Je suis en repos ou en congé : comment voir mon dossier ou demander un prêt ou une avance ?", mots: ["repos", "conge", "maladie", "dossier", "pret", "avance", "fiche de paie", "pas travaille", "absent", "acceder"],
+    etapes: [
+      { t: "À la connexion, la question « Avez-vous pointé aujourd'hui ? » a un bouton « Je ne travaille pas aujourd'hui » : vous entrez sans pointer (la journée ne compte pas comme travaillée).",
+        img: { e: "POINTAGE", t: "Avez-vous pointé aujourd'hui ?", b: [["bouton", "Oui"], ["bouton", "Non"], ["bouton", "Je ne travaille pas aujourd'hui"]], f: 2 } },
+      { t: "Sur l'accueil, touchez « Mon dossier administratif » : fiches de paie, jours de travail, documents, et « Demander un prêt ou une avance ».",
+        img: { e: "ACCUEIL", t: "Mon dossier administratif", b: [["carte", "Fiches de paie"], ["bouton", "Faire une demande"]], f: 1 } },
+      { t: "Les règles restent les mêmes : un prêt demande au moins 1 an d'ancienneté ; les avances payées ne dépassent pas 100 000 F sur 3 mois. La demande part à la RAF puis à la Direction.",
+        img: { e: "DOSSIER", t: "Demander un prêt ou une avance", b: [["choix", ["Avance", "Prêt"]], ["champ", "Montant"], ["champ", "Mon numéro Wave"], ["bouton", "Envoyer ma demande"]], f: 3 } },
+    ] },
   { id: "classement-soir", module: "general", q: "Pourquoi je reçois chaque soir un message sur ma place (prime) ?", mots: ["prime", "classement", "premier", "tete", "felicitations", "coursier", "chauffeur", "soir"],
     etapes: [
       { t: "Chaque soir à 19 h 30, le coursier qui a fait le plus de courses depuis le début du mois est félicité ; les autres coursiers sont prévenus qu'ils ne sont pas en tête.",
@@ -1320,6 +1345,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-22", version: 569, titre: "Rapports sur WhatsApp, pannes visibles d'un coup d'œil, dossier ouvert à tous", texte: "Pannes, immobilisations, rapports d'activité, rapport de la Maintenance, tableau de bord HSE, listes des Opérations et chaque fiche : bouton « Envoyer sur WhatsApp » (le PDF et un résumé, vous choisissez le groupe LS). Dans l'Historique, chaque panne montre son détail sans l'ouvrir, et « Rapport des pannes affichées » donne un PDF avec la fiche de chaque panne. En repos ou en congé, chacun entre dans son dossier et peut demander un prêt ou une avance.", question: "rapport-whatsapp" },
   { date: "2026-12-22", version: 568, titre: "Chèques remis pas encore passés : compte à rebours", texte: "Chaque chèque remis (ou reçu) a une date prévue de passage sur le compte : la comptabilité et la Direction sont prévenues 3 jours avant, la veille et le jour même. La date se change sur le chèque (la Direction est prévenue), comme le type de paiement. Un achat de l'échéancier peut se payer en plusieurs chèques.", question: "cheques-compte-a-rebours" },
   { date: "2026-12-22", version: 567, titre: "Fin de service en haut de l'accueil, panne attribuée en urgence", texte: "Tout en haut de l'accueil général, un bouton « Pointer ma fin de service » (ou « Pointer mon arrivée » si ce n'est pas encore fait). Partout où une panne s'affiche, le superviseur de maintenance, le responsable de la Maintenance et Loïc touchent la panne puis « Attribuer à un maintenancier » : le maintenancier reçoit une notification urgente.", question: "affecter-fermer-panne" },
   { date: "2026-12-22", version: 566, titre: "Plusieurs EPI pour une personne en une seule fois", texte: "Dans HSE > Stocks et dotations > Remise, on choisit la personne puis on coche tous les articles qu'on lui remet (EPI et équipements de vie ensemble), avec la quantité de chacun. Un seul enregistrement, une seule notification au service financier.", question: "remise-plusieurs-epi" },

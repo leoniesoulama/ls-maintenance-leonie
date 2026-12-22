@@ -52,3 +52,33 @@ export function texteCellule(v) {
 
 /** Le PDF est en paysage si un tableau a plus de 7 colonnes */
 export const enPaysage = (sections) => sections.some((s) => (s.head || s.body[0] || []).length > 7);
+
+// ---------------------------------------------------------------- WhatsApp (22/12/2026)
+/** Longueur au plus d'un message WhatsApp préparé (le reste est dans le PDF joint) */
+export const MAX_TEXTE_WHATSAPP = 3000;
+const sansVides = (l) => l.map(texteCellule).map((c) => c.trim()).filter(Boolean);
+/**
+ * Résumé lisible d'un rapport pour WhatsApp (Mme SOULAMA, 22/12/2026 : « possibilité de générer directement sur
+ * WhatsApp ») : titre en gras, période, puis chaque rubrique en gras et ses lignes « a · b · c ». Coupé proprement
+ * (ligne entière) au-delà de `max` caractères : « … la suite est dans le PDF ».
+ */
+export function texteWhatsApp(lignes = [], { max = MAX_TEXTE_WHATSAPP, signature = "" } = {}) {
+  const { titre, sousTitre, sections } = sectionsDesLignes(lignes);
+  const out = [];
+  if (titre) out.push(`*${titre}*`);
+  if (sousTitre) out.push(`_${sousTitre}_`);
+  for (const s of sections) {
+    out.push("");
+    if (s.titre) out.push(`*${s.titre}*`);
+    else if (s.head) out.push(`*${sansVides(s.head).join(" · ")}*`);
+    for (const l of s.body) { const c = sansVides(l); if (c.length) out.push(`• ${c.join(" · ")}`); }
+  }
+  if (signature) out.push("", signature);
+  let texte = "";
+  for (const [i, l] of out.entries()) {
+    const suite = texte ? `${texte}\n${l}` : l;
+    if (suite.length > max - 40) { return `${texte}\n… (${out.length - i} ligne(s) de plus : la suite est dans le PDF)`.trim(); }
+    texte = suite;
+  }
+  return texte.replace(/\n{3,}/g, "\n\n").trim();
+}

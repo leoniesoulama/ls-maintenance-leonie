@@ -197,3 +197,26 @@ export function lignesExportHse(t) {
   return l;
 }
 export const cleVehicule = cleVehiculeHse;
+
+/**
+ * Rapport HSE du jour pour le PDF et WhatsApp (22/12/2026) : en-tête (site, date, phrase), puis une rubrique par partie,
+ * chaque indicateur avec son nombre et ses éléments.
+ */
+export function lignesRapportHse(t, { site = "", date = "", phrase = "", sous = "" } = {}) {
+  const l = [[`Tableau de bord HSE — ${site || "tous les sites"}`], [[String(date).split("-").reverse().join("/"), phrase, sous].filter(Boolean).join(" · ")], []];
+  const parSection = {};
+  for (const x of Object.values(t?.indicateurs || {})) (parSection[x.section] ||= []).push(x);
+  let premier = true;
+  for (const [cle, titre] of Object.entries(SECTIONS_HSE)) {
+    const xs = parSection[cle];
+    if (!xs?.length) continue;
+    if (!premier) l.push([]);
+    premier = false;
+    l.push([titre]);
+    for (const x of xs) {
+      l.push([x.libelle, x.lignes.length]);
+      for (const y of x.lignes) l.push(["", [y.titre, y.site, y.sous, y.valeur].filter((v) => v !== "" && v != null).join(" · ")]);
+    }
+  }
+  return l;
+}

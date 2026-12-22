@@ -6,17 +6,18 @@
 // =====================================================================
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  ShieldCheck, ShieldAlert, AlertTriangle, Truck, ClipboardCheck, CalendarDays, ChevronRight, ChevronLeft, MapPin, Download, RefreshCw,
+  ShieldCheck, ShieldAlert, AlertTriangle, Truck, ClipboardCheck, CalendarDays, ChevronRight, ChevronLeft, MapPin, RefreshCw,
   Ban, Siren, Wine, Camera, FileWarning, HardHat, Boxes, GraduationCap, FileText, Users, BarChart3, ListOrdered, CheckCircle2, XCircle,
   Moon, Eye, Lightbulb, BadgeCheck, Gauge, Zap, Images,
 } from "lucide-react";
 import { EnTetePage, ChargementZone, ValeurAjustee } from "../habillage";
-import { Carte, telechargerCsv } from "../caisse/ui";
+import { Carte } from "../caisse/ui";
 import Select from "../Select";
 import { appeler, messageErreur } from "../session";
 import { useDetail } from "../DetailChiffre";
 import { IllustrationHse } from "../IllustrationsModules";
-import { explicationHse, ETATS_HSE, etatHse, phraseHse, lignesExportHse } from "../../functions/shared/hse/tableau.js";
+import { explicationHse, ETATS_HSE, etatHse, phraseHse, lignesRapportHse } from "../../functions/shared/hse/tableau.js";
+import BoutonsExport from "../ExportRapport";
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const decaler = (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -106,7 +107,6 @@ export default function TableauHse({ onToast, onOuvrir, onRapport }) {
     faire: "Vérifier que chaque cas a eu sa mesure (arrêt, remplacement, réparation).",
     lignes: j.lignes.map((l) => ({ ...l, groupe: site ? "" : l.site || "Sans site", Icone: ICONES_LIEN[l.lien?.sorte] || ShieldAlert, onClick: l.lien && onOuvrir ? () => onOuvrir(l.lien) : undefined })),
   });
-  const exporter = () => { if (!t) return; telechargerCsv(`Tableau_HSE_${date}.csv`, lignesExportHse({ ...t, indicateurs: ind })); onToast?.("Tableau téléchargé"); };
 
   const Ligne = ({ x, libelle }) => {
     if (!x) return null;
@@ -155,7 +155,8 @@ export default function TableauHse({ onToast, onOuvrir, onRapport }) {
   return (
     <div className="space-y-4">
       <EnTetePage Icone={ShieldCheck} decor={<IllustrationHse />} titre="Tableau de bord HSE" sousTitre="Inspections, sécurité avant départ, chauffeurs, ÉPI et rapports : touchez un chiffre pour voir le détail"
-        action={<button onClick={exporter} disabled={!t} className="py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300"><Download className="w-4 h-4" /> Télécharger (Excel)</button>} />
+        action={<BoutonsExport rubrique="SERVICE HSE" onToast={onToast} nom={`Tableau_HSE_${site || "tous_sites"}_${date}`}
+          lignes={t ? () => lignesRapportHse({ ...t, indicateurs: ind }, { site, date, phrase, sous }) : null} />} />
 
       {/* Lien rapide (20/12/2026) : le HSE fait son rapport du jour en un toucher */}
       {onRapport && (

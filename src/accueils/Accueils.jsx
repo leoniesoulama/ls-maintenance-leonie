@@ -180,7 +180,7 @@ function CarteModule({ c, onClick }) {
 
 const ICONES_RESULTAT = { site: MapPin, engin: Truck, personne: User, rubrique: ChevronRight };
 
-export function AccueilGeneral({ session, modules, encadrement, sites = [], engins = [], personnes = [], onOuvrir, onDemandePaiement, onRapportHse, onMenu, onCloche, onToast, version, avant = null, tete = null }) {
+export function AccueilGeneral({ session, modules, encadrement, sites = [], engins = [], personnes = [], onOuvrir, onDemandePaiement, onRapportHse, onDossier = null, onMenu, onCloche, onToast, version, avant = null, tete = null }) {
   const cartes = useMemo(() => cartesAutorisees({ modules, u: session, encadrement }), [modules, session, encadrement]);
   const [q, setQ] = useState("");
   const [carte, setCarte] = useState(null);
@@ -229,6 +229,19 @@ export function AccueilGeneral({ session, modules, encadrement, sites = [], engi
       <EnTeteAccueil titre="Encadrement" session={session} onMenu={onMenu} onCloche={onCloche} />
       {/* Fin de service tout en haut de l'accueil général (22/12/2026) */}
       {tete && <div className="max-w-5xl mx-auto px-3 sm:px-5 pt-3">{tete}</div>}
+      {/* Mon dossier administratif à tout moment, prêt ou avance compris (22/12/2026) */}
+      {onDossier && (
+        <div className="max-w-5xl mx-auto px-3 sm:px-5 pt-3">
+          <button onClick={onDossier} className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm p-3 flex items-center gap-3 text-left hover:border-ls-blue-300">
+            <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-purple-700 to-purple-500 text-white flex items-center justify-center shrink-0 shadow-sm"><FolderOpen className="w-5 h-5" /></span>
+            <span className="flex-1 min-w-0">
+              <span className="block font-black text-[15px] text-[#0B1E45]">Mon dossier administratif</span>
+              <span className="block text-[12px] text-slate-500">Fiches de paie, jours de travail, documents, prêt ou avance</span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+          </button>
+        </div>
+      )}
       <div className="max-w-5xl mx-auto"><Banniere titre="Accueil général" photo="/banniere-general.jpg" coupe={16} haut="h-[130px] sm:h-[160px]" /></div>
       <main className="max-w-5xl mx-auto px-3 sm:px-5 py-4 space-y-4">
         {avant}

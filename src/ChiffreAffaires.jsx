@@ -129,7 +129,7 @@ export function DetailCA({ ca, sorte = "engin", nom = "", auteur = "", onToast }
           ) : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-3 text-center text-sm text-slate-500">Aucun mois chiffré.</p>
         )}
         <div className="mt-3">
-          <BoutonsExport compact nom={`Chiffre_affaires_${nom || sorte}`} auteur={auteur} rubrique="CHIFFRE D'AFFAIRES ESTIMÉ" onToast={onToast} lignes={() => [
+          <BoutonsExport whatsapp={false} compact nom={`Chiffre_affaires_${nom || sorte}`} auteur={auteur} rubrique="CHIFFRE D'AFFAIRES ESTIMÉ" onToast={onToast} lignes={() => [
             [`Chiffre d'affaires estimé${nom ? ` — ${nom}` : ""}`], ["12 derniers mois"], [],
             ["Mois", "CA estimé (F)", "Jours"], ...(ca.mois || []).map((m) => [nomMois(m.mois), Math.round(m.montant || 0), m.jours]), [],
             ["Jour", "Véhicule", "Site", "Activité", "Calcul", "Source", "CA estimé (F)"],

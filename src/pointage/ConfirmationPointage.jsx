@@ -4,7 +4,7 @@
 // prévenue (journée non comptée, pas de ration) et renvoyée au pointage.
 // =====================================================================
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, XCircle, Loader2, AlertTriangle, LogOut, ArrowRight } from "lucide-react";
+import { CheckCircle2, XCircle, Loader2, AlertTriangle, LogOut, ArrowRight, FolderOpen } from "lucide-react";
 import { FondPhoto } from "../AccueilProfils";
 import { MaJournee } from "./PointageApp";
 import { suivreConfigPointage, suivreMesJours } from "./pointage-service";
@@ -29,6 +29,24 @@ function useJourDuJour(uid) {
   useEffect(() => suivreAttente(uid, setAttente), [uid]);
   const jour = jours === null ? undefined : jourAvecAttente(jours.find((j) => j.date === date) || null, attente.filter((e) => !e.assiste), date);
   return { date, jour };
+}
+
+/**
+ * Mme SOULAMA, 22/12/2026 : « tous les collaborateurs doivent pouvoir entrer dans leur dossier, même en repos, en congé ou
+ * peu importe ». Entrer sans pointer : la journée n'est pas comptée (pas de pointage, pas de salaire), mais le dossier,
+ * les fiches de paie et les demandes de prêt ou d'avance restent accessibles.
+ */
+function BoutonAbsent({ onClick }) {
+  return (
+    <button onClick={onClick} className="w-full rounded-2xl border-2 border-slate-200 bg-white px-3 py-3 text-left flex items-center gap-3 hover:border-ls-blue-300">
+      <span className="w-10 h-10 rounded-xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center shrink-0"><FolderOpen className="w-5 h-5" /></span>
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm font-black text-[#0B1E45]">Je ne travaille pas aujourd’hui</span>
+        <span className="block text-[11.5px] text-slate-500">Repos, congé, maladie… : entrer pour voir mon dossier ou faire une demande. La journée ne sera pas comptée.</span>
+      </span>
+      <ArrowRight className="w-5 h-5 text-slate-400 shrink-0" />
+    </button>
+  );
 }
 
 export default function ConfirmationPointage({ session, categorie = "", onFini, onToast, onDeconnexion }) {
@@ -73,6 +91,7 @@ export default function ConfirmationPointage({ session, categorie = "", onFini, 
               </button>
             </div>
           )}
+          {phase === "question" && <BoutonAbsent onClick={entrer} />}
           <button onClick={onDeconnexion} className="w-full text-xs font-bold text-slate-500 flex items-center justify-center gap-1.5"><LogOut className="w-3.5 h-3.5" /> Ce n’est pas moi : se déconnecter</button>
         </div>
       </FondPhoto>
@@ -106,6 +125,7 @@ export default function ConfirmationPointage({ session, categorie = "", onFini, 
           <MaJournee session={session} config={config} sites={tousLesSites(sitesAjoutes)}
             administratif={estAdministratif({ categorie }) || estAdministratif(session)} onToast={onToast} />
         )}
+        {!pointe && <BoutonAbsent onClick={entrer} />}
         <button onClick={onDeconnexion} className="w-full py-2 text-xs font-bold text-slate-500 flex items-center justify-center gap-1.5"><LogOut className="w-3.5 h-3.5" /> Se déconnecter</button>
         {jour === undefined && <p className="text-center text-xs text-slate-400"><Loader2 className="inline w-3.5 h-3.5 animate-spin" /> Lecture de votre journée…</p>}
       </main>

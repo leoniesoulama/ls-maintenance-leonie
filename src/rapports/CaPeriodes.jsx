@@ -199,7 +199,7 @@ export default function CaPeriodes({ site = "", onOuvrirJour, onToast, auteur = 
             </div>
           )}
 
-          <BoutonsExport compact nom={`Chiffre_affaires_${site || "tous_sites"}_${p.aujourdhui}`} lignes={() => lignesExportCa(p)} auteur={auteur} rubrique="CHIFFRE D'AFFAIRES ESTIMÉ" onToast={onToast} />
+          <BoutonsExport whatsapp={false} compact nom={`Chiffre_affaires_${site || "tous_sites"}_${p.aujourdhui}`} lignes={() => lignesExportCa(p)} auteur={auteur} rubrique="CHIFFRE D'AFFAIRES ESTIMÉ" onToast={onToast} />
           <p className="text-[11px] text-slate-500">Estimation, pas une facture. Une journée saisie dans les tableaux de bord du Drive (superviseurs) prend le chiffre du Drive{p.drive?.couverture && Object.keys(p.drive.couverture).length ? ` (saisies jusqu'au ${fr(Object.values(p.drive.couverture).sort().at(-1))})` : ""} ; les autres journées viennent de leur rapport d'activité (bilan de 8 h du lendemain, sinon point de 20 h) ; aujourd'hui est calculé en direct. Le facturé vient de la comptabilité (Drive) : une facture d'un mois peut porter sur le travail d'un mois précédent.</p>
         </div>
       )}

@@ -9,13 +9,15 @@ import React, { useState } from "react";
 import { Download, Loader2, FileText } from "lucide-react";
 import { PanneauFiche, BoutonEnTete, CarteFiche, GrilleInfos, TableauFiche } from "./vuesFiche";
 import { nouveauDocument, t as txt } from "./caisse/pdf";
+import { IconeWhatsApp, partagerSurWhatsApp, LienWhatsApp } from "./PartageWhatsApp";
+import { MAX_TEXTE_WHATSAPP } from "../functions/shared/export-lignes.js";
 
 /** Valeur affichable (vide = ligne masquée) */
 const vide = (v) => v == null || v === "" || (Array.isArray(v) && !v.length);
 const enTexte = (v) => (typeof v === "boolean" ? (v ? "Oui" : "Non") : Array.isArray(v) ? v.join(", ") : String(v));
 
 /** Rapport PDF d'une fiche (mêmes sections que l'écran) */
-export async function exporterFiche({ titre, sousTitre, rubrique, sections = [], photos = [], signatures = [], nomFichier, auteur }) {
+export async function exporterFiche({ titre, sousTitre, rubrique, sections = [], photos = [], signatures = [], nomFichier, auteur, blob = false }) {
   const { doc, tableau, section, enregistrer } = await nouveauDocument(titre, sousTitre, auteur, false, rubrique || "RAPPORT D'ACTIVITÉ");
   for (const s of sections) {
     if (s.lignes) {
@@ -44,7 +46,34 @@ export async function exporterFiche({ titre, sousTitre, rubrique, sections = [],
     doc.text(txt(`${sg.nom || ""}${sg.date ? ` · ${sg.date}` : ""}`), 12, y + 28);
     doc.lastAutoTable = { finalY: y + 30 };
   }
-  enregistrer(`${nomFichier || titre}.pdf`);
+  return enregistrer(`${nomFichier || titre}.pdf`, { blob });
+}
+
+/** Texte WhatsApp d'une fiche : titre, sections et lignes « libellé : valeur » (22/12/2026) */
+export function texteFiche({ titre, sousTitre, sections = [] }, max = MAX_TEXTE_WHATSAPP) {
+  const out = [`*${titre || "Fiche"}*`];
+  if (sousTitre) out.push(`_${sousTitre}_`);
+  for (const s of sections) {
+    const l = s.lignes ? s.lignes.filter(([, v]) => !vide(v)).map(([k, v]) => `• ${k} : ${enTexte(v)}`)
+      : s.liste?.length ? s.liste.map((x) => `• ${enTexte(x)}`)
+        : s.tableau?.body?.length ? s.tableau.body.map((r) => `• ${r.filter((c) => !vide(c)).map(enTexte).join(" · ")}`) : [];
+    if (!l.length) continue;
+    out.push("", `*${s.titre}*`, ...l);
+  }
+  out.push("", "— LS Logistic & Transport");
+  let texte = "";
+  for (const [i, l] of out.entries()) {
+    const suite = texte ? `${texte}\n${l}` : l;
+    if (suite.length > max - 40) return `${texte}\n… (${out.length - i} ligne(s) de plus : la suite est dans le PDF)`;
+    texte = suite;
+  }
+  return texte;
+}
+
+/** Envoi d'une fiche sur WhatsApp : le PDF et le résumé écrit */
+export async function envoyerFicheWhatsApp(fiche) {
+  const pdf = await exporterFiche({ ...fiche, blob: true });
+  return partagerSurWhatsApp({ texte: texteFiche(fiche), pdf });
 }
 
 /**
@@ -55,6 +84,8 @@ export async function exporterFiche({ titre, sousTitre, rubrique, sections = [],
  */
 export default function FicheActivite({ fiche, auteur, onClose, pied = null, habillage = null }) {
   const [envoi, setEnvoi] = useState(false);
+  const [envoiWa, setEnvoiWa] = useState(false);
+  const [lienWa, setLienWa] = useState("");
   if (!fiche) return null;
   const { titre, sousTitre, sections = [], photos = [], signatures = [] } = fiche;
   const H = habillage || {};
@@ -63,9 +94,15 @@ export default function FicheActivite({ fiche, auteur, onClose, pied = null, hab
   // Habillage du 09/11/2026 : fenêtre à en-tête bleu, sections en cartes, informations en tuiles
   return (
     <PanneauFiche titre={titre} sousTitre={sousTitre} Icone={FileText} onClose={onClose} z="z-[60]"
-      actions={<BoutonEnTete disabled={envoi} onClick={async () => { setEnvoi(true); try { await exporterFiche({ ...fiche, auteur }); } finally { setEnvoi(false); } }}>
-        {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Rapport PDF
-      </BoutonEnTete>}>
+      actions={<>
+        <BoutonEnTete disabled={envoi} onClick={async () => { setEnvoi(true); try { await exporterFiche({ ...fiche, auteur }); } finally { setEnvoi(false); } }}>
+          {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}<span className="hidden sm:inline">Rapport</span> PDF
+        </BoutonEnTete>
+        <BoutonEnTete aria-label="Envoyer sur WhatsApp" disabled={envoiWa} onClick={async () => { setEnvoiWa(true); try { const r = await envoyerFicheWhatsApp({ ...fiche, auteur }); setLienWa(r?.bloque ? r.lien : ""); } finally { setEnvoiWa(false); } }}>
+          {envoiWa ? <Loader2 className="w-4 h-4 animate-spin" /> : <IconeWhatsApp className="w-4 h-4 text-[#128C7E]" />}<span className="hidden sm:inline">WhatsApp</span>
+        </BoutonEnTete>
+      </>}>
+      {lienWa && <LienWhatsApp lien={lienWa} onClose={() => setLienWa("")} />}
       {H.enTete}
       {sections.map((s, i) => {
         if (H.masquerSection?.(s.titre)) return null;

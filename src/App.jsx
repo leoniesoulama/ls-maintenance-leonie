@@ -80,7 +80,9 @@ import Tableau, { Pastille } from "./Tableau";
 import { plusieursSeries, extraireSeries, MESSAGE_UNE_SERIE } from "../functions/shared/caisse/pneus.js";
 import { CarteJournee, ControleSites } from "./maintenance/JourneeSites";
 import FicheActivite from "./FicheActivite";
-import { MaintenancierPanne, DetailsPanne } from "./maintenance/InfosPanne";
+import { MaintenancierPanne, DetailsPanne, ResumePanne } from "./maintenance/InfosPanne";
+import BoutonsExport from "./ExportRapport";
+import { lignesRapportPannes, estPanneDuRapport } from "../functions/shared/maintenance/rapport-pannes.js";
 import { HoteActionsPanne, BoutonsPanne, panneOuverte } from "./maintenance/ActionsPanne";
 import { ouvrirActionPanne } from "./ouvrirPanne";
 import BoutonFinService from "./pointage/BoutonFinService";
@@ -153,7 +155,7 @@ import {
   CircleDot, ArrowLeftRight, Lightbulb, Sparkles, Flag, UserCheck, Activity,
   Store, Hash, CalendarClock, Banknote, ShieldAlert, Recycle, Repeat, ChevronDown, Stethoscope,
 } from "lucide-react";
-import { EyeOff } from "lucide-react";
+import { EyeOff, FolderOpen } from "lucide-react";
 import { CalendarDays, Settings as IconeRouage, Coins as IconePieces, CalendarCheck2, Bike as IconeCoursier } from "lucide-react";
 import { BarreEtapes, PointsEtape, Recapitulatif, TEINTES_ETAPES, DEGRADES_ETAPES } from "./EtapesSaisie";
 import {
@@ -769,6 +771,8 @@ export default function App() {
   const [menuOuvert, setMenuOuvert] = useState(false);
   // Synthèse des notifications (demande de Mme SOULAMA du 21/10/2026)
   const [notifsOuvert, setNotifsOuvert] = useState(false);
+  // « Mon dossier administratif » ouvert depuis l'accueil général (22/12/2026 : accessible à tout moment pour tout salarié)
+  const [dossierOuvert, setDossierOuvert] = useState(false);
   // Lien d'une notification « /?notifications=retard » (lecture au bout de 24 h, 21/12/2026) : ouvre la synthèse filtrée
   const sessionPrete = !!session;
   useEffect(() => {
@@ -1423,7 +1427,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 568 — 22/12/2026`;
+  const VERSION = `VERSION 569 — 22/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1699,12 +1703,22 @@ export default function App() {
         sites={SITES.filter((x) => x !== "Hors site")} engins={ENGINS} personnes={(annuaire || []).filter((p) => p.actif !== false)}
         onOuvrir={ouvrirCible} onToast={showToast} onMenu={() => setMenuOuvert(true)} onCloche={() => setNotifsOuvert(true)}
         tete={!visionValide ? <BoutonFinService session={session} config={configPointage} onToast={showToast} /> : null}
+        onDossier={() => setDossierOuvert(true)}
         onDemandePaiement={() => { try { sessionStorage.setItem("ls-caisse-nouvelle", "1"); } catch { /* rien */ } choisirModule("caisse"); }}
         onRapportHse={redigeRapportHse(session) && (modules.includes("hse") || modules.includes("rapport_hse")) ? () => {
           ouvrirMonRapportHse();
           if (modules.includes("hse")) { try { sessionStorage.setItem("ls-vue-hse", JSON.stringify("rapport")); } catch { /* rien */ } choisirModule("hse"); } else choisirModule("rapport_hse");
         } : null} />
       {fenetresAccueil}
+      {dossierOuvert && (
+        <div className="fixed inset-0 z-[80] bg-slate-50 overflow-y-auto">
+          <main className="max-w-2xl mx-auto p-4 space-y-4 pb-16">
+            <BoutonRetour onClick={() => setDossierOuvert(false)}>Accueil général</BoutonRetour>
+            <EnTetePage Icone={FolderOpen} titre="Mon dossier administratif" sousTitre="Fiches de paie, jours de travail, documents, prêt ou avance : à tout moment" />
+            <DossierAdministratif session={session} onToast={showToast} />
+          </main>
+        </div>
+      )}
       {/* Inspection des véhicules (13/12/2026) : le HSE est invité à remplir les fiches du jour */}
       {(session?.roleCaisse === "HSE" || estValideurHse(session)) && modules.includes("hse") && (
         <Suspense fallback={null}>
@@ -1848,7 +1862,7 @@ export default function App() {
             onOpenTasks={() => setView("open")}
             onSynthese={() => setView("synthese")}
             onOpenOt={(entry) => setOtTargetId(entry.id)}
-            onCloseTask={(entry) => setCloseTarget(entry)} />
+            onCloseTask={(entry) => setCloseTarget(entry)} onToast={showToast} />
         )}
         {view === "synthese" && (
           <SyntheseView entries={entries} stock={stock} journalPneus={journalPneus} me={me} isAdmin={isAdmin}
@@ -2827,17 +2841,18 @@ function EntryCard({ entry, compact, onDelete, onCloseTask, isAdmin, onOpenOt, o
                 )}
               </div>
             )}
+            {INTERVENTIONS_PANNE.includes(entry.type) && <ResumePanne e={entry} />}
             {entry.description && (
-              <div className="text-sm font-bold text-slate-900 mt-1.5 line-clamp-2 rounded-xl bg-slate-50 border-l-[3px] border-violet-300 px-2.5 py-1.5">{entry.description}</div>
+              <div className={`text-sm font-bold text-slate-900 mt-1.5 ${INTERVENTIONS_PANNE.includes(entry.type) ? "whitespace-pre-line" : "line-clamp-2"} rounded-xl bg-slate-50 border-l-[3px] border-violet-300 px-2.5 py-1.5`}>{entry.description}</div>
             )}
             {INTERVENTIONS_PANNE.includes(entry.type) && !entry.doublon_de && (
               <div className="mt-1.5">
                 <MaintenancierPanne e={entry} masquerAucun={entry.type === "panne"} />
-                <DetailsPanne e={entry} sans={["constat", ...(entry.resolution_note ? ["travaux"] : [])]} max={5} />
+                <DetailsPanne e={entry} sans={["constat", ...(entry.resolution_note ? ["travaux"] : [])]} max={12} />
               </div>
             )}
             {entry.resolution_note && (
-              <div className="text-sm text-emerald-800 mt-1.5 line-clamp-2 rounded-xl bg-emerald-50 border-l-[3px] border-emerald-400 px-2.5 py-1.5">
+              <div className={`text-sm text-emerald-800 mt-1.5 ${INTERVENTIONS_PANNE.includes(entry.type) ? "" : "line-clamp-2"} rounded-xl bg-emerald-50 border-l-[3px] border-emerald-400 px-2.5 py-1.5`}>
                 <CheckCircle2 className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />{entry.resolution_note}
               </div>
             )}
@@ -4801,7 +4816,7 @@ function OtModal({ entry, entries, me, isAdmin, onUpdate, onClose }) {
 // =====================================================================
 // HISTORY VIEW
 // =====================================================================
-function HistoryView({ entries, onDelete, onCloseTask, isAdmin, onOpenOt, onAddJustificatif, onFiche }) {
+function HistoryView({ entries, onDelete, onCloseTask, isAdmin, onOpenOt, onAddJustificatif, onFiche, onToast }) {
   const [filterType, setFilterType] = useState("all");
   const [filterCamion, setFilterCamion] = useState("");
   const [filterMaint, setFilterMaint] = useState("");
@@ -4822,6 +4837,8 @@ function HistoryView({ entries, onDelete, onCloseTask, isAdmin, onOpenOt, onAddJ
       return true;
     });
   }, [entries, filterType, filterCamion, filterMaint, filterStatut, search]);
+
+  const pannesAffichees = useMemo(() => filtered.filter(estPanneDuRapport), [filtered]);
 
   const exportCSV = () => {
     const headers = ["Date ouverture", "Date fermeture", "Durée totale", "Type", "N° OT", "Maintenancier",
@@ -4907,6 +4924,23 @@ function HistoryView({ entries, onDelete, onCloseTask, isAdmin, onOpenOt, onAddJ
       <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
         <span className="rounded-full bg-ls-blue-50 border border-ls-blue-100 text-ls-blue-800 px-2.5 py-0.5">{filtered.length} entrée{filtered.length > 1 ? "s" : ""}</span>
       </div>
+
+      {/* Rapport des pannes affichées : PDF avec le détail de chaque panne, Excel, WhatsApp (22/12/2026) */}
+      {pannesAffichees.length > 0 && (
+        <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <span className="w-9 h-9 rounded-xl bg-red-50 text-red-700 flex items-center justify-center shrink-0"><FileText className="w-5 h-5" /></span>
+            <span className="min-w-0">
+              <span className="block font-black text-[14px] text-[#0B1E45]">Rapport des pannes affichées ({pannesAffichees.length})</span>
+              <span className="block text-[11.5px] text-slate-500">Le détail de chaque panne, à télécharger ou à envoyer au groupe WhatsApp de LS</span>
+            </span>
+          </div>
+          <BoutonsExport compact rubrique="MAINTENANCE" onToast={onToast}
+            nom={`Pannes_${new Date().toISOString().slice(0, 10)}`}
+            lignes={() => lignesRapportPannes(pannesAffichees, { titre: filterStatut === "all" ? "Rapport des pannes" : `Pannes : ${STATUSES.find((x) => x.id === filterStatut)?.label || filterStatut}`,
+              sousTitre: [filterCamion && `Engin ${filterCamion}`, search && `Recherche « ${search} »`, `Arrêté le ${new Date().toLocaleString("fr-FR")}`].filter(Boolean).join(" · ") })} />
+        </div>
+      )}
 
       {filtered.length === 0 ? <EmptyState /> : (
         <div className="space-y-2">

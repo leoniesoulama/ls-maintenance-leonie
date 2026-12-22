@@ -1,7 +1,10 @@
 // Qui est intervenu sur une panne et le détail de la panne, affichés de la même façon partout où la panne apparaît
 // (dossier du camion, tâches, pannes du site, tickets, Opérations, rapports). Demande de Mme SOULAMA du 21/12/2026.
-import { Users, CheckCircle2, Wrench } from "lucide-react";
+import { Users, CheckCircle2, Wrench, MapPin, User, Megaphone, CalendarClock, Truck, Lock } from "lucide-react";
 import { texteIntervention, detailsPanne } from "../../functions/shared/maintenance/intervention.js";
+import { declarantDe } from "../../functions/shared/maintenance/reparation.js";
+import { etatPanne, dateHeure } from "../../functions/shared/maintenance/rapport-pannes.js";
+import { msDe } from "../../functions/shared/maintenance/tickets.js";
 
 const TYPES_PANNE = ["panne", "accident", "incident_pneu"];
 export const estPanneAffichable = (e) => !!e && TYPES_PANNE.includes(e.type);
@@ -31,6 +34,29 @@ export function DetailsPanne({ e, sansConstat = false, sans = [], max = 8, class
           <b className={l.cle === "reste" ? "text-amber-800" : "text-[#0B1E45]"}>{l.libelle} :</b> {l.valeur}
         </span>
       ))}
+    </span>
+  );
+}
+
+/**
+ * En tête d'une carte de panne, tout ce qu'on cherche sans ouvrir la fiche (22/12/2026) : quand, où, état (immobilisé
+ * depuis / roule encore / fermée), qui l'a déclarée, chauffeur présent.
+ */
+export function ResumePanne({ e, className = "" }) {
+  if (!estPanneAffichable(e)) return null;
+  const etat = etatPanne(e);
+  const d = declarantDe(e);
+  const site = [e.site, e.lieu].filter(Boolean).join(" · ");
+  const pastille = "inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border mot-entier";
+  const couleurEtat = !etat.ouverte ? "bg-emerald-50 text-emerald-800 border-emerald-200" : etat.roule ? "bg-amber-50 text-amber-900 border-amber-300" : "bg-red-50 text-red-800 border-red-300";
+  const IconeEtat = !etat.ouverte ? CheckCircle2 : etat.roule ? Truck : Lock;
+  return (
+    <span className={`flex flex-wrap gap-1 mt-1.5 ${className}`}>
+      <span className={`${pastille} ${couleurEtat}`}><IconeEtat className="w-3 h-3 shrink-0" />{etat.texte}</span>
+      {msDe(e.ts) && <span className={`${pastille} bg-slate-50 text-slate-700 border-slate-200`}><CalendarClock className="w-3 h-3 shrink-0" />{dateHeure(msDe(e.ts))}</span>}
+      {site && <span className={`${pastille} bg-ls-blue-50 text-ls-blue-800 border-ls-blue-100`}><MapPin className="w-3 h-3 shrink-0" />{site}</span>}
+      {e.chauffeur_nom && <span className={`${pastille} bg-violet-50 text-violet-800 border-violet-200`}><User className="w-3 h-3 shrink-0" />Chauffeur : {String(e.chauffeur_nom).split(" (")[0]}</span>}
+      {(d.origine || d.nom) && <span className={`${pastille} bg-slate-50 text-slate-600 border-slate-200`}><Megaphone className="w-3 h-3 shrink-0" />{[d.origine, d.nom].filter(Boolean).join(" : ")}</span>}
     </span>
   );
 }
