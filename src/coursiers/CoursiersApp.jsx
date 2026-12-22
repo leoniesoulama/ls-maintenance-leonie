@@ -33,7 +33,7 @@ import {
 } from "../../functions/shared/coursiers/index.js";
 import { HEURE_FIN_SERVICE, MESSAGE_HORS_SERVICE, apresHeureFin, courseHorsService, lendemain } from "../../functions/shared/coursiers/service.js";
 import { chargesCoursiers, agirSurCourse } from "../../functions/shared/coursiers/index.js";
-import { coursesAbidjanaise, courseDepuisAbidjanaise, coursierLsPour, champsVersAbidjanaise, OUVERTS_ABJ, MESSAGE_COURSE_ABIDJANAISE } from "../../functions/shared/coursiers/abidjanaise.js";
+import { coursesAbidjanaise, courseDepuisAbidjanaise, coursierLsPour, champsVersAbidjanaise, courseAbjAGarder, debutFinisAbj, OUVERTS_ABJ, MESSAGE_COURSE_ABIDJANAISE } from "../../functions/shared/coursiers/abidjanaise.js";
 import { suivreCoursesAbidjanaise, lireCourseAbidjanaiseDirect, majCourseAbidjanaiseDirect } from "./abidjanaise-direct.js";
 import { bloquerSiVoirComme } from "../voirComme";
 
@@ -117,7 +117,9 @@ function FicheCourse({ c, moi, charges, onClose, onAgir, onFin, onAttente, onChe
     <Fenetre titre={`Course ${c.num}`} Icone={Bike} sous={libelleCourse(c)} onClose={onClose}>
       <div className="space-y-3">
         <div className="flex flex-wrap gap-1.5 items-center"><EtiquetteStatut c={c} />{c.urgence === "urgente" && <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-red-100 text-red-700">Urgente</span>}</div>
-        {c.source === "abidjanaise" && <p className="rounded-xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Building2 className="w-4 h-4 shrink-0" />{c.recup
+        {c.source === "abidjanaise" && <p className="rounded-xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Building2 className="w-4 h-4 shrink-0" />{!estOuverte(c)
+          ? `Course de l'appli de L'Abidjanaise${c.coursierAbidjanaise ? ` (coursier « ${c.coursierAbidjanaise} »)` : ""}, ${c.statut === "faite" ? "faite" : "annulée"}${c.fini?.at ? ` à ${heure(c.fini.at).slice(-5)}` : ""}.`
+          : c.recup
           ? `Récupération d'argent de l'appli de L'Abidjanaise${c.coursierAbidjanaise ? ` (coursier « ${c.coursierAbidjanaise} »)` : ""} : elle se confirme dans l'appli de l'Abidjanaise.`
           : `Course de l'appli de L'Abidjanaise${c.coursierAbidjanaise ? ` (coursier « ${c.coursierAbidjanaise} »)` : ""} : le coursier la confirme ici (faite, en attente) ; l'appli de l'Abidjanaise est mise à jour.`}</p>}
         {c.source !== "abidjanaise" && c.coursier?.uid?.startsWith("abj-ext-") && <p className="rounded-xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 flex gap-2"><Building2 className="w-4 h-4 shrink-0" />{c.coursier.nom} est coursier de L'Abidjanaise : il fait et confirme cette course dans l'appli de l'Abidjanaise ; elle se met à jour ici toute seule.{c.retourRefus?.message ? ` Dernière action refusée : ${c.retourRefus.message}` : ""}</p>}
@@ -566,7 +568,7 @@ function TableauCoursiers({ donnees, onOuvrir }) {
         {charges.map((x) => <TuileCoursier key={x.uid} x={x} choisi={filtre === x.uid} onClick={() => setFiltre(filtre === x.uid ? "" : x.uid)} />)}
       </div>
       <p className={`rounded-xl px-3 py-2 text-[11px] font-bold flex items-center gap-1.5 ${donnees.abidjanaise === false ? "bg-amber-50 border border-amber-200 text-amber-900" : "bg-slate-50 border border-slate-200 text-slate-600"}`}>
-        <Building2 className="w-3.5 h-3.5 shrink-0" />{donnees.abidjanaise === false ? "Les courses de l'appli de l'Abidjanaise n'ont pas pu être lues : la charge affichée ne compte que LS." : "La charge de chaque coursier compte aussi ses courses à faire dans l'appli de l'Abidjanaise."}
+        <Building2 className="w-3.5 h-3.5 shrink-0" />{donnees.abidjanaise === false ? "Les courses de l'appli de l'Abidjanaise n'ont pas pu être lues : la charge affichée ne compte que LS." : "La charge de chaque coursier compte aussi ses courses de l'appli de l'Abidjanaise (à faire, et faites aujourd'hui)."}
       </p>
       {tropCharges.length > 0 && !filtre && onglet === "encours" && (
         <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-800">
@@ -590,7 +592,7 @@ function TableauCoursiers({ donnees, onOuvrir }) {
           ? <div className="space-y-2">{voir.map((c) => <CarteCourse key={c.id} c={c} onOuvrir={onOuvrir} montrerCoursier={!filtre} />)}</div>
           : <ListeParZone courses={voir} onOuvrir={onOuvrir} montrerCoursier={!filtre} />)
           : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm text-slate-500"><Inbox className="w-6 h-6 mx-auto text-slate-300 mb-1" />{onglet === "faites" ? "Aucune course effectuée aujourd'hui." : "Aucune course en cours."}</p>}
-        {onglet === "faites" && <p className="mt-2 text-[11px] text-slate-500">Les courses de l'appli de l'Abidjanaise déjà faites se consultent dans cette appli.</p>}
+        {onglet === "faites" && <p className="mt-2 text-[11px] text-slate-500">Les courses de l'appli de l'Abidjanaise faites aujourd'hui sont comptées ici aussi (étiquette « Abidjanaise »).</p>}
       </Carte>
     </div>
   );
@@ -697,7 +699,7 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
   useEffect(() => (lectureDirecte ? suivreCoursesAbidjanaise(setAbjDirect) : undefined), [lectureDirecte]);
   const donnees = useMemo(() => {
     if (!donneesServeur || !lectureDirecte || !abjDirect?.ok) return donneesServeur;
-    const abj = coursesAbidjanaise(abjDirect.docs, donneesServeur.charges || []);
+    const abj = coursesAbidjanaise(abjDirect.docs, donneesServeur.charges || [], debutFinisAbj());
     const courses = [...(donneesServeur.courses || []).filter((c) => c.source !== "abidjanaise"), ...abj];
     const recalcul = chargesCoursiers(donneesServeur.charges || [], courses, donneesServeur.aujourdhui);
     const charges = (donneesServeur.charges || []).map((x) => ({ ...x, ...(recalcul.find((r) => r.uid === x.uid) || {}) }));
@@ -716,7 +718,7 @@ export default function CoursiersApp({ session, onMenu, onToast, onRetour = null
   const [envoiCopie, setEnvoiCopie] = useState({ cle: "", at: 0 });
   useEffect(() => {
     if (!lectureDirecte || !abjDirect?.ok || !(coursier || donneesServeur?.moi?.direction)) return;
-    const docs = abjDirect.docs.filter((d) => OUVERTS_ABJ.includes(d.data?.statut));
+    const docs = abjDirect.docs.filter((d) => courseAbjAGarder(d.data, debutFinisAbj()));
     const cle = docs.map((d) => `${d.id}:${d.data.statut}:${d.data.coursierNom}`).sort().join("|");
     if (cle === envoiCopie.cle && Date.now() - envoiCopie.at < 120000) return;
     setEnvoiCopie({ cle, at: Date.now() });

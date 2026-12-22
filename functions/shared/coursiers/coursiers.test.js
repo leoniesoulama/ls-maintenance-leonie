@@ -107,8 +107,10 @@ describe("Courses de l'appli de l'Abidjanaise (14/12/2026)", () => {
       { id: "b", data: { statut: "faite", coursierNom: "KOFFI Djaki", lieu: "X", objet: "y", date: "2026-12-14" } },
       { id: "c", data: { statut: "a_faire", coursierNom: "OUATTARA Aziz", lieu: "X", objet: "y", date: "2026-12-14" } },
     ];
+    // v570 : la course faite reste visible (terminée), mais ne compte pas dans la charge
     const abj = coursesAbidjanaise(docs, ls);
-    expect(abj).toHaveLength(1);
+    expect(abj).toHaveLength(2);
+    expect(abj[1]).toMatchObject({ id: "abj-b", statut: "faite" });
     expect(abj[0]).toMatchObject({ id: "abj-a", source: "abidjanaise", coursier: { uid: "c1" }, urgence: "urgente" });
     expect(libelleCourse(abj[0])).toBe("Course Abidjanaise → SUNU Assurances");
     expect(actionsCourse(abj[0], { uid: "c1", nom: "DJAKI" })).toEqual(["arriver", "terminer", "attendre"]);
@@ -276,5 +278,34 @@ describe("Arrivée sur le lieu de la course (18/12/2026)", () => {
     const champs = champsVersAbidjanaise("arriver", res, coursierU, {}, 2000);
     expect(champs.arriveeLs).toMatchObject({ at: 2000, gps: { lat: 5, lng: -4, acc: 12 } });
     expect(actionsCourse({ ...c, arrivee: { at: 2000 } }, coursierU)).not.toContain("arriver");
+  });
+});
+
+import { courseAbjAGarder, debutFinisAbj } from "./abidjanaise.js";
+describe("v570 — courses de l'Abidjanaise terminées vues dans LS", () => {
+  const ls = [{ uid: "c1", nom: "DJAKI KOFFI BRAHIMAN" }];
+  const auj = Date.parse("2026-12-22T15:00:00Z");
+  it("une course faite aujourd'hui reste visible, faite, avec son moyen et l'heure ; jamais modifiable", () => {
+    const docs = [
+      { id: "f", data: { statut: "faite", coursierNom: "KOFFI Djaki", lieu: "AFG ASSURANCES", zone: "Cocody Centre", date: "2026-12-22", faiteAt: Date.parse("2026-12-22T10:46:00Z"), faitePar: { nom: "DJAKI KOFFI BRAHIMAN (appli LS)" }, moyen: "moto", remisA: "Accueil", gps: { lat: 5.3, lng: -4, acc: 10 }, photoLs: "https://x/y.jpg" } },
+      { id: "x", data: { statut: "annulee", coursierNom: "KOFFI Djaki", lieu: "SN SOTICI", date: "2026-12-22", annuleeAt: Date.parse("2026-12-22T09:00:00Z"), motifAnnul: "Reportée" } },
+      { id: "v", data: { statut: "faite", coursierNom: "KOFFI Djaki", lieu: "Vieux", date: "2026-11-30", faiteAt: Date.parse("2026-11-30T10:00:00Z") } },
+      { id: "f", data: { statut: "faite", coursierNom: "KOFFI Djaki", lieu: "doublon", date: "2026-12-22", faiteAt: 1 } },
+    ];
+    const abj = coursesAbidjanaise(docs, ls, debutFinisAbj(auj));
+    expect(abj.map((c) => c.id)).toEqual(["abj-f", "abj-x"]);
+    expect(abj[0]).toMatchObject({ statut: "faite", lectureSeule: true, fini: { date: "2026-12-22", moyen: "moto", remisA: "Accueil", gps: { lat: 5.3, lng: -4 }, photo: { url: "https://x/y.jpg" } } });
+    expect(abj[1]).toMatchObject({ statut: "annulee", annulation: { motif: "Reportée" } });
+    expect(actionsCourse(abj[0], { uid: "c1", nom: "DJAKI" })).toEqual([]);
+    const ch = chargesCoursiers(ls, abj, "2026-12-22");
+    expect(ch[0]).toMatchObject({ charge: 0, abidjanaise: 0, faitesJour: 1 });
+  });
+  it("garde les ouvertes, et les terminées des 14 derniers jours seulement", () => {
+    const debut = debutFinisAbj(auj);
+    expect(debut).toBe("2026-12-08");
+    expect(courseAbjAGarder({ statut: "a_faire", date: "2026-10-01" }, debut)).toBe(true);
+    expect(courseAbjAGarder({ statut: "faite", date: "2026-12-01", faiteAt: Date.parse("2026-12-10T08:00:00Z") }, debut)).toBe(true);
+    expect(courseAbjAGarder({ statut: "faite", date: "2026-12-01", faiteAt: Date.parse("2026-12-02T08:00:00Z") }, debut)).toBe(false);
+    expect(courseAbjAGarder({ statut: "brouillon", date: "2026-12-22" }, debut)).toBe(false);
   });
 });

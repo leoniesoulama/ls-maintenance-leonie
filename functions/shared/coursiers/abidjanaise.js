@@ -51,6 +51,24 @@ export function coursierLsPour(nomAbj, coursiersLs = []) {
 
 /** Statuts encore ouverts dans l'appli de l'Abidjanaise (à faire, en attente sur place) */
 export const OUVERTS_ABJ = ["a_faire", "en_attente"];
+/**
+ * v570 (Mme SOULAMA, 22/12/2026 : « les courses de Koffi ne sont pas vues en intégralité ») : les courses terminées
+ * (faites ou annulées) des derniers jours sont lues aussi, pour qu'une course de l'Abidjanaise confirmée dans LS ne
+ * disparaisse pas de LS (onglet « Effectuées aujourd'hui », historique du coursier, « faites aujourd'hui »).
+ */
+export const FERMES_ABJ = ["faite", "annulee"];
+export const JOURS_FINIS_ABJ = 14;
+const jourDe = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 10) : ""); // Abidjan = UTC
+/** Premier jour gardé pour les courses terminées (AAAA-MM-JJ) */
+export const debutFinisAbj = (maintenant = Date.now()) => jourDe(maintenant - JOURS_FINIS_ABJ * 86400000);
+/** Course de l'Abidjanaise à montrer dans LS : ouverte, ou terminée depuis `debut` (jour de la course ou de la fin) */
+export function courseAbjAGarder(d, debut = "") {
+  if (!d) return false;
+  if (OUVERTS_ABJ.includes(d.statut)) return true;
+  if (!FERMES_ABJ.includes(d.statut)) return false;
+  const jour = jourDe(d.statut === "faite" ? d.faiteAt : d.annuleeAt) || String(d.date || "");
+  return !debut || jour >= debut || String(d.date || "") >= debut;
+}
 
 /** Course de l'Abidjanaise mise au format du module Coursiers de LS (lecture seule) */
 export function courseDepuisAbidjanaise(id, d, coursier) {
@@ -59,9 +77,23 @@ export function courseDepuisAbidjanaise(id, d, coursier) {
     cause: CAUSES_ATTENTE[d.attente.cause] ? d.attente.cause : "autre", precision: String(d.attente.precision || ""),
     repasser: String(d.attente.repasser || ""), at: Number(d.attente.at) || 0,
   } : null;
+  const statut = FERMES_ABJ.includes(d.statut) || d.statut === "en_attente" ? d.statut : "a_faire";
+  const ferme = FERMES_ABJ.includes(statut);
+  const fini = statut === "faite" ? {
+    at: Number(d.faiteAt) || 0, date: jourDe(d.faiteAt) || String(d.date || ""),
+    par: { nom: String(d.faitePar?.nom || d.coursierNom || "") },
+    ...(MOYENS_COURSE[d.moyen] ? { moyen: d.moyen } : {}),
+    ...(d.remisA ? { remisA: String(d.remisA) } : {}), ...(d.noteLs ? { note: String(d.noteLs) } : {}),
+    ...(d.gps && Number.isFinite(Number(d.gps.lat)) ? { gps: { lat: Number(d.gps.lat), lng: Number(d.gps.lng) } } : {}),
+    ...(/^https:\/\//.test(String(d.photoLs || "")) ? { photo: { url: String(d.photoLs) } } : {}),
+  } : null;
+  const annulation = statut === "annulee" ? {
+    at: Number(d.annuleeAt) || 0, par: { nom: String(d.annuleePar?.nom || "") }, motif: String(d.motifAnnul || ""),
+  } : null;
   return {
-    id: `abj-${id}`, source: "abidjanaise", lectureSeule: d.type === "recup" || estCoursierExterne(coursier), recup: d.type === "recup",
-    num: "Abidjanaise", statut: d.statut === "en_attente" ? "en_attente" : "a_faire",
+    id: `abj-${id}`, source: "abidjanaise", lectureSeule: ferme || d.type === "recup" || estCoursierExterne(coursier), recup: d.type === "recup",
+    num: "Abidjanaise", statut,
+    ...(fini ? { fini } : {}), ...(annulation ? { annulation } : {}),
     zone, precisionZone: zone === ZONE_AUTRE ? String(d.precisionZone || "") : "",
     ...(attente ? { attente } : {}),
     ...(d.arriveeLs?.at ? { arrivee: { at: Number(d.arriveeLs.at) || 0, par: { nom: String(d.arriveeLs.par?.nom || "") }, ...(d.arriveeLs.gps ? { gps: d.arriveeLs.gps } : { sansGps: true }) } } : {}),
@@ -79,10 +111,12 @@ export function courseDepuisAbidjanaise(id, d, coursier) {
 }
 
 /** Documents bruts de l'Abidjanaise → courses ouvertes des coursiers reconnus dans LS */
-export function coursesAbidjanaise(docs = [], coursiersLs = []) {
+export function coursesAbidjanaise(docs = [], coursiersLs = [], debut = "") {
   const out = [];
+  const vus = new Set();
   for (const { id, data } of docs) {
-    if (!data || !OUVERTS_ABJ.includes(data.statut)) continue;
+    if (!data || vus.has(id) || !courseAbjAGarder(data, debut)) continue;
+    vus.add(id);
     const c = coursierLsPour(data.coursierNom, coursiersLs);
     if (c) out.push(courseDepuisAbidjanaise(id, data, c));
   }

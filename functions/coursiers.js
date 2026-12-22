@@ -19,7 +19,7 @@ import {
   MESSAGE_CONFIRMER_SOIR, heureLisible, jourDe,
 } from "./shared/coursiers/service.js";
 import {
-  coursesAbidjanaise, MESSAGE_COURSE_ABIDJANAISE, coursierLsPour, courseDepuisAbidjanaise, OUVERTS_ABJ, champsVersAbidjanaise,
+  coursesAbidjanaise, debutFinisAbj, MESSAGE_COURSE_ABIDJANAISE, coursierLsPour, courseDepuisAbidjanaise, OUVERTS_ABJ, champsVersAbidjanaise,
   PREFIXE_EXTERNE, estCoursierExterne, retoursAAppliquer, appliquerRetour,
 } from "./shared/coursiers/abidjanaise.js";
 
@@ -97,7 +97,7 @@ async function lireServices(date) {
 /** Courses de LS + courses « à faire » de l'appli de l'Abidjanaise pour les mêmes coursiers (lecture seule) */
 async function toutesLesCourses(coursiers, maintenant) {
   const [ls, abj] = await Promise.all([lireCourses(maintenant), lireCoursesAbidjanaise()]);
-  return { courses: [...ls, ...coursesAbidjanaise(abj.docs, coursiers)], abidjanaise: abj.ok };
+  return { courses: [...ls, ...coursesAbidjanaise(abj.docs, coursiers, debutFinisAbj(maintenant))], abidjanaise: abj.ok };
 }
 
 /** Courses ouvertes de tous + les courses closes des 14 derniers jours ; charges des coursiers */

@@ -14,6 +14,7 @@ describe("Lecture des courses de l'appli de l'Abidjanaise", () => {
       if (url.includes("accounts:signUp")) return reponse({ idToken: "T", refreshToken: "R", expiresIn: "3600" });
       expect(o.headers.Authorization).toBe("Bearer T");
       const f = JSON.parse(o.body).structuredQuery.where.fieldFilter;
+      if (f.field.fieldPath !== "statut") return reponse([]); // v570 : courses terminées, lues à part
       expect(f.op).toBe("IN");
       expect(f.value.arrayValue.values.map((v) => v.stringValue)).toEqual(["a_faire", "en_attente"]);
       return reponse([{ document: { name: "projects/p/databases/(default)/documents/courses/abc", fields: { statut: { stringValue: "a_faire" }, coursierNom: { stringValue: "KOFFI Djaki" } } } }, { readTime: "x" }]);
@@ -55,9 +56,10 @@ describe("Lecture ménagée de la base de l'Abidjanaise (v453)", () => {
     const t = 1_000_000_000_000;
     await lireCoursesAbidjanaise(t);
     await lireCoursesAbidjanaise(t + 60000);
-    expect(globalThis.fetch.mock.calls.filter(([u]) => u.includes("runQuery"))).toHaveLength(1);
+    // v570 : courses ouvertes + d'aujourd'hui (3 petites requêtes) et une fois par heure les terminées des jours précédents
+    expect(globalThis.fetch.mock.calls.filter(([u]) => u.includes("runQuery"))).toHaveLength(4);
     await lireCoursesAbidjanaise(t + 3 * 60000);
-    expect(globalThis.fetch.mock.calls.filter(([u]) => u.includes("runQuery"))).toHaveLength(2);
+    expect(globalThis.fetch.mock.calls.filter(([u]) => u.includes("runQuery"))).toHaveLength(7);
   });
   it("quota dépassé : pas de nouvel essai pendant 10 minutes", async () => {
     globalThis.fetch = vi.fn(async (url) => (url.includes("signUp") ? reponse({ idToken: "T", refreshToken: "R", expiresIn: "3600" })
@@ -65,10 +67,31 @@ describe("Lecture ménagée de la base de l'Abidjanaise (v453)", () => {
     const t = 1_000_000_000_000;
     expect(await lireCoursesAbidjanaise(t)).toEqual({ ok: false, docs: [] });
     await lireCoursesAbidjanaise(t + 5 * 60000);
-    expect(globalThis.fetch.mock.calls.filter(([u]) => u.includes("runQuery"))).toHaveLength(1);
+    expect(globalThis.fetch.mock.calls.filter(([u]) => u.includes("runQuery"))).toHaveLength(3);
   });
   it("copie allégée : pas de photo ni de champ inconnu", () => {
     expect(allegerCourseAbj({ statut: "a_faire", lieu: "CIAPOL", photo: "data:...", demandePar: { nom: "A", tel: "0" } }))
       .toEqual({ statut: "a_faire", lieu: "CIAPOL", demandePar: { nom: "A" } });
+  });
+});
+
+describe("v570 — courses terminées de l'Abidjanaise", () => {
+  it("les courses faites aujourd'hui sont lues avec les ouvertes ; les plus anciennes une fois par heure", async () => {
+    const t = Date.parse("2026-12-22T15:00:00Z");
+    const doc = (id, f) => ({ document: { name: `x/courses/${id}`, fields: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === "number" ? { integerValue: String(v) } : { stringValue: v }])) } });
+    globalThis.fetch = vi.fn(async (url, o) => {
+      if (url.includes("signUp")) return reponse({ idToken: "T", refreshToken: "R", expiresIn: "3600" });
+      const w = JSON.parse(o.body).structuredQuery.where.fieldFilter;
+      if (w.field.fieldPath === "statut") return reponse([doc("a", { statut: "a_faire", date: "2026-12-22" })]);
+      if (w.field.fieldPath === "faiteAt") return reponse([doc("f", { statut: "faite", date: "2026-12-22", faiteAt: t - 3600000 })]);
+      if (w.value.stringValue === "2026-12-22") return reponse([doc("f", { statut: "faite", date: "2026-12-22", faiteAt: t - 3600000 })]);
+      return reponse([doc("v", { statut: "faite", date: "2026-12-20", faiteAt: Date.parse("2026-12-20T10:00:00Z") }), doc("f", { statut: "faite", date: "2026-12-22", faiteAt: t - 3600000 })]);
+    });
+    const r = await lireCoursesAbidjanaise(t);
+    expect(r.ok).toBe(true);
+    expect(r.docs.map((d) => d.id).sort()).toEqual(["a", "f", "v"]);
+    await lireCoursesAbidjanaise(t + 3 * 60000);
+    const anciens = globalThis.fetch.mock.calls.filter(([u, o]) => u.includes("runQuery") && JSON.parse(o.body).structuredQuery.where.fieldFilter.value.stringValue === "2026-12-08");
+    expect(anciens).toHaveLength(1);
   });
 });

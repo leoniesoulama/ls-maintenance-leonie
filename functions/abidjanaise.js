@@ -5,7 +5,7 @@
 // clé web publique de cette appli), puis lit les courses « à faire ». Jamais bloquant : en cas d'échec, LS continue
 // sans ces courses (`ok: false`).
 // =============================================================
-import { objetRest, versRest, OUVERTS_ABJ } from "./shared/coursiers/abidjanaise.js";
+import { objetRest, versRest, OUVERTS_ABJ, FERMES_ABJ, courseAbjAGarder, debutFinisAbj } from "./shared/coursiers/abidjanaise.js";
 
 const PROJET = "abidjanaise-fae0f";
 const CLE_WEB = "AIzaSyAGQHaDAO5BSsgj9jgTJ92O4ZYr2Y9iYPo"; // clé web publique de l'appli de l'Abidjanaise (pas un secret)
@@ -48,7 +48,9 @@ const CACHE_MS = 2 * 60000;
 const PAUSE_MS = 10 * 60000;
 const GARDE_MS = 12 * 3600000;
 const CHAMPS_GARDES = ["coursier", "coursierNom", "statut", "type", "date", "heure", "lieu", "zone", "precisionZone", "objet",
-  "priorite", "contact", "tel", "attente", "arriveeLs", "createdAt", "demandePar"];
+  "priorite", "contact", "tel", "attente", "arriveeLs", "createdAt", "demandePar",
+  // v570 : courses terminées (faites ou annulées) des 14 derniers jours
+  "faiteAt", "faiteHeure", "faitePar", "moyen", "remisA", "noteLs", "gps", "photoLs", "annuleeAt", "annuleePar", "motifAnnul"];
 let memo = null; // { docs, lu }
 let pauseJusqua = 0;
 
@@ -58,7 +60,9 @@ export function allegerCourseAbj(data = {}) {
   for (const k of CHAMPS_GARDES) {
     const v = data[k];
     if (v === undefined) continue;
-    if (k === "demandePar") out[k] = { nom: String(v?.nom || "") };
+    if (k === "demandePar" || k === "faitePar" || k === "annuleePar") out[k] = { nom: String(v?.nom || "") };
+    else if (k === "gps") out[k] = v && Number.isFinite(Number(v.lat)) ? { lat: Number(v.lat), lng: Number(v.lng) } : null;
+    else if (k === "photoLs") out[k] = /^https:\/\//.test(String(v || "")) ? String(v).slice(0, 1000) : "";
     else if (typeof v === "string") out[k] = v.slice(0, 1000);
     else out[k] = v;
   }
@@ -72,52 +76,105 @@ const refCopie = async () => {
 const depuisCopie = (copie, maintenant) => (copie?.docs && maintenant - Number(copie.lu || 0) < GARDE_MS
   ? { ok: true, docs: copie.docs, lu: copie.lu, ancien: true } : { ok: false, docs: [] });
 
-async function lireDirect() {
-  const id = await jetonAbidjanaise();
+async function lireRequete(id, where, limit = 500) {
   const reponse = await appel(`https://firestore.googleapis.com/v1/projects/${PROJET}/databases/(default)/documents:runQuery`, {
-    structuredQuery: {
-      from: [{ collectionId: "courses" }],
-      where: { fieldFilter: { field: { fieldPath: "statut" }, op: "IN", value: { arrayValue: { values: OUVERTS_ABJ.map((x) => ({ stringValue: x })) } } } },
-      limit: 500,
-    },
+    structuredQuery: { from: [{ collectionId: "courses" }], where, limit },
   }, { Authorization: `Bearer ${id}` });
   return (Array.isArray(reponse) ? reponse : []).filter((x) => x.document)
     .map((x) => ({ id: x.document.name.split("/").pop(), data: objetRest(x.document.fields) }));
 }
 
-/** Courses « à faire » de l'Abidjanaise : [{ id, data }] ; { ok: false } si la base ne répond pas et qu'aucune copie récente n'existe */
+// v570 : la base de l'Abidjanaise est petite (quota de lectures) : toutes les 2 minutes, seulement les courses ouvertes et
+// celles d'aujourd'hui ; les courses terminées des 13 jours précédents une fois par heure (`anciens` de la copie partagée).
+const ANCIENS_MS = 60 * 60000;
+let memoAnciens = null; // { docs, lu }
+const filtreStatutOuvert = { fieldFilter: { field: { fieldPath: "statut" }, op: "IN", value: { arrayValue: { values: OUVERTS_ABJ.map((x) => ({ stringValue: x })) } } } };
+const jourIso = (ms) => new Date(ms).toISOString().slice(0, 10); // Abidjan = UTC
+const allege = (liste) => liste.map(({ id, data }) => ({ id, data: allegerCourseAbj(data) }));
+const sansDoublon = (...listes) => { const vus = new Map(); for (const d of listes.flat()) if (d && !vus.has(d.id)) vus.set(d.id, d); return [...vus.values()]; };
+/** Course terminée avant aujourd'hui (rangée avec les « anciens ») */
+const estAncienne = (d, aujourdhui) => FERMES_ABJ.includes(d?.statut) && String(d.date || "") < aujourdhui
+  && jourIso(Number(d.statut === "faite" ? d.faiteAt : d.annuleeAt) || 0) < aujourdhui;
+
+/** Courses ouvertes + courses d'aujourd'hui (prévues ou terminées aujourd'hui), sans doublon */
+async function lireDirect(maintenant = Date.now()) {
+  const id = await jetonAbidjanaise();
+  const aujourdhui = jourIso(maintenant);
+  const [ouvertes, duJour, finies] = await Promise.all([
+    lireRequete(id, filtreStatutOuvert),
+    lireRequete(id, { fieldFilter: { field: { fieldPath: "date" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: aujourdhui } } }, 200),
+    lireRequete(id, { fieldFilter: { field: { fieldPath: "faiteAt" }, op: "GREATER_THAN_OR_EQUAL", value: { integerValue: String(Date.parse(`${aujourdhui}T00:00:00Z`)) } } }, 200),
+  ]);
+  return sansDoublon(ouvertes, duJour, finies).filter((d) => courseAbjAGarder(d.data, aujourdhui));
+}
+
+/** Courses terminées des 14 derniers jours (avant aujourd'hui) : une lecture par heure au plus, jamais bloquant */
+async function lireAnciens(maintenant, copie, ref) {
+  if (memoAnciens && maintenant - memoAnciens.lu < ANCIENS_MS) return memoAnciens.docs;
+  if (copie?.anciens && maintenant - Number(copie.anciensLu || 0) < ANCIENS_MS) {
+    memoAnciens = { docs: copie.anciens, lu: Number(copie.anciensLu) };
+    return copie.anciens;
+  }
+  try {
+    const debut = debutFinisAbj(maintenant);
+    const aujourdhui = jourIso(maintenant);
+    const id = await jetonAbidjanaise();
+    const docs = allege((await lireRequete(id, { fieldFilter: { field: { fieldPath: "date" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: debut } } }, 400))
+      .filter((d) => courseAbjAGarder(d.data, debut) && estAncienne(d.data, aujourdhui)));
+    memoAnciens = { docs, lu: maintenant };
+    if (ref) await ref.set({ anciens: docs, anciensLu: maintenant }, { merge: true }).catch(() => {});
+    return docs;
+  } catch (e) {
+    console.warn("Abidjanaise : courses terminées illisibles", e?.message || e);
+    memoAnciens = { docs: memoAnciens?.docs || copie?.anciens || [], lu: maintenant };
+    return memoAnciens.docs;
+  }
+}
+
+/** Courses ouvertes et terminées récentes (v570) de l'Abidjanaise : [{ id, data }] ; { ok: false } si la base ne répond pas et qu'aucune copie récente n'existe */
 export async function lireCoursesAbidjanaise(maintenant = Date.now()) {
-  if (memo && maintenant - memo.lu < CACHE_MS) return { ok: true, docs: memo.docs };
+  const avecAnciens = (docs, anciens) => sansDoublon(docs, anciens || memoAnciens?.docs || []);
+  if (memo && maintenant - memo.lu < CACHE_MS) return { ok: true, docs: avecAnciens(memo.docs) };
   let ref = null; let copie = null;
   try { ref = await refCopie(); const s = await ref.get(); copie = s.exists ? s.data() : null; } catch { ref = null; }
   if (copie?.docs && maintenant - Number(copie.lu || 0) < CACHE_MS) {
     memo = { docs: copie.docs, lu: Number(copie.lu) };
-    return { ok: true, docs: copie.docs };
+    if (copie.anciens && !memoAnciens) memoAnciens = { docs: copie.anciens, lu: Number(copie.anciensLu || 0) };
+    return { ok: true, docs: avecAnciens(copie.docs, copie.anciens) };
   }
-  if (maintenant < Math.max(pauseJusqua, Number(copie?.pauseJusqua || 0))) return depuisCopie(copie, maintenant);
+  if (maintenant < Math.max(pauseJusqua, Number(copie?.pauseJusqua || 0))) {
+    const r = depuisCopie(copie, maintenant);
+    return r.ok ? { ...r, docs: avecAnciens(r.docs, copie?.anciens) } : r;
+  }
   try {
-    const docs = (await lireDirect()).map(({ id, data }) => ({ id, data: allegerCourseAbj(data) }));
+    const docs = allege(await lireDirect(maintenant));
     memo = { docs, lu: maintenant };
-    if (ref) await ref.set({ docs, lu: maintenant, pauseJusqua: 0 }).catch(() => {});
-    return { ok: true, docs };
+    if (ref) await ref.set({ docs, lu: maintenant, pauseJusqua: 0 }, { merge: true }).catch(() => {});
+    return { ok: true, docs: avecAnciens(docs, await lireAnciens(maintenant, copie, ref)) };
   } catch (e) {
     console.warn("Abidjanaise : courses illisibles", e?.message || e);
     if (/quota|exhausted|429/i.test(String(e?.message || ""))) {
       pauseJusqua = maintenant + PAUSE_MS;
       if (ref) await ref.set({ pauseJusqua, refus: String(e?.message || "").slice(0, 200), refusLe: maintenant }, { merge: true }).catch(() => {});
     }
-    return depuisCopie(copie, maintenant);
+    const r = depuisCopie(copie, maintenant);
+    return r.ok ? { ...r, docs: avecAnciens(r.docs, copie?.anciens) } : r;
   }
 }
 
 /** Écrit dans la copie partagée des courses lues directement par un téléphone (la base refuse le serveur) */
 export async function enregistrerCopieAbidjanaise(docs, maintenant = Date.now()) {
-  const liste = (Array.isArray(docs) ? docs : []).slice(0, 300)
-    .filter((d) => d && typeof d.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.id) && d.data && OUVERTS_ABJ.includes(d.data.statut))
+  const debut = debutFinisAbj(maintenant);
+  const liste = (Array.isArray(docs) ? docs : []).slice(0, 500)
+    .filter((d) => d && typeof d.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.id) && d.data && courseAbjAGarder(d.data, debut))
     .map((d) => ({ id: d.id, data: allegerCourseAbj(d.data) }));
-  memo = { docs: liste, lu: maintenant };
+  const aujourdhui = jourIso(maintenant);
+  const recents = liste.filter((d) => !estAncienne(d.data, aujourdhui));
+  const anciens = liste.filter((d) => estAncienne(d.data, aujourdhui));
+  memo = { docs: recents, lu: maintenant };
+  if (anciens.length) memoAnciens = { docs: anciens, lu: maintenant };
   const ref = await refCopie();
-  await ref.set({ docs: liste, lu: maintenant, source: "telephone" }, { merge: true });
+  await ref.set({ docs: recents, lu: maintenant, source: "telephone", ...(anciens.length ? { anciens, anciensLu: maintenant } : {}) }, { merge: true });
   return liste.length;
 }
 
@@ -181,4 +238,4 @@ export async function majCourseAbidjanaise(idCourse, champs) {
 }
 
 /** Pour les tests : oublier le jeton et l'équipe gardés */
-export const oublierJetonAbidjanaise = () => { jeton = null; equipe = null; memo = null; pauseJusqua = 0; };
+export const oublierJetonAbidjanaise = () => { jeton = null; equipe = null; memo = null; memoAnciens = null; pauseJusqua = 0; };
