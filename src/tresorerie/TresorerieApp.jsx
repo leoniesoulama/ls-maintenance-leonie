@@ -26,7 +26,7 @@ const ICONES = {
   caisse_historique: History, caisseaa: Building2, recouvrement: HandCoins, cheques_clients: Receipt, bons: FileCheck2,
   journees: ClipboardCheck, clients_rep: BookUser, echeancier: CalendarClock, cheques_fournisseurs: Truck, depenses: PieChart,
   repertoire: Store, banque: Landmark, cnps: ShieldCheck, impots: Scale, synthese_paie: CalendarCheck, masse_salariale: Coins,
-  rapport_jour: LineChart, rentabilite: Percent,
+  rapport_jour: LineChart, rentabilite: Percent, cheques_attente: Hourglass,
 };
 const TEINTES_RUBRIQUE = { caisse: "orange", clients: "vert", fournisseurs: "rose", banque: "bleu", paie: "violet", analyse: "sarcelle" };
 const ICONES_RUBRIQUE = { caisse: Wallet, clients: HandCoins, fournisseurs: CalendarClock, banque: Landmark, paie: CalendarCheck, analyse: LineChart };
@@ -196,6 +196,27 @@ function TableauBord({ s, lien, charge, relire }) {
         )}
       </Carte>
     </div>
+    {s.cheques && s.cheques.nb > 0 && (
+      <Carte titre="Chèques en attente de passage sur le compte" Icone={Hourglass} classe={TEINTE.orange}>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <Tuile Icone={ArrowDownRight} teinte="rose" libelle="Sorties dans 7 jours" valeur={formatF(s.cheques.sorties7)} onClick={lien("cheques_attente")} />
+          <Tuile Icone={ArrowUpRight} teinte="vert" libelle="Entrées dans 7 jours" valeur={formatF(s.cheques.entrees7)} onClick={lien("cheques_attente")} />
+          <Tuile Icone={AlertTriangle} teinte="ambre" libelle="Date dépassée" valeur={s.cheques.retard} alerte={s.cheques.retard > 0} onClick={lien("cheques_attente")} />
+          <Tuile Icone={CalendarDays} teinte="bleu" libelle="Sans date prévue" valeur={s.cheques.sansDate} sous="à indiquer" onClick={lien("cheques_attente")} />
+        </div>
+        {(s.cheques.prochains || []).length > 0 && (
+          <div className="mt-2 space-y-1">
+            {s.cheques.prochains.map((x) => (
+              <button key={x.id} onClick={lien("cheques_attente")} className="w-full text-left flex items-center gap-2 text-[12.5px] rounded-lg px-2 py-1 hover:bg-slate-50">
+                <span className="px-1.5 py-0.5 rounded-md text-[11px] font-black whitespace-nowrap text-white" style={{ background: x.rebours.couleur }}>{x.rebours.court}</span>
+                <span className="flex-1 min-w-0 mot-entier text-slate-700">{x.tiers}{x.numero ? ` · n° ${x.numero}` : ""}</span>
+                <span className="font-chiffres font-black whitespace-nowrap">{x.categorie === "client" ? "+" : "−"} {formatF(x.montant)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Carte>
+    )}
     <Carte titre="Bons de travail (pour facturer)" Icone={FileCheck2} classe={TEINTE.sarcelle}>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Tuile Icone={FileCheck2} teinte="bleu" libelle="Attendus" valeur={s.bons.attendus} onClick={lien("bons")} />

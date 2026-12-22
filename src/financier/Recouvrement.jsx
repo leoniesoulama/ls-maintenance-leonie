@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   HandCoins, FileText, Wallet, PhoneCall, Plus, AlertTriangle, CalendarClock, Users, Search, CheckCircle2, Ban, Pencil, Banknote, Landmark,
-  History, ChevronRight, Download, Clock, FileWarning, Inbox, Send, ExternalLink,
+  History, ChevronRight, Download, Clock, FileWarning, Inbox, Send, ExternalLink, Repeat, Bell, Hourglass,
 } from "lucide-react";
 import Select from "../Select";
 import { SelectCategorie, InfoCategorie } from "../caisse/CategoriesFinance";
@@ -18,6 +18,8 @@ import { Carte, Champ, Fenetre, classeChamp, TuileEtat } from "../caisse/ui";
 import { EnTetePage, Bandeau, ChiffreBandeau, ValeurAjustee, ChargementZone } from "../habillage";
 import { IllustrationFinancier } from "../IllustrationsModules";
 import { messageErreur } from "../session";
+import { Rebours, FenetreDatePassage, LignesCheques } from "./ChequesAttente";
+import { enAttenteDePassage } from "../../functions/shared/financier/cheques.js";
 import { commandeFin } from "./financier-service";
 import {
   TRANCHES_AGE, TYPES_RELANCE, MODES_ENCAISSEMENT, MODES_PAIEMENT, CATEGORIES_ENGAGEMENT, STATUTS_ENGAGEMENT, historiqueCheques,
@@ -497,9 +499,10 @@ export function EcheancierDepenses({ u, cfg, onToast }) {
         { titre: "Total", classe: "text-right", rendu: (f) => fcfa(f.total) },
         { titre: "Dont en retard", classe: "text-right", rendu: (f) => (f.retard ? <span className="text-red-600">{fcfa(f.retard)}</span> : "—") },
       ]} />}
-      {onglet === "cheques" && <Tableau lignes={cheques} vide="Aucun chèque émis enregistré." largeurMin={560} onLigne={(c) => setFenetre({ type: "engagement", e: d.engagements.find((x) => x.id === c.id) })} colonnes={[
+      {onglet === "cheques" && <Tableau lignes={cheques} cle={(c, i) => c.cle || i} vide="Aucun chèque émis enregistré." largeurMin={560} onLigne={(c) => setFenetre({ type: "engagement", e: d.engagements.find((x) => x.id === c.id) })} colonnes={[
         { titre: "Date", rendu: (c) => jourFr(c.date) }, { titre: "N°", rendu: (c) => <span className="font-mono text-[12px]">{c.num}</span> }, { titre: "Banque", rendu: (c) => c.banque || "—" },
         { titre: "Bénéficiaire", rendu: (c) => <span className="mot-entier">{c.fournisseur}</span> }, { titre: "Montant", classe: "text-right", rendu: (c) => fcfa(c.montant) },
+        { titre: "Passage prévu", rendu: (c) => (c.statut === "cheque_emis" ? (c.encaissementPrevu ? jourFr(c.encaissementPrevu) : <span className="text-amber-700">à indiquer</span>) : "—") },
         { titre: "État", rendu: (c) => <PastilleStatut s={STATUTS_ENGAGEMENT[c.statut]} /> },
       ]} />}
       {onglet === "payees" && <Tableau lignes={s.payes.slice().sort((a, b) => String(b.paiement?.date || b.date || "").localeCompare(String(a.paiement?.date || a.date || "")))} vide="Aucune dépense payée." largeurMin={520} onLigne={(e) => setFenetre({ type: "engagement", e })} colonnes={[
@@ -514,15 +517,28 @@ export function EcheancierDepenses({ u, cfg, onToast }) {
   );
 }
 
+/** Chèque d'une dépense vu comme une opération fournisseur (compte à rebours, changement de date) */
+const opDuCheque = (e, c) => ({ id: c.operationId, categorie: "fournisseur", statut: c.statutOp || "emis", encaissementPrevu: c.encaissementPrevu || "", dateEmission: c.date || "",
+  montant: Number(c.montant) || 0, fournisseur: e.fournisseur, numero: c.num || "", reports: c.reports || [] });
+
 function CarteEngagement({ e, onClick }) {
   const st = STATUTS_ENGAGEMENT[e.statut];
+  const cs = (e.cheques || []).filter((c) => !c.annule && c.statutOp !== "annule");
+  const prochain = cs.filter((c) => (!c.statutOp || c.statutOp === "emis") && c.operationId).map((c) => opDuCheque(e, c)).sort((a, b) => String(a.encaissementPrevu || "9").localeCompare(String(b.encaissementPrevu || "9")))[0];
   return (
     <button onClick={onClick} className="w-full text-left bg-white rounded-2xl border border-slate-100 border-l-4 shadow-sm p-3 hover:shadow-md" style={{ borderLeftColor: st?.couleur }}>
       <div className="flex items-start gap-2">
         <div className="flex-1 min-w-0">
           <div className="font-black text-[#0B1E45] mot-entier">{e.fournisseur}</div>
           <div className="text-[12px] text-slate-600 mot-entier">{e.designation}</div>
-          <div className="text-[11.5px] text-slate-500 mt-0.5">{MODES_PAIEMENT[e.modePrevu] || ""}{e.dateCle ? ` · échéance ${jourFr(e.dateCle)}` : " · sans échéance"}{e.retard > 0 ? ` · ${e.retard} j de retard` : ""}{e.cheque?.num ? ` · chèque n° ${e.cheque.num}` : ""}</div>
+          <div className="text-[11.5px] text-slate-500 mt-0.5">{MODES_PAIEMENT[e.modePrevu] || ""}{e.dateCle ? ` · échéance ${jourFr(e.dateCle)}` : " · sans échéance"}{e.retard > 0 ? ` · ${e.retard} j de retard` : ""}{cs.length === 1 && cs[0].num ? ` · chèque n° ${cs[0].num}` : ""}</div>
+          {(cs.length > 1 || (cs.length && e.resteAEmettre > 0) || prochain) && (
+            <div className="flex flex-wrap items-center gap-1 mt-1 text-[11px]">
+              {cs.length > 1 && <span className="px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700 font-bold">{cs.length} chèques</span>}
+              {cs.length > 0 && e.resteAEmettre > 0 && <span className="px-1.5 py-0.5 rounded-md bg-red-50 text-red-700 font-bold">Reste {fcfa(e.resteAEmettre)}</span>}
+              {prochain && <Rebours op={prochain} />}
+            </div>
+          )}
         </div>
         <div className="text-right shrink-0"><div className="font-chiffres font-black text-[#0B1E45]">{fcfa(e.montant)}</div><PastilleStatut s={st} /></div>
       </div>
@@ -570,11 +586,16 @@ function FenetreEngagement({ initial, agir, onClose }) {
 
 function FicheEngagement({ e, d, cfg, agir, onClose, onModifier }) {
   const [action, setAction] = useState(null);
-  const [v, setV] = useState({ num: "", banque: cfg?.banques?.[0]?.id || "", date: aujourdhui(), encaissementPrevu: e.echeance || "", mode: "virement", ref: "", motif: "" });
+  const [v, setV] = useState({ num: "", banque: cfg?.banques?.find((b) => b.actif !== false)?.id || cfg?.banques?.[0]?.id || "", date: aujourdhui(), encaissementPrevu: e.echeance || "", mode: "virement", ref: "", motif: "", nouveauMode: "" });
+  const [lignes, setLignes] = useState([{ numero: "", montant: String(e.resteAEmettre ?? e.montant), encaissementPrevu: e.echeance || "" }]);
+  const [dateCheque, setDateCheque] = useState(null);
   const maj = (x) => setV((p) => ({ ...p, ...x }));
   const ouvert = e.statut === "a_payer" || e.statut === "cheque_emis";
+  const cheques = (e.cheques || []).filter((c) => !c.annule);
+  const reste = e.resteAEmettre ?? e.montant;
+  const enAttente = cheques.filter((c) => c.operationId && (!c.statutOp || c.statutOp === "emis"));
   const info = [["Bénéficiaire", e.fournisseur], ["Objet", e.designation], ["Montant", fcfa(e.montant)], ["Catégorie", [CATEGORIES_ENGAGEMENT[e.categorie], libelleCategorie(e.cat), e.detail].filter(Boolean).join(" · ")], ["Mode prévu", MODES_PAIEMENT[e.modePrevu]],
-    ["Date", jourFr(e.date)], ["Échéance", jourFr(e.echeance)], ["N° facture", e.facture], ["Chèque", e.cheque?.num ? `n° ${e.cheque.num} · ${e.cheque.nomBanque || e.cheque.banque || ""} · émis le ${jourFr(e.cheque.date)}${e.cheque.encaissementPrevu ? ` · encaissement prévu le ${jourFr(e.cheque.encaissementPrevu)}` : ""}` : ""],
+    ["Date", jourFr(e.date)], ["Échéance", jourFr(e.echeance)], ["N° facture", e.facture],
     ["Payée", e.paiement ? `le ${jourFr(e.paiement.date)}${e.paiement.ref ? ` · ${e.paiement.ref}` : ""}${e.paiement.viaCaisse ? " · par la Caisse" : ""}` : ""],
     ["Caisse", e.caisse?.num ? `Demande ${e.caisse.num}` : ""], ["Observation", e.observation],
     ["Origine", e.origine === "drive" ? `Reprise du Drive · ${e.source || ""}` : "Saisie dans l'application"]].filter(([, x]) => x);
@@ -584,9 +605,32 @@ function FicheEngagement({ e, d, cfg, agir, onClose, onModifier }) {
         <div className="rounded-2xl border border-slate-100 divide-y divide-slate-100">
           {info.map(([l, x]) => <div key={l} className="flex gap-3 px-3 py-1.5 text-[13px]"><span className="w-28 shrink-0 text-slate-500">{l}</span><span className="flex-1 mot-entier font-semibold text-[#0B1E45]">{x}</span></div>)}
         </div>
+        {cheques.length > 0 && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2">
+            <div className="font-black text-[14px] text-[#0B1E45] flex items-center gap-1.5"><Banknote className="w-4 h-4 text-ls-blue-600" /> Chèques de cette dépense · {cheques.length}</div>
+            {cheques.map((c, i) => {
+              const op = opDuCheque(e, c);
+              const annule = c.statutOp === "annule";
+              return (
+                <div key={c.operationId || i} className={`rounded-xl border border-slate-100 px-2.5 py-2 flex items-center gap-2 ${annule ? "opacity-50" : ""}`}>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[13px] font-bold text-slate-900">n° {c.num || "à compléter"}{c.nomBanque ? <span className="font-normal text-slate-500"> · {c.nomBanque}</span> : null}</div>
+                    <div className="text-[11.5px] text-slate-500">{c.statutOp === "debite" ? `Débité le ${jourFr(c.dateDebit)}` : annule ? "Annulé" : c.encaissementPrevu ? `Passage prévu le ${jourFr(c.encaissementPrevu)}` : "Date de passage à indiquer"}{c.mode === "virement" ? " · virement" : ""}</div>
+                  </div>
+                  <div className="text-right shrink-0 space-y-0.5">
+                    <div className="font-chiffres font-black text-[13px]">{fcfa(c.montant)}</div>
+                    {enAttenteDePassage(op) && <Rebours op={op} />}
+                  </div>
+                  {enAttenteDePassage(op) && c.operationId && <button onClick={() => setDateCheque(op)} className="p-2 rounded-lg bg-ls-orange-50 text-ls-orange-700 hover:bg-ls-orange-100 shrink-0" aria-label="Changer la date de passage" title="Changer la date de passage"><Hourglass className="w-4 h-4" /></button>}
+                </div>
+              );
+            })}
+            {reste > 0 && <div className="rounded-xl bg-red-50 text-red-700 px-2.5 py-1.5 text-[12px] font-bold">Reste à couvrir : {fcfa(reste)}</div>}
+          </div>
+        )}
         {/* Tous les paiements passent par la Caisse (Mme SOULAMA, 22/12/2026) : la dépense devient une demande de paiement
             du service financier, validée par M. ou Mme SOULAMA et payée dans la Caisse */}
-        {e.statut === "a_payer" && !action && (
+        {e.statut === "a_payer" && !action && !cheques.length && (
           <div className="rounded-2xl border border-violet-200 bg-violet-50 p-3 space-y-2">
             <div className="text-[13px] text-violet-900">Tous les paiements passent par la Caisse : la demande est validée par M. ou Mme SOULAMA, puis payée par la caisse. Elle n'est visible que du service financier et de la Direction.</div>
             <button className={`${PRINCIPAL} w-full py-3`} onClick={async () => (await agir("envoyerEngagementCaisse", { id: e.id }, "Envoyée en Caisse")) && onClose()}><Send className="w-4 h-4" /> Envoyer en Caisse pour paiement</button>
@@ -602,7 +646,9 @@ function FicheEngagement({ e, d, cfg, agir, onClose, onModifier }) {
         )}
         {ouvert && !action && (
           <div className="grid grid-cols-2 gap-2">
-            {e.statut === "cheque_emis" && <button className={PRINCIPAL} onClick={() => setAction("payer")}><CheckCircle2 className="w-4 h-4" /> Chèque débité</button>}
+            {e.statut === "a_payer" && reste > 0 && (e.modePrevu === "cheque" || e.modePrevu === "traite") && <button className={`${PRINCIPAL} col-span-2 py-3`} onClick={() => setAction("cheques")}><Banknote className="w-4 h-4" /> {cheques.length ? "Ajouter des chèques pour le reste" : "Enregistrer un ou plusieurs chèques"}</button>}
+            {e.statut === "cheque_emis" && <button className={PRINCIPAL} onClick={() => setAction("payer")}><CheckCircle2 className="w-4 h-4" /> {enAttente.length > 1 ? "Tous les chèques débités" : "Chèque débité"}</button>}
+            <button className={SECOND} onClick={() => { maj({ nouveauMode: "" }); setAction("mode"); }}><Repeat className="w-4 h-4" /> Changer le type de paiement</button>
             {d.peutGerer && e.statut === "a_payer" && <button className={SECOND} onClick={() => onModifier(e)}><Pencil className="w-4 h-4" /> Modifier</button>}
             {d.peutGerer && e.statut !== "en_caisse" && <button className={`${BOUTON} text-white bg-gradient-to-r from-red-600 to-red-500`} onClick={() => setAction("annuler")}><Ban className="w-4 h-4" /> Annuler</button>}
           </div>
@@ -610,20 +656,38 @@ function FicheEngagement({ e, d, cfg, agir, onClose, onModifier }) {
         {ouvert && !action && d.peutGerer && e.statut === "a_payer" && (
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
             <span className="text-slate-500">Déjà réglée avant la Caisse :</span>
-            {(e.modePrevu === "cheque" || e.modePrevu === "traite") && <button className="text-ls-blue-700 font-bold underline" onClick={() => setAction("cheque")}>chèque déjà émis</button>}
             <button className="text-ls-blue-700 font-bold underline" onClick={() => setAction("payer")}>déjà payée</button>
           </div>
         )}
-        {action === "cheque" && (
+        {action === "cheques" && (
           <div className="space-y-2 rounded-2xl bg-slate-50 p-3">
+            <div className="text-[12.5px] text-slate-600">Un achat peut se payer en plusieurs chèques : indiquez chacun avec son montant et la date à laquelle il doit passer sur le compte (compte à rebours, la comptabilité et la Direction sont prévenues).</div>
             <div className="grid grid-cols-2 gap-2">
-              <Champ label="N° du chèque" requis><input value={v.num} onChange={(x) => maj({ num: x.target.value })} className={classeChamp} /></Champ>
               <Champ label="Date d'émission" requis><input type="date" value={v.date} onChange={(x) => maj({ date: x.target.value })} className={classeChamp} /></Champ>
               <Champ label="Banque" requis><Select value={v.banque} onChange={(x) => maj({ banque: x.target.value })} className={classeChamp}>{(cfg?.banques || []).map((b) => <option key={b.id} value={b.id}>{b.nom}</option>)}</Select></Champ>
-              <Champ label="Encaissement prévu le"><input type="date" value={v.encaissementPrevu} onChange={(x) => maj({ encaissementPrevu: x.target.value })} className={classeChamp} /></Champ>
             </div>
-            <p className="text-[12px] text-slate-500">Le chèque apparaîtra aussi dans l'onglet Fournisseurs (solde prévisionnel de la banque).</p>
-            <button className={`${PRINCIPAL} w-full`} onClick={async () => (await agir("emettreChequeEngagementFin", { id: e.id, ...v }, "Chèque enregistré")) && onClose()}>Enregistrer le chèque</button>
+            <LignesCheques lignes={lignes} setLignes={setLignes} plafond={reste} dateMin={v.date} />
+            <p className="text-[12px] text-slate-500">Chaque chèque apparaît aussi dans l'onglet Fournisseurs (solde prévisionnel de la banque).</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button className={SECOND} onClick={() => setAction(null)}>Retour</button>
+              <button className={PRINCIPAL} onClick={async () => (await agir("emettreChequeEngagementFin", { id: e.id, date: v.date, banque: v.banque, cheques: lignes }, lignes.length > 1 ? `${lignes.length} chèques enregistrés` : "Chèque enregistré")) && onClose()}>Enregistrer {lignes.length > 1 ? `les ${lignes.length} chèques` : "le chèque"}</button>
+            </div>
+          </div>
+        )}
+        {action === "mode" && (
+          <div className="space-y-2 rounded-2xl bg-slate-50 p-3">
+            <Champ label="Nouveau type de paiement" requis>
+              <Select value={v.nouveauMode} onChange={(x) => maj({ nouveauMode: x.target.value })} className={classeChamp}>
+                <option value="">Choisir…</option>{Object.entries(MODES_PAIEMENT).filter(([k]) => k !== e.modePrevu || enAttente.length).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </Select>
+            </Champ>
+            {enAttente.length > 0 && <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">{enAttente.length} chèque(s) pas encore débité(s) seront annulés ; la dépense redevient « à payer ».</p>}
+            <Champ label="Motif" requis><input value={v.motif} onChange={(x) => maj({ motif: x.target.value })} className={classeChamp} /></Champ>
+            <p className="flex gap-1.5 text-[12px] text-slate-600"><Bell className="w-4 h-4 shrink-0 text-amber-600" />La Direction reçoit une notification de ce changement.</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button className={SECOND} onClick={() => setAction(null)}>Retour</button>
+              <button className={PRINCIPAL} disabled={!v.nouveauMode || v.motif.trim().length < 4} onClick={async () => (await agir("changerModeEngagementFin", { id: e.id, mode: v.nouveauMode, motif: v.motif }, "Type de paiement changé : la Direction est prévenue")) && onClose()}>Changer</button>
+            </div>
           </div>
         )}
         {action === "payer" && (
@@ -638,6 +702,7 @@ function FicheEngagement({ e, d, cfg, agir, onClose, onModifier }) {
             <button className={`${PRINCIPAL} w-full`} onClick={async () => (await agir("payerEngagementFin", { id: e.id, date: v.date, mode: e.statut === "a_payer" ? v.mode : undefined, ref: v.ref }, "Paiement enregistré")) && onClose()}>Confirmer</button>
           </div>
         )}
+        {dateCheque && <FenetreDatePassage op={dateCheque} envoyer={agir} onClose={() => { setDateCheque(null); onClose(); }} />}
         {action === "annuler" && (
           <div className="space-y-2 rounded-2xl bg-red-50 p-3">
             <Champ label="Motif" requis><input value={v.motif} onChange={(x) => maj({ motif: x.target.value })} className={classeChamp} /></Champ>

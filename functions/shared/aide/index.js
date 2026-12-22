@@ -131,6 +131,7 @@ export const ECRANS_MODULES = {
     ["recouvrement", "Recouvrement clients", "factures clients, paiements reçus, relances, créances"],
     ["echeancier", "Échéancier des dépenses", "chèques, traites, virements à payer, fournisseurs"],
     ["tableau", "Banque", "soldes, relevés"],
+    ["cheques", "Chèques en attente de passage", "chèques remis pas encore encaissés, compte à rebours, date de passage"],
     ["client", "Clients", "chèques clients"],
     ["fournisseur", "Fournisseurs", "chèques et virements"],
     ["cnps", "CNPS", "paiements CNPS"],

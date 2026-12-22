@@ -13,7 +13,7 @@ const somme = (l, f) => l.reduce((s, x) => s + (Number(f(x)) || 0), 0);
  * (syntheseRecouvrement), echeancier (syntheseEngagements), bons (compteBons), outils { resteAPayer, totalDemande }.
  */
 export function syntheseTresorerieDe({ jour, soldes = {}, seuil = 1500000, attente = [], aPayer = [], sansJustif = [], mouvements = [],
-  banques = [], recouvrement = null, echeancier = null, bons = null, outils }) {
+  banques = [], recouvrement = null, echeancier = null, bons = null, cheques = null, outils }) {
   const reste = outils?.resteAPayer || ((d) => Number(d.total) || 0);
   const total = outils?.totalDemande || ((d) => Number(d.total) || 0);
   const paiements = mouvements.filter((m) => m.type === "paiement");
@@ -51,23 +51,35 @@ export function syntheseTresorerieDe({ jour, soldes = {}, seuil = 1500000, atten
       sansDate: somme((ech.lignes || []).filter((e) => e.periode === "sans_date"), (e) => e.montant),
     },
     bons: bons || { attendus: 0, remis: 0, retard: 0, urgents: 0 },
+    // Chèques remis pas encore passés sur le compte (22/12/2026) : compte à rebours
+    cheques: cheques ? {
+      nb: cheques.lignes.length, sorties: cheques.sorties, entrees: cheques.entrees, sorties7: cheques.sorties7, entrees7: cheques.entrees7, net7: cheques.net7,
+      bientot: cheques.bientot.length, retard: cheques.retard.length, sansDate: cheques.sansDate.length,
+      prochains: cheques.lignes.filter((o) => o.rebours.etat !== "sans_date").slice(0, 5).map((o) => ({ id: o.id, categorie: o.categorie, tiers: o.categorie === "client" ? o.client : o.fournisseur, numero: o.numero || "", montant: o.montant, rebours: o.rebours })),
+    } : null,
     // Position nette à 30 jours : trésorerie disponible + créances échues ou à échoir − dépenses de la Caisse à payer
     // − dépenses à payer dans les 30 jours (retard compris)
     position: {
       tresorerie, aRecevoir: rec.total || 0,
       aSortir: aPayerTotal + (ech.sommes?.retard || 0) + (ech.sommes?.semaine || 0) + (ech.sommes?.mois || 0),
     },
-    alertes: alertesTresorerie({ wave, seuil, aPayer: aPayerTotal, nbAPayer: aPayer.length, sansJustif, ech, rec, banques, bons }),
+    alertes: alertesTresorerie({ wave, seuil, aPayer: aPayerTotal, nbAPayer: aPayer.length, sansJustif, ech, rec, banques, bons, cheques }),
   };
 }
 
 /** Points à voir tout de suite, du plus grave au moins grave : { cle, niveau rouge|orange, texte, ecran } */
-export function alertesTresorerie({ wave, seuil, aPayer, nbAPayer, sansJustif = [], ech = {}, rec = {}, banques = [], bons = null }) {
+export function alertesTresorerie({ wave, seuil, aPayer, nbAPayer, sansJustif = [], ech = {}, rec = {}, banques = [], bons = null, cheques = null }) {
   const out = [];
   const f = (n) => `${Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/[\u202f\u00a0]/g, " ")} F`;
   if (wave != null && wave < seuil) out.push({ cle: "wave", niveau: "rouge", texte: `Solde Wave sous le seuil (${f(wave)})`, ecran: "caisse_solde" });
   if (wave != null && aPayer > wave) out.push({ cle: "couverture", niveau: "orange", texte: `${nbAPayer} demande(s) validée(s) à payer : ${f(aPayer)}, plus que le solde Wave`, ecran: "caisse_bloc" });
   if ((ech.retard || []).length) out.push({ cle: "retard", niveau: "rouge", texte: `${ech.retard.length} dépense(s) à payer en retard : ${f(ech.sommes?.retard)}`, ecran: "echeancier" });
+  if (cheques?.retard?.length) out.push({ cle: "cheques_retard", niveau: "rouge", texte: `${cheques.retard.length} chèque(s) qui devai(en)t déjà passer sur le compte : confirmer ou changer la date`, ecran: "cheques_attente" });
+  if (cheques?.bientot?.length) {
+    const s = cheques.bientot.filter((o) => o.categorie !== "client").reduce((x, o) => x + o.montant, 0), e = cheques.bientot.filter((o) => o.categorie === "client").reduce((x, o) => x + o.montant, 0);
+    out.push({ cle: "cheques_bientot", niveau: "orange", texte: `${cheques.bientot.length} chèque(s) passent sur le compte dans les 3 jours${s ? ` · sorties ${f(s)}` : ""}${e ? ` · entrées ${f(e)}` : ""}`, ecran: "cheques_attente" });
+  }
+  if (cheques?.sansDate?.length) out.push({ cle: "cheques_sans_date", niveau: "orange", texte: `${cheques.sansDate.length} chèque(s) remis sans date prévue de passage sur le compte`, ecran: "cheques_attente" });
   if (rec.plus90 > 0) out.push({ cle: "plus90", niveau: "rouge", texte: `Créances clients de plus de 90 jours : ${f(rec.plus90)}`, ecran: "recouvrement" });
   const sansRelance = (rec.sansRelance || []).length;
   if (sansRelance) out.push({ cle: "relances", niveau: "orange", texte: `${sansRelance} client(s) en retard sans relance depuis 30 jours`, ecran: "recouvrement" });
@@ -107,6 +119,7 @@ export const RUBRIQUES_TRESORERIE = [
   { k: "fournisseurs", titre: "Dépenses et fournisseurs", sous: "Ce que LS doit payer", onglets: [
     { k: "echeancier", titre: "Échéancier des dépenses", sous: "Chèques, traites et virements à payer", module: "financier", vue: "echeancier", voir: mod("financier") },
     { k: "cheques_fournisseurs", titre: "Chèques fournisseurs", sous: "Émis, débités", module: "financier", vue: "fournisseur", voir: mod("financier") },
+    { k: "cheques_attente", titre: "Chèques en attente de passage", sous: "Remis mais pas encore sur le compte : compte à rebours", module: "financier", vue: "cheques", voir: mod("financier") },
     { k: "depenses", titre: "Dépenses par service", sous: "Jour, semaine, mois ; seuils d'alerte", module: "financier", vue: "depenses", voir: mod("financier") },
     { k: "repertoire", titre: "Répertoire des fournisseurs", sous: "Achats, prix, engins", module: "repertoire", voir: mod("repertoire") },
   ] },

@@ -11,10 +11,11 @@
 // =============================================================
 import { getFirestore } from "firebase-admin/firestore";
 import { accesFinancier, fusionnerConfigFin, tableauBanque } from "./shared/financier/index.js";
-import { syntheseRecouvrement, syntheseEngagements } from "./shared/financier/recouvrement.js";
+import { syntheseRecouvrement, syntheseEngagements, suivreCheques } from "./shared/financier/recouvrement.js";
 import { resteAPayer, totalDemande, montantPaye } from "./shared/caisse/acomptes.js";
 import { compteBons } from "./shared/bons/index.js";
 import { syntheseTresorerieDe } from "./shared/financier/tresorerie-hub.js";
+import { syntheseChequesEnAttente } from "./shared/financier/cheques.js";
 import { exigerDeverrouillage } from "./code-personnel.js";
 import { estDemandeFinance } from "./shared/caisse/finance.js";
 import { depensesParCategorie } from "./shared/caisse/categories-finance.js";
@@ -52,10 +53,7 @@ export async function lireTresorerie(jour = new Date().toISOString().slice(0, 10
   ]);
   const cfg = fusionnerConfigFin(cfgFin.data());
   const opsMap = new Map(ops.map((o) => [o.id, o]));
-  const engs = engagements.map((e) => {
-    const op = e.cheque?.operationId ? opsMap.get(e.cheque.operationId) : null;
-    return e.statut === "cheque_emis" && op?.statut === "debite" ? { ...e, statut: "paye" } : e;
-  });
+  const engs = engagements.map((e) => suivreCheques(e, opsMap));
   return syntheseTresorerieDe({
     jour, now,
     soldes: { wave: wave.exists ? wave.data().montant : null, especes: especes.exists ? especes.data().montant : null },
@@ -66,6 +64,7 @@ export async function lireTresorerie(jour = new Date().toISOString().slice(0, 10
     recouvrement: syntheseRecouvrement({ factures, encaissements, relances, delais: cfg.delaisClients || {} }, jour),
     echeancier: syntheseEngagements(engs, jour),
     bons: compteBons(donnees(bons), now),
+    cheques: syntheseChequesEnAttente(ops, jour),
     outils: { resteAPayer, totalDemande, montantPaye },
   });
 }

@@ -148,6 +148,37 @@ export function controlerChequeEmis(c, { banques = [] } = {}) {
   return null;
 }
 
+// ---------------------------------------------------------------- plusieurs chèques pour une même dépense (22/12/2026)
+/**
+ * Chèques d'une dépense (Mme SOULAMA, 22/12/2026 : « possibilité d'enregistrer plusieurs chèques pour un échéancier,
+ * pour un achat »). Ancienne dépense à un seul chèque (`cheque`) : un chèque du montant de la dépense.
+ */
+export function chequesDe(e) {
+  const l = Array.isArray(e?.cheques) && e.cheques.length ? e.cheques
+    : e?.cheque && (e.cheque.num || e.cheque.operationId) ? [{ ...e.cheque, montant: Number.isFinite(Number(e.cheque.montant)) && e.cheque.montant !== null ? Number(e.cheque.montant) : e.montant }] : [];
+  return l.filter((c) => c && !c.annule);
+}
+export const montantCheques = (e) => chequesDe(e).filter((c) => c.statutOp !== "annule").reduce((s, c) => s + (Number(c.montant) || 0), 0);
+/** Reste à couvrir par des chèques (ou un autre paiement) */
+export const resteAEmettre = (e) => Math.max(0, (Number(e?.montant) || 0) - montantCheques(e));
+/**
+ * Dépense suivie d'après ses chèques (opérations fournisseur) : chaque chèque reçoit l'état de son opération (émis,
+ * débité, annulé) et sa date prévue de passage ; tous débités et rien à couvrir → « payée ». `ops` : Map id → opération.
+ */
+export function suivreCheques(e, ops = new Map()) {
+  const cheques = chequesDe(e).map((c) => {
+    const op = c.operationId ? ops.get(c.operationId) : null;
+    return { ...c, num: c.num || op?.numero || "", statutOp: op?.statut || null, dateDebit: op?.dateDebit || "", encaissementPrevu: op?.encaissementPrevu || c.encaissementPrevu || "", mode: op?.mode || c.mode || "cheque", reports: op?.reports || [] };
+  });
+  const vivants = cheques.filter((c) => c.statutOp !== "annule");
+  const res = { ...e, cheques, resteAEmettre: Math.max(0, (Number(e.montant) || 0) - vivants.reduce((s, c) => s + (Number(c.montant) || 0), 0)) };
+  if (["a_payer", "cheque_emis"].includes(e.statut) && vivants.length && res.resteAEmettre === 0 && vivants.every((c) => c.statutOp === "debite")) {
+    const date = vivants.map((c) => c.dateDebit).filter(Boolean).sort().pop() || "";
+    return { ...res, statut: "paye", paiement: { date, viaCheque: true } };
+  }
+  return res;
+}
+
 // ---------------------------------------------------------------- calculs
 const actif = (x) => x && !x.annule && !x.exclu;
 /** Échéance d'une facture : la sienne, sinon date + délai du client (ou 30 jours) */
@@ -236,11 +267,18 @@ export function syntheseRecouvrement(donnees, aujourdhui, { clients = [] } = {})
 export function syntheseEngagements(engagements = [], aujourdhui) {
   const ouverts = engagements.filter((e) => !e.annule && ["a_payer", "en_caisse", "cheque_emis"].includes(e.statut));
   const fin7 = ajouterJours(aujourdhui, 7), fin30 = ajouterJours(aujourdhui, 30);
-  const ech = (e) => (e.statut === "cheque_emis" ? e.cheque?.encaissementPrevu || e.echeance : e.echeance) || null;
+  // Chèques encore à passer sur le compte (émis, pas débités) ; la dépense se range à la date du premier d'entre eux
+  const enCours = (e) => chequesDe(e).filter((c) => !c.statutOp || c.statutOp === "emis");
+  const ech = (e) => {
+    const prochain = enCours(e).map((c) => c.encaissementPrevu).filter(Boolean).sort()[0];
+    return (e.statut === "cheque_emis" ? prochain || e.echeance : e.echeance) || null;
+  };
   const lignes = ouverts.map((e) => {
     const d = ech(e);
     const retard = d ? joursEntre(d, aujourdhui) : null;
-    return { ...e, dateCle: d, retard, periode: !d ? "sans_date" : d < aujourdhui ? "retard" : d <= fin7 ? "semaine" : d <= fin30 ? "mois" : "plus_tard" };
+    const cs = enCours(e);
+    return { ...e, dateCle: d, retard, periode: !d ? "sans_date" : d < aujourdhui ? "retard" : d <= fin7 ? "semaine" : d <= fin30 ? "mois" : "plus_tard",
+      chequesEnCours: cs, montantChequesEnCours: cs.reduce((s, c) => s + (Number(c.montant) || 0), 0), reste: e.resteAEmettre ?? resteAEmettre(e) };
   }).sort((a, b) => String(a.dateCle || "9999").localeCompare(String(b.dateCle || "9999")));
   const somme = (l) => l.reduce((s, e) => s + (e.montant || 0), 0);
   const parFournisseur = new Map();
@@ -254,18 +292,19 @@ export function syntheseEngagements(engagements = [], aujourdhui) {
     lignes, total: somme(lignes),
     retard: lignes.filter((e) => e.periode === "retard"), semaine: lignes.filter((e) => e.periode === "semaine"),
     mois: lignes.filter((e) => e.periode === "mois"), plusTard: lignes.filter((e) => e.periode === "plus_tard"), sansDate: lignes.filter((e) => e.periode === "sans_date"),
-    chequesEmis: lignes.filter((e) => e.statut === "cheque_emis"),
+    chequesEmis: lignes.filter((e) => e.montantChequesEnCours > 0),
     parFournisseur: [...parFournisseur.values()].sort((a, b) => b.total - a.total),
-    sommes: { retard: somme(lignes.filter((e) => e.periode === "retard")), semaine: somme(lignes.filter((e) => e.periode === "semaine")), mois: somme(lignes.filter((e) => e.periode === "mois")), chequesEmis: somme(lignes.filter((e) => e.statut === "cheque_emis")) },
+    sommes: { retard: somme(lignes.filter((e) => e.periode === "retard")), semaine: somme(lignes.filter((e) => e.periode === "semaine")), mois: somme(lignes.filter((e) => e.periode === "mois")), chequesEmis: lignes.reduce((x, e) => x + e.montantChequesEnCours, 0) },
     payes: engagements.filter((e) => !e.annule && e.statut === "paye"),
   };
 }
 
 /** Chèques émis et payés (historique des dépenses par chèque), du plus récent au plus ancien */
 export function historiqueCheques(engagements = []) {
-  return engagements.filter((e) => !e.annule && e.cheque?.num && (e.statut === "cheque_emis" || e.statut === "paye"))
-    .map((e) => ({ id: e.id, date: e.cheque.date || e.date, num: e.cheque.num, banque: e.cheque.banque || "", fournisseur: e.fournisseur, objet: e.designation, montant: e.montant, statut: e.statut }))
-    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  return engagements.filter((e) => !e.annule).flatMap((e) => chequesDe(e).filter((c) => c.num && c.statutOp !== "annule").map((c, i) => ({
+    id: e.id, cle: `${e.id}_${c.operationId || i}`, date: c.date || e.date, num: c.num, banque: c.nomBanque || c.banque || "", fournisseur: e.fournisseur, objet: e.designation,
+    montant: Number(c.montant) || 0, statut: c.statutOp === "debite" ? "paye" : "cheque_emis", encaissementPrevu: c.encaissementPrevu || "",
+  }))).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
 }
 
 /** Notifications du jour : engagements arrivant à échéance (J-3, J, retard) et créances qui passent un palier */
@@ -273,12 +312,16 @@ export function alertesEcheances(engagements = [], aujourdhui) {
   const res = [];
   for (const e of engagements) {
     if (e.annule || !["a_payer", "en_caisse", "cheque_emis"].includes(e.statut)) continue;
-    const d = e.statut === "cheque_emis" ? e.cheque?.encaissementPrevu || e.echeance : e.echeance;
+    // Les chèques déjà émis ont leur propre compte à rebours (alertesCheques) ; seul le reste non couvert compte ici
+    if (e.statut === "cheque_emis") continue;
+    const reste = e.statut === "a_payer" ? (e.resteAEmettre ?? resteAEmettre(e)) : e.montant;
+    if (!(reste > 0)) continue;
+    const d = e.echeance;
     if (!estDate(d)) continue;
     const j = joursEntre(aujourdhui, d);
     const palier = j < 0 ? "retard" : j === 0 ? "jour" : j <= 3 ? "j3" : null;
     if (!palier) continue;
-    res.push({ id: e.id, palier, jours: j, cle: `${e.id}_${palier}_${palier === "retard" ? aujourdhui.slice(0, 7) : d}`, engagement: e, date: d });
+    res.push({ id: e.id, palier, jours: j, cle: `${e.id}_${palier}_${palier === "retard" ? aujourdhui.slice(0, 7) : d}`, engagement: { ...e, montant: reste }, date: d });
   }
   return res;
 }
@@ -296,8 +339,11 @@ export function lignesExportRecouvrement(synthese) {
   return l;
 }
 export function lignesExportEngagements(s) {
-  const l = [["Échéancier des dépenses (chèques, traites, virements à payer)"], [], ["Échéance", "Fournisseur", "Objet", "Catégorie", "Mode prévu", "Montant", "État", "N° chèque", "Banque"]];
-  for (const e of s.lignes) l.push([e.dateCle || "", e.fournisseur, e.designation, CATEGORIES_ENGAGEMENT[e.categorie] || "", MODES_PAIEMENT[e.modePrevu] || "", e.montant, STATUTS_ENGAGEMENT[e.statut]?.nom || "", e.cheque?.num || "", e.cheque?.banque || ""]);
+  const l = [["Échéancier des dépenses (chèques, traites, virements à payer)"], [], ["Échéance", "Fournisseur", "Objet", "Catégorie", "Mode prévu", "Montant", "État", "Chèques (n°, montant, passage prévu)", "Reste à couvrir"]];
+  for (const e of s.lignes) {
+    const cs = chequesDe(e).filter((c) => c.statutOp !== "annule").map((c) => `${c.num || "?"} ${c.montant} F${c.encaissementPrevu ? ` le ${c.encaissementPrevu.split("-").reverse().join("/")}` : ""}${c.statutOp === "debite" ? " (débité)" : ""}`).join(" ; ");
+    l.push([e.dateCle || "", e.fournisseur, e.designation, CATEGORIES_ENGAGEMENT[e.categorie] || "", MODES_PAIEMENT[e.modePrevu] || "", e.montant, STATUTS_ENGAGEMENT[e.statut]?.nom || "", cs, e.reste ?? ""]);
+  }
   l.push(["Total à payer", "", "", "", "", s.total]);
   return l;
 }

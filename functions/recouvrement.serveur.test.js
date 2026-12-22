@@ -159,6 +159,68 @@ describe("Échéancier des dépenses — chèques émis, payés, alertes", () =>
   });
 });
 
+describe("Chèques remis pas encore passés : compte à rebours, date, type, plusieurs chèques (22/12/2026)", () => {
+  const dg = () => docs("notifications").filter((n) => (n.uids || []).includes("dg"));
+  it("plusieurs chèques pour une même dépense : le reste reste à payer, puis chèque émis", async () => {
+    const { id } = await R.enregistrerEngagementFin(CPT({ fournisseur: "KABALANE", designation: "84 pneus", montant: 3000, modePrevu: "cheque", echeance: "2027-01-31" }));
+    await expect(R.emettreChequeEngagementFin(CPT({ id, date: "2026-12-20", banque: "sgbci", cheques: [{ numero: "1", montant: 2000 }, { numero: "2", montant: 2000 }] }))).rejects.toThrow(/dépasse/);
+    await R.emettreChequeEngagementFin(CPT({ id, date: "2026-12-20", banque: "sgbci", cheques: [{ numero: "1", montant: 1000, encaissementPrevu: "2026-12-30" }, { numero: "2", montant: 1000, encaissementPrevu: "2027-01-15" }] }));
+    let e = base.get(`fin_engagements/${id}`).data;
+    expect(e.statut).toBe("a_payer");
+    expect(e.cheques.map((c) => c.num)).toEqual(["1", "2"]);
+    const ops = docs("fin_operations").filter((o) => o.engagement === id);
+    expect(ops.map((o) => [o.numero, o.montant, o.encaissementPrevu])).toEqual([["1", 1000, "2026-12-30"], ["2", 1000, "2027-01-15"]]);
+    const d = await R.recouvrementFin(CPT({}));
+    expect(d.engagements.find((x) => x.id === id).resteAEmettre).toBe(1000);
+    await R.emettreChequeEngagementFin(CPT({ id, date: "2026-12-21", banque: "sgbci", cheques: [{ numero: "3", montant: 1000 }] }));
+    e = base.get(`fin_engagements/${id}`).data;
+    expect(e.statut).toBe("cheque_emis");
+    expect((await R.recouvrementFin(CPT({}))).echeancier.sommes.chequesEmis).toBe(3000);
+    await R.payerEngagementFin(CPT({ id, date: "2027-01-20" }));
+    expect(docs("fin_operations").filter((o) => o.engagement === id).every((o) => o.statut === "debite")).toBe(true);
+  });
+  it("date de passage : première date sans motif ; changement avec motif, la Direction est prévenue ; le compte à rebours repart", async () => {
+    const { id } = await C.creerOperationFin(CPT({ categorie: "fournisseur", dateEmission: "2026-12-20", fournisseur: "SOTRA", numero: "77", banque: "sgbci", montant: 500, mode: "cheque" }));
+    await C.changerDatePassageFin(CPT({ id, date: "2026-12-24" }));
+    expect(base.get(`fin_operations/${id}`).data.encaissementPrevu).toBe("2026-12-24");
+    expect(dg()).toHaveLength(0);
+    await expect(C.changerDatePassageFin(CPT({ id, date: "2026-12-30" }))).rejects.toThrow(/motif/);
+    expect((await tournerEcheancesFinancier("2026-12-22")).cheques).toBe(1);
+    expect(docs("notifications").at(-1).titre).toMatch(/1 chèque/);
+    expect((await tournerEcheancesFinancier("2026-12-22")).cheques).toBe(0);
+    const r = await C.changerDatePassageFin(CPT({ id, date: "2026-12-30", motif: "Le fournisseur déposera après les fêtes" }));
+    expect(r.directionPrevenue).toBe(true);
+    expect(dg().at(-1).titre).toMatch(/date de passage changée/);
+    expect(base.get(`fin_operations/${id}`).data.reports).toHaveLength(2);
+    expect((await tournerEcheancesFinancier("2026-12-27")).cheques).toBe(1);
+    // « Modifier » ne change pas la date (seul le changement de date prévient la Direction)
+    await C.modifierOperationFin(RAF({ id, objet: "Transport", encaissementPrevu: "2027-02-01", motif: "objet manquant" }));
+    expect(base.get(`fin_operations/${id}`).data.encaissementPrevu).toBe("2026-12-30");
+  });
+  it("type de paiement d'un chèque : virement, la Direction est prévenue ; un chèque se répartit en plusieurs chèques", async () => {
+    const { id } = await C.creerOperationFin(CPT({ categorie: "fournisseur", dateEmission: "2026-12-20", fournisseur: "SOTRA", numero: "78", banque: "sgbci", montant: 1000, mode: "cheque" }));
+    await expect(C.repartirChequesFin(CPT({ id, cheques: [{ numero: "78", montant: 600 }, { numero: "79", montant: 300 }] }))).rejects.toThrow(/écart/);
+    await C.repartirChequesFin(CPT({ id, cheques: [{ numero: "78", montant: 600, encaissementPrevu: "2026-12-28" }, { numero: "79", montant: 400, encaissementPrevu: "2027-01-28" }] }));
+    const ops = docs("fin_operations").filter((o) => o.groupe === id);
+    expect(ops.map((o) => [o.numero, o.montant])).toEqual([["78", 600], ["79", 400]]);
+    await C.changerTypePaiementFin(CPT({ id, mode: "virement", motif: "Le fournisseur préfère un virement" }));
+    expect(base.get(`fin_operations/${id}`).data.mode).toBe("virement");
+    expect(dg().at(-1).titre).toMatch(/Type de paiement changé/);
+  });
+  it("dépense : changer le type de paiement annule les chèques pas encore débités et la remet à payer", async () => {
+    const { id } = await R.enregistrerEngagementFin(CPT({ fournisseur: "KABALANE", designation: "Pneus", montant: 2000, modePrevu: "cheque", echeance: "2027-01-31" }));
+    await R.emettreChequeEngagementFin(CPT({ id, date: "2026-12-20", banque: "sgbci", cheques: [{ numero: "5", montant: 1000 }, { numero: "6", montant: 1000 }] }));
+    await expect(R.changerModeEngagementFin(CPT({ id, mode: "virement" }))).rejects.toThrow(/motif/);
+    const r = await R.changerModeEngagementFin(CPT({ id, mode: "virement", motif: "Paiement par virement demandé" }));
+    expect(r.annules).toBe(2);
+    const e = base.get(`fin_engagements/${id}`).data;
+    expect(e).toMatchObject({ statut: "a_payer", modePrevu: "virement" });
+    expect(docs("fin_operations").filter((o) => o.engagement === id).every((o) => o.statut === "annule")).toBe(true);
+    expect((await R.recouvrementFin(CPT({}))).engagements.find((x) => x.id === id).resteAEmettre).toBe(2000);
+    expect(dg().at(-1).corps).toMatch(/chèque → virement/);
+  });
+});
+
 describe("Comptabilité et trésorerie — tableau de bord (syntheseTresorerie)", () => {
   it("réunit caisse, banques, recouvrement, dépenses à payer et bons ; refusé aux autres rôles", async () => {
     const { COMMANDES_TRESORERIE: T } = await import("./tresorerie.js");

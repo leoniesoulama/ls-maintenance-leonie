@@ -25,6 +25,9 @@ import { estDemandeEntrainement } from "./shared/caisse/entrainement.js";
 import { getMessaging } from "firebase-admin/messaging";
 import { seuilsFranchis, cleAlerteDepense, bornesDepenses, dateDepense, msPeriode, PERIODES_DEPENSES } from "./shared/financier/depenses.js";
 import { formatF } from "./shared/caisse/outils.js";
+import {
+  appliquerReport, appliquerChangementType, nettoyerLignesCheques, controlerLignesCheques, messageReport, messageChangementType, libelleCheque,
+} from "./shared/financier/cheques.js";
 
 const db = () => getFirestore();
 class ErreurFin extends Error {
@@ -125,7 +128,8 @@ async function modifierOperationFin(request) {
     if (!s.exists) refus("Opération introuvable.", "not-found");
     const avant = s.data();
     if (avant.statut === "annule") refus("Une opération annulée ne se modifie plus.");
-    const op = nettoyerOperation({ ...avant, ...request.data, categorie: avant.categorie });
+    // La date prévue de passage ne change que par changerDatePassageFin (la Direction est prévenue)
+    const op = nettoyerOperation({ ...avant, ...request.data, categorie: avant.categorie, encaissementPrevu: avant.encaissementPrevu || "" });
     if (avant.mode === "especes" && (op.montant !== avant.montant || op.mode !== "especes")) refus("Paiement en espèces : annulez-le puis enregistrez-le de nouveau pour changer le montant ou le mode.");
     if (op.mode === "especes" && avant.mode !== "especes" && (avant.categorie === "cnps" || avant.categorie === "impot")) refus("Annulez ce paiement puis enregistrez-le en espèces.");
     const err = controlerOperation(op, cfg, { depuisCaisse: !!avant.origine });
@@ -156,6 +160,103 @@ async function changerStatutFin(request) {
     if (champs.statut === "annule" && op.mode === "especes" && (op.categorie === "cnps" || op.categorie === "impot")) mouvementEspeces(tx, u, op, ref.id, +1);
   });
   return { ok: true };
+}
+
+// ---------------------------------------------------------------- Chèques en attente de passage (22/12/2026)
+/** Dépense de l'échéancier liée à un chèque : créé depuis l'échéancier, reparti, ou payé par la Caisse */
+async function engagementDe(op) {
+  const id = op?.engagement || (op?.origine?.module === "echeancier" ? op.origine.id : null);
+  if (id) return db().doc(`fin_engagements/${id}`);
+  if (op?.origine?.module === "caisse" && op.origine.id) {
+    const q = await db().collection("fin_engagements").where("caisse.id", "==", op.origine.id).limit(1).get();
+    return q.empty ? null : q.docs[0].ref;
+  }
+  return null;
+}
+
+/**
+ * Date prévue de passage sur le compte d'un chèque en attente (chèque fournisseur émis, chèque client reçu ou déposé).
+ * Première date : sans motif. Changement : motif obligatoire, la Direction est prévenue ; le compte à rebours repart.
+ */
+async function changerDatePassageFin(request) {
+  const u = await saisisseur(request);
+  const ref = db().doc(`fin_operations/${texte(request.data?.id, 60)}`);
+  const date = texte(request.data?.date, 10);
+  const motif = texte(request.data?.motif);
+  let res = null;
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) refus("Opération introuvable.", "not-found");
+    const op = s.data();
+    const r = metier(() => appliquerReport(op, date, motif, { par: signature(u) }));
+    const jf = (d) => d.split("-").reverse().join("/");
+    tx.update(ref, { ...r.champs, majLe: Date.now(),
+      histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: r.avant ? `Date de passage changée : ${jf(r.avant)} → ${jf(r.apres)}` : `Passage prévu le ${jf(r.apres)}`, note: r.report.motif }) });
+    res = { op, ...r };
+  });
+  if (res.avant) await prevenirRoles(["DG"], { ...messageReport(res.op, res.avant, res.apres, res.report.motif, u.nom), tag: `cheque-report-${ref.id}`, url: `/?module=financier&operation=${ref.id}` });
+  return { ok: true, directionPrevenue: !!res.avant };
+}
+
+/** Type de paiement d'un paiement fournisseur pas encore débité : chèque ↔ virement ; la Direction est prévenue */
+async function changerTypePaiementFin(request) {
+  const u = await saisisseur(request);
+  const ref = db().doc(`fin_operations/${texte(request.data?.id, 60)}`);
+  let res = null;
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) refus("Opération introuvable.", "not-found");
+    const op = s.data();
+    const r = metier(() => appliquerChangementType(op, texte(request.data?.mode, 20), request.data?.motif, { numero: request.data?.numero }));
+    tx.update(ref, { ...r.champs, majLe: Date.now(), aCompleter: (op.aCompleter || []).filter((x) => !(x === "numéro du chèque" && r.apres !== "cheque")),
+      histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `Type de paiement changé : ${MODES[r.avant]} → ${MODES[r.apres]}`, note: r.motif }) });
+    res = { op, ...r };
+  });
+  await prevenirRoles(["DG"], { ...messageChangementType(libelleCheque(res.op), res.op.montant, res.avant, res.apres, res.motif, u.nom), tag: `type-paiement-${ref.id}`, url: `/?module=financier&operation=${ref.id}` });
+  return { ok: true };
+}
+
+/**
+ * Un chèque fournisseur émis réparti en plusieurs chèques (même fournisseur, même banque, total identique) : le premier
+ * garde l'opération, les autres sont créés ; la dépense de l'échéancier liée suit.
+ */
+async function repartirChequesFin(request) {
+  const u = await saisisseur(request);
+  const ref = db().doc(`fin_operations/${texte(request.data?.id, 60)}`);
+  const lignes = nettoyerLignesCheques(request.data?.cheques);
+  const premier = await ref.get();
+  if (!premier.exists) refus("Opération introuvable.", "not-found");
+  const refEng = await engagementDe(premier.data());
+  const now = Date.now();
+  const crees = [];
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const op = s.data();
+    const eng = refEng ? await tx.get(refEng) : null;
+    if (op.categorie !== "fournisseur" || op.statut !== "emis" || (op.mode || "cheque") !== "cheque") refus("Seul un chèque fournisseur émis, pas encore débité, se répartit en plusieurs chèques.");
+    const err = controlerLignesCheques(lignes, { total: op.montant, dateMin: op.dateEmission, min: 2 });
+    if (err) refus(err);
+    const [l0, ...autres] = lignes;
+    const libelleGroupe = `Réparti en ${lignes.length} chèques (${lignes.map((l) => l.numero).join(", ")})`;
+    tx.update(ref, { numero: l0.numero, montant: l0.montant, encaissementPrevu: l0.encaissementPrevu || "", groupe: ref.id, aCompleter: (op.aCompleter || []).filter((x) => x !== "numéro du chèque"),
+      repartition: { at: now, par: signature(u), total: op.montant, nb: lignes.length }, ...(refEng ? { engagement: refEng.id } : {}),
+      histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: libelleGroupe, note: `Total ${formatF(op.montant)}` }) });
+    for (const l of autres) {
+      const n = db().collection("fin_operations").doc();
+      tx.set(n, { ...op, id: n.id, numero: l.numero, montant: l.montant, encaissementPrevu: l.encaissementPrevu || "", reports: [], pieces: [], doublons: [], aCompleter: [],
+        groupe: ref.id, ...(refEng ? { engagement: refEng.id } : {}), par: signature(u), at: now,
+        histo: [{ at: now, par: signature(u), action: `Créé par répartition du chèque ${op.numero || ref.id}`, note: libelleGroupe }] });
+      crees.push({ id: n.id, ...l });
+    }
+    if (eng?.exists) {
+      const e = eng.data();
+      const anciens = (Array.isArray(e.cheques) && e.cheques.length ? e.cheques : e.cheque ? [{ ...e.cheque, montant: e.cheque.montant ?? e.montant }] : []).filter((c) => c.operationId !== ref.id);
+      const base = { date: op.dateEmission, banque: op.banque || "", nomBanque: "", par: signature(u), at: now };
+      const nouveaux = [{ ...base, num: l0.numero, montant: l0.montant, encaissementPrevu: l0.encaissementPrevu || "", operationId: ref.id }, ...crees.map((c) => ({ ...base, num: c.numero, montant: c.montant, encaissementPrevu: c.encaissementPrevu || "", operationId: c.id }))];
+      tx.update(refEng, { cheques: [...anciens, ...nouveaux], histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: libelleGroupe }) });
+    }
+  });
+  return { ok: true, crees: crees.length + 1 };
 }
 
 async function joindrePieceFin(request) {
@@ -240,14 +341,20 @@ export async function repriseCaisse(id, avant, apres) {
 // ---------------------------------------------------------------- Alertes de seuil des dépenses par service
 const JETON_INVALIDE = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token", "messaging/invalid-argument"]);
 async function prevenirCompta(message) {
-  const comptes = await db().collection("utilisateurs").where("roleCaisse", "in", ["CAISSE", "RAF", "DG"]).get();
+  return prevenirRoles(["CAISSE", "RAF", "DG"], message);
+}
+/** Notification (journal + téléphone) aux comptes actifs des rôles Caisse donnés */
+export async function prevenirRoles(roles, message) {
+  const comptes = await db().collection("utilisateurs").where("roleCaisse", "in", roles).get();
   const uids = comptes.docs.filter((c) => c.data().actif !== false).map((c) => c.id);
-  await journaliser(uids, { ...message, url: "/?module=financier" }, "financier");
+  if (!uids.length) return 0;
+  const url = message.url || "/?module=financier";
+  await journaliser(uids, { ...message, url }, "financier");
   const jetons = (await Promise.all(Array.from({ length: Math.ceil(uids.length / 30) }, (_, i) =>
     db().collection("push_tokens").where("uid", "in", uids.slice(i * 30, i * 30 + 30)).get()))).flatMap((s) => s.docs);
   if (!jetons.length) return 0;
   const res = await getMessaging().sendEachForMulticast({ tokens: jetons.map((d) => d.data().token),
-    data: { titre: message.titre, corps: message.corps, url: "/?module=financier", tag: message.tag }, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
+    data: { titre: message.titre, corps: message.corps, url, tag: message.tag || "" }, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
   await Promise.all(res.responses.map((r, i) => (!r.success && JETON_INVALIDE.has(r.error?.code) ? jetons[i].ref.delete() : null)));
   return res.successCount;
 }
@@ -336,4 +443,5 @@ export const relevesFinancier = onSchedule({ schedule: "every day 07:00", timeZo
 
 export const COMMANDES_FINANCIER = {
   creerOperationFin, modifierOperationFin, changerStatutFin, joindrePieceFin, enregistrerConfigFin, definirSoldeBanque, deposerReleveFin,
+  changerDatePassageFin, changerTypePaiementFin, repartirChequesFin,
 };

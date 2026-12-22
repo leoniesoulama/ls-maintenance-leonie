@@ -75,11 +75,13 @@ export function nettoyerOperation(v) {
   const base = { categorie: cat, montant: montant(v?.montant), observation: texte(v?.observation, 500) };
   if (cat === "client") {
     return { ...base, dateReception: texte(v.dateReception, 10), client: texte(v.client, 120), numero: texte(v.numero, 40), banqueEmettrice: texte(v.banqueEmettrice, 80),
-      facture: texte(v.facture, 120), dateDepot: texte(v.dateDepot, 10), banque: texte(v.banque, 40) || null, dateEncaissement: texte(v.dateEncaissement, 10) };
+      facture: texte(v.facture, 120), dateDepot: texte(v.dateDepot, 10), banque: texte(v.banque, 40) || null, dateEncaissement: texte(v.dateEncaissement, 10),
+      encaissementPrevu: v.dateEncaissement ? "" : texte(v.encaissementPrevu, 10) };
   }
   if (cat === "fournisseur") {
     return { ...base, dateEmission: texte(v.dateEmission, 10), fournisseur: texte(v.fournisseur, 120), numero: texte(v.numero, 40), banque: texte(v.banque, 40) || null,
-      objet: texte(v.objet, 200), dateDebit: texte(v.dateDebit, 10), mode: v.mode === "virement" ? "virement" : "cheque" };
+      objet: texte(v.objet, 200), dateDebit: texte(v.dateDebit, 10), mode: v.mode === "virement" ? "virement" : "cheque",
+      encaissementPrevu: v.dateDebit ? "" : texte(v.encaissementPrevu, 10) };
   }
   if (cat === "cnps" || cat === "impot") {
     return { ...base, datePaiement: texte(v.datePaiement, 10), periode: texte(v.periode, 40), nature: texte(v.nature, 80), mode: MODES[v.mode] ? v.mode : "",
@@ -101,6 +103,7 @@ export function controlerOperation(op, cfg, { depuisCaisse = false } = {}) {
     if (op.dateDepot && op.dateDepot < op.dateReception) return "Le dépôt ne peut pas précéder la réception.";
     if (op.banque && !banqueOk(op.banque)) return "Banque de dépôt inconnue.";
     if (op.dateEncaissement && (!estDate(op.dateEncaissement) || (op.dateDepot && op.dateEncaissement < op.dateDepot))) return "Date d'encaissement invalide (avant le dépôt ?).";
+    if (op.encaissementPrevu && (!estDate(op.encaissementPrevu) || op.encaissementPrevu < (op.dateDepot || op.dateReception))) return "Date prévue d'encaissement invalide (avant la réception ou le dépôt ?).";
   }
   if (op.categorie === "fournisseur") {
     if (!estDate(op.dateEmission)) return "Indiquer la date d'émission.";
@@ -109,6 +112,7 @@ export function controlerOperation(op, cfg, { depuisCaisse = false } = {}) {
     if (!op.banque && !depuisCaisse) return "Choisir la banque sur laquelle le chèque est tiré.";
     if (op.banque && !banqueOk(op.banque)) return "Banque inconnue.";
     if (op.dateDebit && (!estDate(op.dateDebit) || op.dateDebit < op.dateEmission)) return "Date de débit invalide (avant l'émission ?).";
+    if (op.encaissementPrevu && (!estDate(op.encaissementPrevu) || op.encaissementPrevu < op.dateEmission)) return "Date prévue de passage sur le compte invalide (avant l'émission ?).";
   }
   if (op.categorie === "cnps" || op.categorie === "impot") {
     if (!estDate(op.datePaiement)) return "Indiquer la date de paiement.";

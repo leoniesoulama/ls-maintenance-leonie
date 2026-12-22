@@ -16,9 +16,10 @@ import { getMessaging } from "firebase-admin/messaging";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import {
   nettoyerFacture, controlerFacture, nettoyerEncaissement, controlerEncaissement, nettoyerRelance, controlerRelance,
-  nettoyerEngagement, controlerEngagement, controlerChequeEmis, peutSaisirRecouvrement, peutGererRecouvrement, cleClient,
-  syntheseRecouvrement, syntheseEngagements, alertesEcheances, estDate, STATUTS_ENGAGEMENT,
+  nettoyerEngagement, controlerEngagement, peutSaisirRecouvrement, peutGererRecouvrement, cleClient,
+  syntheseRecouvrement, syntheseEngagements, alertesEcheances, estDate, STATUTS_ENGAGEMENT, suivreCheques, chequesDe, resteAEmettre, MODES_PAIEMENT,
 } from "./shared/financier/recouvrement.js";
+import { nettoyerLignesCheques, controlerLignesCheques, alertesCheques, messageChequesBientot, messageChangementType } from "./shared/financier/cheques.js";
 import { fusionnerConfigFin, banqueDe } from "./shared/financier/index.js";
 import { exigerDeverrouillage } from "./code-personnel.js";
 import { journaliser } from "./journal-notifications.js";
@@ -65,12 +66,8 @@ function clientsDe(cfg, factures, encaissements) {
   for (const x of [...factures, ...encaissements]) if (x.client && !m.has(x.client)) m.set(x.client, { cle: x.client, nom: x.clientNom || x.client });
   return [...m.values()];
 }
-/** État d'un engagement d'après son chèque : débité dans l'onglet Fournisseur → payé */
-function avecChequeSuivi(e, ops) {
-  const op = e.cheque?.operationId ? ops.get(e.cheque.operationId) : null;
-  if (e.statut === "cheque_emis" && op?.statut === "debite") return { ...e, statut: "paye", paiement: { date: op.dateDebit, viaCheque: true } };
-  return e;
-}
+/** État d'un engagement d'après ses chèques : tous débités dans l'onglet Fournisseur (et rien à couvrir) → payé */
+const avecChequeSuivi = (e, ops) => suivreCheques(e, ops);
 
 // ---------------------------------------------------------------- lecture
 async function recouvrementFin(request) {
@@ -242,6 +239,7 @@ async function envoyerEngagementCaisse(request) {
   const e = { id, ...snap.data() };
   if (e.annule || e.statut !== "a_payer") refus(`Seule une dépense « à payer » s'envoie en Caisse (elle est « ${STATUTS_ENGAGEMENT[e.statut]?.nom || e.statut} »).`);
   if (e.caisse?.id) refus(`Déjà envoyée en Caisse (${e.caisse.num}).`);
+  if (chequesDe(e).length) refus("Des chèques sont déjà enregistrés pour cette dépense : ajoutez les chèques du reste, ou changez le type de paiement.");
   const [cfgCaisse, comptes] = await Promise.all([db().doc("caisse_config/config").get(), db().collection("utilisateurs").get()]);
   const config = fusionnerConfigCaisse(cfgCaisse.exists ? cfgCaisse.data() : null);
   const executant = executantParDefaut(comptes.docs.map((x) => ({ uid: x.id, ...x.data() })));
@@ -274,8 +272,13 @@ export async function suiviEngagementCaisse(id, avant, apres) {
     const date = new Date(Number(apres.paiement.at) || now).toISOString().slice(0, 10);
     const mode = String(apres.paiement.mode || apres.mode || "");
     if (/ch[eè]que/i.test(mode)) {
-      await ref.update({ statut: "cheque_emis", cheque: { num: texte(apres.paiement.ref, 40), date, banque: "", operationId: `caisse-${id}`, viaCaisse: id, at: now },
+      const cheque = { num: texte(apres.paiement.ref, 40), date, banque: "", montant: e.montant, operationId: `caisse-${id}`, viaCaisse: id, at: now };
+      await ref.update({ statut: "cheque_emis", cheque, cheques: [cheque],
         histo: FieldValue.arrayUnion({ at: now, par: apres.paiement.par || sys, action: `Chèque émis par la Caisse (demande ${apres.num || id})` }) });
+      // Compte à rebours : l'échéance de la dépense devient la date prévue de passage du chèque (modifiable ensuite)
+      if (estDate(e.echeance) && e.echeance >= date) {
+        await db().doc(`fin_operations/caisse-${id}`).update({ encaissementPrevu: e.echeance, engagement: eid }).catch(() => {});
+      } else await db().doc(`fin_operations/caisse-${id}`).update({ engagement: eid }).catch(() => {});
       return "cheque_emis";
     }
     await ref.update({ statut: "paye", paiement: { date, mode, ref: texte(apres.paiement.ref, 60), viaCaisse: id, par: apres.paiement.par || sys, at: now },
@@ -290,31 +293,92 @@ export async function suiviEngagementCaisse(id, avant, apres) {
   return null;
 }
 
-/** Chèque (ou traite) émis pour une dépense : chèque fournisseur créé dans l'onglet Fournisseur, au même montant */
+/**
+ * Un ou plusieurs chèques (ou traites) émis pour une dépense (Mme SOULAMA, 22/12/2026 : « plusieurs chèques pour un
+ * échéancier, pour un achat ») : chaque chèque a son numéro, son montant et sa date prévue de passage sur le compte ;
+ * un chèque fournisseur par chèque dans l'onglet Fournisseur. Total ≤ reste à couvrir ; reste nul → « chèque émis ».
+ */
 async function emettreChequeEngagementFin(request) {
   const u = await saisisseur(request);
   const cfg = await lireConfig();
-  const c = { num: texte(request.data?.num, 40), banque: texte(request.data?.banque, 40), date: texte(request.data?.date, 10), encaissementPrevu: texte(request.data?.encaissementPrevu, 10) };
-  const err = controlerChequeEmis(c, { banques: cfg.banques });
-  if (err) refus(err);
+  const date = texte(request.data?.date, 10);
+  const banqueCommune = texte(request.data?.banque, 40);
+  if (!estDate(date)) refus("Indiquer la date d'émission.");
+  const brutes = Array.isArray(request.data?.cheques) ? request.data.cheques
+    : [{ numero: request.data?.num, montant: request.data?.montant, encaissementPrevu: request.data?.encaissementPrevu }];
   const ref = db().doc(`fin_engagements/${texte(request.data?.id, 80)}`);
   const now = Date.now();
+  let nb = 0;
   await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) refus("Dépense introuvable.", "not-found");
     const e = s.data();
     if (e.statut !== "a_payer") refus(`Impossible : la dépense est « ${STATUTS_ENGAGEMENT[e.statut]?.nom || e.statut} ».`);
-    const op = db().collection("fin_operations").doc();
-    tx.set(op, {
-      categorie: "fournisseur", id: op.id, montant: e.montant, dateEmission: c.date, fournisseur: e.fournisseur, numero: c.num, banque: c.banque,
-      objet: e.designation, dateDebit: "", mode: "cheque", observation: c.encaissementPrevu ? `Encaissement prévu le ${c.encaissementPrevu.split("-").reverse().join("/")}` : "",
-      statut: "emis", pieces: [], doublons: [], par: signature(u), at: now, origine: { module: "echeancier", id: ref.id },
-      histo: [{ at: now, par: signature(u), action: "Émis depuis l'échéancier des dépenses" }],
-    });
-    tx.update(ref, { statut: "cheque_emis", cheque: { ...c, nomBanque: banqueDe(cfg, c.banque)?.nom || "", operationId: op.id, par: signature(u), at: now },
-      histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Chèque n° ${c.num} émis` }) });
+    const reste = resteAEmettre(e);
+    // un seul chèque sans montant : le reste à couvrir
+    const lignes = nettoyerLignesCheques(brutes.map((l) => ({ ...l, banque: l?.banque || banqueCommune, montant: brutes.length === 1 && (l?.montant === undefined || l?.montant === "" || l?.montant === null) ? reste : l?.montant })));
+    const err = controlerLignesCheques(lignes, { plafond: reste, dateMin: date, banques: cfg.banques });
+    if (err) refus(err);
+    const nouveaux = [];
+    for (const l of lignes) {
+      const op = db().collection("fin_operations").doc();
+      tx.set(op, {
+        categorie: "fournisseur", id: op.id, montant: l.montant, dateEmission: date, fournisseur: e.fournisseur, numero: l.numero, banque: l.banque,
+        objet: e.designation, dateDebit: "", mode: "cheque", encaissementPrevu: l.encaissementPrevu || "", observation: lignes.length > 1 ? `Chèque de l'échéancier (${lignes.length} chèques)` : "",
+        statut: "emis", pieces: [], doublons: [], reports: [], par: signature(u), at: now, origine: { module: "echeancier", id: ref.id }, engagement: ref.id,
+        histo: [{ at: now, par: signature(u), action: "Émis depuis l'échéancier des dépenses" }],
+      });
+      nouveaux.push({ num: l.numero, montant: l.montant, banque: l.banque, nomBanque: banqueDe(cfg, l.banque)?.nom || "", date, encaissementPrevu: l.encaissementPrevu || "", operationId: op.id, par: signature(u), at: now });
+    }
+    const cheques = [...chequesDe(e), ...nouveaux];
+    const couvert = cheques.reduce((x, c) => x + (Number(c.montant) || 0), 0) >= e.montant;
+    tx.update(ref, { cheques, cheque: cheques[0], ...(couvert ? { statut: "cheque_emis" } : {}),
+      histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: lignes.length > 1 ? `${lignes.length} chèques émis (n° ${lignes.map((l) => l.numero).join(", ")})` : `Chèque n° ${lignes[0].numero} émis`,
+        note: couvert ? "" : `Reste à couvrir : ${formatF(reste - lignes.reduce((x, l) => x + l.montant, 0))}` }) });
+    nb = lignes.length;
   });
-  return { ok: true };
+  return { ok: true, nb };
+}
+
+/**
+ * Type de paiement d'une dépense changé (chèque, traite, virement, espèces, autre) : les chèques pas encore débités
+ * sont annulés, la dépense redevient « à payer » avec son nouveau mode. La Direction est prévenue.
+ */
+async function changerModeEngagementFin(request) {
+  const u = await saisisseur(request);
+  const mode = texte(request.data?.mode, 20);
+  const motif = motifObligatoire(request.data?.motif);
+  if (!MODES_PAIEMENT[mode]) refus("Choisir le nouveau type de paiement.");
+  const ref = db().doc(`fin_engagements/${texte(request.data?.id, 80)}`);
+  const now = Date.now();
+  let res = null;
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) refus("Dépense introuvable.", "not-found");
+    const e = s.data();
+    if (e.statut === "en_caisse") refus(`Cette dépense est en Caisse (${e.caisse?.num || ""}) : le type de paiement se choisit au paiement dans la Caisse.`);
+    if (!["a_payer", "cheque_emis"].includes(e.statut)) refus("Cette dépense n'est plus à payer.");
+    const cheques = chequesDe(e);
+    const opsRefs = cheques.filter((c) => c.operationId).map((c) => db().doc(`fin_operations/${c.operationId}`));
+    const opsSnaps = await Promise.all(opsRefs.map((r) => tx.get(r)));
+    const statutDe = new Map(opsSnaps.map((x) => [x.id, x.exists ? x.data().statut : null]));
+    const aAnnuler = cheques.filter((c) => c.operationId && statutDe.get(c.operationId) === "emis");
+    if (aAnnuler.some((c) => String(c.operationId).startsWith("caisse-"))) refus("Ce chèque vient d'un paiement de la Caisse : changez son type dans l'onglet Fournisseurs (chèque ou virement).");
+    if (mode === e.modePrevu && !aAnnuler.length) refus("C'est déjà le type de paiement prévu.");
+    for (const c of aAnnuler) {
+      tx.update(db().doc(`fin_operations/${c.operationId}`), { statut: "annule", annulation: { motif: `Type de paiement changé (${MODES_PAIEMENT[mode]}) : ${motif}`, at: now, par: signature(u) },
+        histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: "Annulé : type de paiement changé", note: motif }) });
+    }
+    const annules = new Set(aAnnuler.map((c) => c.operationId));
+    const restants = cheques.map((c) => (annules.has(c.operationId) ? { ...c, annule: true, annuleLe: now } : c));
+    const vivants = restants.filter((c) => !c.annule);
+    tx.update(ref, { modePrevu: mode, cheques: restants, cheque: vivants[0] || null, statut: "a_payer",
+      histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Type de paiement changé : ${MODES_PAIEMENT[e.modePrevu] || e.modePrevu} → ${MODES_PAIEMENT[mode]}${aAnnuler.length ? ` (${aAnnuler.length} chèque(s) annulé(s))` : ""}`, note: motif }) });
+    res = { e, avant: e.modePrevu, annules: aAnnuler.length };
+  });
+  await prevenir(["DG"], { ...messageChangementType(`${res.e.fournisseur} (${res.e.designation})`, res.e.montant, res.avant, mode,
+    motif + (res.annules ? ` · ${res.annules} chèque(s) annulé(s)` : ""), u.nom), tag: `type-paiement-eng-${ref.id}`, url: "/?module=financier&vue=echeancier" });
+  return { ok: true, annules: res.annules };
 }
 /** Payée : par virement ou espèces directement, ou chèque débité (le chèque fournisseur passe « débité ») */
 async function payerEngagementFin(request) {
@@ -328,13 +392,13 @@ async function payerEngagementFin(request) {
     if (!s.exists) refus("Dépense introuvable.", "not-found");
     const e = s.data();
     if (!["a_payer", "cheque_emis"].includes(e.statut)) refus("Cette dépense n'est plus à payer.");
-    if (e.statut === "cheque_emis" && e.cheque?.operationId) {
-      const o = db().doc(`fin_operations/${e.cheque.operationId}`);
-      const so = await tx.get(o);
-      if (so.exists && so.data().statut === "emis") {
-        if (date < so.data().dateEmission) refus("La date du débit ne peut pas précéder l'émission du chèque.");
-        tx.update(o, { statut: "debite", dateDebit: date, histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: "Débité (échéancier des dépenses)" }) });
-      }
+    const ids = chequesDe(e).map((c) => c.operationId).filter(Boolean);
+    if (e.statut === "cheque_emis" && ids.length) {
+      // Tous les chèques encore émis passent « débités » à cette date
+      const snaps = await Promise.all(ids.map((i) => tx.get(db().doc(`fin_operations/${i}`))));
+      const emis = snaps.filter((so) => so.exists && so.data().statut === "emis");
+      if (emis.some((so) => date < so.data().dateEmission)) refus("La date du débit ne peut pas précéder l'émission du chèque.");
+      for (const so of emis) tx.update(so.ref, { statut: "debite", dateDebit: date, histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: "Débité (échéancier des dépenses)" }) });
     } else if (e.modePrevu === "cheque" || e.modePrevu === "traite") {
       const mode = texte(request.data?.mode, 20);
       if (!["virement", "especes", "autre"].includes(mode)) refus("Pour un chèque, enregistrez d'abord le chèque émis (numéro, banque).");
@@ -413,7 +477,10 @@ async function prevenir(roles, message) {
  * mêmes personnes.
  */
 export async function tournerEcheancesFinancier(jour = aujourdhui()) {
-  const engagements = await tous("fin_engagements");
+  const [engagementsBruts, opsSnap] = await Promise.all([tous("fin_engagements"), db().collection("fin_operations").where("categorie", "in", ["client", "fournisseur"]).get()]);
+  const opsAttente = opsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const opsMap = new Map(opsAttente.map((o) => [o.id, o]));
+  const engagements = engagementsBruts.map((e) => suivreCheques(e, opsMap));
   const alertes = alertesEcheances(engagements, jour);
   const nouvelles = [];
   for (const a of alertes) {
@@ -432,6 +499,20 @@ export async function tournerEcheancesFinancier(jour = aujourdhui()) {
       corps: lignes.join(" · ") + (nouvelles.length > 8 ? ` … et ${nouvelles.length - 8} autre(s)` : ""), url: "/?module=financier", tag: `echeances-${jour}`,
     });
   }
+  // Compte à rebours des chèques remis pas encore passés sur le compte (22/12/2026) : J-3, J-1, jour J, date dépassée
+  const nouveauxCheques = [];
+  for (const a of alertesCheques(opsAttente, jour)) {
+    const ref = db().doc(`fin_alertes_echeances/${a.cle.replace(/[/]/g, "_")}`);
+    if ((await ref.get()).exists) continue;
+    await ref.set({ id: a.id, palier: a.palier, date: a.date, cle: a.cle, cheque: { id: a.op.id, categorie: a.op.categorie, numero: a.op.numero || "", montant: a.op.montant }, at: Date.now() });
+    nouveauxCheques.push(a);
+  }
+  if (nouveauxCheques.length) {
+    envoyees += await prevenir(["DG", "RAF", "CAISSE"], {
+      ...messageChequesBientot(nouveauxCheques), tag: `cheques-${jour}`,
+      url: nouveauxCheques.length === 1 ? `/?module=financier&operation=${nouveauxCheques[0].id}` : "/?module=financier&vue=cheques",
+    });
+  }
   if (new Date(`${jour}T12:00:00Z`).getUTCDay() === 1) {
     const [factures, encaissements, relances, cfg] = await Promise.all([tous("fin_factures"), tous("fin_encaissements"), tous("fin_relances"), lireConfig()]);
     const s = syntheseRecouvrement({ factures, encaissements, relances, delais: cfg.delaisClients || {} }, jour, { clients: clientsDe(cfg, factures, encaissements) });
@@ -444,11 +525,12 @@ export async function tournerEcheancesFinancier(jour = aujourdhui()) {
       });
     }
   }
-  return { alertes: nouvelles.length, envoyees };
+  return { alertes: nouvelles.length, cheques: nouveauxCheques.length, envoyees };
 }
 export const echeancesFinancier = onSchedule({ schedule: "every day 08:00", timeZone: "Africa/Abidjan", region: "europe-west1" }, () => tournerEcheancesFinancier());
 
 export const COMMANDES_RECOUVREMENT = {
   recouvrementFin, enregistrerFactureFin, annulerFactureFin, compterFactureFin, enregistrerEncaissementFin, annulerEncaissementFin,
   noterRelanceFin, enregistrerEngagementFin, emettreChequeEngagementFin, payerEngagementFin, annulerEngagementFin, importerRecouvrementDrive, envoyerEngagementCaisse,
+  changerModeEngagementFin,
 };

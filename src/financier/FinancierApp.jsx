@@ -13,7 +13,7 @@ import {
   CalendarCheck, CalendarClock, Hash, Building2, FileText, ArrowDownToLine, CheckCircle2, Ban, XCircle, Tag, Layers, Wallet, Pencil, History, Check,
   Banknote, Save, Upload, Bell, X,
 } from "lucide-react";
-import { Filter, CalendarDays, ArrowUpRight, ArrowDownRight, Scale, Hourglass, FileCheck2, ChevronRight, ClipboardCheck, HandCoins } from "lucide-react";
+import { Filter, CalendarDays, ArrowUpRight, ArrowDownRight, Scale, Hourglass, FileCheck2, ChevronRight, ClipboardCheck, HandCoins, Repeat, Split } from "lucide-react";
 import { Champ as ChampI, Bloc, Recherche } from "../hse/habillageHse";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import Logo from "../Logo";
@@ -33,6 +33,9 @@ import {
 import { suivreConfigFin, suivreOperationsFin, suivreRelevesFin, envoyerPieceFin, lienPieceFin, commandeFin } from "./financier-service";
 import { TableauDepenses } from "./Depenses";
 import { RecouvrementClients, EcheancierDepenses } from "./Recouvrement";
+import { Rebours, BlocRebours, FenetreDatePassage, FenetreTypePaiement, FenetreRepartir, ChequesEnAttente, ResumeChequesAttente } from "./ChequesAttente";
+import { consommerLien } from "../lienEntrant";
+import { enAttenteDePassage } from "../../functions/shared/financier/cheques.js";
 import { PERIODES_DEPENSES } from "../../functions/shared/financier/depenses.js";
 
 export { accesFinancier };
@@ -104,6 +107,11 @@ export default function FinancierApp({ session, onMenu, onToast }) {
   const [ouvert, setOuvert] = useState(!!session.support || session.roleCaisse === "DG");
   const [vue, setVue] = useVuePersistante("financier", "tableau");
   const [fiche, setFiche] = useState(null);
+  // Lien d'une notification : /?module=financier&operation=… (fiche) ou &vue=cheques|echeancier (écran)
+  useEffect(() => {
+    const op = consommerLien("operation"); if (op) setFiche(op);
+    const v = consommerLien("vue"); if (v && ["cheques", "echeancier", "recouvrement", "tableau", "fournisseur", "client"].includes(v)) setVue(v);
+  }, []);
   useEffect(() => suivreConfigFin(setCfg), []);
   useEffect(() => (ouvert ? suivreOperationsFin(setOps) : undefined), [ouvert]);
   const [releves, setReleves] = useState([]);
@@ -137,14 +145,18 @@ export default function FinancierApp({ session, onMenu, onToast }) {
             <EnTetePage Icone={ClipboardCheck} decor={<IllustrationFinancier />} titre="Journées des sites" sousTitre="Camions, engins, chauffeurs et opérateurs au travail, confirmés le soir par les superviseurs" />
             <JourneesSites onToast={onToast} />
           </>)}
-          {vue === "tableau" && <TableauBord {...ctx} onParametres={peutGererFin(u) ? () => setVue("param") : null} />}
+          {vue === "tableau" && <TableauBord {...ctx} onParametres={peutGererFin(u) ? () => setVue("param") : null} onCheques={() => setVue("cheques")} />}
+          {vue === "cheques" && (<>
+            <BoutonRetour onClick={() => setVue("tableau")}>Banque</BoutonRetour>
+            <ChequesEnAttente {...ctx} />
+          </>)}
           {CATEGORIES[vue] && <ListeOperations key={vue} categorie={vue} {...ctx} />}
           {vue === "param" && <Parametres {...ctx} onRetour={() => setVue("tableau")} />}
         </>)}
       </main>
       {opFiche && <FicheOperation op={opFiche} {...ctx} onClose={() => setFiche(null)} />}
       {ouvert && (
-        <BarreBas items={vues.map((v) => ({ id: v, Icone: ICONES[v], libelle: LIBELLES_NAV[v], actif: vue === v || (v === "tableau" && vue === "param"), onClick: () => setVue(v) }))} />
+        <BarreBas items={vues.map((v) => ({ id: v, Icone: ICONES[v], libelle: LIBELLES_NAV[v], actif: vue === v || (v === "tableau" && (vue === "param" || vue === "cheques")), onClick: () => setVue(v) }))} />
       )}
     </div>
   );
@@ -264,7 +276,9 @@ export function ListeOperations({ categorie, u, cfg, ops, onToast, ouvrirFiche }
                         {o.periode && <span className="px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700">{o.periode}</span>}
                         {o.mode && categorie !== "client" && <span className="px-1.5 py-0.5 rounded-md bg-ls-blue-50 text-ls-blue-700">{MODES[o.mode]}</span>}
                         {o.banque && banqueDe(cfg, o.banque) && <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-teal-50 text-teal-700"><Landmark className="w-3 h-3" />{banqueDe(cfg, o.banque).nom}</span>}
-                        {o.origine && <span className="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700">Caisse {o.origine.num}</span>}
+                        {o.origine?.module === "caisse" && <span className="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700">Caisse {o.origine.num}</span>}
+                        {o.groupe && <span className="px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700">Plusieurs chèques</span>}
+                        <Rebours op={o} />
                         {(o.pieces || []).length > 0 && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600"><Paperclip className="w-3 h-3" />{o.pieces.length}</span>}
                       </div>
                       {(o.doublons?.length > 0 || o.aCompleter?.length > 0) && (
@@ -460,6 +474,12 @@ function FenetreOperation({ u, categorie, cfg, ops, onClose, onToast, initial })
             <div className="grid grid-cols-2 gap-2">{entree("numero", "N° du chèque", { requis: true })}{entree("banqueEmettrice", "Banque émettrice")}</div>
           </BlocSaisie>
           {!initial && (
+            <BlocSaisie Icone={Hourglass} teinte="orange" titre="Passage sur le compte">
+              <Champ label="Date prévue d'encaissement"><input type="date" value={v.encaissementPrevu || ""} min={v.dateDepot || v.dateReception || undefined} onChange={(e) => maj({ encaissementPrevu: e.target.value })} className={classeChamp} /></Champ>
+              <p className="text-[11px] text-slate-500">Facultatif : un compte à rebours prévient la comptabilité et la Direction avant l'encaissement.</p>
+            </BlocSaisie>
+          )}
+          {!initial && (
             <BlocSaisie Icone={ArrowDownToLine} teinte="ambre" titre="Dépôt en banque (si déjà fait)">
               <div className="grid grid-cols-2 gap-2">{entree("dateDepot", "Date de dépôt", { type: "date" })}
                 {v.dateDepot ? <Champ label="Banque de dépôt" requis><SelectBanque value={v.banque} onChange={(x) => maj({ banque: x })} cfg={cfg} /></Champ> : <div />}</div>
@@ -476,6 +496,10 @@ function FenetreOperation({ u, categorie, cfg, ops, onClose, onToast, initial })
             {entree("dateEmission", "Date d'émission", { type: "date", requis: true })}
             <div className="grid grid-cols-2 gap-2">{entree("numero", v.mode === "virement" ? "Référence du virement" : "N° du chèque", { requis: v.mode !== "virement" && !initial?.origine })}
               <Champ label="Banque (tirée)" requis><SelectBanque value={v.banque} onChange={(x) => maj({ banque: x })} cfg={cfg} /></Champ></div>
+            {!initial && (<>
+              <Champ label={v.mode === "virement" ? "Date prévue du débit" : "Date prévue de passage sur le compte"}><input type="date" value={v.encaissementPrevu || ""} min={v.dateEmission || undefined} onChange={(e) => maj({ encaissementPrevu: e.target.value })} className={classeChamp} /></Champ>
+              <p className="text-[11px] text-slate-500">Chèque remis mais pas encore encaissé : un compte à rebours prévient la comptabilité et la Direction avant qu'il passe sur le compte.</p>
+            </>)}
           </BlocSaisie>
         </>)}
         {(categorie === "cnps" || categorie === "impot") && (<>
@@ -534,7 +558,7 @@ const DECO_LIGNES = {
   "Facture": D(FileText, "ardoise"), "Dépôt": D(ArrowDownToLine, "ambre"), "Encaissement": D(CheckCircle2, "vert"),
   "Émission": D(CalendarClock, "ambre"), "Fournisseur": D(Truck, "sarcelle"), "Référence du virement": D(Hash, "indigo"), "Mode": D(Wallet, "violet"),
   "Banque": D(Landmark, "bleu"), "Objet": D(Tag, "ardoise"), "Débit": D(CheckCircle2, "vert"),
-  "Paiement": D(CalendarCheck, "vert"), "Période": D(CalendarClock, "ciel"), "Nature": D(Layers, "indigo"), "Référence": D(Hash, "indigo"),
+  "Passage prévu": D(Hourglass, "orange"), "Paiement": D(CalendarCheck, "vert"), "Période": D(CalendarClock, "ciel"), "Nature": D(Layers, "indigo"), "Référence": D(Hash, "indigo"),
 };
 const ICONES_ACTION = { deposer: ArrowDownToLine, encaisser: CheckCircle2, rejeter: XCircle, debiter: Check, annuler: Ban };
 /** Étapes de l'opération selon sa catégorie : [{ titre, date, fait, refuse }] */
@@ -580,6 +604,9 @@ function ParcoursOperation({ op }) {
 }
 export function FicheOperation({ op, u, cfg, ops, onToast, onClose }) {
   const [action, setAction] = useState(null);
+  const [cheque, setCheque] = useState(null); // date | type | repartir
+  const envoyer = (type, data, message) => lancer(onToast, type, data, message);
+  const fournisseurEmis = op.categorie === "fournisseur" && op.statut === "emis";
   const [modif, setModif] = useState(false);
   const [piece, setPiece] = useState(false);
   const actions = Object.entries(TRANSITIONS[op.categorie] || {}).filter(([, t]) => t.de.includes(op.statut) && (!t.gestion || peutGererFin(u)));
@@ -589,6 +616,7 @@ export function FicheOperation({ op, u, cfg, ops, onToast, onClose }) {
     ["Montant", formatF(op.montant)],
     ...(op.categorie === "client" ? [["Réception", jourFr(op.dateReception)], ["Client", op.client], ["N° du chèque", op.numero], ["Banque émettrice", op.banqueEmettrice], ["Facture", op.facture], ["Dépôt", op.dateDepot ? `${jourFr(op.dateDepot)} · ${banque?.nom || ""}` : "—"], ["Encaissement", jourFr(op.dateEncaissement)]] : []),
     ...(op.categorie === "fournisseur" ? [["Émission", jourFr(op.dateEmission)], ["Fournisseur", op.fournisseur], [op.mode === "virement" ? "Référence du virement" : "N° du chèque", op.numero || "—"], ["Mode", MODES[op.mode] || "Chèque"], ["Banque", banque?.nom || "—"], ["Objet", op.objet], ["Débit", jourFr(op.dateDebit)]] : []),
+    ...(op.encaissementPrevu && !enAttenteDePassage(op) ? [["Passage prévu", jourFr(op.encaissementPrevu)]] : []),
     ...(op.categorie === "cnps" || op.categorie === "impot" ? [["Paiement", jourFr(op.datePaiement)], ["Période", op.periode], ["Nature", op.nature], ["Mode", MODES[op.mode]], ["Banque", banque?.nom || (op.mode === "especes" ? "Caisse (espèces)" : "—")], ["Référence", op.reference]] : []),
   ].filter(([, x]) => x);
   return (
@@ -605,6 +633,19 @@ export function FicheOperation({ op, u, cfg, ops, onToast, onClose }) {
           {op.annulation && <div className="flex gap-2 rounded-xl bg-slate-100 border border-slate-200 border-l-4 border-l-slate-500 text-slate-800 text-sm px-3 py-2"><Ban className="w-4 h-4 shrink-0 mt-0.5" /><span className="min-w-0"><b>Annulée</b>{op.annulation.par?.nom ? ` par ${op.annulation.par.nom}` : ""} : {op.annulation.motif}</span></div>}
           <div className={`rounded-xl bg-slate-50 border border-slate-100 px-2 pt-3 pb-2 ${op.statut === "annule" ? "opacity-60" : ""}`}><ParcoursOperation op={op} /></div>
         </EnTeteFiche>
+        {enAttenteDePassage(op) && <BlocRebours op={op} onDate={() => setCheque("date")} />}
+        {op.groupe && (
+          <div className="rounded-2xl border border-violet-200 bg-violet-50 p-3 text-[12.5px] text-violet-900">
+            <div className="font-black mb-1">Paiement en plusieurs chèques</div>
+            {ops.filter((o) => o.groupe === op.groupe).sort((a, b) => String(a.encaissementPrevu || "9").localeCompare(String(b.encaissementPrevu || "9"))).map((o) => (
+              <div key={o.id} className="flex items-center gap-2 py-0.5">
+                <span className="flex-1 min-w-0">n° {o.numero || "?"}{o.id === op.id ? " (celui-ci)" : ""}</span>
+                <span className="font-chiffres font-black whitespace-nowrap">{formatF(o.montant)}</span>
+                {enAttenteDePassage(o) ? <Rebours op={o} /> : <Pastille op={o} />}
+              </div>
+            ))}
+          </div>
+        )}
         <div className="rounded-2xl border border-slate-200 bg-white p-3">
           <TitreSection Icone={FileText} classe={TEINTE.bleu}>Informations</TitreSection>
           <GrilleInfos items={lignes.filter(([l]) => l !== "Montant").map(([l, v]) => [l, v, DECO_LIGNES[l]])} />
@@ -619,6 +660,8 @@ export function FicheOperation({ op, u, cfg, ops, onToast, onClose }) {
         </div>
         <div className="grid grid-cols-2 gap-2">
           {actions.map(([k]) => { const Ic = ICONES_ACTION[k] || Check; return <button key={k} onClick={() => setAction(k)} className={`py-2.5 rounded-xl text-sm font-black flex items-center justify-center gap-1.5 ${k === "annuler" ? "bg-white border border-slate-300 text-slate-700" : k === "rejeter" ? "bg-white border-2 border-red-200 text-red-700" : "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow-sm"}`}><Ic className="w-4 h-4" />{LIBELLES_ACTION[k]}</button>; })}
+          {fournisseurEmis && <button onClick={() => setCheque("type")} className="py-2.5 rounded-xl text-sm font-bold bg-slate-100 text-slate-700 flex items-center justify-center gap-1.5"><Repeat className="w-4 h-4" /> Changer le type de paiement</button>}
+          {fournisseurEmis && (op.mode || "cheque") === "cheque" && <button onClick={() => setCheque("repartir")} className="py-2.5 rounded-xl text-sm font-bold bg-slate-100 text-slate-700 flex items-center justify-center gap-1.5"><Split className="w-4 h-4" /> Plusieurs chèques</button>}
           <button onClick={() => setPiece(true)} className="py-2.5 rounded-xl text-sm font-bold bg-slate-100 text-slate-700 flex items-center justify-center gap-1.5"><Paperclip className="w-4 h-4" /> Joindre une pièce</button>
           {peutGererFin(u) && op.statut !== "annule" && <button onClick={() => setModif(true)} className="py-2.5 rounded-xl text-sm font-bold bg-slate-100 text-slate-700 flex items-center justify-center gap-1.5"><Pencil className="w-4 h-4" /> Modifier</button>}
         </div>
@@ -630,6 +673,9 @@ export function FicheOperation({ op, u, cfg, ops, onToast, onClose }) {
       {action && <FenetreAction op={op} action={action} cfg={cfg} onToast={onToast} onClose={() => setAction(null)} />}
       {modif && <FenetreOperation u={u} categorie={op.categorie} cfg={cfg} ops={ops} initial={op} onToast={onToast} onClose={() => setModif(false)} />}
       {piece && <FenetrePiece op={op} onToast={onToast} onClose={() => setPiece(false)} />}
+      {cheque === "date" && <FenetreDatePassage op={op} envoyer={envoyer} onClose={() => setCheque(null)} />}
+      {cheque === "type" && <FenetreTypePaiement op={op} envoyer={envoyer} onClose={() => setCheque(null)} />}
+      {cheque === "repartir" && <FenetreRepartir op={op} envoyer={envoyer} onClose={() => setCheque(null)} />}
     </Fenetre>
   );
 }
@@ -671,7 +717,7 @@ function FenetrePiece({ op, onToast, onClose }) {
 }
 
 // ---------------------------------------------------------------- Tableau de bord (solde par banque)
-export function TableauBord({ u, cfg, ops, releves = [], onToast, ouvrirFiche, onParametres }) {
+export function TableauBord({ u, cfg, ops, releves = [], onToast, ouvrirFiche, onParametres, onCheques }) {
   const actives = cfg.banques.filter((b) => b.actif);
   const [banqueId, setBanqueId] = useState(actives[0]?.id || "");
   const [du, setDu] = useState(debutMois());
@@ -705,6 +751,7 @@ export function TableauBord({ u, cfg, ops, releves = [], onToast, ouvrirFiche, o
   return (
     <div className="space-y-3">
       <EnTetePage Icone={LayoutDashboard} decor={<IllustrationFinancier />} titre="Banque" sousTitre="Solde de chaque banque, mouvements de la période et relevés" />
+      {onCheques && <ResumeChequesAttente ops={ops} onVoir={onCheques} />}
       {onParametres && <button onClick={onParametres} className="w-full py-2.5 rounded-2xl bg-white border border-slate-200 shadow-sm text-slate-700 font-bold text-sm flex items-center justify-center gap-2 hover:border-ls-blue-300"><span className={`w-7 h-7 rounded-lg flex items-center justify-center ${TEINTE.ardoise}`}><Settings className="w-4 h-4" /></span> Paramètres : banques, soldes de départ, listes</button>}
       {!banque ? (
         <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Aucune banque enregistrée. {onParametres ? "Ajoutez la banque et son solde de départ dans les Paramètres." : "La RAF ou la Direction doit l'enregistrer dans les Paramètres."}</div>
