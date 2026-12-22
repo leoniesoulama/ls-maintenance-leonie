@@ -16,6 +16,7 @@ import ListeCoches from "../ListeCoches";
 import { appeler, messageErreur } from "../session";
 import { EVT_ACTION_PANNE, ouvrirActionPanne } from "../ouvrirPanne";
 import { peutAffecterPanne, controlerFermeture, nettoyerReparateurs, TYPES_REPARABLES } from "../../functions/shared/maintenance/reparation.js";
+import { DUREES_PROPOSEES, dureeLisible } from "../../functions/shared/maintenance/bons-intervention.js";
 import { QUESTION_PIECES, DEVENIR_NOUVELLE, DEVENIR_ANCIENNE, controlerPiecesFermeture } from "../../functions/shared/maintenance/pieces-fermeture.js";
 
 const nomSeul = (s) => String(s || "").split(" (")[0].trim();
@@ -85,15 +86,21 @@ function EnTetePanne({ e, ligne }) {
   );
 }
 
-function FenetreAffecter({ e, groupes, personnes, onToast, onClose }) {
+function FenetreAffecter({ e, groupes, personnes, onToast, onClose, onFait }) {
   const actuels = (Array.isArray(e.ot_intervenants) ? e.ot_intervenants : []).map(nomSeul).filter(Boolean);
   const [choix, setChoix] = useState(actuels);
+  // Bon d'intervention (22/12/2026) : le superviseur donne le temps que le maintenancier doit mettre sur la panne
+  const [duree, setDuree] = useState(e.bon_intervention?.dureeMin ? String(e.bon_intervention.dureeMin) : "");
   const [envoi, setEnvoi] = useState(false);
+  const proposees = DUREES_PROPOSEES.some(([m]) => String(m) === duree) || !duree ? DUREES_PROPOSEES : [[Number(duree), dureeLisible(duree)], ...DUREES_PROPOSEES];
   const valider = async () => {
     setEnvoi(true);
     try {
-      const r = await appeler("affecterPanne", { entreeId: e.id, intervenants: choix });
-      onToast(`✅ Panne attribuée à ${r.intervenants.join(", ")} : notification urgente envoyée.`);
+      const r = await appeler("affecterPanne", { entreeId: e.id, intervenants: choix, dureeMin: Number(duree) });
+      onToast(r.statut === "en_cours"
+        ? `✅ Temps prévu changé : ${dureeLisible(r.dureeMin)}.`
+        : `✅ Bon attribué à ${r.intervenants.join(", ")} (${dureeLisible(r.dureeMin)} prévus) : il doit toucher « Avoir reçu ».`);
+      onFait?.();
       onClose();
     } catch (er) { onToast("❌ " + messageErreur(er), "err"); setEnvoi(false); }
   };
@@ -104,10 +111,16 @@ function FenetreAffecter({ e, groupes, personnes, onToast, onClose }) {
         <Champ label="Maintenancier(s) qui prennent la panne en charge" requis Icone={Users} teinte="bleu">
           <ChoixMaintenanciers groupes={groupes} valeurs={choix} onChange={setChoix} deja={actuels} personnes={personnes} />
         </Champ>
-        <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[12px] font-bold text-red-800">🚨 Chaque maintenancier ajouté reçoit une notification URGENTE (sonnerie forte, elle reste affichée jusqu'à ce qu'il la touche).</p>
+        <Champ label="Temps que le maintenancier doit mettre sur la panne" requis Icone={Hourglass} teinte="orange">
+          <Select value={duree} onChange={(ev) => setDuree(ev.target.value)} aria-label="Temps prévu" className={classeChamp} icone={Hourglass}>
+            <option value="">Choisir le temps prévu</option>
+            {proposees.map(([m, txt]) => <option key={m} value={String(m)}>{txt}</option>)}
+          </Select>
+        </Champ>
+        <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[12px] font-bold text-red-800">🚨 Le maintenancier reçoit une alerte URGENTE. Le temps commence quand il touche « Avoir reçu » ; Loïc, la Direction et le responsable du site en sont informés.</p>
         <div className="grid grid-cols-2 gap-2">
           <button onClick={onClose} className="py-3 rounded-xl bg-white border border-slate-200 font-bold text-sm text-slate-700">Annuler</button>
-          <button onClick={valider} disabled={envoi || !choix.length}
+          <button onClick={valider} disabled={envoi || !choix.length || !duree}
             className="py-3 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-black text-sm shadow-md inline-flex items-center justify-center gap-1.5">
             {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}Attribuer
           </button>
@@ -410,7 +423,7 @@ export function HoteActionsPanne({ entries = [], groupes = [], session, cfgOps, 
           : e && !panneOuverte(e) ? "Cette panne est déjà fermée." : null;
   useEffect(() => { if (probleme) { onToast(probleme, "err"); setDemande(null); } }, [probleme, onToast]);
   if (!demande || probleme) return null;
-  if (demande.action === "affecter" && e) return <FenetreAffecter e={e} groupes={groupes} personnes={personnes} onToast={onToast} onClose={fermer} />;
+  if (demande.action === "affecter" && e) return <FenetreAffecter e={e} groupes={groupes} personnes={personnes} onToast={onToast} onClose={fermer} onFait={demande.onFait} />;
   if (demande.action === "reparateurs" && e) return <FenetreReparateurs e={e} groupes={groupes} personnes={personnes} onToast={onToast} onClose={fermer} />;
   if (demande.action === "fermer") return <FenetreFermerPanne e={e} ligne={e ? null : demande.ligne} groupes={groupes} personnes={personnes} onToast={onToast} onClose={fermer} onFait={demande.onFait} />;
   return null;

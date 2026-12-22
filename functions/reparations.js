@@ -110,6 +110,16 @@ async function affecterPanne(request) {
   if (!s.exists) refus("Panne introuvable.", "not-found");
   const e = s.data();
   if (!estOuverte({ id: s.id, ...e }) && !(e.type === "panne" && e.statut !== "termine")) refus("Cette panne est déjà fermée.");
+  // Bon d'intervention (22/12/2026) : le temps prévu (minutes) est donné avec le maintenancier ; une ancienne version de
+  // l'application qui ne l'envoie pas garde l'attribution d'avant, sauf si la panne a déjà son bon (temps alors exigé)
+  const dureeMin = Number(v.dureeMin);
+  const avecBon = "dureeMin" in v || (await db().doc(`mnt_bons/${s.id}`).get()).exists;
+  if (avecBon) {
+    const { attribuerBon } = await import("./bons-intervention.js");
+    const b = await attribuerBon(s.id, { id: s.id, ...e }, { par: u.nom, parUid: u.uid, maintenanciers: intervenants, dureeMin });
+    await ref.update({ ot_intervenants: [...new Set(intervenants)], affecte_par: u.nom, affecte_le: Date.now(), maj_par: u.nom });
+    return { ok: true, intervenants: b.attribution.maintenanciers, dureeMin: b.attribution.dureeMin, statut: b.statut, bon: b.num };
+  }
   await ref.update({ ot_intervenants: [...new Set(intervenants)], affecte_par: u.nom, affecte_le: Date.now(), maj_par: u.nom });
   return { ok: true, intervenants: [...new Set(intervenants)].map((n) => n.split(" (")[0]) };
 }

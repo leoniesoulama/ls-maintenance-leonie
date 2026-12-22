@@ -61,6 +61,7 @@ import { voitDepensesMaintenance } from "./financier/accesDepenses.js";
 import { AccueilTuiles, TableauDispo, JournalJour, FicheDiagnostic } from "./maintenance/ParcMaintenance";
 import Planification from "./maintenance/Planification";
 import RelevesCompteurs from "./maintenance/RelevesCompteurs";
+import BonsIntervention from "./maintenance/BonsIntervention";
 import { DemandesPieces } from "./maintenance/DemandesPieces";
 import { choisirSitePrefere } from "./sitePrefere";
 import { correspondRecherche } from "../functions/shared/caisse/outils.js";
@@ -681,7 +682,7 @@ const otPieces = (entries, otNumero) =>
 // MAIN COMPONENT
 // =====================================================================
 /** Vues Maintenance ouvrables par un lien (« /?vue=dispo ») */
-const VUES_LIEN = ["dispo", "journal", "pieces", "rapports", "pneus", "entretien", "administratif", "sites", "tickets", "direction_pieces", "chauffeurs_pannes", "pannes_categories", "flotte"];
+const VUES_LIEN = ["bons_intervention", "dispo", "journal", "pieces", "rapports", "pneus", "entretien", "administratif", "sites", "tickets", "direction_pieces", "chauffeurs_pannes", "pannes_categories", "flotte"];
 export default function App() {
   const [view, setView] = useVuePersistante("maintenance", () => {
     // Lien d'une notification Maintenance (ex. « /?vue=dispo ») : ouvre directement la vue
@@ -1428,7 +1429,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 571 — 22/12/2026`;
+  const VERSION = `VERSION 572 — 22/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1954,6 +1955,7 @@ export default function App() {
           </div>
         )}
         {view === "depenses" && <Suspense fallback={<Chargement />}><DepensesMaintenance onBack={() => setView("synthese")} /></Suspense>}
+        {view === "bons_intervention" && <BonsIntervention me={me} onBack={() => setView("home")} onToast={showToast} />}
         {view === "releves_compteurs" && <RelevesCompteurs sites={SITES} onBack={() => setView("home")} onToast={showToast} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "planification" && <Planification sites={SITES} onBack={() => setView("home")} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "dispo" && tableauNeuf && (

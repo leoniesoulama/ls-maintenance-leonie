@@ -6,11 +6,12 @@
 //   - Mon espace terrain (chauffeurs, opérateurs, débâcheurs) : voir terrain/EspaceTerrain.jsx (mêmes éléments).
 // Même en-tête bleu marine avec la cloche (nombre réel de notifications non lues) sur les trois accueils.
 // =====================================================================
+import { EtatBonPanne, BoutonAvoirRecu } from "../maintenance/BonIntervention";
 import React, { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot, query, where, orderBy, limit } from "firebase/firestore";
 import {
   Bell, Search, CreditCard, ChevronRight, HardHat, Truck, Wrench, ShieldCheck, Boxes, Users, Files, Coins, Handshake, ReceiptText,
-  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet, BookOpen, HelpCircle, Package, Gauge } from "lucide-react";
+  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet, BookOpen, HelpCircle, Package, Gauge, Hourglass } from "lucide-react";
 import { ouvrirAide } from "../aide/store";
 import { db } from "../firebase";
 import Logo from "../Logo";
@@ -328,6 +329,7 @@ function LigneIntervention({ e, libelleType, onClick }) {
           {(e.ticket_numero || e.ot_numero) && <>{e.ticket_numero || e.ot_numero} · </>}{libelleType(e.type)}{e.site ? ` · ${e.site}` : ""}{jour ? ` · ${jour}` : ""}
         </span>
         {e.description && <span className="block text-sm font-semibold text-slate-800 mt-1 line-clamp-2">{e.description}</span>}
+        {!fini && <EtatBonPanne e={e} compact />}
       </span>
       <ChevronRight className="w-5 h-5 text-slate-400 shrink-0 mt-3" />
     </button>
@@ -342,6 +344,7 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
   const [ouverte, setOuverte] = useState(depart.id);
   const { ouvertes, terminees } = useMemo(() => mesInterventions(entries || [], session.nom), [entries, session.nom]);
   const fiche = ouverte && (entries || []).find((e) => e.id === ouverte);
+  const aRecevoir = ouvertes.filter((e) => e.bon_intervention?.statut === "attribue");
   const retour = <BoutonRetour onClick={() => setVue("accueil")}>Mon espace atelier</BoutonRetour>;
   if (vue !== "accueil") {
     return (
@@ -369,9 +372,14 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
           )}
         </main>
         {fiche && rendreFiche(fiche, () => setOuverte(null), (
+          <div className="space-y-2">
+          {/* Bon d'intervention (22/12/2026) : « Avoir reçu » démarre le temps prévu */}
+          <BoutonAvoirRecu e={fiche} nom={session.nom} onToast={onToast} />
+          {fiche.statut !== "termine" && <EtatBonPanne e={fiche} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {onFicheVehicule && fiche.camion && <button onClick={() => onFicheVehicule(fiche)} className="py-3 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black flex items-center justify-center gap-2"><Truck className="w-5 h-5" /> Fiche du véhicule</button>}
             {onDemanderPiece && fiche.statut !== "termine" && <button onClick={() => onDemanderPiece(fiche)} className="py-3 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black flex items-center justify-center gap-2"><Cog className="w-5 h-5" /> Demander une pièce</button>}
+          </div>
           </div>
         ))}
       </div>
@@ -382,6 +390,14 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
       <EnTeteAccueil session={session} onMenu={onMenu} onCloche={onCloche} />
       <div className="max-w-3xl mx-auto"><Banniere titre={<>Mon espace<br />atelier</>} photo="/banniere-atelier.jpg" coupe={36} haut="h-[170px] sm:h-[190px]" /></div>
       <main className="max-w-3xl mx-auto px-3 sm:px-4 py-5 space-y-3.5">
+        {aRecevoir.length > 0 && (
+          <button onClick={() => { setVue("interventions"); if (aRecevoir.length === 1) setOuverte(aRecevoir[0].id); }}
+            className="w-full rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white p-4 text-left shadow-md flex items-center gap-3 animate-pulse">
+            <Hourglass className="w-8 h-8 shrink-0" />
+            <span><span className="block font-black text-lg">{aRecevoir.length > 1 ? `${aRecevoir.length} bons d'intervention à recevoir` : `Bon d'intervention : ${aRecevoir[0].camion || "engin"}`}</span>
+              <span className="block text-sm">Touchez ici puis « Avoir reçu » : le temps prévu commence.</span></span>
+          </button>
+        )}
         <GrandBouton couleur="bleu" Icone={Clock} titre="Pointage" onClick={() => setVue("pointage")} />
         <GrandBouton couleur="vert" Icone={Wrench} titre="Mes interventions" badge={ouvertes.length} onClick={() => setVue("interventions")} />
         <GrandBouton couleur="orange" Icone={Cog} titre="Demander une pièce" onClick={() => onDemanderPiece?.(null)} />

@@ -175,7 +175,7 @@ describe("Avenant V94 — ticket de panne unique (serveur)", () => {
     const t = base.get(`entries/${r.id}`).data;
     expect(t.ot_numero).toBe(`OT-${new Date().getUTCFullYear()}-0042`);
     expect(t.cycle.map((c) => c.etape)).toEqual(["declaration"]);
-    expect(envoyes.some((m) => m.data.titre.includes("Panne à affecter") && m.tokens.includes("jeton-boris"))).toBe(true);
+    expect(envoyes.some((m) => m.data.titre.includes("Bon d'intervention à attribuer") && m.tokens.includes("jeton-boris"))).toBe(true);
     expect(parc("1791LR01")).toMatchObject({ etat: "panne", panneActive: r.id });
     const r2 = await C.declarerPanneTerrain(req("chauf", { immat: "1791LR01", chauffeur: "FOFANA HAROUNA", description: "Toujours la fuite" }));
     expect([r2.existant, r2.id, docs("entries").filter((x) => x.type === "panne" && x.camion === "1791LR01").length]).toEqual([true, r.id, 1]);

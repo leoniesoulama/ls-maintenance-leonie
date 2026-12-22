@@ -55,7 +55,7 @@ const estResponsableMaintenance = (u, cfg) => u.support || u.roleMaintenance ===
 /** Saisie pour un site : superviseur du site (Opérations), responsable / coordinateur des opérations, responsable Maintenance */
 const peutSaisirSite = (u, cfg, site) => u.support || estResponsableMaintenance(u, cfg) || peutEcrireSur(u, cfg, site || HORS_SITE);
 
-async function prevenir(uids, message, url = "/", { urgent = false } = {}) {
+export async function prevenir(uids, message, url = "/", { urgent = false } = {}) {
   const liste = [...new Set(uids.filter(Boolean))];
   if (!liste.length) return 0;
   await journaliser(liste, { ...message, url }, "maintenance");
@@ -189,10 +189,11 @@ async function ouvrirTicket(ref, id, e) {
   if (!maj.doublon_de && intervenantsDe(e).length && e.statut !== "termine") {
     await prevenirIntervenants(id, { ...e, ...maj, ticket_numero: numero || e.ticket_numero }, intervenantsDe(e), e.affecte_par || e.maintenancier).catch((er) => console.error("Notification intervention :", er.message));
   }
-  if (!maj.doublon_de && !intervenantsDe(e).length && e.statut !== "termine") {
-    const cfg = await lireCfgOps();
-    await prevenir(await uidsResponsablesMaintenance(cfg), { titre: `🛠️ Panne à affecter : ${e.camion}`, corps: `${numero || maj.ot_numero || e.ot_numero || ""} · ${e.site || ""} · ${String(e.description || "").slice(0, 90)} (${ORIGINES_PANNE[e.origine] || "Maintenance"})`,
-      tag: `mnt-affecter-${id}` }, "/").catch(() => {});
+  // Bon d'intervention (22/12/2026) : chaque panne a son bon, à attribuer par le superviseur de maintenance (avec le temps
+  // prévu) ; il remplace l'ancienne notification « Panne à affecter »
+  if (!maj.doublon_de && e.statut !== "termine") {
+    const { creerBonPanne } = await import("./bons-intervention.js");
+    await creerBonPanne(id, { ...e, ...maj, ticket_numero: numero || e.ticket_numero }).catch((er) => console.error("Bon d'intervention :", er.message));
   }
 }
 /**
@@ -224,10 +225,16 @@ async function suivreTicket(id, avant, apres) {
     await ajouterEtape(id, "affectation", { par: { nom: apres.affecte_par || par.nom }, note: intervenantsDe(apres).join(", ") });
     const deja = new Set(intervenantsDe(avant).map(cleMotsTries));
     // Réparateurs ajoutés à la fermeture de la panne (21/12/2026) : pas d'« intervention attribuée » après coup
-    if (apres.statut !== "termine") await prevenirIntervenants(id, apres, intervenantsDe(apres).filter((n) => !deja.has(cleMotsTries(n))), apres.affecte_par || par.nom).catch((er) => console.error("Notification intervention :", er.message));
+    // Attribution par un bon d'intervention : la notification part de l'attribution (temps prévu, « Avoir reçu »)
+    const parBon = apres.bon_intervention?.attribueLe && apres.bon_intervention.attribueLe !== avant.bon_intervention?.attribueLe;
+    if (apres.statut !== "termine" && !parBon) await prevenirIntervenants(id, apres, intervenantsDe(apres).filter((n) => !deja.has(cleMotsTries(n))), apres.affecte_par || par.nom).catch((er) => console.error("Notification intervention :", er.message));
   }
   if (!avant.diagnostic?.at && apres.diagnostic?.at) await ajouterEtape(id, "diagnostic", { at: Date.parse(apres.diagnostic.at) || Date.now(), par: { nom: apres.diagnostic.par || "" } });
   if (avant.statut !== "termine" && apres.statut === "termine") await ajouterEtape(id, "reparation", { par: { nom: apres.closed_by || "" }, note: apres.resolution_note || "" });
+  if (avant.statut !== "termine" && apres.statut === "termine") {
+    const { terminerBonPanne } = await import("./bons-intervention.js");
+    await terminerBonPanne(id, apres).catch((er) => console.error("Bon d'intervention :", er.message));
+  }
 }
 
 async function notifierEtat({ apres, notification }) {

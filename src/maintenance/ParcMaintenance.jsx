@@ -3,6 +3,8 @@
 // multi-sites, journal quotidien (« Enregistrer la journée »), remise en service à deux attestations, fiche de
 // diagnostic d'une panne. Logique : functions/shared/maintenance/etats.js ; écritures : functions/maintenance-parc.js.
 // =============================================================
+import { peutAffecterPanne } from "../../functions/shared/maintenance/reparation.js";
+import { memeNom } from "../../functions/shared/maintenance/bons-intervention.js";
 import ClassementPanne from "./ClassementPanne";
 import { MaintenancierPanne, DetailsPanne } from "./InfosPanne";
 import { sitePrefere, retenirSite } from "../sitePrefere";
@@ -137,6 +139,10 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   const dispo = cartes.reduce((n, c) => n + c.etats.operationnel, 0);
   const pilotage = !!session && (session.support || ["DG", "RAF", "TECH"].includes(session.roleCaisse) || estResponsableMnt(session, cfgOps));
   const aller = (v) => () => onVue(v);
+  // Bons d'intervention (22/12/2026)
+  const bonsOuverts = entries.filter((e) => e.bon_intervention && e.statut !== "termine" && !e._supprime);
+  const bonsAAttribuer = peutAffecterPanne(session, cfgOps || {}) ? bonsOuverts.filter((e) => e.bon_intervention.statut === "a_attribuer").length : 0;
+  const bonsARecevoir = bonsOuverts.filter((e) => e.bon_intervention.statut === "attribue" && (e.bon_intervention.maintenanciers || []).some((n) => memeNom(n, me))).length;
 
   if (porte === "declarer" && !lectureSeule) return <PagePorte porte="declarer" onRetour={() => setPorte(null)} haut={journee} entrees={[
     ["mon_pointage", "Mon pointage", CalendarCheck, aller("mon_pointage"), "Pointer le matin et la fin de journée (plus besoin d'aller dans le module Pointage)"],
@@ -146,6 +152,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     ["journal", "La journée du site", ClipboardCheck, aller("journal"), "Chaque matériel : en service ou non, ou rien à signaler"],
   ]} />;
   if (porte === "suivre") return <PagePorte porte="suivre" onRetour={() => setPorte(null)} entrees={[
+    ["bons_intervention", "Bons d'intervention", ClipboardCheck, aller("bons_intervention"), "Chaque panne : maintenancier, temps prévu, « Avoir reçu », retards", bonsAAttribuer + bonsARecevoir],
     ["dispo", "Tableau de bord", LayoutDashboard, aller("dispo"), tableau ? "Camions qui peuvent travailler, urgences, pannes, pièces, préventif" : "État de chaque camion et engin, site par site"],
     tableau && ["dispo_sites", "Pannes en cours, site par site", MapPin, aller("dispo_sites"), "Déclarer « Réparé », changer l'état d'un camion, remise en service"],
     ["planification", "Planification", CalendarDays, aller("planification"), "Prochaines vidanges d'après le kilométrage journalier moyen"],
@@ -178,6 +185,8 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   ]} />;
 
   const aFaire = [
+    bonsARecevoir > 0 && ["bons_recevoir", "Bons d'intervention à recevoir (« Avoir reçu »)", ClipboardCheck, aller("bons_intervention"), bonsARecevoir, "red"],
+    bonsAAttribuer > 0 && ["bons_attribuer", "Bons d'intervention à attribuer", ClipboardCheck, aller("bons_intervention"), bonsAAttribuer, "red"],
     mesTaches > 0 && ["taches", "Vos tâches à fermer", AlertTriangle, aller("open"), mesTaches, "red"],
     aApprouver > 0 && ["achats", "Demandes d'achat à viser", ShoppingCart, aller("pieces"), aApprouver, "emerald"],
     achats > 0 && ["controle", "Saisies à valider (Contrôle)", ClipboardCheck, aller("control"), achats, "emerald"],

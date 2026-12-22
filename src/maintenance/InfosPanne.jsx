@@ -1,5 +1,6 @@
 // Qui est intervenu sur une panne et le détail de la panne, affichés de la même façon partout où la panne apparaît
 // (dossier du camion, tâches, pannes du site, tickets, Opérations, rapports). Demande de Mme SOULAMA du 21/12/2026.
+import { EtatBonPanne } from "./BonIntervention";
 import { Users, CheckCircle2, Wrench, MapPin, User, Megaphone, CalendarClock, Truck, Lock } from "lucide-react";
 import { texteIntervention, detailsPanne } from "../../functions/shared/maintenance/intervention.js";
 import { declarantDe } from "../../functions/shared/maintenance/reparation.js";
@@ -17,8 +18,12 @@ export function MaintenancierPanne({ e, className = "", masquerAucun = false }) 
   const Icone = t.ferme ? CheckCircle2 : t.partielle ? Wrench : Users;
   const couleur = t.aucun ? "text-red-700 font-bold" : t.aCompleter ? "text-amber-700 font-bold" : t.ferme ? "text-emerald-700 font-bold" : t.partielle ? "text-amber-700 font-bold" : "text-ls-blue-700 font-bold";
   return (
-    <span className={`flex items-start gap-1 text-[11px] mot-entier ${couleur} ${className}`}>
-      <Icone className="w-3 h-3 shrink-0 mt-0.5" />{t.texte}
+    <span className={`block ${className}`}>
+      <span className={`flex items-start gap-1 text-[11px] mot-entier ${couleur}`}>
+        <Icone className="w-3 h-3 shrink-0 mt-0.5" />{t.texte}
+      </span>
+      {/* Bon d'intervention (22/12/2026) : attribué, reçu, temps restant, retard */}
+      <EtatBonPanne e={e} compact />
     </span>
   );
 }
