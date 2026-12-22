@@ -49,6 +49,7 @@ export { relanceSeriesPneus } from "./maintenance-lots.js";
 export { relancesMaintenance } from "./maintenance-relances.js";
 // Module Financier : demandes de la Caisse payées par chèque ou virement reprises comme opérations fournisseurs
 export { onDemandePayeeFinancier, relevesFinancier } from "./financier.js";
+export { echeancesFinancier } from "./financier-recouvrement.js";
 
 const REGION = "europe-west1";
 const JETON_INVALIDE = new Set([

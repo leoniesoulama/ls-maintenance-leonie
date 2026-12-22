@@ -1193,6 +1193,22 @@ export const QUESTIONS = [
       { t: "Direction : la synthèse des notifications montre en rouge le nombre de notifications non lues au bout de 24 h ; en le touchant, on voit pour chacune qui n'a pas coché « J'ai lu ».",
         img: { e: "NOTIFICATIONS", t: "Synthèse des notifications", b: [["alerte", "5 notifications non lues au bout de 24 h"], ["liste", ["KONE ALI — pas lu depuis plus de 24 h", "BAMBA ISSA — lu le 21/12 09:15"]]], f: 0 } },
     ] },
+  { id: "recouvrement-clients", module: "financier", q: "Comment suivre les factures clients et le recouvrement ?", mots: ["facture", "factures", "client", "recouvrement", "creance", "arrieres", "impaye", "relance", "paiement recu", "encaissement", "retard"], cible: { module: "financier", vue: "recouvrement" },
+    etapes: [
+      { t: "Ouvrez le module Financier, onglet « Recouvr. » (ou, sur l'accueil, la carte « Facturation et recouvrement »). En haut : ce qui reste à recouvrer, ce qui est échu, ce qui a plus de 90 jours et ce qui a été encaissé ce mois. Chaque chiffre se touche et ouvre la liste des factures.",
+        img: { e: "FINANCIER", t: "Recouvrement clients", b: [["tuiles", ["À recouvrer", "Échu", "Plus de 90 jours", "Encaissé ce mois"]], ["barre", "Âge des créances"]], f: 0 } },
+      { t: "Quand un client paie, touchez « Paiement reçu » : client, date, montant, mode (chèque, virement…), n° du chèque, et les factures payées si vous les connaissez. Un chèque apparaît aussi dans l'onglet des chèques clients pour son dépôt en banque.",
+        img: { e: "FINANCIER", t: "Paiement reçu d'un client", b: [["champ", "Client : CLIENT EXEMPLE SA"], ["champ", "Montant reçu"], ["liste", ["Chèque", "Virement", "Traite"]], ["bouton", "Enregistrer le paiement"]], f: 3 } },
+      { t: "Après chaque appel, courrier ou visite, notez la relance (onglet « Relances ») avec la date promise et la prochaine relance : la liste « relances à faire aujourd'hui » vous le rappellera.",
+        img: { e: "FINANCIER", t: "Noter une relance", b: [["liste", ["Appel téléphonique", "Courrier", "Visite"]], ["champ", "Paiement promis le"], ["champ", "Prochaine relance le"], ["bouton", "Enregistrer"]], f: 3 } },
+    ] },
+  { id: "echeancier-depenses", module: "financier", q: "Comment suivre les chèques et les dépenses à payer ?", mots: ["cheque", "cheques", "depense", "a payer", "echeance", "traite", "fournisseur", "sous-traitant", "dette", "echeancier"], cible: { module: "financier", vue: "echeancier" },
+    etapes: [
+      { t: "Financier, onglet « À payer » : toutes les dépenses à payer par chèque, traite ou virement, rangées par échéance (en retard, dans les 7 jours, dans les 30 jours). La comptabilité et la Direction reçoivent une notification 3 jours avant, le jour même et en cas de retard.",
+        img: { e: "FINANCIER", t: "Échéancier des dépenses", b: [["tuiles", ["Total à payer", "En retard", "Dans les 7 jours", "Chèques émis"]], ["carte", "FOURNISSEUR EXEMPLE · 84 pneus · échéance 05/01"]], f: 1 } },
+      { t: "Touchez une dépense, puis « Chèque émis » : numéro, banque, date et date d'encaissement prévue. Quand le chèque est débité, touchez « Chèque débité » : la dépense passe « Payée ».",
+        img: { e: "FINANCIER", t: "Dépense à payer", b: [["bouton", "Chèque émis"], ["champ", "N° du chèque"], ["champ", "Encaissement prévu le"], ["bouton", "Enregistrer le chèque"]], f: 0 } },
+    ] },
   { id: "classement-soir", module: "general", q: "Pourquoi je reçois chaque soir un message sur ma place (prime) ?", mots: ["prime", "classement", "premier", "tete", "felicitations", "coursier", "chauffeur", "soir"],
     etapes: [
       { t: "Chaque soir à 19 h 30, le coursier qui a fait le plus de courses depuis le début du mois est félicité ; les autres coursiers sont prévenus qu'ils ne sont pas en tête.",
@@ -1207,6 +1223,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-22", version: 557, titre: "Financier : factures clients, recouvrement et échéancier des chèques", texte: "Deux nouveaux onglets dans le Financier. « Recouvr. » : chaque facture client, les paiements reçus, les relances et l'âge des créances, client par client. « À payer » : les dépenses à régler par chèque, traite ou virement avec leur échéance, puis le chèque émis et son débit. Le point des arriérés, les factures 2026, les dettes fournisseurs et les sous-traitants du Drive peuvent y être repris une fois par la Direction.", question: "recouvrement-clients" },
   { date: "2026-12-21", version: 556, titre: "Notifications : une case « J'ai lu », la Direction informée au bout de 24 h", texte: "Chaque notification a une case « J'ai lu » à cocher. Si rien n'est coché au bout de 24 h, la personne reçoit un rappel et la Direction une alerte regroupée (au plus toutes les 3 heures) ; la synthèse des notifications montre qui n'a pas lu.", question: "lecture-notifications" },
   { date: "2026-12-21", version: 555, titre: "HSE : de nouvelles notifications à tous les comptes HSE", texte: "Accidents, incidents pneu, malades sur site, fatigue (fin de rotation, 22 jours sans repos, jour puis nuit), reprise après un test d'alcool positif, camion bloqué qu'on essaie d'utiliser, arrivée sur un site. Chaque matin : chauffeurs sans rapport du soir, défauts répétés, papiers expirés, ÉPI au seuil, permis qui expirent, sites sans quart d'heure sécurité.", question: "notifications-hse" },
   { date: "2026-12-21", version: 554, titre: "HSE : inspections et contrôles des chauffeurs à la suite", texte: "« Inspecter à la suite » ouvre la fiche du premier camion sans inspection ; après « Enregistrer », la fiche du suivant s'ouvre toute seule (« Passer ce véhicule » ou « Arrêter la série » si besoin). « Contrôler à la suite » affiche tous les pointés du site à contrôler : « RAS » enregistre d'un geste un test négatif d'une personne en forme, « Autre résultat » pour le reste.", question: "rapport-hse-jour" },

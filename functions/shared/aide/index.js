@@ -125,6 +125,8 @@ export const ECRANS_MODULES = {
     ["liste", "Rapport journalier HSE", "rapports des sites, à viser, activités, contrôles alcool et fatigue, inspections refusées"],
   ],
   financier: [
+    ["recouvrement", "Recouvrement clients", "factures clients, paiements reçus, relances, créances"],
+    ["echeancier", "Échéancier des dépenses", "chèques, traites, virements à payer, fournisseurs"],
     ["tableau", "Banque", "soldes, relevés"],
     ["client", "Clients", "chèques clients"],
     ["fournisseur", "Fournisseurs", "chèques et virements"],

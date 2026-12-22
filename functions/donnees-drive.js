@@ -6,15 +6,15 @@
 // =============================================================
 import { readFileSync } from "node:fs";
 
-const VIDE = { ca: { lignes: [], couverture: {} }, factures: { mois: {}, recap: {} }, caisse: { lignes: [], couverture: {} } };
+const VIDE = { ca: { lignes: [], couverture: {} }, factures: { mois: {}, recap: {} }, caisse: { lignes: [], couverture: {} }, recouvrement: { factures: [], encaissements: [], engagements: [] } };
 const lire = (nom, defaut) => {
   try { return JSON.parse(readFileSync(new URL(`./donnees-drive/${nom}`, import.meta.url), "utf8")); }
   catch (e) { console.error(`Données du Drive illisibles (${nom}) :`, e.message); return defaut; }
 };
 let cache = null;
-/** { ca, factures, caisse } (lus une fois par instance) */
+/** { ca, factures, caisse, recouvrement } (lus une fois par instance) */
 export function donneesDrive() {
-  if (!cache) cache = { ca: lire("ca-jours.json", VIDE.ca), factures: lire("ca-factures.json", VIDE.factures), caisse: lire("caisse.json", VIDE.caisse) };
+  if (!cache) cache = { ca: lire("ca-jours.json", VIDE.ca), factures: lire("ca-factures.json", VIDE.factures), caisse: lire("caisse.json", VIDE.caisse), recouvrement: lire("recouvrement.json", VIDE.recouvrement) };
   return cache;
 }
 /** Tests : données imposées (null = relire les fichiers) */

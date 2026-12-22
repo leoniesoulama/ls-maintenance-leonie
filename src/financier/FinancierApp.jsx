@@ -13,7 +13,7 @@ import {
   CalendarCheck, CalendarClock, Hash, Building2, FileText, ArrowDownToLine, CheckCircle2, Ban, XCircle, Tag, Layers, Wallet, Pencil, History, Check,
   Banknote, Save, Upload, Bell, X,
 } from "lucide-react";
-import { Filter, CalendarDays, ArrowUpRight, ArrowDownRight, Scale, Hourglass, FileCheck2, ChevronRight, ClipboardCheck } from "lucide-react";
+import { Filter, CalendarDays, ArrowUpRight, ArrowDownRight, Scale, Hourglass, FileCheck2, ChevronRight, ClipboardCheck, HandCoins } from "lucide-react";
 import { Champ as ChampI, Bloc, Recherche } from "../hse/habillageHse";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import Logo from "../Logo";
@@ -32,6 +32,7 @@ import {
 } from "../../functions/shared/financier/index.js";
 import { suivreConfigFin, suivreOperationsFin, suivreRelevesFin, envoyerPieceFin, lienPieceFin, commandeFin } from "./financier-service";
 import { TableauDepenses } from "./Depenses";
+import { RecouvrementClients, EcheancierDepenses } from "./Recouvrement";
 import { PERIODES_DEPENSES } from "../../functions/shared/financier/depenses.js";
 
 export { accesFinancier };
@@ -48,7 +49,7 @@ export function Pastille({ op, className = "" }) {
   const s = statutDe(op);
   return <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-bold whitespace-nowrap ${className}`} style={{ background: s.couleur, color: s.texteNoir ? "#3D2E00" : "#fff" }}>{s.nom}</span>;
 }
-const ICONES = { client: Users, fournisseur: Truck, cnps: Landmark, impot: Receipt, tableau: LayoutDashboard, depenses: PieChart, bons: FileCheck2, journees: ClipboardCheck };
+const ICONES = { recouvrement: HandCoins, echeancier: CalendarClock, client: Users, fournisseur: Truck, cnps: Landmark, impot: Receipt, tableau: LayoutDashboard, depenses: PieChart, bons: FileCheck2, journees: ClipboardCheck };
 // En-tête de chaque page (habillage du 09/11/2026)
 const SOUS_TITRES = {
   client: "Chèques reçus des clients : déposés, encaissés ou rejetés",
@@ -95,7 +96,7 @@ function Repartition({ lignes, total, onChoisir, actif }) {
     </ul>
   );
 }
-const LIBELLES_NAV = { client: "Clients", fournisseur: "Fourniss.", cnps: "CNPS", impot: "Impôts", tableau: "Banque", depenses: "Dépenses", bons: "Bons", journees: "Journées" };
+const LIBELLES_NAV = { recouvrement: "Recouvr.", echeancier: "À payer", client: "Chèq. clients", fournisseur: "Fourniss.", cnps: "CNPS", impot: "Impôts", tableau: "Banque", depenses: "Dépenses", bons: "Bons", journees: "Journées" };
 
 export default function FinancierApp({ session, onMenu, onToast }) {
   const [cfg, setCfg] = useState(null);
@@ -112,7 +113,7 @@ export default function FinancierApp({ session, onMenu, onToast }) {
   const opFiche = fiche && ops?.find((o) => o.id === fiche);
   const ctx = { u, cfg, ops: ops || [], releves, onToast, ouvrirFiche: setFiche };
   const relevesEnRetard = ouvert ? relevesAttendus(cfg, ops || [], releves, aujourdhui(), cfg.delaiReleve).filter((r) => r.enRetard) : [];
-  const vues = ["client", "fournisseur", "cnps", "impot", "tableau", "depenses", "bons", "journees"];
+  const vues = ["recouvrement", "echeancier", "client", "fournisseur", "cnps", "impot", "tableau", "depenses", "bons", "journees"];
   return (
     <div className="min-h-screen bg-slate-50 pb-24">
       <EnTeteModule module="FINANCIER" session={session} onMenu={onMenu} />
@@ -125,6 +126,8 @@ export default function FinancierApp({ session, onMenu, onToast }) {
               <div>{relevesEnRetard.map((r) => `${r.nomBanque} : ${libelleMois(r.mois)}`).join(" · ")} — à joindre dans l'onglet Banque.</div>
             </button>
           )}
+          {vue === "recouvrement" && <RecouvrementClients {...ctx} />}
+          {vue === "echeancier" && <EcheancierDepenses {...ctx} />}
           {vue === "depenses" && <TableauDepenses {...ctx} />}
           {vue === "bons" && (<>
             <EnTetePage Icone={FileCheck2} decor={<IllustrationFinancier />} titre="Bons de travail" sousTitre="Un bon par journée confirmée au pointage : à recevoir des superviseurs" />

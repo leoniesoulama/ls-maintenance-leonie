@@ -43,12 +43,13 @@ describe("espaceDe", () => {
 });
 
 describe("cartes de l'accueil général", () => {
-  it("seules les rubriques autorisées ; Facturation grisée ; Commercial avec le Répertoire", () => {
+  it("seules les rubriques autorisées ; Facturation pour le Financier ; Commercial avec le Répertoire", () => {
     const cartes = cartesAutorisees({ modules: ["caisse", "coursiers", "planning"], u: { uid: "a", roleCaisse: "SUP" }, encadrement: false });
     const ks = cartes.map((c) => c.k);
-    expect(ks).toEqual(["achats", "rh", "administration", "comptabilite", "facturation", "taches"]);
+    expect(ks).toEqual(["achats", "rh", "administration", "comptabilite", "taches"]);
     expect(cartes.find((c) => c.k === "administration").rubriques.map((r) => r.k)).toEqual(["coursiers"]);
-    expect(cartes.find((c) => c.k === "facturation").bientot).toBe(true);
+    const fin = cartesAutorisees({ modules: ["financier"], u: { uid: "r", roleCaisse: "RAF" }, encadrement: true });
+    expect(fin.find((c) => c.k === "facturation").rubriques.map((r) => r.k)).toEqual(["recouvrement", "echeancier"]);
     const avec = cartesAutorisees({ modules: ["caisse", "repertoire"], u: { uid: "a", roleCaisse: "SUP" }, encadrement: false });
     expect(avec.find((c) => c.k === "commercial").rubriques.map((r) => r.k)).toEqual(["clients", "demarche"]);
   });

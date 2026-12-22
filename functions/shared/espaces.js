@@ -143,7 +143,11 @@ export const CARTES_GENERAL = [
     { k: "clients", titre: "Clients", sous: "Coordonnées, chèques, démarches", module: "repertoire", vue: "clients", acces: a("repertoire") },
     { k: "demarche", titre: "Noter une démarche commerciale", sous: "Visite, appel, devis, relance", module: "repertoire", vue: "demarche", acces: a("repertoire") },
   ] },
-  { k: "facturation", titre: "Facturation et recouvrement", sous: "Bientôt disponible", bientot: true, rubriques: [] },
+  // Facturation et recouvrement (22/12/2026) : factures clients, paiements reçus, relances ; dépenses à payer par chèque
+  { k: "facturation", titre: "Facturation et recouvrement", sous: "Factures clients, créances, chèques à payer", direct: true, rubriques: [
+    { k: "recouvrement", titre: "Recouvrement clients", sous: "Factures, paiements reçus, relances, retards", module: "financier", vue: "recouvrement", acces: a("financier") },
+    { k: "echeancier", titre: "Échéancier des dépenses", sous: "Chèques, traites et virements à payer", module: "financier", vue: "echeancier", acces: a("financier") },
+  ] },
   { k: "taches", titre: "Tâches et validations", sous: "Ce qui attend votre accord", rubriques: [
     { k: "caisse", titre: "Demandes à valider ou payer", sous: "Caisse : à faire par moi", module: "caisse", vue: "liste", acces: a("caisse") },
     { k: "pieces", titre: "Demandes d'achat à viser", sous: "Maintenance : à approuver par moi", module: "maintenance", vue: "pieces", acces: a("maintenance") },
