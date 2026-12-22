@@ -258,3 +258,22 @@ describe("Panne déclarée, le camion travaille encore (16/12/2026)", () => {
     expect(parc("1791LR01")).toMatchObject({ etat: "panne", panneActive: r.id, panneRoulante: null });
   });
 });
+
+describe("Panne attribuée à un maintenancier : notification urgente (22/12/2026)", () => {
+  it("le maintenancier ajouté reçoit « URGENT — Panne attribuée », marquée urgente, avec qui l'a attribuée", async () => {
+    const panne = { type: "panne", camion: "1791LR01", site: "Tongon", statut: "en_cours", ts: new Date(Date.now() - 600000).toISOString(), description: "Fuite", maintenancier: "SUP TONGON", ticket_numero: "PAN-2026-12-0001" };
+    await declencherEntree("p9", undefined, panne);
+    envoyes.length = 0;
+    await declencherEntree("p9", panne, { ...panne, ot_intervenants: ["MECANICIEN (Mécanicien)"], affecte_par: "BOUANDZI ISAAC LOIC KEVANE" });
+    const m = envoyes.find((x) => x.tokens.includes("jeton-mec"));
+    expect(m).toBeTruthy();
+    expect(m.data).toMatchObject({ urgent: "1" });
+    expect(m.data.titre).toMatch(/URGENT — Panne attribuée : 1791LR01/);
+    expect(m.data.corps).toMatch(/attribuée par BOUANDZI ISAAC LOIC KEVANE/);
+    expect(m.data.url).toBe("/?espace=intervention&id=p9");
+  });
+  it("texte de la notification", () => {
+    expect(M.messageIntervention({ id: "x", camion: "AA-1", site: "Tongon", description: "Frein", ticket_numero: "PAN-1" }, "BORIS (Responsable)"))
+      .toEqual({ titre: "🚨 URGENT — Panne attribuée : AA-1", corps: "PAN-1 · Tongon · Frein · attribuée par BORIS", tag: "mnt-intervention-x" });
+  });
+});

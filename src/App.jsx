@@ -83,6 +83,7 @@ import FicheActivite from "./FicheActivite";
 import { MaintenancierPanne, DetailsPanne } from "./maintenance/InfosPanne";
 import { HoteActionsPanne, BoutonsPanne, panneOuverte } from "./maintenance/ActionsPanne";
 import { ouvrirActionPanne } from "./ouvrirPanne";
+import BoutonFinService from "./pointage/BoutonFinService";
 import { peutAffecterPanne, estSuppleantMaintenance } from "../functions/shared/maintenance/reparation.js";
 import { habillageMouvementPneu } from "./maintenance/HabillagePneus";
 import { habillageSaisie } from "./maintenance/HabillageSaisie";
@@ -1422,7 +1423,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 566 — 22/12/2026`;
+  const VERSION = `VERSION 567 — 22/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1697,6 +1698,7 @@ export default function App() {
       <AccueilGeneral session={session} modules={modules} encadrement={estEncadrement(session, cfgsEspace)} version={VERSION}
         sites={SITES.filter((x) => x !== "Hors site")} engins={ENGINS} personnes={(annuaire || []).filter((p) => p.actif !== false)}
         onOuvrir={ouvrirCible} onToast={showToast} onMenu={() => setMenuOuvert(true)} onCloche={() => setNotifsOuvert(true)}
+        tete={!visionValide ? <BoutonFinService session={session} config={configPointage} onToast={showToast} /> : null}
         onDemandePaiement={() => { try { sessionStorage.setItem("ls-caisse-nouvelle", "1"); } catch { /* rien */ } choisirModule("caisse"); }}
         onRapportHse={redigeRapportHse(session) && (modules.includes("hse") || modules.includes("rapport_hse")) ? () => {
           ouvrirMonRapportHse();
@@ -2492,7 +2494,7 @@ function OpenTaskCard({ entry, onClose, dim }) {
             <Lock className="w-4 h-4" />
             Fermer
           </button>
-          {estPanne && <button onClick={() => ouvrirActionPanne({ action: "affecter", id: entry.id })} className="px-3 py-1 rounded-xl bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold inline-flex items-center justify-center gap-1"><Users className="w-3.5 h-3.5" />Affecter</button>}
+          {estPanne && <button onClick={() => ouvrirActionPanne({ action: "affecter", id: entry.id })} className="px-3 py-1 rounded-xl bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold inline-flex items-center justify-center gap-1"><Users className="w-3.5 h-3.5" />Attribuer</button>}
           {onModifier && (!peutModifier || peutModifier(entry)) && <button onClick={() => onModifier(entry)} className="px-3 py-1 rounded-xl bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold">Modifier</button>}
         </div>
       ) : (
@@ -2992,7 +2994,7 @@ function EntryCard({ entry, compact, onDelete, onCloseTask, isAdmin, onOpenOt, o
                   className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
                   <Lock className="w-3 h-3" /> {panneOuverte(entry) && tache.gerePanne ? "Fermer la panne" : "Fermer la tâche"}
                 </button>
-                {panneOuverte(entry) && tache.gerePanne && <button onClick={() => ouvrirActionPanne({ action: "affecter", id: entry.id })} className="px-3.5 py-1.5 rounded-full bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold inline-flex items-center gap-1"><Users className="w-3 h-3" />Affecter</button>}
+                {panneOuverte(entry) && tache.gerePanne && <button onClick={() => ouvrirActionPanne({ action: "affecter", id: entry.id })} className="px-3.5 py-1.5 rounded-full bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold inline-flex items-center gap-1"><Users className="w-3 h-3" />Attribuer</button>}
                 {tache.onModifier && (!tache.peutModifier || tache.peutModifier(entry)) && <button onClick={() => tache.onModifier(entry)} className="px-3.5 py-1.5 rounded-full bg-white border border-ls-blue-200 text-ls-blue-700 text-xs font-bold">Modifier</button>}
               </div>
             )}

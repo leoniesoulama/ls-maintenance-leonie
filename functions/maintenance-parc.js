@@ -55,7 +55,7 @@ const estResponsableMaintenance = (u, cfg) => u.support || u.roleMaintenance ===
 /** Saisie pour un site : superviseur du site (Opérations), responsable / coordinateur des opérations, responsable Maintenance */
 const peutSaisirSite = (u, cfg, site) => u.support || estResponsableMaintenance(u, cfg) || peutEcrireSur(u, cfg, site || HORS_SITE);
 
-async function prevenir(uids, message, url = "/") {
+async function prevenir(uids, message, url = "/", { urgent = false } = {}) {
   const liste = [...new Set(uids.filter(Boolean))];
   if (!liste.length) return 0;
   await journaliser(liste, { ...message, url }, "maintenance");
@@ -63,7 +63,7 @@ async function prevenir(uids, message, url = "/") {
     db().collection("push_tokens").where("uid", "in", liste.slice(i * 30, i * 30 + 30)).get()))).flatMap((s) => s.docs);
   if (!jetons.length) return 0;
   const res = await getMessaging().sendEachForMulticast({ tokens: jetons.map((d) => d.data().token),
-    data: { titre: message.titre, corps: message.corps, url, tag: message.tag }, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
+    data: { titre: message.titre, corps: message.corps, url, tag: message.tag, ...(urgent ? { urgent: "1" } : {}) }, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
   await Promise.all(res.responses.map((r, i) => (!r.success && JETON_INVALIDE.has(r.error?.code) ? jetons[i].ref.delete() : null)));
   return res.successCount;
 }
@@ -199,15 +199,22 @@ async function ouvrirTicket(ref, id, e) {
  * « Une intervention vous a été attribuée » (accueils du 16/12/2026) : chaque maintenancier nouvellement affecté reçoit une
  * notification qui ouvre l'intervention dans son espace atelier ; pas celui qui s'est affecté lui-même.
  */
+/** Texte de la notification « panne attribuée » (urgente depuis le 22/12/2026) */
+export function messageIntervention(e, auteur = "") {
+  const numero = e.ticket_numero || e.ot_numero || "";
+  const par = String(auteur || "").split(" (")[0].trim();
+  return { titre: `🚨 URGENT — Panne attribuée : ${e.camion || "engin"}`,
+    corps: couperAuMot([numero, e.site, e.description, par ? `attribuée par ${par}` : ""].filter(Boolean).join(" · "), 180),
+    tag: `mnt-intervention-${e.id || numero || e.camion || ""}` };
+}
 export async function prevenirIntervenants(id, e, nouveaux, auteur = "") {
   const cles = new Set(nouveaux.map(cleMotsTries).filter((k) => k && k !== cleMotsTries(String(auteur).split(" (")[0])));
   if (!cles.size) return;
   const uids = (await db().collection("utilisateurs").get()).docs.map((d) => ({ uid: d.id, ...d.data() }))
     .filter((c) => c.actif !== false && cles.has(cleMotsTries(c.nom))).map((c) => c.uid);
   if (!uids.length) return;
-  const numero = e.ticket_numero || e.ot_numero || "";
-  await prevenir(uids, { titre: `🔧 Une intervention vous a été attribuée : ${e.camion || "engin"}`, corps: couperAuMot([numero, e.site, e.description].filter(Boolean).join(" · "), 140),
-    tag: `mnt-intervention-${id}` }, `/?espace=intervention&id=${encodeURIComponent(id)}`);
+  // Notification URGENTE (Mme SOULAMA, 22/12/2026) : sonnerie forte, reste affichée jusqu'au toucher ; qui a attribué
+  await prevenir(uids, messageIntervention({ ...e, id }, auteur), `/?espace=intervention&id=${encodeURIComponent(id)}`, { urgent: true });
 }
 
 /** Étapes saisies dans la Maintenance : affectation des maintenanciers, diagnostic, réparation terminée */

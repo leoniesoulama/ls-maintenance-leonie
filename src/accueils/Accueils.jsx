@@ -180,7 +180,7 @@ function CarteModule({ c, onClick }) {
 
 const ICONES_RESULTAT = { site: MapPin, engin: Truck, personne: User, rubrique: ChevronRight };
 
-export function AccueilGeneral({ session, modules, encadrement, sites = [], engins = [], personnes = [], onOuvrir, onDemandePaiement, onRapportHse, onMenu, onCloche, onToast, version, avant = null }) {
+export function AccueilGeneral({ session, modules, encadrement, sites = [], engins = [], personnes = [], onOuvrir, onDemandePaiement, onRapportHse, onMenu, onCloche, onToast, version, avant = null, tete = null }) {
   const cartes = useMemo(() => cartesAutorisees({ modules, u: session, encadrement }), [modules, session, encadrement]);
   const [q, setQ] = useState("");
   const [carte, setCarte] = useState(null);
@@ -227,6 +227,8 @@ export function AccueilGeneral({ session, modules, encadrement, sites = [], engi
   return (
     <div className="min-h-screen bg-slate-50 pb-8">
       <EnTeteAccueil titre="Encadrement" session={session} onMenu={onMenu} onCloche={onCloche} />
+      {/* Fin de service tout en haut de l'accueil général (22/12/2026) */}
+      {tete && <div className="max-w-5xl mx-auto px-3 sm:px-5 pt-3">{tete}</div>}
       <div className="max-w-5xl mx-auto"><Banniere titre="Accueil général" photo="/banniere-general.jpg" coupe={16} haut="h-[130px] sm:h-[160px]" /></div>
       <main className="max-w-5xl mx-auto px-3 sm:px-5 py-4 space-y-4">
         {avant}

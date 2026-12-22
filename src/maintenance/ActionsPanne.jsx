@@ -93,23 +93,23 @@ function FenetreAffecter({ e, groupes, personnes, onToast, onClose }) {
     setEnvoi(true);
     try {
       const r = await appeler("affecterPanne", { entreeId: e.id, intervenants: choix });
-      onToast(`✅ ${r.intervenants.join(", ")} affecté(s) à la panne ; ${r.intervenants.length > 1 ? "ils sont prévenus" : "il est prévenu"}.`);
+      onToast(`✅ Panne attribuée à ${r.intervenants.join(", ")} : notification urgente envoyée.`);
       onClose();
     } catch (er) { onToast("❌ " + messageErreur(er), "err"); setEnvoi(false); }
   };
   return (
-    <Fenetre z="z-[70]" titre="Affecter un maintenancier" Icone={Users} sous={e.ticket_numero || e.ot_numero || "Panne"} onClose={onClose}>
+    <Fenetre z="z-[70]" titre="Attribuer la panne à un maintenancier" Icone={Users} sous={e.ticket_numero || e.ot_numero || "Panne"} onClose={onClose}>
       <div className="space-y-3">
         <EnTetePanne e={e} />
         <Champ label="Maintenancier(s) qui prennent la panne en charge" requis Icone={Users} teinte="bleu">
           <ChoixMaintenanciers groupes={groupes} valeurs={choix} onChange={setChoix} deja={actuels} personnes={personnes} />
         </Champ>
-        <p className="text-[11.5px] text-slate-500">Chaque maintenancier ajouté reçoit une notification « Une intervention vous a été attribuée ».</p>
+        <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[12px] font-bold text-red-800">🚨 Chaque maintenancier ajouté reçoit une notification URGENTE (sonnerie forte, elle reste affichée jusqu'à ce qu'il la touche).</p>
         <div className="grid grid-cols-2 gap-2">
           <button onClick={onClose} className="py-3 rounded-xl bg-white border border-slate-200 font-bold text-sm text-slate-700">Annuler</button>
           <button onClick={valider} disabled={envoi || !choix.length}
             className="py-3 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-black text-sm shadow-md inline-flex items-center justify-center gap-1.5">
-            {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}Affecter
+            {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}Attribuer
           </button>
         </div>
       </div>
@@ -385,7 +385,7 @@ export function BoutonsPanne({ e, session, cfgOps, className = "" }) {
   return (
     <div className={`flex flex-wrap gap-2 ${className}`}>
       <button onClick={() => ouvrirActionPanne({ action: "affecter", id: e.id })}
-        className="flex-1 min-w-[9rem] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white text-sm font-black shadow-sm"><Users className="w-4 h-4" />Affecter un maintenancier</button>
+        className="flex-1 min-w-[9rem] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white text-sm font-black shadow-sm"><Users className="w-4 h-4" />Attribuer à un maintenancier</button>
       <button onClick={() => ouvrirActionPanne({ action: "fermer", id: e.id })}
         className="flex-1 min-w-[9rem] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-sm font-black shadow-sm"><CheckCircle2 className="w-4 h-4" />Fermer la panne</button>
     </div>

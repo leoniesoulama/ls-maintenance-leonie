@@ -505,7 +505,7 @@ function EtatSoir({ etat }) {
  */
 const s0vehicule = (jour) => !!situationDe(jour?.situation)?.vehicule;
 
-function FormFinDeJournee({ uid, jour, donnees, regularisation = false, assisteAutonome = false, assiste = false, nomPersonne = "", onToast, onFini, onTransport = null }) {
+export function FormFinDeJournee({ uid, jour, donnees, regularisation = false, assisteAutonome = false, assiste = false, nomPersonne = "", onToast, onFini, onTransport = null }) {
   const [v, setV] = useState({ compteurFin: "", motifEcart: "", commentaire: "", motifAssistance: "" });
   const [photo, setPhoto] = useState(null);
   const [galerie, setGalerie] = useState(false);
