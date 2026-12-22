@@ -10,6 +10,7 @@
 // Logique pure : aucune dépendance Firebase.
 // =============================================================
 import { SYSTEMES, NOMS_SYSTEMES } from "./etats.js";
+import { estCodePosition } from "./schema-pneus.js";
 
 export const ORGANE_AUTRE = "Autre (à préciser dans la description)";
 
@@ -148,6 +149,20 @@ export function nettoyerCategoriePanne(v = {}) {
   if (t(v.diag_cause, 300)) r.diag_cause = t(v.diag_cause, 300);
   return r;
 }
+
+/**
+ * v564 : pneu concerné par une panne de pneus, touché sur le plan en 3D (position E1G, E3GE…, RS) et numéro lu sur le
+ * pneu par le chauffeur (facultatif). Rien pour une autre panne.
+ */
+export function nettoyerPneuPanne(v = {}) {
+  if (v.diag_systeme !== "pneumatiques") return {};
+  const pos = String(v.pneu_position || "").toUpperCase().trim();
+  if (!estCodePosition(pos)) return {};
+  const serie = String(v.pneu_serie_vue || "").toUpperCase().replace(/\s+/g, " ").trim().slice(0, 40);
+  return { pneu_position: pos, ...(serie.replace(/\s/g, "").length >= 3 ? { pneu_serie_vue: serie } : {}) };
+}
+export const textePneuPanne = (e = {}) => (e.pneu_position
+  ? `Pneu ${e.pneu_position}${e.pneu_serie ? ` (n° enregistré ${e.pneu_serie})` : ""}${e.pneu_serie_vue ? ` · n° lu sur le pneu : ${e.pneu_serie_vue}` : ""}` : "");
 
 // ---------------------------------------------------------------- Analyse
 const JOUR = 86400000;

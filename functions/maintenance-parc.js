@@ -14,7 +14,7 @@
 // La Maintenance est la seule source de l'état technique (réponse de David du 17/10/2026) : chaque indisponibilité est
 // recopiée en créneau dans ops_etats_camions (source « maintenance ») pour la planification des Opérations.
 // =============================================================
-import { nettoyerCategoriePanne, manquesCategoriePanne, messageCategoriePanne } from "./shared/maintenance/categories-pannes.js";
+import { nettoyerCategoriePanne, manquesCategoriePanne, messageCategoriePanne, nettoyerPneuPanne } from "./shared/maintenance/categories-pannes.js";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { journaliser } from "./journal-notifications.js";
 import { getMessaging } from "firebase-admin/messaging";
@@ -391,6 +391,14 @@ async function declarerPanneTerrain(request) {
   if (v.diag_systeme !== undefined) {
     const manques = manquesCategoriePanne(classement, "terrain");
     if (manques.length) refus(messageCategoriePanne(manques));
+  }
+  // v564 : pneu touché sur le plan en 3D ; le numéro enregistré à cette position est noté avec la panne
+  const pneu = nettoyerPneuPanne(v);
+  if (pneu.pneu_position) {
+    const monte = (await db().collection("pneus").where("position", "==", pneu.pneu_position).where("location", "==", "CAMION").get()).docs
+      .map((d) => d.data()).find((t) => cleMateriel(t.immat) === cle);
+    if (monte?.serial) pneu.pneu_serie = monte.serial;
+    Object.assign(classement, pneu);
   }
   const photo = typeof v.photo?.path === "string" && v.photo.path.startsWith("photos/pointage/") && String(v.photo.url || "").startsWith("https://firebasestorage.googleapis.com/") ? String(v.photo.url) : null;
   const compteur = Number(String(v.compteur ?? "").replace(/\s/g, "").replace(",", "."));

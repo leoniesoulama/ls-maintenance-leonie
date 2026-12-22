@@ -95,6 +95,7 @@ import { RapportsMaintenance } from "./maintenance/RapportsMaintenance";
 import { statutPhotos, LIBELLES_PHOTO, TYPES_ACCIDENT, GRAVITES, diagnosticComplet } from "../functions/shared/maintenance/etats.js";
 import { manquesCategoriePanne } from "../functions/shared/maintenance/categories-pannes.js";
 import ClassementPanne from "./maintenance/ClassementPanne";
+import { PlanPneus3D, LegendePneus, FOND_PLAN } from "./maintenance/Images3D";
 const OperationsApp = lazy(() => import("./operations/OperationsApp"));
 // Module Flotte (12/12/2026) : dossier complet de chaque engin
 const FlotteApp = lazy(() => import("./flotte/FlotteApp"));
@@ -1421,7 +1422,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 564 — 22/12/2026`;
+  const VERSION = `VERSION 565 — 22/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -5396,6 +5397,17 @@ function PneusSchemaTab({ entries, pneus, journalPneus, openSheet }) {
 
   useEffect(() => { setSel([]); }, [immat]);
 
+  // v564 : numéros lus sur les pneus par les chauffeurs (déclaration d'une panne de pneus, 90 derniers jours)
+  const vus = useMemo(() => {
+    const m = {}; const limite = Date.now() - 90 * 86400000;
+    for (const e of entries || []) {
+      if (!e.pneu_position || !e.pneu_serie_vue || !immat || enginId(e.camion) !== enginId(immat)) continue;
+      const t = typeof e.ts === "string" ? Date.parse(e.ts) || 0 : e.ts?.seconds ? e.ts.seconds * 1000 : 0;
+      if (t < limite || (montes[e.pneu_position] && montes[e.pneu_position].serial === e.pneu_serie_vue)) continue;
+      if (!m[e.pneu_position] || m[e.pneu_position].t < t) m[e.pneu_position] = { serie: e.pneu_serie_vue, par: e.chauffeur_nom || e.maintenancier || "", t };
+    }
+    return m;
+  }, [entries, immat, montes]);
   const km = kmConnu(entries, journalPneus, immat);
   const nbPositions = schema.tires.length;
   const nbEquipes = schema.tires.filter((t) => montes[t.code]).length;
@@ -5440,54 +5452,11 @@ function PneusSchemaTab({ entries, pneus, journalPneus, openSheet }) {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-2">
-            <svg viewBox={`0 0 360 ${schema.height}`} className="w-full max-w-sm mx-auto block select-none">
-              {schema.blocks.map((b, i) => (
-                <g key={i}>
-                  <rect x={150} y={b.top + (b.remorque ? 0 : 30)} width={60} height={b.bottom - b.top - (b.remorque ? 0 : 30)}
-                    rx={6} fill="#e2e8f0" />
-                  {!b.remorque && (
-                    <>
-                      <rect x={100} y={b.top} width={160} height={30} rx={8} fill="#cbd5e1" />
-                      <text x={180} y={b.top + 19} textAnchor="middle" fontSize="11" fontWeight="700" fill="#475569">AVANT</text>
-                    </>
-                  )}
-                  {b.remorque && (
-                    <text x={180} y={b.top + 14} textAnchor="middle" fontSize="10" fontWeight="700" fill="#64748b">REMORQUE</text>
-                  )}
-                </g>
-              ))}
-              {schema.axles.map((y, i) => (
-                <line key={i} x1={78} x2={282} y1={y} y2={y} stroke="#94a3b8" strokeWidth="4" />
-              ))}
-              {schema.tires.map((p) => {
-                const t = montes[p.code];
-                const selected = sel.includes(p.code);
-                const use = t?.sculpture != null && t.sculpture < PNEU_SCULPTURE_ALERTE;
-                return (
-                  <g key={p.code} role="button" tabIndex={0} aria-label={`Position ${p.code}${t ? ` — pneu ${t.serial}` : " — vide"}`}
-                    onClick={() => tap(p.code)}
-                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tap(p.code); } }}
-                    className="cursor-pointer outline-none">
-                    <rect x={p.x - TIRE_W / 2} y={p.y - TIRE_H / 2} width={TIRE_W} height={TIRE_H} rx={8}
-                      fill={t ? PNEU_ETAT_COULEUR[t.etat] || "#64748b" : "#ffffff"}
-                      stroke={selected ? "#eab308" : use ? "#dc2626" : t ? "#1e293b" : "#94a3b8"}
-                      strokeWidth={selected ? 5 : use ? 3 : t ? 1.5 : 2}
-                      strokeDasharray={t ? undefined : "5 4"} />
-                    <text x={p.x} y={p.y + 3} textAnchor="middle" fontSize="9" fontWeight="800"
-                      fill={t ? "#ffffff" : "#64748b"} pointerEvents="none">{p.code}</text>
-                  </g>
-                );
-              })}
-            </svg>
-            <div className="flex flex-wrap gap-x-3 gap-y-1 justify-center text-[11px] text-slate-600 mt-2">
-              {PNEU_ETATS.map((e) => (
-                <span key={e} className="flex items-center gap-1">
-                  <span className="w-3 h-3 rounded-sm inline-block" style={{ background: PNEU_ETAT_COULEUR[e] }} />{e}
-                </span>
-              ))}
-              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm inline-block border-2 border-dashed border-slate-400" />Vide</span>
-            </div>
+          {/* v564 : plan des pneus en 3D (touchez un pneu ; deux pneus = rotation) */}
+          <div className="rounded-2xl border border-[#262C35] p-2" style={{ background: FOND_PLAN }}>
+            <PlanPneus3D immat={immat} montes={montes} choisis={sel} onToucher={tap} vus={Object.fromEntries(Object.entries(vus).map(([k, x]) => [k, x.serie]))} />
+            <LegendePneus />
+            <p className="text-[11px] text-slate-400 text-center mt-1">Touchez un pneu. Pour une rotation, touchez deux pneus.</p>
           </div>
 
           {sel.length === 1 && (
@@ -5512,6 +5481,11 @@ function PneusSchemaTab({ entries, pneus, journalPneus, openSheet }) {
                       )}
                     </>
                   ) : <div className="text-sm text-slate-500 italic">Position vide</div>}
+                  {vus[sel[0]] && (
+                    <div className="mt-1 text-xs rounded-lg bg-sky-50 border border-sky-200 text-sky-900 px-2 py-1">
+                      N° lu sur le pneu par {vus[sel[0]].par || "un chauffeur"} le {new Date(vus[sel[0]].t).toLocaleDateString("fr-FR")} : <b className="font-mono">{vus[sel[0]].serie}</b>
+                    </div>
+                  )}
                 </div>
                 <button onClick={() => setSel([])} className="p-1 text-slate-400"><X className="w-5 h-5" /></button>
               </div>
@@ -5524,7 +5498,7 @@ function PneusSchemaTab({ entries, pneus, journalPneus, openSheet }) {
                     <button onClick={() => open("retirer")} className="py-2.5 rounded-full bg-white border border-red-200 shadow-sm text-red-700 font-bold text-sm">Retirer sans remplacer</button>
                   </>
                 ) : (
-                  <button onClick={() => open("poser")} className="col-span-2 py-2.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-bold text-sm shadow-md">Poser un pneu</button>
+                  <button onClick={() => openSheet({ kind: "poser", immat, position: sel[0], tire: null, serieVue: vus[sel[0]]?.serie || "", onDone: () => setSel([]) })} className="col-span-2 py-2.5 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-bold text-sm shadow-md">{vus[sel[0]] ? `Enregistrer le pneu ${vus[sel[0]].serie}` : "Poser un pneu"}</button>
                 )}
               </div>
               <p className="text-[11px] text-slate-500 italic">Touchez un 2ᵉ pneu pour les permuter.</p>
@@ -5675,7 +5649,7 @@ function PneuSheet({ sheet, pneus, entries, journalPneus, me, chauffeurs = [], e
     date: todayISO(), heure: nowHHMM(), km: last ? String(last.value) : "", site: "",
     pneumaticien: /neumaticien/i.test(me) ? me : MAINTENANCIERS.includes(me) ? me : "", superviseur: "", bon: "", obs: "", chauffeur: "",
     motif: kind === "permuter" ? "PERMUTATION PREVENTIVE" : "", sculptRetire: "", destination: "",
-    mode: "place", poseSource: "stock", poseSerial: "",
+    mode: "place", poseSource: sheet.serieVue ? "nouveau" : "stock", poseSerial: sheet.serieVue || "",
     etat: t?.etat || "NEUF", dimension: t?.dimension || "", marque: t?.marque || "",
     sculpture: t?.sculpture != null ? String(t.sculpture) : "",
     serial: t?.serial || "", dateEntree: t?.dateEntree || todayISO(), lieu: t?.lieu || "", note: t?.note || "",

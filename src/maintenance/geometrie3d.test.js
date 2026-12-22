@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { camion3D, pelle3D, cadre, projeter, teinte } from "./geometrie3d.js";
+import { camion3D, pelle3D, planPneus3D, cadre, projeter, teinte } from "./geometrie3d.js";
+import { schemaPneus, PNEU_CONFIGS } from "../../functions/shared/maintenance/schema-pneus.js";
 import { SYSTEMES } from "../../functions/shared/maintenance/etats.js";
 
 describe("images 3D de la déclaration de panne (v564)", () => {
@@ -34,5 +35,24 @@ describe("images 3D de la déclaration de panne (v564)", () => {
   it("ombrage : plus clair au-dessus, jamais hors des couleurs", () => {
     expect(teinte("#808080", 1)).toBe("rgb(128,128,128)");
     expect(teinte("#FFFFFF", 1.2)).toBe("rgb(255,255,255)");
+  });
+
+  it("plan des pneus : chaque position du schéma a son pneu en 3D et son étiquette, sans chemin invalide", () => {
+    for (const configs of [["8x4"], ["6x4", "R3"], ["4x2"]]) {
+      const schema = schemaPneus(configs);
+      const plan = planPneus3D(schema);
+      const codes = schema.tires.map((t) => t.code);
+      expect(plan.etiquettes.map((e) => e.code).sort()).toEqual([...codes].sort());
+      for (const c of codes) expect(plan.faces.some((f) => f.pneu === c), c).toBe(true);
+      for (const f of plan.faces) expect(f.d).not.toMatch(/NaN/);
+      if (configs.includes("R3")) expect(plan.remorques.length).toBe(1);
+    }
+    expect(Object.keys(PNEU_CONFIGS)).toContain("8x4");
+  });
+  it("plan des pneus : l'avant est en haut, la gauche du camion à gauche", () => {
+    const plan = planPneus3D(schemaPneus(["4x2"]));
+    const e = Object.fromEntries(plan.etiquettes.map((x) => [x.code, x.centre]));
+    expect(e.E1G[1]).toBeLessThan(e.E2G[1]);
+    expect(e.E1G[0]).toBeLessThan(e.E1D[0]);
   });
 });

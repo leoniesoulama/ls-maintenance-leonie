@@ -92,8 +92,8 @@ export function ficheEntree(e, { types = [], statuts = [], checklists = {} } = {
   if (lignesP.length) sections.push({ titre: "Pièces", tableau: { head: ["Pièce", "Qté", "Provenance", "Nouvelle pièce", "Ancienne pièce", "Suite"],
     body: lignesP.map((p) => [p.designation, String(p.qte), p.source === "stock" ? "Stock du site" : `Achat ${p.pdr || ""}`.trim(), libelleNouvelle(p.nouvelle), p.nouvelle === "posee" ? libelleAncienne(p.ancienne) : "—", p.fait || ""]) } });
   if (Array.isArray(e.ot_depenses) && e.ot_depenses.length) sections.push({ titre: "Dépenses de l'OT", tableau: { head: ["Libellé", "Catégorie", "Montant", "Par", "Date"], body: e.ot_depenses.map((d) => [d.libelle, d.categorie, F(d.montant), nom(d.par), dateLisible(d.date, false)]) } });
-  sections.push({ titre: "Diagnostic", lignes: Object.keys(e).filter((k) => k.startsWith("diag_")).map((k) => {
-    const libelles = { diag_systeme: "Système", diag_sous_systeme: "Sous-système", diag_composant: "Organe", diag_symptome: "Symptôme", diag_gravite: "Gravité", diag_cause_cat: "Cause", diag_cause: "Précision sur la cause", diag_action: "Action" };
+  sections.push({ titre: "Diagnostic", lignes: Object.keys(e).filter((k) => k.startsWith("diag_") || ["pneu_position", "pneu_serie", "pneu_serie_vue"].includes(k)).map((k) => {
+    const libelles = { diag_systeme: "Système", diag_sous_systeme: "Sous-système", diag_composant: "Organe", diag_symptome: "Symptôme", pneu_position: "Pneu concerné (position)", pneu_serie: "N° du pneu enregistré", pneu_serie_vue: "N° lu sur le pneu par le chauffeur", diag_gravite: "Gravité", diag_cause_cat: "Cause", diag_cause: "Précision sur la cause", diag_action: "Action" };
     const v = k === "diag_gravite" ? GRAVITES[e[k]] || e[k] : k === "diag_systeme" ? (NOMS_SYSTEMES_PANNE[e[k]] || e[k]) : k === "diag_cause_cat" ? (nomCause(e[k]) ? `${nomCause(e[k])} (${ORIGINES_CAUSE[origineCause(e[k])]})` : e[k]) : e[k];
     return L(k, libelles[k] || k.replace("diag_", "").replace(/_/g, " "), v);
   }) });

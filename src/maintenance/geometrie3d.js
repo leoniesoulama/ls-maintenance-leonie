@@ -243,3 +243,100 @@ export function teinte(hex, lum) {
   const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * lum))));
   return `rgb(${c.join(",")})`;
 }
+
+/** Prisme convexe extrudé le long de z (profil dans le plan x-y), du bas z0 au haut z1 */
+export function prismeZ(profil, z0, z1, couleur, sys = "", opts = {}) {
+  const cx = profil.reduce((s, p) => s + p[0], 0) / profil.length;
+  const cy = profil.reduce((s, p) => s + p[1], 0) / profil.length;
+  const faces = [];
+  for (let i = 0; i < profil.length; i++) {
+    const p = profil[i]; const q = profil[(i + 1) % profil.length];
+    let n = [q[1] - p[1], -(q[0] - p[0])];
+    const m = [(p[0] + q[0]) / 2 - cx, (p[1] + q[1]) / 2 - cy];
+    if (n[0] * m[0] + n[1] * m[1] < 0) n = [-n[0], -n[1]];
+    if (n[0] + n[1] <= 1e-9) continue;
+    faces.push({ d: chemin([[p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1]]), lum: eclairage([n[0], n[1], 0]), couleur, sys, ...opts });
+  }
+  faces.push({ d: chemin(profil.map(([x, y]) => [x, y, z1])), lum: eclairage([0, 0, 1]), couleur, sys, ...opts });
+  return faces;
+}
+
+// ---------------------------------------------------------------- Plan des pneus en 3D (v564)
+// Vue de dessus, depuis l'arrière, l'avant en haut et la gauche du camion à gauche (comme le schéma des pneus), avec
+// assez de relief pour voir la bande de roulement et le flanc de chaque pneu.
+const KP = 52;
+const MP = [[0.13, -1.15, 0], [-0.62, 0, -0.78]];
+const VP = (() => { const [a, b] = MP; const v = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; const sens = v[2] > 0 ? 1 : -1; return v.map((x) => x * sens); })();
+const projPlan = ([x, y, z]) => [(MP[0][0] * x + MP[0][1] * y + MP[0][2] * z) * KP, (MP[1][0] * x + MP[1][1] * y + MP[1][2] * z) * KP];
+const cheminPlan = (pts) => "M" + pts.map((p) => projPlan(p).map((n) => n.toFixed(1)).join(",")).join("L") + "Z";
+const profondeurPlan = (p) => p[0] * VP[0] + p[1] * VP[1] + p[2] * VP[2];
+
+/** Solide obtenu en poussant un polygone plan (points 3D) d'un vecteur dv ; seules les faces vues sont rendues */
+function extruder(poly, dv, couleur, opts = {}) {
+  const haut = poly.map((p) => [p[0] + dv[0], p[1] + dv[1], p[2] + dv[2]]);
+  const c = poly.concat(haut).reduce((s, p) => [s[0] + p[0], s[1] + p[1], s[2] + p[2]], [0, 0, 0]).map((x) => x / (poly.length * 2));
+  const faces = [];
+  const ajoute = (pts) => {
+    const u = pts[1].map((x, k) => x - pts[0][k]); const w = pts[2].map((x, k) => x - pts[0][k]);
+    let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    const m = pts.reduce((s, p) => [s[0] + p[0], s[1] + p[1], s[2] + p[2]], [0, 0, 0]).map((x) => x / pts.length);
+    if ((m[0] - c[0]) * n[0] + (m[1] - c[1]) * n[1] + (m[2] - c[2]) * n[2] < 0) n = n.map((x) => -x);
+    if (n[0] * VP[0] + n[1] * VP[1] + n[2] * VP[2] <= 1e-9) return;
+    faces.push({ d: cheminPlan(pts), lum: eclairage(n), couleur, ...opts });
+  };
+  for (let i = 0; i < poly.length; i++) { const j = (i + 1) % poly.length; ajoute([poly[i], poly[j], haut[j], haut[i]]); }
+  ajoute(poly); ajoute(haut);
+  return faces;
+}
+const boite = (x0, y0, z0, dx, dy, dz, couleur, opts) => extruder([[x0, y0, z0], [x0 + dx, y0, z0], [x0 + dx, y0 + dy, z0], [x0, y0 + dy, z0]], [0, 0, dz], couleur, opts);
+
+/**
+ * Plan des pneus d'un engin en 3D, à partir du schéma vue de dessus (schemaPneus de shared/maintenance/schema-pneus.js :
+ * mêmes codes de position E1G, E3GE, R1DI, RS…). Châssis et essieux, cabine en transparence pour montrer l'avant.
+ * @returns { faces (pneu = code de position), etiquettes, avant, remorques }
+ */
+export function planPneus3D(schema) {
+  const H = schema.height;
+  const lx = (cy) => (H - cy) / 45; // longueur : l'avant (haut du schéma) vers les x positifs
+  const ly = (x) => (300 - x) / 80; // largeur : la gauche (G) en y grand
+  const RP = 0.5;
+  const objets = [];
+  const pneus = schema.tires.filter((t) => !t.secours).map((t) => ({ code: t.code, x: lx(t.y), y: ly(t.x), larg: /[GD][EI]$/.test(t.code) ? 0.36 : 0.42 }));
+  const xs = pneus.map((p) => p.x);
+  const xMin = Math.min(...xs) - 0.8; const xMax = Math.max(...schema.blocks.map((b) => lx(b.top))) + 0.3;
+  const fond = [];
+  fond.push({ d: cheminPlan([[xMin, -0.3, 0], [xMax, -0.3, 0], [xMax, 3.3, 0], [xMin, 3.3, 0]]), ombre: true });
+  for (const cy of schema.axles) fond.push(...boite(lx(cy) - 0.07, 0.25, RP - 0.07, 0.14, 2.6, 0.14, "#4B5563"));
+  for (const b of schema.blocks) {
+    const x0 = lx(b.bottom) + 0.2; const x1 = lx(b.top) - (b.remorque ? 0.2 : 0);
+    fond.push(...boite(x0, 0.95, RP + 0.08, x1 - x0, 0.24, 0.24, "#334155"));
+    fond.push(...boite(x0, 1.81, RP + 0.08, x1 - x0, 0.24, 0.24, "#334155"));
+    for (let x = x0 + 0.4; x < x1 - 0.2; x += 1.5) fond.push(...boite(x, 1.19, RP + 0.12, 0.1, 0.62, 0.14, "#475569"));
+  }
+  for (const p of pneus) {
+    const y0 = p.y - p.larg / 2;
+    const cercleXZ = cercle(p.x, RP, RP, 26).map(([x, z]) => [x, y0, z]);
+    const f = extruder(cercleXZ, [0, p.larg, 0], "#2B2F36", { pneu: p.code, gomme: true });
+    // sculptures sur la bande de roulement (dessus)
+    for (let k = -2; k <= 2; k++) f.push({ d: cheminPlan([[p.x + k * 0.16 - 0.03, y0 + 0.04, RP + 0.995 * RP], [p.x + k * 0.16 + 0.03, y0 + 0.04, 2 * RP - 0.005], [p.x + k * 0.16 + 0.03, y0 + p.larg - 0.04, 2 * RP - 0.005], [p.x + k * 0.16 - 0.03, y0 + p.larg - 0.04, 2 * RP - 0.005]]), lum: 0.7, couleur: "#1A1D22", pneu: p.code, gomme: true });
+    // jante visible sur le flanc tourné vers nous
+    const yJ = VP[1] > 0 ? y0 + p.larg + 0.002 : y0 - 0.002;
+    f.push({ d: cheminPlan(cercle(p.x, RP, RP * 0.58, 22).map(([x, z]) => [x, yJ, z])), lum: eclairage([0, Math.sign(VP[1]) || 1, 0]), couleur: "#B9C2CE", pneu: p.code, jante: true });
+    objets.push({ prof: profondeurPlan([p.x, p.y, RP]), faces: f });
+  }
+  const secours = schema.tires.filter((t) => t.secours).map((t) => ({ code: t.code, x: lx(t.y), y: 1.5 }));
+  for (const s of secours) {
+    const f = extruder(cercle(s.x, s.y, RP * 0.92, 26).map(([x, y]) => [x, y, RP + 0.34]), [0, 0, 0.3], "#2B2F36", { pneu: s.code, gomme: true });
+    f.push({ d: cheminPlan(cercle(s.x, s.y, RP * 0.52, 20).map(([x, y]) => [x, y, RP + 0.641])), lum: eclairage([0, 0, 1]), couleur: "#B9C2CE", pneu: s.code, jante: true });
+    objets.push({ prof: profondeurPlan([s.x, s.y, RP + 0.5]), faces: f });
+  }
+  objets.sort((a, b) => a.prof - b.prof);
+  const cabine = [];
+  for (const b of schema.blocks) if (!b.remorque) cabine.push(...boite(lx(b.top + 30) - 0.05, 0.3, RP + 0.32, lx(b.top) - lx(b.top + 30) + 0.35, 2.4, 1.6, "#93C5FD", { fantome: true }));
+  const faces = [...fond, ...objets.flatMap((o) => o.faces), ...cabine];
+  const etiquettes = [
+    ...pneus.map((p) => ({ code: p.code, centre: projPlan([p.x, p.y, 2 * RP + 0.02]) })),
+    ...secours.map((s) => ({ code: s.code, centre: projPlan([s.x, s.y, RP + 0.66]), secours: true })),
+  ];
+  return { faces, etiquettes, avant: projPlan([xMax + 0.55, 1.5, 2.1]), remorques: schema.blocks.filter((b) => b.remorque).map((b) => projPlan([lx(b.top) + 0.15, 1.5, 1.1])), reperes: {} };
+}

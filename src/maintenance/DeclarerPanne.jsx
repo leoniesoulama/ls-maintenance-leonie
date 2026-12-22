@@ -17,6 +17,7 @@ import { QUESTION_ROULANTE, REPONSES_ROULANTE, MESSAGE_ROULANTE } from "../../fu
 import { ChoixBoutons } from "../hse/habillageHse";
 import { corrigerTexte } from "../correction.js";
 import ClassementPanne from "./ClassementPanne";
+import PneuDeLaPanne, { aUnPlanPneus } from "./PneuDeLaPanne";
 import { manquesCategoriePanne } from "../../functions/shared/maintenance/categories-pannes.js";
 
 const OPTIONS_ENGINS = listeVivante(() => FAMILLES.map((f) => ({ famille: f.label, engins: ENGINS.filter((e) => e.famille === f.id && e.compteur) })).filter((g) => g.engins.length));
@@ -68,7 +69,8 @@ export function FenetrePanne({ vehicule, site, chauffeurDefaut = "", onToast, on
           </Select>
         ) : <input value={v.chauffeur} onChange={(e) => setV({ ...v, chauffeur: e.target.value.toUpperCase() })} className={classeChamp} placeholder="Nom du chauffeur" />}
       </Champ>
-      <div className="mb-2"><ClassementPanne valeur={v} onChange={(x) => setV({ ...v, diag_symptome: x.diag_symptome, diag_systeme: x.diag_systeme })} etape="terrain" engin={v.immat} /></div>
+      <div className="mb-2"><ClassementPanne valeur={v} onChange={(x) => setV({ ...v, diag_symptome: x.diag_symptome, diag_systeme: x.diag_systeme, ...(x.diag_systeme !== "pneumatiques" ? { pneu_position: "", pneu_serie_vue: "" } : {}) })} etape="terrain" engin={v.immat} /></div>
+      {v.diag_systeme === "pneumatiques" && <div className="mb-2"><PneuDeLaPanne immat={v.immat} valeur={v} onChange={(x) => setV({ ...v, pneu_position: x.pneu_position, pneu_serie_vue: x.pneu_serie_vue })} /></div>}
       <Champ label="Ce qui se passe" requis><textarea value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} rows={3} className={classeChamp} placeholder="Bruit, fuite, voyant allumé, ne démarre pas…" /></Champ>
       <Champ label={QUESTION_ROULANTE} requis>
         <ChoixBoutons options={[["oui", REPONSES_ROULANTE.oui], ["non", REPONSES_ROULANTE.non]]} value={v.roule} onChange={(x) => setV({ ...v, roule: x })} colonnes={1} />
@@ -83,7 +85,7 @@ export function FenetrePanne({ vehicule, site, chauffeurDefaut = "", onToast, on
         <input type="file" accept="image/*" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
       </label>
       <p className="text-xs text-slate-500 mb-2">La panne est enregistrée dans la Maintenance (un seul ticket par panne). Le responsable Maintenance affecte un maintenancier.</p>
-      <button disabled={envoi || !v.immat || !v.roule || manquesCategoriePanne(v, "terrain").length > 0 || v.chauffeur.trim().length < 3 || v.description.trim().length < 5 || (v.horsSite && v.lieu.trim().length < 2)} onClick={envoyer} className="w-full py-3.5 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none flex items-center justify-center gap-2">{envoi ? "Envoi…" : "Déclarer"}</button>
+      <button disabled={envoi || !v.immat || !v.roule || manquesCategoriePanne(v, "terrain").length > 0 || (v.diag_systeme === "pneumatiques" && aUnPlanPneus(v.immat) && !v.pneu_position) || v.chauffeur.trim().length < 3 || v.description.trim().length < 5 || (v.horsSite && v.lieu.trim().length < 2)} onClick={envoyer} className="w-full py-3.5 bg-gradient-to-r from-red-600 to-red-500 rounded-2xl text-white font-black text-sm shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none flex items-center justify-center gap-2">{envoi ? "Envoi…" : "Déclarer"}</button>
     </Fenetre>
   );
 }
