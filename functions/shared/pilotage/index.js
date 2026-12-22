@@ -10,6 +10,7 @@
 // =============================================================
 import { siteActuel } from "../sites.js";
 import { estPneu } from "../maintenance/pieces.js";
+import { categorieFinance } from "../caisse/categories-finance.js";
 
 export const SIEGE = "Siège LS";
 export const HORS_SITE = "Hors site";
@@ -174,6 +175,9 @@ const estPneuLigne = (l) => { const p = l?.piece || {}; return estPneu(p.nom || 
 /** Catégorie de charge d'une ligne de demande (null = pas une charge d'exploitation) */
 export function categorieLigne(d = {}, l = {}) {
   const t = d.type || ""; const svc = majuscules(d.service);
+  // Paiement du service financier avec une catégorie détaillée (v561) : la catégorie dit la charge (ou « pas une charge »)
+  const c = categorieFinance(l?.cat);
+  if (c) return c.pilotage || null;
   if (TYPES_PAS_CHARGE.includes(t)) return null;
   if (t === "carburant") return "carburant";
   if (t === "pneu" || estPneuLigne(l)) return "pneus";
@@ -193,6 +197,7 @@ function partsDemande(d) {
 }
 /** Engins d'une ligne (son immatriculation), sinon ceux de la demande (10 au plus) */
 function enginsLigne(d, l) {
+  if (Array.isArray(l?.engins) && l.engins.length) { const e = [...new Set(l.engins.filter(enginValable))]; if (e.length && e.length <= 10) return e; }
   const propre = l?.engin || l?.piece?.engin;
   if (enginValable(propre)) return [propre];
   const camions = (Array.isArray(d.camions) && d.camions.length ? d.camions : String(d.camion || "").split(",")).map((s) => String(s || "").trim()).filter(enginValable);
@@ -225,8 +230,9 @@ export function chargesPeriode({ mouvements = [], demandes = {}, salairesSaisis 
     const d = m.demande?.id ? lire(m.demande.id) : null;
     if (!d) { sansDemande.push({ montant, num: m.demande?.num || "", libelle: m.demande?.typeNom || "Paiement", site: nomSite(String(m.demande?.site || "").split(",")[0]), at: m.at || null }); continue; }
     if (d.entrainement) continue;
-    const sites = sitesDemande(d);
+    const sitesD = sitesDemande(d);
     for (const { ligne, poids } of partsDemande(d)) {
+      const sites = ligne?.site ? [nomSite(ligne.site)] : sitesD; // site d'imputation de la ligne (paiements du service financier)
       const cat = categorieLigne(d, ligne);
       const part = montant * poids;
       if (!cat) { exclus += part; continue; }

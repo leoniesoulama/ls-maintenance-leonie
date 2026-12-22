@@ -128,7 +128,7 @@ export function controlerLignes(v, autres, { ok, ko, warn }) {
   const sorte = sorteLignes(v);
   const lignes = v.lignes || [];
   if (v.groupe?.length) return;
-  if (sorte === "finance") { controlerLignesFinance(lignes, { ok, ko }); return; }
+  if (sorte === "finance") { controlerLignesFinance(lignes, { ok, ko, warn }, v.type); return; }
   if (sorte === "ration") {
     let bon = true;
     lignes.forEach((l, i) => {

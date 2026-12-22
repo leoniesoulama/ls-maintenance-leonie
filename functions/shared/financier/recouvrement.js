@@ -13,6 +13,7 @@
 // =============================================================
 
 const texte = (s, max = 200) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+import { CATEGORIES_FINANCE } from "../caisse/categories-finance.js";
 export const estDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
 const montant = (v) => { const t = String(v ?? "").replace(/\s/g, "").replace(",", "."); if (t === "") return NaN; const n = Number(t); return Number.isFinite(n) ? Math.round(n) : NaN; };
 const ajouterJours = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
@@ -125,7 +126,7 @@ export function nettoyerEngagement(v) {
     fournisseur: texte(v?.fournisseur, 120), designation: texte(v?.designation, 300), date: texte(v?.date, 10),
     montant: montant(v?.montant), modePrevu: MODES_PAIEMENT[v?.modePrevu] ? v.modePrevu : "", echeance: texte(v?.echeance, 10),
     categorie: CATEGORIES_ENGAGEMENT[v?.categorie] ? v.categorie : "fournisseur", site: texte(v?.site, 60), facture: texte(v?.facture, 60),
-    observation: texte(v?.observation, 500),
+    observation: texte(v?.observation, 500), cat: CATEGORIES_FINANCE[v?.cat] ? v.cat : "",
   };
 }
 export function controlerEngagement(e) {

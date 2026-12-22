@@ -13,6 +13,8 @@
 // Logique pure : aucune dépendance Firebase.
 // =============================================================
 
+import { CATEGORIES_FINANCE, CATALOGUE_FINANCE, categorieDepuisEngagement, MESSAGE_CATEGORIE } from "./categories-finance.js";
+
 export const SERVICE_FINANCE = "Comptabilité";
 
 /** Types de paiement du service financier (ajoutés à la configuration de la Caisse, avant « Autre ») */
@@ -50,25 +52,37 @@ export function nettoyerEngins(l) {
   const vus = new Set();
   return brut.map((e) => texte(e, 40).toUpperCase()).filter((e) => e && !vus.has(e) && vus.add(e)).slice(0, 30);
 }
-/** Ligne d'un paiement du service financier : objet, référence (n° de facture…), véhicules, montant */
+/** Ligne d'un paiement du service financier : objet, référence (n° de facture…), catégorie détaillée, site d'imputation,
+ * véhicules, montant */
 export function nettoyerLigneFinance(l) {
   const engins = nettoyerEngins(l);
   const ref = texte(l?.ref, 60);
-  return { lib: texte(l?.lib, 200), mt: Math.round(Number(l?.mt) || 0), ...(ref ? { ref } : {}), engins, ...(engins.length ? { engin: engins[0] } : {}) };
+  const cat = CATEGORIES_FINANCE[l?.cat] ? l.cat : "";
+  const site = texte(l?.site, 60);
+  return { lib: texte(l?.lib, 200), mt: Math.round(Number(l?.mt) || 0), ...(ref ? { ref } : {}), ...(cat ? { cat } : {}), ...(site ? { site } : {}),
+    ...(l?.catAuto && cat ? { catAuto: true } : {}), engins, ...(engins.length ? { engin: engins[0] } : {}) };
 }
-/** Contrôle des lignes : un objet et un montant sur chaque ligne (les véhicules sont facultatifs) */
-export function controlerLignesFinance(lignes, { ok, ko }) {
+/** La catégorie appartient-elle à la nature de paiement ? (service Comptabilité sans nature financière : toutes) */
+export const categorieDeLaNature = (cat, type) => !!CATEGORIES_FINANCE[cat] && (!CATALOGUE_FINANCE[type] || CATEGORIES_FINANCE[cat].type === type);
+/** Contrôle des lignes : un objet, une catégorie de la nature et un montant sur chaque ligne (les véhicules sont facultatifs) */
+export function controlerLignesFinance(lignes, { ok, ko, warn }, type = "") {
   const fautives = (lignes || []).map((l, i) => (texte(l.lib).length >= 2 && l.mt > 0 ? null : i + 1)).filter(Boolean);
-  if (fautives.length) ko(`Objet et montant obligatoires sur chaque ligne (ligne${fautives.length > 1 ? "s" : ""} ${fautives.join(", ")})`);
-  else if ((lignes || []).length) {
+  const sansCat = (lignes || []).map((l, i) => (categorieDeLaNature(l.cat, type) ? null : i + 1)).filter(Boolean);
+  const pl = (t) => (t.length > 1 ? "s" : "");
+  if (fautives.length) ko(`Objet et montant obligatoires sur chaque ligne (ligne${pl(fautives)} ${fautives.join(", ")})`);
+  if (sansCat.length) ko(`${MESSAGE_CATEGORIE} Ligne${pl(sansCat)} ${sansCat.join(", ")}.`);
+  const auto = (lignes || []).map((l, i) => (l.catAuto ? i + 1 : null)).filter(Boolean);
+  if (auto.length && warn) warn(`Catégorie proposée d'office (ligne${pl(auto)} ${auto.join(", ")}) : vérifiez-la.`);
+  if (!fautives.length && !sansCat.length && (lignes || []).length) {
     const v = new Set((lignes || []).flatMap((l) => l.engins || []));
-    ok(`${lignes.length} objet(s)${v.size ? `, ${v.size} véhicule(s)` : ""}`);
+    ok(`${lignes.length} objet(s) catégorisé(s)${v.size ? `, ${v.size} véhicule(s)` : ""}`);
   }
 }
 
 // ---------------------------------------------------------------- Dépenses « À payer » du Financier → Caisse
 /** Type de paiement de la Caisse d'après la catégorie d'une dépense de l'échéancier */
 export function typeDepuisEngagement(e) {
+  if (CATEGORIES_FINANCE[e?.cat]) return CATEGORIES_FINANCE[e.cat].type;
   const c = String(e?.categorie || "");
   if (c === "cnps") return "fin_cnps";
   if (c === "impot" || c === "impots") return "fin_impot";
@@ -96,7 +110,8 @@ export function demandeDepuisEngagement(e, { modes = [], date } = {}) {
   return {
     type, typeNom: t.nom, service: SERVICE_FINANCE, date: date || new Date().toISOString().slice(0, 10),
     sites: [e.site || "Siège LS"], site: e.site || "Siège LS", objet,
-    lignes: [{ lib, mt: Math.round(Number(e.montant) || 0), ...(e.facture ? { ref: texte(e.facture, 60) } : {}), engins: [] }],
+    lignes: [{ lib, mt: Math.round(Number(e.montant) || 0), ...(e.facture ? { ref: texte(e.facture, 60) } : {}), cat: categorieDepuisEngagement(e),
+      ...(e.cat ? {} : { catAuto: true }), ...(e.site ? { site: texte(e.site, 60) } : {}), engins: [] }],
     mode: modeDepuisEngagement(e, modes), benef: texte(e.fournisseur, 120), fournisseur: texte(e.fournisseur, 120), obs,
   };
 }

@@ -16,6 +16,8 @@ import { resteAPayer, totalDemande, montantPaye } from "./shared/caisse/acomptes
 import { compteBons } from "./shared/bons/index.js";
 import { syntheseTresorerieDe } from "./shared/financier/tresorerie-hub.js";
 import { exigerDeverrouillage } from "./code-personnel.js";
+import { estDemandeFinance } from "./shared/caisse/finance.js";
+import { depensesParCategorie } from "./shared/caisse/categories-finance.js";
 
 const db = () => getFirestore();
 class ErreurTre extends Error {
@@ -75,3 +77,33 @@ async function syntheseTresorerie(request) {
 }
 
 export const COMMANDES_TRESORERIE = { syntheseTresorerie };
+
+// ---------------------------------------------------------------- Dépenses du service financier par catégorie (v561)
+const moisValide = (m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || ""));
+/** Paiements du mois (ou de la période du…au) des demandes du service financier, répartis par catégorie détaillée */
+export async function lireDepensesCategories({ mois, du, au } = {}) {
+  const m = moisValide(mois) ? mois : new Date().toISOString().slice(0, 7);
+  const debut = Date.parse(`${du || `${m}-01`}T00:00:00Z`);
+  const finMois = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 1)).getTime();
+  const fin = au ? Date.parse(`${au}T00:00:00Z`) + 86400000 : finMois;
+  const D = db();
+  const mvts = donnees(await D.collection("caisse_mouvements").where("at", ">=", debut).where("at", "<", fin).get())
+    .filter((x) => x.type === "paiement" && Number(x.montant) < 0 && x.demande?.id);
+  const ids = [...new Set(mvts.map((x) => x.demande.id))];
+  const demandes = new Map();
+  for (let i = 0; i < ids.length; i += 200) {
+    const docs = await D.getAll(...ids.slice(i, i + 200).map((id) => D.doc(`demandes/${id}`)));
+    for (const d of docs) if (d.exists) demandes.set(d.id, { id: d.id, ...d.data() });
+  }
+  const finance = new Map([...demandes].filter(([, d]) => estDemandeFinance(d) && !d.entrainement));
+  const r = depensesParCategorie({ mouvements: mvts.filter((x) => finance.has(x.demande.id)), demandes: finance });
+  return { mois: m, du: du || `${m}-01`, au: au || new Date(finMois - 86400000).toISOString().slice(0, 10), ...r };
+}
+async function depensesFinanceParCategorie(request) {
+  const u = utilisateur(request);
+  if (!accesFinancier(u)) refus("Réservé à la RAF, à la Direction et à la comptabilité.", "permission-denied");
+  await exigerDeverrouillage(u.uid, "financier", u.support || u.roleCaisse === "DG");
+  const d = request.data || {};
+  return lireDepensesCategories({ mois: d.mois, du: d.du, au: d.au });
+}
+COMMANDES_TRESORERIE.depensesFinanceParCategorie = depensesFinanceParCategorie;

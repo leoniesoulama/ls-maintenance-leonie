@@ -16,6 +16,7 @@ import { Carte } from "../caisse/ui";
 import { Tuile } from "../hse/habillageHse";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import VerrouModule from "../VerrouModule";
+import DepensesCategories from "./DepensesCategories";
 import { appeler, messageErreur } from "../session";
 import { formatF } from "../../functions/shared/caisse/outils.js";
 import { ongletsTresorerie, ongletTresorerie } from "../../functions/shared/financier/tresorerie-hub.js";
@@ -63,6 +64,7 @@ export default function TresorerieApp({ session, payeur = false, modules = [], o
             </div>
           )}
           {s && <TableauBord s={s} lien={lien} charge={charge} relire={lire} />}
+          {s && <DepensesCategories onToast={onToast} onOuvrirDemande={(id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } window.dispatchEvent(new CustomEvent("ls-ouvrir-module", { detail: "caisse" })); }} />}
         </>)}
         <section className="space-y-3">
           <h2 className="text-[20px] font-black text-ls-blue-900 flex items-center gap-2">Tous les onglets du service financier</h2>

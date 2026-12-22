@@ -38,6 +38,9 @@ import { EnTetePage, ValeurAjustee, BoutonRetour } from "../habillage";
 import { confirmer } from "../Dialogues";
 import { estDemandeEntrainement } from "../../functions/shared/caisse/entrainement.js";
 import IconeWave from "../IconeWave";
+import { SelectCategorie, InfoCategorie } from "./CategoriesFinance";
+import { categorieFinance, imputationLigne } from "../../functions/shared/caisse/categories-finance.js";
+import { categorieDeLaNature } from "../../functions/shared/caisse/finance.js";
 
 // Habillage du 09/11/2026, en étapes le 10/11/2026 (demande de David : « les couleurs et les icônes qui vont avec chaque champ,
 // chaque mention ou même ligne ») : apparence seulement, mêmes champs, mêmes contrôles, même brouillon.
@@ -245,7 +248,7 @@ const ecrireBrouillon = (f, cle = CLE_BROUILLON) => { try { if (f) localStorage.
 // Ration : la date de la ligne est celle de la ration (jour travaillé sur le site), jamais préremplie avec la date du jour
 // (demande de la comptabilité du 10/11/2026) ; une nouvelle ligne reprend la date de la ligne précédente.
 function ligneVide(k, config, date) {
-  if (!estTypePieces(k)) return { lib: "", mt: "", date: k === "ration" || k === "route" ? date || "" : date || aujourdhui(), benef: "", poste: "", engin: "", nature: "", trajet: "", ref: "", engins: [] };
+  if (!estTypePieces(k)) return { lib: "", mt: "", date: k === "ration" || k === "route" ? date || "" : date || aujourdhui(), benef: "", poste: "", engin: "", nature: "", trajet: "", ref: "", engins: [], cat: "", site: "" };
   const famPneu = config.catalogue.find((c) => norm(c.fam).startsWith("pneu"));
   return {
     lib: "", mt: "",
@@ -270,7 +273,7 @@ function formulaireDe(d, config, executants) {
     type: d.type, service: d.service, sites: listeSites(d), date: d.date, objet: d.objet, camions: listeCamions(d),
     lignes: (d.lignes || []).map((l) => {
       if (!pieces) return { lib: l.lib, mt: String(l.mt), date: l.date || "", benef: l.benef || "", poste: l.poste || "", engin: l.engin || "", nature: l.nature || "", chauffeur: l.chauffeur || "", wave: l.wave || "",
-        ref: l.ref || "", engins: Array.isArray(l.engins) ? l.engins : [] };
+        ref: l.ref || "", engins: Array.isArray(l.engins) ? l.engins : [], cat: l.cat || "", site: l.site || "", catAuto: !!l.catAuto };
       const p = l.piece || {};
       const fam = config.catalogue.find((c) => c.fam === p.fam);
       const dansListe = fam && fam.pieces.includes(p.nom);
@@ -761,7 +764,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
           {f.lignes.map((l, i) => (pieces
             ? <LignePiece key={i} l={l} config={config} onChange={(c) => majPiece(i, c)} onRetirer={() => retirerLigne(i)} />
             : sorte === "finance" ? (
-              <LigneFinance key={i} n={i + 1} l={l} onChange={(c) => majLigne(i, { ...l, ...c })} onRetirer={() => retirerLigne(i)} />
+              <LigneFinance key={i} n={i + 1} l={l} type={f.type} sites={config.sites || []} siteDemande={(f.sites || [])[0] || ""} onChange={(c) => majLigne(i, { ...l, ...c })} onRetirer={() => retirerLigne(i)} />
             )
             : sorte === "ration" || sorte === "admin" ? (
               <LignePersonne key={i} n={i + 1} l={l} sorte={sorte} personnes={pointage ? presents(l.date) : personnes} config={config} waves={waves} onChange={(c) => majLigne(i, { ...l, ...c })} onRetirer={() => retirerLigne(i)} />
@@ -1510,23 +1513,38 @@ export function CompteursCarburant({ releves, connus, photos, certifie, onValeur
 }
 
 /** Ligne d'un paiement du service financier : objet, référence, véhicules concernés (plusieurs), montant (22/12/2026) */
-function LigneFinance({ n, l, onChange, onRetirer }) {
-  const complete = String(l.lib || "").trim().length >= 2 && Number(l.mt) > 0;
+function LigneFinance({ n, l, type, sites, siteDemande, onChange, onRetirer }) {
+  const cat = categorieFinance(l.cat);
+  const complete = String(l.lib || "").trim().length >= 2 && Number(l.mt) > 0 && categorieDeLaNature(l.cat, type);
+  const imp = imputationLigne(l, { siteDemande, ref: null });
   return (
     <div className={`rounded-2xl border-2 p-3 space-y-2 ${complete ? "border-emerald-200 bg-emerald-50/30" : "border-slate-200 bg-white"}`}>
       <div className="flex items-center gap-2">
         <span className="w-7 h-7 rounded-full bg-violet-100 text-violet-700 text-xs font-black flex items-center justify-center shrink-0">{n}</span>
-        <span className="flex-1 text-sm font-black text-[#0B1E45] mot-entier">Objet {n}</span>
+        <span className="flex-1 text-sm font-black text-[#0B1E45] mot-entier">Objet {n}{cat ? <span className="font-semibold text-violet-700"> · {cat.nom}</span> : null}</span>
         <button type="button" onClick={onRetirer} aria-label="Supprimer la ligne" className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100"><X className="w-4 h-4" /></button>
+      </div>
+      <div className="space-y-1">
+        <SelectCategorie type={type} value={l.cat} onChange={(k) => onChange({ cat: k, catAuto: false, ...(categorieFinance(k)?.site && !l.site ? { site: categorieFinance(k).site } : {}) })}
+          className={`${classeSaisie} w-full ${l.cat ? "" : "border-red-300"}`} />
+        {l.catAuto && cat && <p className="text-[11px] font-bold text-amber-700">Catégorie proposée d'office : vérifiez-la.</p>}
+        <InfoCategorie cat={l.cat} service={imp.service} />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_12rem] gap-2">
         <input value={l.lib || ""} onChange={(e) => onChange({ lib: e.target.value })} placeholder="Objet (ex. Facture pneus novembre, traite n° 3, CNPS du mois…)" className={`${classeSaisie} min-w-0`} />
         <input value={l.ref || ""} onChange={(e) => onChange({ ref: e.target.value })} placeholder="N° de facture / référence" className={`${classeSaisie} min-w-0`} />
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-[1fr_9rem] gap-2 items-start">
-        <ChoixEngins valeurs={Array.isArray(l.engins) ? l.engins : []} cas={[]} onChange={(engins) => onChange({ engins })} />
-        <input type="number" inputMode="numeric" min="0" step="1" value={l.mt} onChange={(e) => onChange({ mt: e.target.value })} placeholder="Montant" className={`${classeSaisie} min-w-0`} />
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_12rem] gap-2 items-start">
+        <div className="min-w-0">
+          <ChoixEngins valeurs={Array.isArray(l.engins) ? l.engins : []} cas={[]} onChange={(engins) => onChange({ engins })} />
+          {cat?.vehicules && !(l.engins || []).length && <p className="text-[11px] text-slate-500 mt-1">Cette catégorie concerne des véhicules : cochez-les pour les retrouver dans leur dossier et le Pilotage.</p>}
+        </div>
+        <Select value={l.site || ""} onChange={(e) => onChange({ site: e.target.value })} titre="Site qui porte la dépense" className={`${classeSaisie} min-w-0`}>
+          <option value="">{siteDemande ? `Site : ${siteDemande}` : "Site de la demande"}</option>
+          {sites.map((x) => <option key={x} value={x}>{x}</option>)}
+        </Select>
       </div>
+      <input type="number" inputMode="numeric" min="0" step="1" value={l.mt} onChange={(e) => onChange({ mt: e.target.value })} placeholder="Montant" className={`${classeSaisie} w-full sm:w-48`} />
     </div>
   );
 }

@@ -33,6 +33,7 @@ import { EncadreAValider, BoutonDecision } from "../EncadreValidation";
 import { NATURES_JUSTIFICATIF, MESSAGE_NATURE_JUSTIFICATIF, libelleNatureJustificatif } from "../../functions/shared/caisse/transitions.js";
 import { BoutonRetour, ChargementZone } from "../habillage";
 import { demanderTexte } from "../Dialogues";
+import { imputationLigne, libelleCharge } from "../../functions/shared/caisse/categories-finance.js";
 import IconeWave from "../IconeWave";
 
 export default function DetailDemande({ id, config, utilisateur, utilisateurs, personnes = [], toutes, onToast, online, onRetour, onModifier, soldeWave, libelleRetour = "Demandes" }) {
@@ -325,6 +326,9 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
                 {l.chauffeur && <span className="block text-xs text-slate-500">Chauffeur : <b className="text-slate-700">{l.chauffeur}</b></span>}
                 {l.wave && <span className="block text-xs text-slate-500">N° Wave : <b className="font-mono text-slate-700">{l.wave}</b></span>}
                 {l.ref && <span className="block text-xs text-slate-500">Référence : <b className="text-slate-700">{l.ref}</b></span>}
+                {l.cat && (() => { const imp = imputationLigne(l, { siteDemande: d.site }); return imp.categorie ? (
+                  <span className="block text-xs text-violet-700">Catégorie : <b>{imp.categorie.nom}</b>{imp.categorie.groupe ? ` (${imp.categorie.groupe})` : ""} · {imp.service}{imp.site ? ` · ${imp.site}` : ""} · {libelleCharge(imp.categorie.pilotage)} · compte {imp.categorie.compte}{l.catAuto ? " · proposée d'office" : ""}</span>
+                ) : null; })()}
               </>
             ) },
             ...(avecEngins ? [{ titre: "Immatriculation", rendu: (l) => {

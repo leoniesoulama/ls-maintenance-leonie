@@ -7,7 +7,9 @@
 // =============================================================
 import { aJustificatif, aRecuPaiement } from "./permissions.js";
 import { acomptesDe } from "./acomptes.js";
-import REF from "./listes-tableau-de-bord.json"; // utilisé seulement par l'application et les tests
+import REF from "./listes-tableau-de-bord.json";
+import { estDemandeFinance } from "./finance.js";
+import { categorieFinance, imputationLigne } from "./categories-finance.js"; // utilisé seulement par l'application et les tests
 
 export const COLONNES_SAISIE = ["Date", "Nature", "Service", "Site / Siège", "Poste (tableau de bord)", "Catégorie détaillée",
   "Type (détail)", "Rattaché à", "Libellé / Motif", "Camion", "Personnel / Bénéficiaire", "Montant (FCFA)", "Frais transfert (FCFA)",
@@ -163,10 +165,42 @@ export function ligneSaisie(m, d) {
   ];
 }
 
+/**
+ * Lignes de l'onglet SAISIE CAISSE d'un paiement : une seule, sauf un paiement du service financier dont les objets
+ * ont une catégorie (v561) : une ligne par objet, au prorata, avec le service, le site, le poste, la catégorie et le type
+ * de sa catégorie, ses véhicules et sa référence.
+ */
+export function lignesSaisie(m, d) {
+  const base = ligneSaisie(m, d);
+  const objets = (Array.isArray(d?.lignes) ? d.lignes : []).filter((l) => Number(l?.mt) > 0);
+  if (!estDemandeFinance(d) || !objets.some((l) => categorieFinance(l.cat))) return [base];
+  const somme = objets.reduce((t, l) => t + Number(l.mt), 0);
+  const montant = base[11]; const frais = base[12];
+  let resteM = montant; let resteF = frais;
+  return objets.map((l, i) => {
+    const dernier = i === objets.length - 1;
+    const mt = dernier ? resteM : Math.round(montant * Number(l.mt) / somme);
+    const fr = dernier ? resteF : Math.round(frais * Number(l.mt) / somme);
+    resteM -= mt; resteF -= fr;
+    const imp = imputationLigne(l, { siteDemande: String(d.site || "").split(",")[0].trim(), ref: REF });
+    const service = imp.service ? serviceTdb(imp.service) : base[2];
+    const postes = REF.postes[service] || [];
+    const choix = imp.tdb && postes.includes(imp.tdb[0]) ? imp.tdb : null;
+    const [poste, categorie, type] = choix || DIVERS[service] || DIVERS.Opération;
+    const r = [...base];
+    r[2] = service; r[3] = siteTdb(imp.site || ""); r[4] = poste; r[5] = dansListe(categorie, REF.categories); r[6] = dansListe(type, REF.types);
+    r[7] = rattacheTdb(service); r[8] = propre([l.lib, l.ref && `réf. ${l.ref}`].filter(Boolean).join(" – ")) || base[8];
+    r[9] = propre((l.engins || []).join(", ")) || ""; r[11] = mt; r[12] = fr; r[13] = mt + fr;
+    r[20] = [base[20], imp.categorie ? `Catégorie : ${imp.categorie.nom} (compte ${imp.categorie.compte})` : "Catégorie non indiquée", !choix && "Poste à vérifier",
+      objets.length > 1 && `Objet ${i + 1}/${objets.length}`].filter(Boolean).join(" · ");
+    return r;
+  });
+}
+
 /** Lignes du jour : mouvements « paiement » rattachés à une demande, dans l'ordre chronologique */
 export function lignesSaisieCaisse(ops) {
   return (ops || []).filter((o) => o.type === "paiement" && o.d && Number(o.montant) < 0)
-    .sort((a, b) => (a.at || 0) - (b.at || 0)).map((o) => ligneSaisie(o, o.d));
+    .sort((a, b) => (a.at || 0) - (b.at || 0)).flatMap((o) => lignesSaisie(o, o.d));
 }
 /** Texte à coller dans Excel (tabulations, sans en-tête) */
 export const texteSaisie = (lignes) => lignes.map((l) => l.map((v) => (typeof v === "number" ? String(v) : propre(v))).join("\t")).join("\r\n");

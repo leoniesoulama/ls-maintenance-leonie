@@ -390,6 +390,17 @@ export const QUESTIONS = [
       { t: "Une dépense de Financier > « À payer » s'envoie en Caisse en un geste : « Envoyer en Caisse pour paiement ». Elle passe « chèque émis » ou « payée » dès que la caisse la paie.",
         img: { e: "FINANCIER", t: "Dépense à payer", b: [["bouton", "Envoyer en Caisse pour paiement", "orange"]], f: 0 } },
     ] },
+  { id: "categories-depenses-financier", module: "caisse", q: "Comment bien catégoriser un paiement du service financier ?", mots: ["categorie", "categoriser", "classer", "compte comptable", "syscohada", "poste", "tableau de bord caisse", "imputation", "site", "service", "pilotage", "depenses par categorie"], cible: { module: "caisse", vue: "nouvelle" },
+    etapes: [
+      { t: "Dans chaque objet du paiement, choisissez la « Catégorie » dans la liste (ex. Pneumatiques, Loyer des bureaux, Cotisations CNPS du mois, Intérêts et agios…). Elle est obligatoire.",
+        img: { e: "CAISSE", t: "Objet 1", b: [["liste", "Catégorie", "Pneumatiques, jantes, chambres à air"], ["alerte", "Maintenance · Pneus · compte 6042 (indicatif)", "violet"]], f: 0 } },
+      { t: "La catégorie dit sous l'objet le service qui porte la dépense, la charge comptée dans le Pilotage et un compte comptable indicatif. Choisissez aussi le site qui porte la dépense et, si besoin, les véhicules.",
+        img: { e: "CAISSE", t: "Objet 1", b: [["champ", "Site qui porte la dépense", "Tongon"], ["champ", "Véhicules", "2 engins cochés"]], f: 0 } },
+      { t: "Comptabilité et trésorerie > « Dépenses du service financier par catégorie » : le total payé du mois par catégorie, par service, par site et par charge ; chaque ligne ouvre ses paiements ; export PDF ou Excel.",
+        img: { e: "TRESORERIE", t: "Dépenses par catégorie", b: [["carte", "Payé ce mois", "12 450 000 F"], ["choix", ["Catégorie", "Service", "Site", "Pilotage"], 0]], f: 1 } },
+      { t: "L'export « SAISIE CAISSE » des opérations journalières met une ligne par objet, avec le service, le poste, la catégorie et le type de sa catégorie.",
+        img: { e: "CAISSE", t: "Opérations journalières", b: [["bouton", "Export SAISIE CAISSE", "bleu"]], f: 0 } },
+    ] },
   { id: "demande-ration-caisse", module: "caisse", q: "Comment faire une demande de ration dans la Caisse ?", mots: ["ration", "plat", "nourriture", "demande de ration"], cible: { module: "caisse", vue: "nouvelle" },
     etapes: [
       { t: "Nature « Ration ». Pour chaque ligne : la date de la ration (le jour où la personne a travaillé), puis le nom.",
@@ -1254,6 +1265,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-22", version: 561, titre: "Paiements du service financier : catégories détaillées", texte: "Chaque objet d'un paiement du service financier a maintenant une catégorie précise (plus de 60 : sous-traitance, pièces, pneus, loyer, électricité, CNPS, ITS, TVA, intérêts, leasing, investissements…), un site et ses véhicules. La catégorie range la dépense dans le bon service, le bon poste du tableau de bord de la caisse et le Pilotage, avec un compte comptable indicatif. Nouveau tableau « Dépenses du service financier par catégorie » dans Comptabilité et trésorerie.", question: "categories-depenses-financier" },
   { date: "2026-12-22", version: 560, titre: "Tous les paiements passent par la Caisse, y compris ceux du service financier", texte: "Nouvelles natures réservées au service financier : facture fournisseur / sous-traitant, CNPS, impôts et taxes, banque (traite, prêt, frais), charges fixes. Elles sont validées par la Direction seulement et cachées au reste de l'entreprise. Un paiement peut régler plusieurs objets, chacun avec ses véhicules. Les dépenses « À payer » du Financier s'envoient en Caisse en un geste.", question: "paiement-service-financier" },
   { date: "2026-12-22", version: 559, titre: "Comptabilité et trésorerie : un tableau de bord et tous les onglets du service financier", texte: "La carte « Comptabilité et trésorerie » de l'accueil ouvre un écran pour le service financier et la Direction : position de trésorerie (Wave, espèces, banques), créances clients, dépenses à payer, points à voir tout de suite, puis tous les onglets rangés par rubrique : Caisse, Factures et recouvrement, Dépenses et fournisseurs, Banque et obligations, Paie, Analyse.", question: "comptabilite-tresorerie" },
   { date: "2026-12-22", version: 558, titre: "Opérations : listes des camions et des personnes à télécharger", texte: "Dans le détail d'un chiffre de l'accueil des Opérations, « Télécharger en PDF » ou « en Excel » donne la liste : camions immobilisés avec leur cause, puis au travail et disponibles ; ou personnes sur le site, au travail et pas au travail.", question: "extraire-camions-personnes" },

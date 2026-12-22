@@ -15,8 +15,8 @@ const SUP = { uid: "sup", nom: "SUP TEST", roles: ["SUP"] };
 const valeurs = (x = {}) => ({
   type: "fin_fournisseur", service: SERVICE_FINANCE, sites: ["Siège LS"], date: "2026-12-22", objet: "Factures pneus de novembre",
   lignes: [
-    { lib: "Facture 101", ref: "F-101", mt: 300000, engins: ["AA-111-AA01", "AA-222-AA01"] },
-    { lib: "Facture 102", ref: "F-102", mt: 200000, engins: ["AA-222-AA01", "AA-333-AA01"] },
+    { lib: "Facture 101", ref: "F-101", mt: 300000, cat: "pneus", engins: ["AA-111-AA01", "AA-222-AA01"] },
+    { lib: "Facture 102", ref: "F-102", mt: 200000, cat: "pieces", engins: ["AA-222-AA01", "AA-333-AA01"] },
   ],
   mode: "Chèque", benef: "FOURNISSEUR TEST", fournisseur: "FOURNISSEUR TEST", executant: "caisse", executantNom: "CAISSE TEST",
   demandeurNom: "RAF TEST", ...x,
@@ -50,11 +50,11 @@ describe("Paiements du service financier dans la Caisse", () => {
     expect(d.total).toBe(500000);
     expect(d.camions).toEqual(["AA-111-AA01", "AA-222-AA01", "AA-333-AA01"]);
     expect(d.circuit.map((e) => e.niveau)).toEqual(["SOULAMA"]);
-    const gros = controlerDemande({ ...valeurs(), montant: 90000000, total: 90000000, lignes: [{ lib: "Traite", mt: 90000000, engins: [] }] }, { config, photos: [] });
+    const gros = controlerDemande({ ...valeurs(), montant: 90000000, total: 90000000, lignes: [{ lib: "Traite", mt: 90000000, cat: "pneus", engins: [] }] }, { config, photos: [] });
     expect(gros.checks.filter((c) => c.s === "ko").map((c) => c.m).join(" ")).not.toMatch(/Photo du devis/);
   });
   it("chaque ligne : objet et montant obligatoires (véhicules facultatifs)", () => {
-    const c = controlerDemande({ ...valeurs(), lignes: [{ lib: "", mt: 0, engins: [] }, { lib: "Facture 103", mt: 1000, engins: [] }], montant: 1000, total: 1000 }, { config, photos: [] });
+    const c = controlerDemande({ ...valeurs(), lignes: [{ lib: "", mt: 0, engins: [] }, { lib: "Facture 103", mt: 1000, cat: "pneus", engins: [] }], montant: 1000, total: 1000 }, { config, photos: [] });
     expect(c.checks.some((x) => x.s === "ko" && /ligne 1/.test(x.m))).toBe(true);
   });
   it("réservée au service financier : refus pour les autres rôles, et un type financier force le service", () => {
