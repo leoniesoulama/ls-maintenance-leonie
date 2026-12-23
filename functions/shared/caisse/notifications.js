@@ -90,8 +90,8 @@ export function suiveursDemande(d, acteurUid = null) {
 }
 
 /**
- * Notification au demandeur à chaque étape de sa demande, ou null :
- * étape validée (avec la suivante), demande entièrement validée, refusée, payée (ou acompte), annulée par un autre.
+ * Notification au demandeur, ou null : demande entièrement validée (il ne reste que le paiement),
+ * refusée, payée (ou acompte), annulée par un autre. Pas de notification aux étapes intermédiaires (23/12/2026).
  * @returns {{ uids: string[], titre: string, corps: string, tag: string, url: string }|null}
  */
 export function notificationDemandeur(avant, apres, id = "") {
@@ -128,21 +128,15 @@ export function notificationDemandeur(avant, apres, id = "") {
     return sortie(by?.uid, `⛔ Demande refusée : ${num}`,
       [libelleDemande(apres), by?.nom && `Refusée par ${by.nom}`, apres.refus?.motif && `Motif : ${apres.refus.motif}`].filter(Boolean).join(" · "));
   }
-  // Une étape de plus a été validée
-  if (nbFaits(apres) > nbFaits(avant)) {
+  // Validations : plus de notification à chaque étape (demande de Mme SOULAMA du 23/12/2026 : « ne recevoir
+  // la notification qu'à la fin, quand il manque seulement le paiement de la caisse »). Le suivi étape par
+  // étape reste visible dans la fiche de la demande.
+  if (nbFaits(apres) > nbFaits(avant) && apres.statut === "valide" && avant.statut !== "valide" && !miroir) {
     const faits = apres.circuit.filter((e) => e?.fait);
     const dernier = [...faits].sort((x, y) => (x.fait.at || 0) - (y.fait.at || 0)).at(-1);
-    const total = apres.circuit.length;
-    const etape = `Étape ${faits.length} sur ${total}`;
     const qui = dernier?.fait?.by?.nom ? ` par ${dernier.fait.by.nom}` : "";
-    if (apres.statut === "valide") {
-      if (miroir) return null;
-      return sortie(dernier?.fait?.by?.uid, `✅ Demande entièrement validée : ${num}`,
-        `${libelleDemande(apres)} · ${dernier?.label || "Validation finale"}${qui} · Toutes les validations sont faites : en attente de paiement par la caisse.`);
-    }
-    if (apres.statut !== "attente") return null;
-    return sortie(dernier?.fait?.by?.uid, `✅ ${etape} validée : ${num}`,
-      `${libelleDemande(apres)} · ${dernier?.label || "Validation"}${qui} · Prochaine étape : ${niveauAttendu(apres)}`);
+    return sortie(dernier?.fait?.by?.uid, `✅ Demande entièrement validée : ${num}`,
+      `${libelleDemande(apres)} · ${dernier?.label || "Validation finale"}${qui} · Toutes les validations sont faites : il ne reste que le paiement par la caisse.`);
   }
   return null;
 }

@@ -15,13 +15,13 @@ const valide = (d, i, uid = "val", nom = "TRAORE I") => {
 };
 
 describe("suivi du demandeur", () => {
-  it("prévient à chaque étape avec la suivante", () => {
-    const a = base(); const b = valide(a, 0);
-    const n = notificationDemandeur(a, b, "x");
+  it("rien aux étapes intermédiaires (23/12/2026) : seulement à la fin", () => {
+    const a = base(); const b = valide(a, 0); const c = valide(b, 1);
+    expect(notificationDemandeur(a, b, "x")).toBeNull();
+    expect(notificationDemandeur(b, c, "x")).toBeNull();
+    const n = notificationDemandeur(c, valide(c, 2, "dg", "SOULAMA L"), "x");
     expect(n.uids).toEqual(["dem"]);
-    expect(n.titre).toContain("Étape 1 sur 3");
-    expect(n.corps).toContain("TRAORE I");
-    expect(n.corps).toContain("Prochaine étape");
+    expect(n.corps).toContain("il ne reste que le paiement");
   });
   it("entièrement validée puis payée", () => {
     const a = valide(valide(base(), 0), 1); const b = valide(a, 2, "dg", "SOULAMA L");
@@ -35,12 +35,13 @@ describe("suivi du demandeur", () => {
     expect(notificationDemandeur(a, { ...a, statut: "refuse", refus: { by: { uid: "v" }, motif: "x", paiement: true } }, "x")).toBeNull();
   });
   it("pas de notification à celui qui valide sa propre demande, ni à la création", () => {
-    expect(notificationDemandeur(base(), valide(base(), 0, "dem"), "x")).toBeNull();
+    const fin = valide(valide(base(), 0), 1);
+    expect(notificationDemandeur(fin, valide(fin, 2, "dem"), "x")).toBeNull();
     expect(notificationDemandeur(undefined, base(), "x")).toBeNull();
   });
-  it("demande d'achat de la Maintenance : étapes oui, décision finale non (la Maintenance prévient)", () => {
+  it("demande d'achat de la Maintenance : ni étapes, ni décision finale (la Maintenance prévient)", () => {
     const a = { ...base(), origine: { pdr: "PDR-1" } };
-    expect(notificationDemandeur(a, valide(a, 0), "pdr-1")).not.toBeNull();
+    expect(notificationDemandeur(a, valide(a, 0), "pdr-1")).toBeNull();
     const av = valide(valide(a, 0), 1);
     expect(notificationDemandeur(av, valide(av, 2), "pdr-1")).toBeNull();
   });
