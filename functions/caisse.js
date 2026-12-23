@@ -683,7 +683,7 @@ async function presencesDuPointage(dates) {
   const brut = (await db().collection("pointage_jours").where("date", "in", ds).get()).docs.map((x) => x.data());
   const jours = brut.map((j) => ({ nom: j.nom, date: j.date, cle: j.cle, site: j.site || "", situation: j.situation || "", etat: j.etat || "attendu", fonction: j.fonction || "",
     // Fin de journée pointée le soir, camion en panne (12/12/2026) : ration exigée le soir, réduite si panne
-    soirEtat: j.soir?.etat || "", panne: !!(j.soir?.panne || j.details?.motif === "Camion en panne"), camionPartage: j.details?.motif === "Deuxième chauffeur sur le camion" }));
+    soirEtat: j.soir?.etat || "", panne: !!(j.soir?.panne || j.details?.motif === "Camion en panne"), camionPartage: j.details?.motif === "Deuxième chauffeur sur le camion", bachage: j.details?.motif === "Bâcheur / Débâcheur" }));
   // Rotation des chauffeurs (15/12/2026) : au-delà de 14 jours de présence dans la rotation, plus de ration
   const au = [...ds].sort().pop();
   const rotations = jours.some((j) => estChauffeur(j.fonction)) ? await lireIndexRotations({ au, joursAvant: 120 }) : new Map();

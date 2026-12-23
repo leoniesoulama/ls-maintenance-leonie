@@ -98,6 +98,9 @@ export function refusPresence(d, index = new Map(), engages = new Set()) {
       const plafond = baremeDu(date)?.reduit;
       if (j && enPanne(j) && plafond && Number(l.mt) > plafond) {
         r.push({ nom: String(l.benef).toUpperCase().trim(), date, libelle: `camion en panne ce jour : ration de ${plafond.toLocaleString("fr-FR")} F au plus` });
+      } else if (j?.bachage && Number(l.mt) > 1000) {
+        // Bâcheur / débâcheur (23/12/2026) : 1 000 F au plus
+        r.push({ nom: String(l.benef).toUpperCase().trim(), date, libelle: "bâcheur / débâcheur ce jour : ration de 1 000 F au plus" });
       } else if (j?.camionPartage && plafond && Number(l.mt) > plafond) {
         // Tongon (17/12/2026) : deuxième chauffeur sur un camion : 2 500 F au plus
         r.push({ nom: String(l.benef).toUpperCase().trim(), date, libelle: `deuxième chauffeur sur le camion ce jour : ration de ${plafond.toLocaleString("fr-FR")} F au plus` });

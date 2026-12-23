@@ -27,7 +27,7 @@ import {
 import { Plus, Wrench } from "lucide-react";
 import { peutValiderSite, sitesValidesPar, SITE_MOBILE, LIBELLE_SITE_MOBILE, suppleancesActives, estValideurTitulaire } from "../../functions/shared/pointage/validateurs.js";
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
-import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase, Send as IconeEnvoi } from "lucide-react";
+import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase, Send as IconeEnvoi, Layers } from "lucide-react";
 import { Bandeau, ChiffreBandeau, Chargement, ChargementZone } from "../habillage";
 import { defiler } from "../DetailChiffre";
 import { CaseConfirmation, ChoixBoutons } from "../hse/habillageHse";
@@ -56,7 +56,7 @@ import VerrouModule from "../VerrouModule";
 import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur, appeler } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
-  SITUATIONS, MOTIFS_CHOIX_SANS_CAMION, MOTIF_TRAVAIL, MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, ETATS_JOUR, situationsDuSite, situationsPour, estSuperviseurFonction, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
+  SITUATIONS, MOTIFS_CHOIX_SANS_CAMION, MOTIF_TRAVAIL, MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_BACHAGE, RATION_BACHAGE, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, ETATS_JOUR, situationsDuSite, situationsPour, estSuperviseurFonction, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
   cadenceRappels, resumeJour, bilanEquipe, MESSAGE_ARRIVEE_FIN, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
   QUESTION_JOURNEE, QUESTION_EMPECHE, REPONSES_JOURNEE, MOTIFS_PANNE_SOIR, MOTIFS_ARRET_SOIR, AUTRE_MOTIF_SOIR, nettoyerJourneeSoir,
@@ -1007,7 +1007,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
       {s?.motif && !siege && !sup && (
         <Champ label="Sans votre camion aujourd'hui, vous êtes :" requis>
           {/* Chauffeur sur site sans son camion (16/12/2026) : agent de bennage, commissionné par un superviseur, repos à la villa */}
-          <ChoixBoutons options={[[MOTIF_BENNAGE, "Agent de bennage", Truck], [MOTIF_COMMISSION, "Commissionné par un superviseur", IconeEnvoi], [MOTIF_TRAVAIL, "Travail sur le site sans camion", Wrench], [MOTIF_VILLA, "Repos à la villa", Moon], [MOTIF_PANNE, "Mon camion est en panne", AlertTriangle], ...(autonome ? [[MOTIF_CAMION_PARTAGE, "Deuxième chauffeur sur un camion", Truck]] : [])]}
+          <ChoixBoutons options={[[MOTIF_BENNAGE, "Agent de bennage", Truck], [MOTIF_COMMISSION, "Commissionné par un superviseur", IconeEnvoi], [MOTIF_BACHAGE, "Bâcheur / Débâcheur", Layers], [MOTIF_TRAVAIL, "Travail sur le site sans camion", Wrench], [MOTIF_VILLA, "Repos à la villa", Moon], [MOTIF_PANNE, "Mon camion est en panne", AlertTriangle], ...(autonome ? [[MOTIF_CAMION_PARTAGE, "Deuxième chauffeur sur un camion", Truck]] : [])]}
             value={MOTIFS_CHOIX_SANS_CAMION.includes(v.motif) ? v.motif : ""} onChange={(x) => set("motif", x)} colonnes={2} couleur="bleu" />
           <p className="mt-1.5 text-[11.5px] font-bold text-slate-500">Choisissez obligatoirement une de ces situations. Aide, attente, entretien ou formation sur le site = « Travail sur le site sans camion ».</p>
         </Champ>
@@ -1038,6 +1038,9 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
       )}
       {s?.motif && !siege && !sup && v.motif === MOTIF_BENNAGE && (
         <p className="rounded-2xl border-2 border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-900">Ration de 5 000 F. Enregistrez chaque camion benné dans « Mes bennages ».</p>
+      )}
+      {s?.motif && !siege && !sup && v.motif === MOTIF_BACHAGE && (
+        <p className="rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50 px-3 py-2 text-sm font-bold text-ls-blue-900">Chauffeur sans son camion qui bâche ou débâche les camions : ration de {RATION_BACHAGE.toLocaleString("fr-FR")} F.</p>
       )}
       {s?.motif && !siege && !sup && v.motif === MOTIF_VILLA && (
         <p className="rounded-2xl border-2 border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700">Repos à la villa : ration de repos (2 500 F).</p>

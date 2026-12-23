@@ -10,7 +10,7 @@ import { waveValide } from "../caisse/groupe.js";
 import { cleSansOrdre } from "../planning/index.js";
 import { RAISON_FIN_ROTATION } from "../pointage/rotation.js";
 import { droitRegul } from "./regularisation.js";
-import { MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_CAMION_PARTAGE, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, joursCommission } from "../pointage/index.js";
+import { MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_BACHAGE, RATION_BACHAGE, MOTIF_CAMION_PARTAGE, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, joursCommission } from "../pointage/index.js";
 
 /** Barèmes datés (REF-06) : un changement ajoute une ligne à venir, les journées passées gardent leur barème. Premier barème : décisions de David */
 export const BAREMES = [{ depuis: "2026-11-03", plein: 5000, reduit: 2500 }];
@@ -71,6 +71,8 @@ export function droitJour(j, { chauffeur = false, baremes = BAREMES } = {}) {
       if (j.details?.motif === MOTIF_BENNAGE) return droit(b.plein, "Agent de bennage");
       if (j.details?.motif === MOTIF_COMMISSION) return droit(b.plein, `Commissionné par un superviseur${j.details.superviseurCommission ? ` (${j.details.superviseurCommission})` : ""}`);
       if (j.details?.motif === MOTIF_VILLA) return droit(b.reduit, "Repos à la villa");
+      // Bâchage / débâchage (23/12/2026) : 1 000 F, montant fixe
+      if (j.details?.motif === MOTIF_BACHAGE) return droit(RATION_BACHAGE, "Bâcheur / Débâcheur");
       // Tongon (17/12/2026) : deux chauffeurs ne touchent pas 5 000 F sur le même camion : le deuxième touche 2 500 F
       if (j.details?.motif === MOTIF_CAMION_PARTAGE) return droit(b.reduit, `Deuxième chauffeur sur le camion${j.details.camionPartage ? ` ${j.details.camionPartage}` : ""}`);
       // Toute personne sur site a une ration, seul le montant change (Mme SOULAMA, 20/12/2026) : un chauffeur sans camion pour

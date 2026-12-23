@@ -314,13 +314,13 @@ export const QUESTIONS = [
       { t: "À partir du 22/12/2026, le pointage est bloqué tant que la pièce manque. Il est débloqué dès l'envoi des photos. Si la RH les trouve illisibles, elles vous seront redemandées.",
         img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["alerte", "Pointage bloqué : pièces manquantes"], ["bouton", "Envoyer à la RH", "bleu"]], f: 1 } },
     ] },
-  { id: "chauffeur-sans-camion", module: "pointage", q: "Je suis chauffeur sur le site mais sans mon camion : que choisir au pointage ?", mots: ["sans", "camion", "bennage", "commissionne", "superviseur", "course", "villa", "repos", "ration"],
+  { id: "chauffeur-sans-camion", module: "pointage", q: "Je suis chauffeur sur le site mais sans mon camion : que choisir au pointage ?", mots: ["sans", "camion", "bennage", "commissionne", "superviseur", "course", "villa", "repos", "ration", "bacheur", "debacheur", "bache"],
     etapes: [
-      { t: "Choisissez « Sur site sans camion », puis dites ce que vous faites : agent de bennage, commissionné par un superviseur, repos à la villa, ou camion en panne.",
-        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["choix", ["Agent de bennage", "Commissionné", "Repos à la villa", "Camion en panne"], 1]], f: 0 } },
+      { t: "Choisissez « Sur site sans camion », puis dites ce que vous faites : agent de bennage, commissionné par un superviseur, bâcheur / débâcheur, travail sur le site sans camion, repos à la villa, ou camion en panne.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["choix", ["Agent de bennage", "Commissionné", "Bâcheur / Débâcheur", "Repos à la villa", "Camion en panne"], 1]], f: 0 } },
       { t: "Commissionné : écrivez le nom du superviseur. Ration de 5 000 F, mais 2 jours au plus sur 14 jours. Au 3e jour, l'application refuse : choisissez autre chose.",
         img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["champ", "Superviseur qui vous a commissionné", "SUPERVISEUR X"], ["alerte", "Ration de 5 000 F. 2 jours au plus sur 14 jours."]], f: 0 } },
-      { t: "Agent de bennage : ration de 5 000 F, et vous enregistrez chaque camion benné dans « Mes bennages ». Repos à la villa : ration de repos (2 500 F).",
+      { t: "Agent de bennage : ration de 5 000 F, et vous enregistrez chaque camion benné dans « Mes bennages ». Bâcheur / débâcheur : 1 000 F. Repos à la villa : ration de repos (2 500 F).",
         img: { e: "MON ESPACE", t: "Mon espace terrain", b: [["bouton", "Pointage", "bleu"], ["bouton", "Mes bennages", "vert"]], f: 1 } },
     ] },
   { id: "bennages", module: "terrain", q: "Je suis benneur : comment enregistrer un bennage ?", mots: ["benneur", "bennage", "benne", "camion", "voyage", "bon", "trajet"],
@@ -1365,6 +1365,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-23", version: 574, titre: "Pointage : choix « Bâcheur / Débâcheur »", texte: "Un chauffeur sur le site sans son camion peut choisir « Bâcheur / Débâcheur » : ration de 1 000 F, sur tous les sites.", question: "chauffeur-sans-camion" },
   { date: "2026-12-23", version: 573, titre: "Demandes de paiement : une seule notification à la fin", texte: "Le demandeur n'est plus prévenu à chaque étape de validation : il reçoit une notification quand sa demande est entièrement validée et qu'il ne reste que le paiement par la caisse, puis quand elle est payée (et toujours en cas de refus ou d'annulation).", question: "suivi-demande-paiement" },
   { date: "2026-12-22", version: 572, titre: "Bon d'intervention pour chaque panne", texte: "Chaque panne crée un bon d'intervention. Le superviseur de maintenance choisit le maintenancier et le temps prévu ; le maintenancier reçoit une alerte urgente et touche « Avoir reçu » : le temps commence, et Loïc, la Direction et le responsable du site sont informés. Sans attribution, l'alerte part à Loïc au bout de 2 h, puis à la Maintenance et aux superviseurs du site au bout de 4 h. Retards signalés. Maintenance › Suivre › « Bons d'intervention ».", question: "bons-intervention" },
   { date: "2026-12-22", version: 571, titre: "Tous les kilomètres et compteurs horaires en PDF ou en Excel", texte: "Nouvel écran « Kilomètres et compteurs horaires » (Maintenance > Parc et rapports, et module Flotte) : pour une période au choix (jusqu'à 6 mois) et un site, chaque engin avec son premier et son dernier relevé, ce qu'il a parcouru et sa moyenne par journée, puis chaque relevé jour par jour (pointage des chauffeurs et saisies de la Maintenance). Tout se télécharge en PDF ou en Excel, ou pour un seul engin.", question: "releves-compteurs" },

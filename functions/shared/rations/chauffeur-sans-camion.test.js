@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { droitJour, calculerRations } from "./index.js";
-import { MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, joursCommission, controlerDeclaration, messageCommissionDepassee } from "../pointage/index.js";
+import { MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_BACHAGE, joursCommission, controlerDeclaration, messageCommissionDepassee } from "../pointage/index.js";
 
 const j = (date, motif, x = {}) => ({ id: `${date}_n:a`, cle: "n:a", nom: "CHAUFFEUR A", fonction: "CHAUFFEUR", site: "Tongon", date, etat: "validee",
   situation: "sans_camion", details: { motif, ...(motif === MOTIF_COMMISSION ? { superviseurCommission: "SUPERVISEUR X" } : {}) }, ...x });
@@ -20,6 +20,11 @@ describe("chauffeur sur site sans son camion (16/12/2026)", () => {
     const r = calculerRations(jours, { site: "Tongon", du: "2026-12-01", au: "2026-12-31", posteDe: () => "chauffeur" });
     expect(r.droits.map((l) => l.date)).toEqual(["2026-12-10", "2026-12-12"]);
     expect(r.sansDroit.map((l) => l.date)).toContain("2026-12-14");
+  });
+  it("bâcheur / débâcheur (23/12/2026) : 1 000 F, choix accepté au pointage", () => {
+    expect(droitJour(j("2026-12-23", MOTIF_BACHAGE), { chauffeur: true })).toMatchObject({ sorte: "droit", montant: 1000 });
+    const base = { situation: "sans_camion", site: "Tongon", gps: { lat: 9.5, lng: -5.5, precision: 10 }, photo: { url: "x" } };
+    expect(controlerDeclaration({ ...base, motif: MOTIF_BACHAGE })).toEqual([]);
   });
   it("le superviseur qui a commissionné est exigé", () => {
     const base = { situation: "sans_camion", site: "Tongon", gps: { lat: 9.5, lng: -5.5, precision: 10 }, photo: { url: "x" } };

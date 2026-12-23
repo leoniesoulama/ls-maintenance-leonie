@@ -92,6 +92,12 @@ export const situationsPour = (site, superviseur = false) => situationsDuSite(si
 export const MOTIF_BENNAGE = "Agent de bennage";
 export const MOTIF_COMMISSION = "Commissionné par un superviseur";
 export const MOTIF_VILLA = "Repos à la villa";
+/**
+ * Bâchage / débâchage (Mme SOULAMA, 23/12/2026, à la demande d'un collaborateur) : un chauffeur sur le site sans son camion
+ * qui bâche ou débâche les camions : ration de 1 000 F (montant fixe, pas au barème), sur tous les sites.
+ */
+export const MOTIF_BACHAGE = "Bâcheur / Débâcheur";
+export const RATION_BACHAGE = 1000;
 /** Tongon (17/12/2026) : deuxième chauffeur sur un camion déjà pointé « avec camion » au même service : ration de 2 500 F */
 export const MOTIF_CAMION_PARTAGE = "Deuxième chauffeur sur le camion";
 /** Courses pour un superviseur : 2 jours au plus sur 14 jours glissants */
@@ -107,7 +113,7 @@ export function joursCommission(journees = [], date) {
 }
 export const MOTIF_TRAVAIL = "Travail sans camion";
 /** Situations sans camion qu'on peut choisir (Mme SOULAMA, 20/12/2026 : « ils doivent forcément mettre une situation, pas de autre »). */
-export const MOTIFS_CHOIX_SANS_CAMION = [MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_TRAVAIL, MOTIF_VILLA, "Camion en panne", MOTIF_CAMION_PARTAGE];
+export const MOTIFS_CHOIX_SANS_CAMION = [MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_BACHAGE, MOTIF_TRAVAIL, MOTIF_VILLA, "Camion en panne", MOTIF_CAMION_PARTAGE];
 /** Anciens motifs (avant le 20/12/2026), gardés pour lire l'historique : plus proposés ni acceptés à la saisie. */
 export const MOTIFS_ANCIENS_SANS_CAMION = ["Attente", "Aide", "Formation", "Entretien"];
 export const MOTIFS_SANS_CAMION = [...MOTIFS_CHOIX_SANS_CAMION, ...MOTIFS_ANCIENS_SANS_CAMION];
@@ -571,7 +577,7 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
       if (saut) e.push(saut);
     }
   }
-  if (s.motif && !siege && !superviseur && !MOTIFS_CHOIX_SANS_CAMION.includes(v.motif)) e.push("Choisissez ce que vous faites sans camion : bennage, courses pour un superviseur, travail sur le site sans camion, repos à la villa, camion en panne ou deuxième chauffeur.");
+  if (s.motif && !siege && !superviseur && !MOTIFS_CHOIX_SANS_CAMION.includes(v.motif)) e.push("Choisissez ce que vous faites sans camion : bennage, courses pour un superviseur, bâcheur / débâcheur, travail sur le site sans camion, repos à la villa, camion en panne ou deuxième chauffeur.");
   if (s.motif && !siege && !superviseur && v.motif === MOTIF_COMMISSION && String(v.superviseurCommission || "").trim().length < 3) e.push("Indiquer le superviseur qui vous a commissionné.");
   if (s.motif && !siege && !superviseur && v.motif === MOTIF_CAMION_PARTAGE && !String(v.camionPartage || "").trim()) e.push("Indiquer le camion sur lequel vous êtes deuxième chauffeur.");
   if (s.lieu && String(v.lieu || "").trim().length < 3) e.push("Indiquer le lieu ou le trajet.");

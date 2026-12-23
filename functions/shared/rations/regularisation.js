@@ -8,7 +8,7 @@
 // Collection rations_regul/{id de la journée} ; la journée garde un résumé dans pointage_jours.regulRation.
 // =============================================================
 import { cleSansOrdre } from "../planning/index.js";
-import { MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_CAMION_PARTAGE, MOTIF_PANNE } from "../pointage/index.js";
+import { MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_BACHAGE, MOTIF_CAMION_PARTAGE, MOTIF_PANNE } from "../pointage/index.js";
 
 /** Première journée reprise */
 export const DEBUT_REGUL = "2026-12-01";
@@ -34,7 +34,7 @@ export const ETATS_REGUL = {
 const SIEGE = "Siège LS";
 const HORS = "Hors site";
 /** Motifs qui donnaient déjà un montant (le chauffeur avait bien précisé) : pas de reprise */
-const MOTIFS_DEJA_PAYES = [MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_CAMION_PARTAGE, MOTIF_PANNE];
+const MOTIFS_DEJA_PAYES = [MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_BACHAGE, MOTIF_CAMION_PARTAGE, MOTIF_PANNE];
 
 /** Journée « sans camion » d'un chauffeur qui était à 0 F avant le 20/12/2026 et n'a pas encore été reprise */
 export function journeeARegulariser(j, { chauffeur = false, aujourdHui = new Date().toISOString().slice(0, 10) } = {}) {
