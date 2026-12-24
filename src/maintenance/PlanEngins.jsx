@@ -46,7 +46,7 @@ const STYLE = {
 let modulePlan = null;
 const chargerPlan = () => (modulePlan ||= import("../../functions/shared/maintenance/plan-preventif.js"));
 
-export default function PlanEngins({ onBack, libelleRetour = "Accueil", enginDepart = "", onDossier, onToast }) {
+export default function PlanEngins({ onBack, libelleRetour = "Accueil", enginDepart = "", onDossier, onToast, sansEnTete = false }) {
   const [M, setM] = useState(null);
   const [d, setD] = useState(null);
   const [erreur, setErreur] = useState("");
@@ -98,8 +98,9 @@ export default function PlanEngins({ onBack, libelleRetour = "Accueil", enginDep
 
   const enTete = (
     <>
-      {onBack && <BoutonRetour onClick={choisi && !enginDepart ? () => setEngin("") : onBack}>{choisi && !enginDepart ? "Tous les engins" : libelleRetour}</BoutonRetour>}
-      <EnTetePage Icone={ClipboardList} titre="Plan de maintenance par engin" sousTitre="Quoi contrôler, quoi changer, quand et par qui, pour chaque camion et engin" />
+      {sansEnTete ? (choisi && !enginDepart && <BoutonRetour onClick={() => setEngin("")}>Tous les engins</BoutonRetour>)
+        : onBack && <BoutonRetour onClick={choisi && !enginDepart ? () => setEngin("") : onBack}>{choisi && !enginDepart ? "Tous les engins" : libelleRetour}</BoutonRetour>}
+      {!sansEnTete && <EnTetePage Icone={ClipboardList} titre="Plan de maintenance par engin" sousTitre="Quoi contrôler, quoi changer, quand et par qui, pour chaque camion et engin" />}
     </>
   );
 

@@ -25,6 +25,8 @@ import { IDS_VIDANGE, planAvecEtats, echeancesPlan, texteEtat } from "./shared/m
 import { siteActuel } from "./shared/sites.js";
 import { lireAnalyseImmobilisations } from "./immobilisations.js";
 import { prevenir } from "./arrivees.js";
+import { fusionnerConfigOps } from "./shared/operations/index.js";
+import { peutDeclarerRepare } from "./shared/maintenance/reparation.js";
 
 const db = () => getFirestore();
 /** Personnes nommées par Mme SOULAMA en plus du chef du service (rôle TECH) */
@@ -262,8 +264,17 @@ export async function calculerPlanPreventif(maintenant = Date.now()) {
   return { aujourdhui, horizon: HORIZON_PREVENTIF, taches, resume: resumePreventif(taches), part, genereLe: maintenant };
 }
 
+/** Échéances préventives (v576) : aussi pour tout compte de la Maintenance (onglet « Planification » du module) */
+const ROLES_PLANIFICATION = ["DG", "RAF", "TECH", "OPS", "N1"];
 async function planPreventifMaintenance(request) {
-  await utilisateur(request);
+  if (!request.auth) refus("Connexion requise.", "unauthenticated");
+  const t = request.auth.token || {};
+  if (t.actif !== true) refus("Compte inactif.", "permission-denied");
+  const profil = t.t === true ? {} : ((await db().doc(`utilisateurs/${request.auth.uid}`).get()).data() || {});
+  const u = { uid: request.auth.uid, roleCaisse: t.c || null, roleMaintenance: t.m || null, support: t.t === true, nom: profil.nom || t.name || "" };
+  let ok = u.support || !!u.roleMaintenance || ROLES_PLANIFICATION.includes(u.roleCaisse) || accesRapportMaintenance(u, NOMS_RAPPORT_MAINTENANCE);
+  if (!ok) ok = peutDeclarerRepare(u, fusionnerConfigOps((await db().doc("ops_config/config").get()).data() || {}));
+  if (!ok) refus(MESSAGE_RAPPORT_MAINTENANCE_RESERVE, "permission-denied");
   return calculerPlanPreventif(Date.now());
 }
 

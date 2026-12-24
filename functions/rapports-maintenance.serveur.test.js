@@ -146,6 +146,8 @@ describe("Rapport de la Maintenance (serveur)", () => {
     ecrire("entries/d1", { type: "document_admin", camion: "AB-200-CD01", doc_type: "vt", date_expiration: "2026-12-28", ts: h("2026-06-28T09:00:00Z") });
     ecrire("pneus/S9", { serial: "S9", location: "CAMION", immat: "AB-200-CD01", position: "E1G", sculpture: 1 });
     await expect(C.planPreventifMaintenance(req("sup", { c: "SUP" }))).rejects.toMatchObject({ code: "permission-denied" });
+    // v576 : l'onglet Planification est ouvert à tout compte de la Maintenance
+    expect((await C.planPreventifMaintenance(req("meca", { m: "saisie" }))).taches.length).toBeGreaterThan(0);
     const r = await C.planPreventifMaintenance(req("boris", { c: "TECH" }));
     const cles = r.taches.map((t) => t.cle);
     expect(cles).toEqual(expect.arrayContaining(["vidange-AB-200-CD01", "vt-AB-200-CD01", "pneu-S9"]));

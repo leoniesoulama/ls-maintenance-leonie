@@ -790,11 +790,13 @@ export const QUESTIONS = [
     ] },
 
   // ============================================================ Financier
-  { id: "planification-maintenance", module: "maintenance", q: "Comment voir quand faire la prochaine vidange de chaque camion ?", mots: ["planification", "vidange", "entretien", "prevoir", "kilometrage", "moyenne", "date"], cible: { module: "maintenance", vue: "planification" },
+  { id: "planification-maintenance", module: "maintenance", q: "Où voir toutes les planifications de la maintenance (vidanges, plan d'entretien, papiers, pneus) ?", mots: ["planification", "vidange", "entretien", "prevoir", "kilometrage", "moyenne", "date", "echeance", "plan", "papiers", "visite technique", "assurance", "pneus", "calendrier"], cible: { module: "maintenance", vue: "planification" },
     etapes: [
       { t: "Dans la Maintenance, touchez « Planif. » dans la barre du bas (ou Suivre > Planification).",
         img: { e: "MAINTENANCE", t: "Maintenance", b: [["barre", ["Accueil", "Tâches", "Saisir", "Contrôle", "Planif.", "Historique"], 4]], f: 0 } },
-      { t: "Chaque engin montre son dernier compteur, sa moyenne par jour, la prochaine vidange et la date prévue. Touchez « En retard » ou « Cette semaine » pour filtrer.",
+      { t: "Trois onglets : « Toutes les échéances » (vidanges, travaux du plan d'entretien, visite technique, assurance, carte de transport, pneus, rangés par période), « Vidanges » et « Plan par engin ».",
+        img: { e: "MAINTENANCE", t: "Planification de la maintenance", b: [["tuiles", ["Toutes les échéances", "Vidanges", "Plan par engin"], 0], ["carte", "AA-000-XX01", "Visite technique · dans 5 j"]], f: 0 } },
+      { t: "Dans « Vidanges », chaque engin montre son dernier compteur, sa moyenne par jour, la prochaine vidange et la date prévue. Touchez « En retard » ou « Cette semaine » pour filtrer.",
         img: { e: "MAINTENANCE", t: "Planification de la maintenance", b: [["tuiles", ["En retard", "Cette semaine", "Dans le mois", "À compléter"], 0], ["carte", "AA-000-XX01", "Vidange le 26/12 · dans 10 j"]], f: 0 } },
       { t: "« À compléter » : il manque une vidange enregistrée avec son compteur, ou des relevés récents. Enregistrez la vidange avec le compteur dans la Maintenance.",
         img: { e: "MAINTENANCE", t: "Planification de la maintenance", b: [["alerte", "Aucune vidange enregistrée"], ["bouton", "Recalculer", "bleu"]], f: 1 } },
@@ -1376,6 +1378,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-24", version: 576, titre: "Toutes les planifications au même endroit", texte: "Maintenance › « Planif. » réunit tout ce qui est prévu : « Toutes les échéances » (vidanges, travaux du plan d'entretien, visite technique, assurance, carte de transport, pneus), « Vidanges » et « Plan par engin ». Ouvert à toute la Maintenance, téléchargeable en PDF ou Excel.", question: "planification-maintenance" },
   { date: "2026-12-24", version: 575, titre: "Plan de maintenance préventive par engin", texte: "Le plan de maintenance préventive (82 engins) est dans l'application : Maintenance › Suivre › « Plan de maintenance par engin ». Pour chaque camion et engin, tous les points à contrôler ou à changer, quand et par qui, avec ce qui est en retard. La Maintenance coche les travaux faits et les note (date, compteur) ; la prochaine fois se calcule toute seule. La vidange suit l'intervalle de chaque engin (Renault, Volvo, DAF 15 000 km, Mercedes 20 000 km, pick-up 5 000 km, motos 2 000 km).", question: "plan-maintenance-engin" },
   { date: "2026-12-23", version: 574, titre: "Pointage : choix « Bâcheur / Débâcheur »", texte: "Un chauffeur sur le site sans son camion peut choisir « Bâcheur / Débâcheur » : ration de 1 000 F, sur tous les sites.", question: "chauffeur-sans-camion" },
   { date: "2026-12-23", version: 573, titre: "Demandes de paiement : une seule notification à la fin", texte: "Le demandeur n'est plus prévenu à chaque étape de validation : il reçoit une notification quand sa demande est entièrement validée et qu'il ne reste que le paiement par la caisse, puis quand elle est payée (et toujours en cas de refus ou d'annulation).", question: "suivi-demande-paiement" },

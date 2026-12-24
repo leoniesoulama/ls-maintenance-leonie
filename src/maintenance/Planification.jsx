@@ -1,9 +1,17 @@
 // =============================================================
 // Planification de la maintenance (16/12/2026, Mme SOULAMA) : prochaines vidanges générées d'après le kilométrage
 // journalier moyen (pointage des chauffeurs et compteurs de la Maintenance, 30 derniers jours).
+// v576 (24/12/2026, Mme SOULAMA : « c'est là-bas qu'on peut voir toutes les planifications ») : trois onglets :
+// Toutes les échéances (vidanges, plan d'entretien, papiers, pneus : PreventifMaintenance), Vidanges, Plan par engin.
 // =============================================================
-import React, { useEffect, useMemo, useState } from "react";
-import { CalendarDays, Gauge, Truck, RefreshCw, AlertTriangle, Info } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, Gauge, Truck, RefreshCw, AlertTriangle, Info, CalendarClock, Droplets, ClipboardList } from "lucide-react";
+import PreventifMaintenance from "../rapports/PreventifMaintenance";
+import PlanEngins from "./PlanEngins";
+import BoutonsExport from "../ExportRapport";
+import { GrilleOnglets } from "../hse/habillageHse";
+import { useVuePersistante } from "../vuePersistante";
+import { ouvrirPanne } from "../ouvrirPanne";
 import { EnTetePage, BoutonRetour, Bandeau, ChiffreBandeau, ChargementZone } from "../habillage";
 import Select from "../Select";
 import Tableau, { Pastille } from "../Tableau";
@@ -16,7 +24,38 @@ const COULEURS = { retard: "bg-red-100 text-red-700", semaine: "bg-orange-100 te
 const fmt = (n) => (n == null || !Number.isFinite(Number(n)) ? "—" : Math.round(Number(n)).toLocaleString("fr-FR"));
 const dateFr = (d) => (d ? d.split("-").reverse().join("/") : "—");
 
-export default function Planification({ sites = [], onBack, onDossier }) {
+const ONGLETS = [
+  { id: "echeances", libelle: "Toutes les échéances", Icone: CalendarClock, teinte: "bleu" },
+  { id: "vidanges", libelle: "Vidanges", Icone: Droplets, teinte: "orange" },
+  { id: "plan", libelle: "Plan par engin", Icone: ClipboardList, teinte: "vert" },
+];
+
+export default function Planification({ sites = [], onBack, onDossier, onToast }) {
+  const [onglet, setOnglet] = useVuePersistante("mnt-planif-onglet", "echeances");
+  const exportRef = useRef(null);
+  const ouvrir = (l) => {
+    if (l?.sorte === "ticket" && l.id) ouvrirPanne({ id: l.id });
+    else if (l?.sorte === "engin" && l.id && onDossier) onDossier(l.id);
+  };
+  return (
+    <div className="p-4 space-y-3 max-w-5xl mx-auto">
+      <BoutonRetour onClick={onBack}>Accueil</BoutonRetour>
+      <EnTetePage Icone={CalendarDays} titre="Planification de la maintenance"
+        sousTitre="Tout ce qui est prévu : vidanges, travaux du plan d'entretien, papiers (visite technique, assurance, carte de transport) et pneus." />
+      <GrilleOnglets onglets={ONGLETS} actif={onglet} onChange={setOnglet} colonnes={3} />
+      {onglet === "echeances" && (
+        <>
+          <PreventifMaintenance onToast={onToast} onOuvrir={ouvrir} exportRef={exportRef} />
+          <BoutonsExport obtenir={() => exportRef.current} rubrique="MAINTENANCE" onToast={onToast} />
+        </>
+      )}
+      {onglet === "vidanges" && <Vidanges sites={sites} onDossier={onDossier} />}
+      {onglet === "plan" && <PlanEngins sansEnTete onToast={onToast} onDossier={onDossier} />}
+    </div>
+  );
+}
+
+function Vidanges({ sites = [], onDossier }) {
   const [donnees, setDonnees] = useState(null);
   const [erreur, setErreur] = useState("");
   const [site, setSite] = useState(() => sitePrefere() || "");
@@ -37,10 +76,8 @@ export default function Planification({ sites = [], onBack, onDossier }) {
   const sitesListe = useMemo(() => [...new Set([...sites, ...plan.map((p) => p.site).filter(Boolean)])].sort(), [sites, plan]);
 
   return (
-    <div className="p-4 space-y-3 max-w-5xl mx-auto">
-      <BoutonRetour onClick={onBack}>Accueil</BoutonRetour>
-      <EnTetePage Icone={CalendarDays} titre="Planification de la maintenance"
-        sousTitre="Prochaines vidanges calculées d'après le kilométrage journalier moyen des 30 derniers jours." />
+    <div className="space-y-3">
+      <div className="text-xs text-slate-500">Prochaine vidange de chaque engin, calculée d'après le kilométrage journalier moyen des 30 derniers jours.</div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <Select value={site} onChange={(e) => { retenirSite(e.target.value); setSite(e.target.value); }} aria-label="Site" icone={Truck} className={classeChamp}>
           <option value="">Tous les sites</option>
@@ -81,7 +118,7 @@ export default function Planification({ sites = [], onBack, onDossier }) {
           </Carte>
           <div className="rounded-2xl border border-slate-200 bg-white p-3 text-xs text-slate-600 flex gap-2">
             <Info size={16} className="shrink-0 text-ls-blue-600" />
-            <span>Intervalle de vidange : 10 000 km ou 250 h. La moyenne vient des compteurs pointés par les chauffeurs (matin et fin de journée)
+            <span>Intervalle de vidange : celui du plan de maintenance de chaque engin (par exemple 15 000 km pour Renault, Volvo et DAF, 20 000 km pour Mercedes, 250 h pour les engins). La moyenne vient des compteurs pointés par les chauffeurs (matin et fin de journée)
               et des compteurs saisis dans la Maintenance. Un engin sans vidange enregistrée avec son compteur, ou sans relevé récent, est « À compléter ».</span>
           </div>
         </>
