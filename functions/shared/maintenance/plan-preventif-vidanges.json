@@ -1,0 +1,353 @@
+{
+"version": "22/12/2026",
+"parEngin": {
+"1745KE01": {
+"unite": "km",
+"intervalle": 15000,
+"jours": 365
+},
+"1746KE01": {
+"unite": "km",
+"intervalle": 15000,
+"jours": 365
+},
+"5494KV01": {
+"unite": "km",
+"intervalle": 20000,
+"jours": 365
+},
+"8525WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA696EH01": {
+"unite": "km",
+"intervalle": 10000
+},
+"1792LR01": {
+"unite": "km",
+"intervalle": 10000
+},
+"1791LR01": {
+"unite": "km",
+"intervalle": 10000
+},
+"1794LR01": {
+"unite": "km",
+"intervalle": 10000
+},
+"1795LR01": {
+"unite": "km",
+"intervalle": 10000
+},
+"1793LR01": {
+"unite": "km",
+"intervalle": 10000
+},
+"36967WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA034CK": {
+"unite": "km",
+"intervalle": 10000
+},
+"36968WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA033CK": {
+"unite": "km",
+"intervalle": 10000
+},
+"5246WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA107FY01": {
+"unite": "km",
+"intervalle": 10000
+},
+"5247WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA619FZ01": {
+"unite": "km",
+"intervalle": 10000
+},
+"5248WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA721FZ01": {
+"unite": "km",
+"intervalle": 10000
+},
+"5249WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA570FY01": {
+"unite": "km",
+"intervalle": 10000
+},
+"5250WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA098FY01": {
+"unite": "km",
+"intervalle": 10000
+},
+"5251WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA094FY01": {
+"unite": "km",
+"intervalle": 10000
+},
+"441WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"442WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"443WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"444WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA052JV01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA603JR01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA615JR01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA618JV01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA617JR01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA395JT01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA078JV01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA075JV01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA635JV01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA609JV01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA412JT01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA410JT01": {
+"unite": "km",
+"intervalle": 10000
+},
+"3990WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"0492WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"0494WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"6390WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"6391WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"6392WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"6393WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"22824WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"22825WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"22826WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"22827WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"22828WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"22858WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"22857WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"22856WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"22855WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"22854WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"20LB01": {
+"unite": "km",
+"intervalle": 15000,
+"jours": 365
+},
+"1112LC01": {
+"unite": "km",
+"intervalle": 15000,
+"jours": 365
+},
+"AA025BJ01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA631BJ01": {
+"unite": "km",
+"intervalle": 10000
+},
+"1106WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"1103WWCI01": {
+"unite": "km",
+"intervalle": 10000
+},
+"3138LU01": {
+"unite": "km",
+"intervalle": 15000,
+"jours": 365
+},
+"3147LU01": {
+"unite": "km",
+"intervalle": 15000,
+"jours": 365
+},
+"3194LU01": {
+"unite": "km",
+"intervalle": 15000,
+"jours": 365
+},
+"E7A53311": {
+"unite": "h",
+"intervalle": 250
+},
+"LPY330330": {
+"unite": "h",
+"intervalle": 250
+},
+"TJT30168": {
+"unite": "h",
+"intervalle": 250
+},
+"TJT30325": {
+"unite": "h",
+"intervalle": 250
+},
+"W9F00894": {
+"unite": "h",
+"intervalle": 250
+},
+"HXA10349": {
+"unite": "h",
+"intervalle": 250
+},
+"57N00168": {
+"unite": "h",
+"intervalle": 250
+},
+"4833HB01": {
+"unite": "km",
+"intervalle": 5000
+},
+"19847WWCI01": {
+"unite": "km",
+"intervalle": 5000
+},
+"AA410RF01": {
+"unite": "km",
+"intervalle": 5000
+},
+"R1614737": {
+"unite": "km",
+"intervalle": 2000
+},
+"H42179": {
+"unite": "km",
+"intervalle": 2000
+},
+"H4224": {
+"unite": "km",
+"intervalle": 2000
+},
+"H42299": {
+"unite": "km",
+"intervalle": 2000
+},
+"H42301": {
+"unite": "km",
+"intervalle": 2000
+},
+"AB901KT01": {
+"unite": "km",
+"intervalle": 10000
+},
+"AA254TG01": {
+"unite": "km",
+"intervalle": 10000
+}
+}
+}

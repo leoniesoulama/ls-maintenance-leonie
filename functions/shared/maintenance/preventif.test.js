@@ -38,7 +38,7 @@ describe("planification préventive", () => {
     expect(t.at(-1)).toMatchObject({ periode: "a_completer", detail: "Aucune vidange enregistrée", date: null });
     const r = resumePreventif(t);
     expect(r.periodes).toMatchObject({ retard: 3, semaine: 2, suivante: 1, a_completer: 1 });
-    expect(r.groupes).toEqual({ entretien: 3, papiers: 2, pneus: 2 });
+    expect(r.groupes).toEqual({ entretien: 3, papiers: 2, pneus: 2, plan: 0 });
     expect(r.sites[0]).toMatchObject({ site: "Tongon", retard: 3, semaine: 2 });
     expect(lignesExportPreventif(t)[2]).toEqual(["Période", "Type", "Engin", "Site", "Date prévue", "Jours", "Détail"]);
   });

@@ -17,11 +17,13 @@ export const TYPES_PREVENTIF = {
   assurance: { nom: "Assurance", groupe: "papiers" },
   carte_transport: { nom: "Carte de transport", groupe: "papiers" },
   pneu: { nom: "Pneu à remplacer", groupe: "pneus" },
+  plan: { nom: "Plan d'entretien", groupe: "plan" },
 };
 export const GROUPES_PREVENTIF = [
   { k: "entretien", nom: "Vidanges" },
   { k: "papiers", nom: "Papiers" },
   { k: "pneus", nom: "Pneus" },
+  { k: "plan", nom: "Plan" },
 ];
 export const PERIODES_PREVENTIF = [
   { k: "retard", nom: "En retard", sous: "À faire tout de suite" },

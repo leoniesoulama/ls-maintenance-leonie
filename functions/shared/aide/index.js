@@ -208,6 +208,7 @@ export const ECRANS_MODULES = {
   maintenance: [
     ["home", "Accueil Maintenance", "déclarer, suivre, pièces et pneus, parc"],
     ["new", "Nouvelle saisie", "panne, réparation, journalière, vidange, accident"],
+    ["plan_entretien", "Plan de maintenance par engin", "plan préventif de chaque camion et engin : quoi contrôler, quoi changer, quand ; noter les travaux faits"],
     ["open", "Tâches ouvertes", "fermer, modifier une tâche"],
     ["tickets", "Tickets de panne", "pannes, incidents, accidents"],
     ["pannes_categories", "Pannes par catégorie", "système, organe, symptôme, cause, pannes qui reviennent, immobilisation"],

@@ -20,7 +20,8 @@ import {
   accesRapportMaintenance, MESSAGE_RAPPORT_MAINTENANCE_RESERVE, rapportMaintenance as calculer, dateMaintenance, idRapportMaintenance,
   momentMaintenance, messageRapportMaintenance, resumeRapportMaintenance, rapportMensuelMaintenance as mensuel, joursAttendusMaintenance, echeancesBrutes,
 } from "./shared/rapports/maintenance.js";
-import { tachesPreventives, resumePreventif, partPreventif, HORIZON_PREVENTIF } from "./shared/maintenance/preventif.js";
+import { tachesPreventives, resumePreventif, partPreventif, HORIZON_PREVENTIF, periodeDe, PERIODES_PREVENTIF } from "./shared/maintenance/preventif.js";
+import { IDS_VIDANGE, planAvecEtats, echeancesPlan, texteEtat } from "./shared/maintenance/plan-preventif.js";
 import { siteActuel } from "./shared/sites.js";
 import { lireAnalyseImmobilisations } from "./immobilisations.js";
 import { prevenir } from "./arrivees.js";
@@ -202,31 +203,61 @@ async function genererRapportMaintenance(request) {
   return { ok: true, id: idRapportMaintenance(date, moment), urgences: r.totaux.urgences };
 }
 
-/** Planification préventive (v516) : vidanges, papiers et pneus sur 60 jours, part du préventif du mois */
-export async function calculerPlanPreventif(maintenant = Date.now()) {
+/**
+ * Base commune du préventif : registre, relevés, planification des vidanges (saisies « vidange » + vidanges notées dans le
+ * plan de chaque engin, v575), « faits » du plan (mnt_preventif), sites.
+ */
+export async function chargerBasePreventif(maintenant = Date.now()) {
   const aujourdhui = horloge(maintenant).date;
   const depuisPointage = ajouterJours(aujourdhui, -(JOURS_MOYENNE + 5));
-  const [entries, parc, regDoc, deposes, pneus, jours] = await Promise.all([
+  const [entries, parc, regDoc, deposes, pneus, jours, faitsDocs] = await Promise.all([
     db().collection("entries").where("type", "in", ["vidange", "releve_compteur", "maintenance_journaliere", "reparation", "panne", "lavage", "piece_changee", "document_admin", "accident"])
-      .select("type", "camion", "site", "ts", "km", "heures", "doc_type", "date_expiration", "doublon_de", "accident_immobilise", "description", "ticket_numero", "ot_numero").get().then(docs).catch(vide),
+      .select("type", "camion", "site", "ts", "km", "heures", "doc_type", "date_expiration", "doublon_de", "accident_immobilise", "description", "ticket_numero", "ot_numero", "maintenancier").get().then(docs).catch(vide),
     db().collection("mnt_parc").get().then((s) => s.docs.map((d) => ({ cle: d.id, ...d.data() }))).catch(vide),
     db().doc("mnt_config/parc").get().then((d) => d.data() || {}).catch(() => ({})),
     db().collection("flotte_documents").select("dossier", "echeance", "engin", "at", "retire").get().then(docs).catch(vide),
     db().collection("pneus").where("location", "==", "CAMION").select("serial", "location", "immat", "position", "sculpture").get().then(docs).catch(vide),
     db().collection("pointage_jours").where("date", ">=", depuisPointage).select("date", "details", "etat", "situation", "soir", "second").get().then(docs).catch(vide),
+    db().collection("mnt_preventif").select("engin", "faits").get().then(docs).catch(vide),
   ]);
   const registre = fusionnerRegistre(regDoc.fiches || {}).filter((e) => !e.retire);
   const cle = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   const site = (s) => siteActuel(s) || s || "";
   const parcParCle = new Map(parc.map((m) => [m.cle, m]));
   const siteDe = (id) => site(parcParCle.get(cleMateriel(id))?.site);
+  const faits = new Map(faitsDocs.map((d) => [d.id, d.faits || {}]));
   const releves = [...relevesDuPointage(jours), ...relevesDesSaisies(entries, msDe)];
-  const vidanges = entries.filter((e) => e.type === "vidange" && e.camion).map((e) => ({ cle: cle(e.camion), ms: msDe(e.ts), valeur: Number(e.km ?? e.heures) })).filter((v) => v.ms);
+  const vidanges = entries.filter((e) => e.type === "vidange" && e.camion).map((e) => ({ cle: cle(e.camion), ms: msDe(e.ts), valeur: Number(e.km ?? e.heures), par: e.maintenancier || "" })).filter((v) => v.ms);
+  // Vidange notée « faite » dans le plan de l'engin : comptée comme une saisie « vidange »
+  for (const [k, f] of faits) for (const [aid, x] of Object.entries(f)) {
+    if (IDS_VIDANGE.has(aid) && x?.ms) vidanges.push({ cle: k, ms: x.ms, valeur: x.compteur == null ? NaN : Number(x.compteur), par: x.par || "" });
+  }
   const plan = planification({ engins: registre.filter((e) => e.compteur), releves, vidanges, maintenant })
     .map((p) => ({ ...p, engin: { id: p.engin.id, marque: p.engin.marque || "", famille: p.engin.famille || "" }, site: siteDe(p.engin.id) }));
+  return { aujourdhui, entries, parc, registre, deposes, pneus, releves, vidanges, plan, faits, siteDe, cle, site };
+}
+
+/** Planification préventive (v516) : vidanges, papiers et pneus sur 60 jours, part du préventif du mois ; v575 : travaux du plan de chaque engin */
+export async function calculerPlanPreventif(maintenant = Date.now()) {
+  const { aujourdhui, entries, registre, deposes, pneus, vidanges, plan, faits, siteDe, cle, site } = await chargerBasePreventif(maintenant);
   const sitesCle = new Map(registre.flatMap((e) => [e.id, ...(e.alias || [])].map((k) => [cle(k), siteDe(e.id)])));
   const papiers = echeancesBrutes({ registre, entries, deposes, aujourdhui, jours: HORIZON_PREVENTIF, sites: new Map(registre.map((e) => [cle(e.id), { site: siteDe(e.id) }])) });
   const taches = tachesPreventives({ plan, papiers, pneus, aujourdhui, sitesParc: sitesCle });
+  // Travaux du plan déjà notés une fois, qui reviennent dans les 60 jours (les autres sont dans le plan de l'engin)
+  const planParCle = new Map(plan.map((p) => [cle(p.engin.id), p]));
+  for (const e of registre) {
+    const f = faits.get(cle(e.id));
+    if (!f || !Object.keys(f).length) continue;
+    const pl = planParCle.get(cle(e.id));
+    const pe = planAvecEtats(e, { faits: f, vidanges: vidanges.filter((v) => [e.id, ...(e.alias || [])].map(cle).includes(v.cle)), compteur: pl?.dernier || null, moyenne: pl?.moyenne?.moyenne ?? null, site: siteDe(e.id) }, maintenant);
+    for (const x of echeancesPlan(pe, HORIZON_PREVENTIF)) {
+      const periode = periodeDe(x.e.statut === "retard" ? 0 : x.e.j, x.e.statut === "retard");
+      taches.push({ cle: `plan-${e.id}-${x.action}`, type: "plan", engin: e.id, site: siteDe(e.id), periode, date: x.e.statut === "retard" ? aujourdhui : x.e.datePrevue, j: x.e.statut === "retard" ? 0 : x.e.j,
+        detail: `${x.lib} · ${texteEtat(x.e, pe.unite)}`, action: x.action });
+    }
+  }
+  const ordre = Object.fromEntries(PERIODES_PREVENTIF.map((p, i) => [p.k, i]));
+  taches.sort((a, b) => ordre[a.periode] - ordre[b.periode] || (a.j ?? 1e9) - (b.j ?? 1e9) || String(a.engin).localeCompare(String(b.engin)));
   const part = partPreventif({ entries: entries.map((e) => ({ ...e, site: site(e.site) })), mois: aujourdhui.slice(0, 7), msDe });
   return { aujourdhui, horizon: HORIZON_PREVENTIF, taches, resume: resumePreventif(taches), part, genereLe: maintenant };
 }

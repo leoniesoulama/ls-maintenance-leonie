@@ -78,6 +78,9 @@ vi.mock("./immobilisations.js", () => ({ lireAnalyseImmobilisations: async () =>
 const notifs = [];
 vi.mock("./arrivees.js", () => ({ prevenir: async (uids, m, mod) => { notifs.push({ uids, m, mod }); return uids.length; } }));
 const { COMMANDES_RAPPORTS_MAINTENANCE: C, tournerRapportsMaintenance } = await import("./rapports-maintenance.js");
+const { COMMANDES_PLAN_PREVENTIF: P } = await import("./plan-preventif.js");
+const { planDeLEngin, actionsDuPlan, IDS_VIDANGE } = await import("./shared/maintenance/plan-preventif.js");
+const { ENGINS_BASE } = await import("./shared/maintenance/parc-base.js");
 const req = (uid, token = {}, data = {}) => ({ auth: { uid, token: { actif: true, ...token } }, data });
 const h = (s) => Date.parse(s);
 
@@ -150,6 +153,36 @@ describe("Rapport de la Maintenance (serveur)", () => {
     expect(r.taches.find((t) => t.cle === "vt-AB-200-CD01")).toMatchObject({ periode: "suivante", date: "2026-12-28" });
     expect(r.part).toMatchObject({ pct: 50 });
     expect(r.resume.periodes.retard).toBeGreaterThanOrEqual(2);
+    vi.useRealTimers();
+  });
+
+  it("plan par engin (v575) : la Maintenance note les travaux faits, la vidange et le calendrier les reprennent", async () => {
+    vi.setSystemTime(new Date("2026-12-24T09:00:00Z"));
+    ecrire("utilisateurs/meca", { nom: "MECANICIEN TEST", roleMaintenance: "saisie" });
+    ecrire("ops_config/config", {});
+    const howo = ENGINS_BASE.find((e) => e.id === "1792LR01");
+    const acts = actionsDuPlan(planDeLEngin(howo));
+    const vid = acts.find((a) => IDS_VIDANGE.has(a.id));
+    const courroie = acts.find((a) => !a.routine && a.km === 5000 && a.jours === 30);
+    ecrire("entries/r9", { type: "releve_compteur", camion: "1792LR01", site: "Tongon", ts: h("2026-12-23T09:00:00Z"), km: 61000 });
+    ecrire("entries/r8", { type: "releve_compteur", camion: "1792LR01", site: "Tongon", ts: h("2026-12-03T09:00:00Z"), km: 57000 });
+    await expect(P.noterPreventif(req("sup", { c: "SUP" }, { engin: "1792LR01", actions: [vid.id], date: "2026-12-20" }))).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(P.noterPreventif(req("meca", { m: "saisie" }, { engin: "1792LR01", actions: ["inconnu"], date: "2026-12-20" }))).rejects.toMatchObject({ code: "invalid-argument" });
+    await expect(P.noterPreventif(req("meca", { m: "saisie" }, { engin: "1792LR01", actions: [vid.id], date: "2026-12-30" }))).rejects.toMatchObject({ code: "invalid-argument" });
+    expect(await P.noterPreventif(req("meca", { m: "saisie" }, { engin: "1792LR01", actions: [vid.id], date: "2026-12-20", compteur: "60 000" }))).toMatchObject({ ok: true, notes: 1 });
+    expect(await P.noterPreventif(req("meca", { m: "saisie" }, { engin: "1792LR01", actions: [courroie.id], date: "2026-11-30", compteur: 56000, note: "Courroie neuve" }))).toMatchObject({ ok: true });
+    const d = base.get("mnt_preventif/1792LR01").data;
+    expect(d.faits[vid.id]).toMatchObject({ compteur: 60000, par: "MECANICIEN TEST", date: "2026-12-20" });
+    expect(d.histo).toHaveLength(2);
+    const r = await P.planEnginsPreventif(req("meca", { m: "saisie" }));
+    const e = r.engins.find((x) => x.id === "1792LR01");
+    expect(e).toMatchObject({ site: "", compteur: { valeur: 61000 } });
+    expect(e.faits[courroie.id].note).toBe("Courroie neuve");
+    expect(e.vidanges[0].valeur).toBe(60000);
+    expect(r.peutNoter).toBe(true);
+    const plan = await C.planPreventifMaintenance(req("boris", { c: "TECH" }));
+    expect(plan.taches.find((t) => t.cle === "vidange-1792LR01")?.periode).not.toBe("retard");
+    expect(plan.taches.find((t) => t.type === "plan" && t.engin === "1792LR01")).toMatchObject({ periode: "retard" }); // courroie : 1 mois dépassé
     vi.useRealTimers();
   });
 });

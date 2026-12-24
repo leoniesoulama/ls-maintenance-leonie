@@ -61,6 +61,8 @@ import { voitDepensesMaintenance } from "./financier/accesDepenses.js";
 import { AccueilTuiles, TableauDispo, JournalJour, FicheDiagnostic } from "./maintenance/ParcMaintenance";
 import Planification from "./maintenance/Planification";
 import RelevesCompteurs from "./maintenance/RelevesCompteurs";
+import PlanEngins from "./maintenance/PlanEngins";
+import { intervalleVidange } from "../functions/shared/maintenance/vidanges-plan.js";
 import BonsIntervention from "./maintenance/BonsIntervention";
 import { DemandesPieces } from "./maintenance/DemandesPieces";
 import { choisirSitePrefere } from "./sitePrefere";
@@ -682,7 +684,7 @@ const otPieces = (entries, otNumero) =>
 // MAIN COMPONENT
 // =====================================================================
 /** Vues Maintenance ouvrables par un lien (« /?vue=dispo ») */
-const VUES_LIEN = ["bons_intervention", "dispo", "journal", "pieces", "rapports", "pneus", "entretien", "administratif", "sites", "tickets", "direction_pieces", "chauffeurs_pannes", "pannes_categories", "flotte"];
+const VUES_LIEN = ["plan_entretien", "bons_intervention", "dispo", "journal", "pieces", "rapports", "pneus", "entretien", "administratif", "sites", "tickets", "direction_pieces", "chauffeurs_pannes", "pannes_categories", "flotte"];
 export default function App() {
   const [view, setView] = useVuePersistante("maintenance", () => {
     // Lien d'une notification Maintenance (ex. « /?vue=dispo ») : ouvre directement la vue
@@ -1429,7 +1431,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 574 — 23/12/2026`;
+  const VERSION = `VERSION 575 — 24/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1957,6 +1959,7 @@ export default function App() {
         {view === "depenses" && <Suspense fallback={<Chargement />}><DepensesMaintenance onBack={() => setView("synthese")} /></Suspense>}
         {view === "bons_intervention" && <BonsIntervention me={me} onBack={() => setView("home")} onToast={showToast} />}
         {view === "releves_compteurs" && <RelevesCompteurs sites={SITES} onBack={() => setView("home")} onToast={showToast} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
+        {view === "plan_entretien" && <PlanEngins onBack={() => setView("home")} onToast={showToast} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "planification" && <Planification sites={SITES} onBack={() => setView("home")} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "dispo" && tableauNeuf && (
           <div className="p-4">{tableauMaintenance(
@@ -6314,7 +6317,7 @@ function calculerSuiviParc(entries, journalPneus = []) {
     const s = m[eng.id] || {};
     const age = s.releve ? Math.floor((now - new Date(s.releve.ts).getTime()) / 86400000) : null;
     const releveStatut = age == null ? "jamais" : age <= RELEVE_OK_JOURS ? "ok" : age <= RELEVE_RETARD_JOURS ? "bientot" : "retard";
-    const intervalle = INTERVALLE_VIDANGE[eng.compteur];
+    const intervalle = intervalleVidange(eng).intervalle;
     const depuis = s.vidange?.value != null && s.releve ? s.releve.value - s.vidange.value : null;
     const vidangeStatut = !s.vidange ? "inconnue"
       : depuis == null ? "inconnue"
@@ -6402,8 +6405,8 @@ function ParcView({ entries, journalPneus = [], onQuickReleve, onNewReleve }) {
       </div>
 
       <p className="text-xs text-slate-500 italic text-center pt-2">
-        💡 Relevé conseillé chaque semaine. Intervalle de vidange utilisé : {fmtNum(INTERVALLE_VIDANGE.km)} km
-        ou {INTERVALLE_VIDANGE.h} h (à confirmer par le responsable maintenance).
+        💡 Relevé conseillé chaque semaine. Intervalle de vidange : celui du plan de maintenance de chaque engin
+        (bennes {fmtNum(INTERVALLE_VIDANGE.km)} km, Renault, Volvo et DAF 15 000 km, Mercedes 20 000 km, pick-up 5 000 km, motos 2 000 km, engins {INTERVALLE_VIDANGE.h} h).
       </p>
     </div>
   );

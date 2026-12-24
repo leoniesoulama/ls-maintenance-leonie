@@ -15,7 +15,7 @@ export const LECTURES_VOIR_COMME = new Set([
   "ficheRepertoire", "fichiersDeLaFlotte", "galeriePhotosHse", "historiqueSalarieRH", "joursTravaillesPeriodeRH",
   "joursTravaillesPersonne", "lireAide", "lireBaremesRations", "listeRemises", "monDossierAdministratif",
   "monEspaceTerrain", "objectifsPilotage", "personnesSitePiece", "piecesPointage", "pilotageActivite",
-  "pilotageRentabilite", "planPreventifMaintenance", "planificationMaintenance", "relevesCompteurs", "pointEpi", "presenceCoursiers",
+  "pilotageRentabilite", "planPreventifMaintenance", "planEnginsPreventif", "historiquePreventif", "planificationMaintenance", "relevesCompteurs", "pointEpi", "presenceCoursiers",
   "presencesNourriture", "rapportActivite", "rapportHseJour", "rapportMaintenance", "rapportMensuelActivite",
   "rapportMensuelMaintenance", "rapportQuotidien", "rapportsHseJour", "rechercherRepertoire", "referentielsSuivi",
   "relevesCarburant", "reparationsPourPointage", "repertoire", "rhAujourdhui", "rotationsAProlonger",

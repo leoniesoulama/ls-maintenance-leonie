@@ -6,7 +6,8 @@
 // Logique : functions/shared/maintenance/preventif.js ; commande planPreventifMaintenance (rapports-maintenance.js).
 // =====================================================================
 import React, { useEffect, useMemo, useState } from "react";
-import { CalendarClock, Droplets, FileText, ShieldCheck, CreditCard, Disc, MapPin, RefreshCw, Truck, ChevronRight, ChevronDown, Info, Wrench, PieChart } from "lucide-react";
+import { CalendarClock, Droplets, FileText, ShieldCheck, CreditCard, Disc, MapPin, RefreshCw, Truck, ChevronRight, ChevronDown, Info, Wrench, PieChart, ClipboardList } from "lucide-react";
+import PlanEngins from "../maintenance/PlanEngins";
 import { ChargementZone, ValeurAjustee } from "../habillage";
 import { Carte } from "../caisse/ui";
 import Select from "../Select";
@@ -17,8 +18,8 @@ import { sitePrefere, retenirSite } from "../sitePrefere";
 import { TYPES_PREVENTIF, GROUPES_PREVENTIF, PERIODES_PREVENTIF, resumePreventif, lignesExportPreventif } from "../../functions/shared/maintenance/preventif.js";
 
 const fr = (d) => String(d || "").split("-").reverse().join("/");
-const ICONES_TYPE = { vidange: Droplets, vt: FileText, assurance: ShieldCheck, carte_transport: CreditCard, pneu: Disc };
-const COULEURS_TYPE = { vidange: "bg-amber-50 text-amber-700", vt: "bg-ls-blue-50 text-ls-blue-700", assurance: "bg-indigo-50 text-indigo-700", carte_transport: "bg-sky-50 text-sky-700", pneu: "bg-slate-100 text-slate-700" };
+const ICONES_TYPE = { vidange: Droplets, vt: FileText, assurance: ShieldCheck, carte_transport: CreditCard, pneu: Disc, plan: ClipboardList };
+const COULEURS_TYPE = { vidange: "bg-amber-50 text-amber-700", vt: "bg-ls-blue-50 text-ls-blue-700", assurance: "bg-indigo-50 text-indigo-700", carte_transport: "bg-sky-50 text-sky-700", pneu: "bg-slate-100 text-slate-700", plan: "bg-emerald-50 text-emerald-700" };
 /** Couleurs des périodes : fond de la tuile, texte, liseré de la carte */
 const COULEURS_PERIODE = {
   retard: ["bg-red-50 border-red-200", "text-red-700", "border-l-red-500"],
@@ -38,6 +39,7 @@ export default function PreventifMaintenance({ onToast, onOuvrir, exportRef }) {
   const [site, setSite] = useState(() => sitePrefere() || "");
   const [groupe, setGroupe] = useState("");
   const [ouverts, setOuverts] = useState({});
+  const [planEngin, setPlanEngin] = useState(null); // null : calendrier ; "" : liste des engins ; plaque : plan de l'engin
   const dt = useDetail();
 
   useEffect(() => {
@@ -60,12 +62,16 @@ export default function PreventifMaintenance({ onToast, onOuvrir, exportRef }) {
 
   const ligneDetail = (t) => ({ cle: t.cle, titre: `${t.engin} · ${TYPES_PREVENTIF[t.type]?.nom || t.type}`, sous: [t.detail, t.date ? `prévu le ${fr(t.date)}` : ""].filter(Boolean).join(" · "),
     valeur: quand(t), groupe: siteVu ? PERIODES_PREVENTIF.find((p) => p.k === t.periode)?.nom : t.site || "Sans site", alerte: t.periode === "retard",
-    Icone: ICONES_TYPE[t.type] || Truck, onClick: onOuvrir && t.engin ? () => onOuvrir({ sorte: "engin", id: t.engin }) : undefined });
+    Icone: ICONES_TYPE[t.type] || Truck, onClick: t.type === "plan" ? () => { dt.fermer(); setPlanEngin(t.engin); } : onOuvrir && t.engin ? () => onOuvrir({ sorte: "engin", id: t.engin }) : undefined });
   const voir = (titre, liste) => dt.ouvrir({ titre, sous, vide: "Rien de prévu.", lignes: liste.map(ligneDetail) });
   const voirSaisies = (titre, liste) => dt.ouvrir({ titre, sous: `Mois en cours${siteVu ? ` · ${siteVu}` : ""}`, vide: "Aucune saisie.",
     lignes: liste.map((e) => ({ cle: e.cle, titre: `${e.titre}${e.ticket ? ` · ${e.ticket}` : ""}`, sous: [fr(e.date), e.site, e.detail].filter(Boolean).join(" · "), Icone: e.type === "vidange" ? Droplets : Wrench,
       onClick: onOuvrir && e.cle ? () => onOuvrir({ sorte: "ticket", id: e.cle }) : undefined })) });
 
+  if (planEngin !== null) {
+    return <PlanEngins enginDepart={planEngin} libelleRetour="Planification préventive" onBack={() => { setPlanEngin(null); setD(null); setTour((x) => x + 1); }} onToast={onToast}
+      onDossier={onOuvrir ? (id) => onOuvrir({ sorte: "engin", id }) : null} />;
+  }
   if (erreur) {
     return (
       <div className="rounded-2xl border-2 border-dashed border-red-200 bg-red-50 p-4 text-sm text-red-800 space-y-2">
@@ -91,12 +97,18 @@ export default function PreventifMaintenance({ onToast, onOuvrir, exportRef }) {
           </Select>
           <button onClick={() => { setD(null); setTour((x) => x + 1); }} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-ls-blue-700 flex items-center justify-center gap-1.5"><RefreshCw className="w-4 h-4" /> Actualiser</button>
         </div>
-        <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-slate-100">
+        <div className="grid grid-cols-5 gap-1 p-1 rounded-full bg-slate-100">
           {[["", "Tout"], ...GROUPES_PREVENTIF.map((g) => [g.k, g.nom])].map(([k, l]) => (
-            <button key={k || "tout"} onClick={() => setGroupe(k)} className={`py-2 rounded-full text-[12.5px] font-black ${groupe === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-ls-blue-900"}`}>{l}</button>
+            <button key={k || "tout"} onClick={() => setGroupe(k)} className={`py-2 rounded-full text-[11.5px] sm:text-[12.5px] font-black ${groupe === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-ls-blue-900"}`}>{l}</button>
           ))}
         </div>
       </div>
+
+      <button onClick={() => setPlanEngin("")} className="w-full rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 p-3 text-left text-white shadow flex items-center gap-3">
+        <span className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0"><ClipboardList className="w-5 h-5" /></span>
+        <span className="flex-1 min-w-0"><b className="block text-[14px]">Plan complet par engin</b><span className="block text-[11.5px] text-emerald-50">Tous les points à contrôler ou changer, quand et par qui ; noter les travaux faits</span></span>
+        <ChevronRight className="w-5 h-5 shrink-0" />
+      </button>
 
       {/* Bandeau : les six périodes */}
       <section className="rounded-3xl bg-gradient-to-br from-[#0F2A4D] to-ls-blue-700 p-4 text-white shadow-lg">
@@ -189,7 +201,7 @@ export default function PreventifMaintenance({ onToast, onOuvrir, exportRef }) {
               {(tout ? liste : liste.slice(0, PAR_PERIODE)).map((t) => {
                 const I = ICONES_TYPE[t.type] || Truck;
                 return (
-                  <button key={t.cle} onClick={() => onOuvrir?.({ sorte: "engin", id: t.engin })}
+                  <button key={t.cle} onClick={() => (t.type === "plan" ? setPlanEngin(t.engin) : onOuvrir?.({ sorte: "engin", id: t.engin }))}
                     className={`rounded-2xl border border-slate-200 border-l-4 ${lisere} bg-white p-3 text-left shadow-sm flex gap-2.5 min-w-0`}>
                     <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${COULEURS_TYPE[t.type]}`}><I className="w-4 h-4" /></span>
                     <span className="flex-1 min-w-0">
@@ -221,8 +233,8 @@ export default function PreventifMaintenance({ onToast, onOuvrir, exportRef }) {
 
       <div className="rounded-2xl border border-slate-200 bg-white p-3 text-xs text-slate-600 flex gap-2">
         <Info className="w-4 h-4 shrink-0 text-ls-blue-600" />
-        <span>Vidanges : tous les 10 000 km ou 250 h, date calculée d'après les compteurs pointés par les chauffeurs et saisis dans la Maintenance (moyenne des 30 derniers jours).
-          Papiers : dernière échéance saisie (Maintenance ou dossier Flotte), sinon la fiche de départ. Pneus : moins de 3 mm (en retard sous 2 mm).
+        <span>Vidanges : intervalle du plan de maintenance de chaque engin (bennes 10 000 km, Renault, Volvo et DAF 15 000 km ou 1 an, Mercedes 20 000 km ou 1 an, pick-up 5 000 km ou 6 mois, motos 2 000 km ou 1 mois, engins 250 h), date calculée d'après les compteurs pointés par les chauffeurs et saisis dans la Maintenance (moyenne des 30 derniers jours).
+          Papiers : dernière échéance saisie (Maintenance ou dossier Flotte), sinon la fiche de départ. Pneus : moins de 3 mm (en retard sous 2 mm). Plan : les autres travaux du plan de chaque engin, une fois notés « faits » une première fois.
           « À compléter » : il manque le compteur de la dernière vidange ou des relevés récents. Touchez une carte pour ouvrir le dossier du camion.</span>
       </div>
     </div>

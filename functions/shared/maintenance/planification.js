@@ -6,6 +6,8 @@
 // Relevés : pointage des chauffeurs (matin, fin de journée, changement de camion, second service), saisies de la
 // Maintenance (compteurs). Kilométrage journalier moyen sur les 30 derniers jours. Aucune dépendance Firebase.
 // =============================================================
+import { intervalleVidange } from "./vidanges-plan.js";
+
 export const JOURS_MOYENNE = 30;
 /** Entretiens planifiés : intervalle par type de compteur (valeurs de la Maintenance, à confirmer par le responsable) */
 export const ENTRETIENS_PLANIFIES = [
@@ -138,22 +140,28 @@ export function planEngin({ engin, releves = [], vidanges = [], maintenant = Dat
   const dernier = dernierReleve(releves, unite);
   const moy = moyenneJournaliere(releves, { maintenant, unite });
   const entretiens = ENTRETIENS_PLANIFIES.map((t) => {
-    const intervalle = t[unite];
+    // v575 : intervalle propre à l'engin (plan de maintenance préventive), et durée maximale (1 an, 6 mois, 1 mois)
+    const iv = t.k === "vidange" ? intervalleVidange(engin) : { intervalle: t[unite], jours: null };
+    const intervalle = iv.intervalle;
     const derniere = vidanges.filter((v) => Number.isFinite(v.valeur)).sort((a, b) => b.ms - a.ms)[0] || null;
     const base = derniere ? derniere.valeur : null;
     const prochain = base != null ? base + intervalle : null;
     const reste = prochain != null && dernier ? prochain - dernier.valeur : null;
+    // Jours avant la limite de durée (dernière vidange + N jours), même sans compteur
+    const parDate = derniere && iv.jours ? Math.ceil((derniere.ms + iv.jours * 86400000 - maintenant) / 86400000) : null;
     let joursRestants = null; let datePrevue = null; let statut = "inconnu"; let manque = "";
-    if (!dernier) manque = "Aucun relevé de compteur";
+    if (parDate != null && parDate <= 0) { statut = "retard"; joursRestants = 0; datePrevue = new Date(maintenant).toISOString().slice(0, 10); }
+    else if (!dernier) manque = "Aucun relevé de compteur";
     else if (prochain == null) manque = derniere ? "Compteur de la dernière vidange non noté" : "Aucune vidange enregistrée";
     else if (reste <= 0) { statut = "retard"; joursRestants = 0; datePrevue = new Date(maintenant).toISOString().slice(0, 10); }
     else if (!moy || moy.moyenne <= 0) manque = "Moyenne journalière inconnue (relevés insuffisants)";
-    else {
-      joursRestants = Math.ceil(reste / moy.moyenne);
+    else joursRestants = Math.ceil(reste / moy.moyenne);
+    if (statut !== "retard" && parDate != null && (joursRestants == null || parDate < joursRestants)) { joursRestants = parDate; manque = ""; }
+    if (statut !== "retard" && joursRestants != null) {
       datePrevue = ajouterJours(maintenant, joursRestants);
       statut = joursRestants <= 7 ? "semaine" : joursRestants <= 30 ? "mois" : "plus_tard";
     }
-    return { k: t.k, nom: t.nom, intervalle, unite, derniere: derniere ? { date: new Date(derniere.ms).toISOString().slice(0, 10), valeur: derniere.valeur } : null,
+    return { k: t.k, nom: t.nom, intervalle, jours: iv.jours, unite, derniere: derniere ? { date: new Date(derniere.ms).toISOString().slice(0, 10), valeur: derniere.valeur } : null,
       prochain, reste, joursRestants, datePrevue, statut, manque };
   });
   const pire = entretiens.slice().sort((a, b) => STATUTS_PLAN[a.statut].ordre - STATUTS_PLAN[b.statut].ordre || (a.joursRestants ?? 1e9) - (b.joursRestants ?? 1e9))[0];
