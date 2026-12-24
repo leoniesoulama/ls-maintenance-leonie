@@ -5,9 +5,10 @@
 // Toutes les échéances (vidanges, plan d'entretien, papiers, pneus : PreventifMaintenance), Vidanges, Plan par engin.
 // =============================================================
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Gauge, Truck, RefreshCw, AlertTriangle, Info, CalendarClock, Droplets, ClipboardList } from "lucide-react";
+import { CalendarDays, Gauge, Truck, RefreshCw, AlertTriangle, Info, CalendarClock, Droplets, ClipboardList, ShoppingCart } from "lucide-react";
 import PreventifMaintenance from "../rapports/PreventifMaintenance";
 import PlanEngins from "./PlanEngins";
+import BesoinsAcheter from "./BesoinsAcheter";
 import BoutonsExport from "../ExportRapport";
 import { GrilleOnglets } from "../hse/habillageHse";
 import { useVuePersistante } from "../vuePersistante";
@@ -28,9 +29,10 @@ const ONGLETS = [
   { id: "echeances", libelle: "Toutes les échéances", Icone: CalendarClock, teinte: "bleu" },
   { id: "vidanges", libelle: "Vidanges", Icone: Droplets, teinte: "orange" },
   { id: "plan", libelle: "Plan par engin", Icone: ClipboardList, teinte: "vert" },
+  { id: "besoins", libelle: "Besoins à acheter", Icone: ShoppingCart, teinte: "orange" },
 ];
 
-export default function Planification({ sites = [], onBack, onDossier, onToast }) {
+export default function Planification({ sites = [], onBack, onDossier, onToast, stock = [], onDemande }) {
   const [onglet, setOnglet] = useVuePersistante("mnt-planif-onglet", "echeances");
   const exportRef = useRef(null);
   const ouvrir = (l) => {
@@ -41,8 +43,8 @@ export default function Planification({ sites = [], onBack, onDossier, onToast }
     <div className="p-4 space-y-3 max-w-5xl mx-auto">
       <BoutonRetour onClick={onBack}>Accueil</BoutonRetour>
       <EnTetePage Icone={CalendarDays} titre="Planification de la maintenance"
-        sousTitre="Tout ce qui est prévu : vidanges, travaux du plan d'entretien, papiers (visite technique, assurance, carte de transport) et pneus." />
-      <GrilleOnglets onglets={ONGLETS} actif={onglet} onChange={setOnglet} colonnes={3} />
+        sousTitre="Tout ce qui est prévu (vidanges, travaux du plan d'entretien, papiers, pneus) et ce qu'il faut acheter pour le faire." />
+      <GrilleOnglets onglets={ONGLETS} actif={onglet} onChange={setOnglet} colonnes={4} />
       {onglet === "echeances" && (
         <>
           <PreventifMaintenance onToast={onToast} onOuvrir={ouvrir} exportRef={exportRef} />
@@ -51,6 +53,7 @@ export default function Planification({ sites = [], onBack, onDossier, onToast }
       )}
       {onglet === "vidanges" && <Vidanges sites={sites} onDossier={onDossier} />}
       {onglet === "plan" && <PlanEngins sansEnTete onToast={onToast} onDossier={onDossier} />}
+      {onglet === "besoins" && <BesoinsAcheter stock={stock} onDemande={onDemande} onToast={onToast} />}
     </div>
   );
 }
