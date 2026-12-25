@@ -524,6 +524,17 @@ export const QUESTIONS = [
       { t: "Dans les Paramètres > Personnel, la fiche d'une personne a deux numéros : son téléphone, et son numéro Wave. C'est le numéro Wave qui est proposé pour la payer ; le téléphone ne sert qu'à défaut.",
         img: { e: "PARAMÈTRES", t: "Modifier KONE YAYA", b: [["champ", "Numéro de téléphone", "07 07 00 00 01"], ["champ", "Numéro Wave (paiements)", "05 05 05 05 05"]], f: 1 } },
     ] },
+  { id: "confirmer-numero-wave", module: "caisse", q: "Comment confirmer mon numéro Wave ?", mots: ["confirmer numero wave", "mon numero wave", "wave", "numero de telephone", "ration", "paiement", "changer numero"],
+    etapes: [
+      { t: "À l'ouverture de l'application (ou en touchant la notification), l'écran « Votre numéro Wave » s'affiche. Si c'est bien votre numéro, touchez « Oui, c'est mon numéro » ; sinon « Non, je corrige » et tapez-le.",
+        img: { e: "LS", t: "Votre numéro Wave", b: [["etat", "Confirmation 1 sur 3", "orange"], ["carte", "07 00 00 00 01", "Est-ce bien votre numéro Wave ?"], ["bouton", "Oui, c'est mon numéro", "vert"], ["bouton", "Non, je corrige"]], f: 2 } },
+      { t: "L'application demande une deuxième fois : « Confirmez-vous bien que c'est votre numéro Wave ? ».",
+        img: { e: "LS", t: "Votre numéro Wave", b: [["etat", "Confirmation 2 sur 3", "orange"], ["carte", "07 00 00 00 01", "Vos rations et paiements partiront sur ce numéro"], ["bouton", "Oui, je confirme", "vert"]], f: 2 } },
+      { t: "Puis une troisième fois : « Êtes-vous bien sûr(e) ? ». Après « Oui, j'en suis sûr(e) », le numéro ne peut plus être changé.",
+        img: { e: "LS", t: "Votre numéro Wave", b: [["etat", "Confirmation 3 sur 3", "orange"], ["alerte", "Après cette confirmation, vous ne pourrez plus changer ce numéro", "rouge"], ["bouton", "Oui, j'en suis sûr(e)", "vert"]], f: 2 } },
+      { t: "Ensuite, vos rations et paiements partent sur ce numéro : un superviseur ne peut plus le changer dans un lot, et la caisse ne peut pas payer sur un autre numéro. Vous avez changé de numéro (téléphone perdu…) ? Voyez la RAF ou la Direction, qui le débloque ; vous le confirmez de nouveau.",
+        img: { e: "LS", t: "Mon dossier administratif", b: [["carte", "Mon numéro Wave", "07 00 00 00 01 · confirmé"]], f: 0 } },
+    ] },
   { id: "demande-refusee", module: "caisse", q: "Ma demande est rejetée ou le paiement est refusé : que faire ?", mots: ["rejetee", "refusee", "corriger", "renvoyer", "paiement refuse"],
     etapes: [
       { t: "Ouvrez la demande : le motif du refus est écrit en rouge.",
@@ -1402,6 +1413,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-25", version: 582, titre: "Chacun confirme son numéro Wave", texte: "Chaque personne confirme elle-même son numéro Wave, en trois fois ; elle peut le corriger avant. Ensuite il ne peut plus être changé : il passe avant tout dans les rations et la Caisse, et la caisse ne peut pas payer sur un autre numéro. La RAF ou la Direction le débloque en cas de changement de numéro.", question: "confirmer-numero-wave" },
   { date: "2026-12-25", version: 580, titre: "Numéros Wave : le bon numéro d'abord", texte: "Le numéro Wave retenu pour la personne passe avant tout, puis le dernier numéro payé ; son téléphone seulement à défaut. Un numéro faux se corrige dans la demande tant qu'elle n'est pas payée ; la caisse voit les personnes payées sur un autre numéro (« Numéros Wave à vérifier »).", question: "numero-wave" },
   { date: "2026-12-25", version: 579, titre: "Transport du personnel : plus de ticket", texte: "Le transport du personnel (chauffeurs et administratif) ne demande plus de ticket ni de pièce justificative : la caisse coche « J'ai envoyé l'argent » et la demande passe « Payée – justifiée ».", question: "justificatif" },
   { date: "2026-12-25", version: 578, titre: "Annuler son pointage dans les 2 heures", texte: "Pointage › Ma journée : « Annuler mon pointage » pendant 2 heures, tant que le superviseur n'a pas confirmé (une copie est gardée). Un pointage encore gardé sur le téléphone, faute de réseau, peut être retiré avant son envoi.", question: "annuler-mon-pointage" },

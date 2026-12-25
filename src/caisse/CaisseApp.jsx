@@ -299,7 +299,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
           </button>
         )}
         {vue === "waves" && voitWaves && (
-          <NumerosWave onToast={onToast} onOuvrir={(id) => { setRetourVue("waves"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} />
+          <NumerosWave onToast={onToast} peutDebloquer={utilisateur.support || utilisateur.roles.some((r) => ["RAF", "DG"].includes(r))} onOuvrir={(id) => { setRetourVue("waves"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} />
         )}
         {vue === "delais" && voitDelais && (
           <DelaisValidation onOuvrir={(id) => { setRetourVue("delais"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} />

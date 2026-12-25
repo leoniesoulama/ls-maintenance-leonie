@@ -63,6 +63,9 @@ export function validerPersonnel(liste) {
     const waveOk = !wave || telephoneValide(wave);
     if (!waveOk) erreurs.push(`${nom} : numéro Wave faux (10 chiffres).`);
     const waveMaj = wave && waveOk && p.waveMaj && typeof p.waveMaj === "object" ? { waveMaj: p.waveMaj } : {};
+    // v582 : numéro confirmé par la personne (et historique des déblocages) gardé
+    if (wave && waveOk && p.waveConfirme && typeof p.waveConfirme === "object") waveMaj.waveConfirme = p.waveConfirme;
+    if (Array.isArray(p.deblocagesWave) && p.deblocagesWave.length) waveMaj.deblocagesWave = p.deblocagesWave.slice(-20);
     personnel.push({ nom, poste: net(p.poste), categorie: net(p.categorie, 40).toUpperCase() || "AUTRES", site: siteDuPersonnel(p.site), ...(tel && telOk ? { telephone: tel } : {}), ...(wave && waveOk ? { wave, ...waveMaj } : {}) });
   }
   if (!personnel.length) erreurs.push("La liste du personnel est vide.");
@@ -115,6 +118,14 @@ export function modifierPersonneListe(liste, nomAvant, p) {
   if (p && !Object.prototype.hasOwnProperty.call(p, "wave")) q = { ...p, ...(ancien.wave ? { wave: ancien.wave, ...(ancien.waveMaj ? { waveMaj: ancien.waveMaj } : {}) } : {}) };
   else if (p && chiffresTelephone(p.wave) && chiffresTelephone(p.wave) === chiffresTelephone(ancien.wave)) q = { ...p, ...(ancien.waveMaj ? { waveMaj: ancien.waveMaj } : {}) };
   else if (p && chiffresTelephone(p.wave)) q = { ...p, waveMaj: { source: "Paramètres" } };
+  if (q) {
+    // v582 : un numéro confirmé par la personne ne se change pas ici (déblocage par la RAF ou la Direction)
+    const { waveConfirme: _ignore, deblocagesWave: _ignore2, ...propre } = q;
+    q = ancien.waveConfirme
+      ? { ...propre, wave: ancien.wave, ...(ancien.waveMaj ? { waveMaj: ancien.waveMaj } : {}), waveConfirme: ancien.waveConfirme }
+      : propre;
+    if (ancien.deblocagesWave) q.deblocagesWave = ancien.deblocagesWave;
+  }
   const suite = p ? liste.map((x, k) => (k === i ? q : x)) : liste.filter((_, k) => k !== i);
   if (p && !net(p.nom)) return { personnel: liste, erreurs: ["Nom obligatoire."] };
   return validerPersonnel(suite);

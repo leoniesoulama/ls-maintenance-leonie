@@ -13,6 +13,8 @@
 // Photos : Storage photos/caisse/… (envoyées par l'application avant l'action).
 // Rations : la liste `beneficiaires` est nettoyée par shared/caisse/transitions.js (v31).
 // =============================================================
+import { lireConfirmes } from "./waves-caisse.js";
+import { ecartsWavesConfirmes, texteEcartsWave } from "./shared/caisse/waves.js";
 import { propagerNom, propagerTelephone } from "./parametres.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import personnelInitial from "./shared/personnel-initial.json" with { type: "json" };
@@ -173,6 +175,7 @@ export async function creerDemandeAvec(u, data) {
   if (demandeHorsModuleHse(u.roles, v)) throw new ErreurCaisse("failed-precondition", MESSAGE_HSE_PAR_LE_MODULE);
   await controlerPlanningNourriture(v);
   await controlerAvances(v, now);
+  await controlerWavesConfirmes(v);
   // Point 15 : justificatif en retard de plus de 48 h → nouvelles demandes bloquées
   if (u.uid) {
     const miennes = (await db().collection("demandes").where("demandeur.uid", "==", u.uid).get()).docs.map((x) => ({ id: x.id, ...x.data() }));
@@ -337,10 +340,14 @@ async function payerApresCode(request, u, { bloc = "" } = {}) {
   if (!id) throw new ErreurCaisse("invalid-argument", "Demande manquante.");
   await controlerAvanceAuPaiement(id);
   const config = await lireConfig();
+  const confirmes = await lireConfirmes();
   const ref = db().doc(`demandes/${id}`);
   return db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new ErreurCaisse("not-found", "Demande introuvable.");
+    // v582 : jamais d'argent sur un autre numéro que celui confirmé par la personne
+    const ecartsWave = ecartsWavesConfirmes(snap.data(), confirmes);
+    if (ecartsWave.length) throw new ErreurCaisse("failed-precondition", texteEcartsWave(ecartsWave, { paiement: true }));
     const now = Date.now();
     const mode = config.modes.includes(request.data?.mode) ? request.data.mode : snap.data().mode;
     const compte = compteDuMode(mode);
@@ -448,10 +455,14 @@ const payerAcompteDemande = async (request) => {
   if (!id) throw new ErreurCaisse("invalid-argument", "Demande manquante.");
   await controlerAvanceAuPaiement(id);
   const config = await lireConfig();
+  const confirmes = await lireConfirmes();
   const ref = db().doc(`demandes/${id}`);
   return db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new ErreurCaisse("not-found", "Demande introuvable.");
+    // v582 : jamais d'argent sur un autre numéro que celui confirmé par la personne
+    const ecartsWave = ecartsWavesConfirmes(snap.data(), confirmes);
+    if (ecartsWave.length) throw new ErreurCaisse("failed-precondition", texteEcartsWave(ecartsWave, { paiement: true }));
     const now = Date.now();
     const mode = config.modes.includes(request.data?.mode) ? request.data.mode : snap.data().mode;
     const compte = compteDuMode(mode);
@@ -726,6 +737,12 @@ async function controlerAvances(v, maintenant = Date.now(), id = "") {
   if (trop.length) throw new ErreurCaisse("failed-precondition", textePlafondAvance(trop));
 }
 
+/** v582 : une demande ne peut pas mettre un autre numéro que celui confirmé par la personne elle-même */
+async function controlerWavesConfirmes(v) {
+  const ecarts = ecartsWavesConfirmes(v, await lireConfirmes());
+  if (ecarts.length) throw new ErreurCaisse("failed-precondition", texteEcartsWave(ecarts));
+}
+
 /** Au paiement d'une avance : le plafond est revérifié avec les avances payées entre-temps (seules les payées comptent) */
 async function controlerAvanceAuPaiement(id) {
   const d = (await db().doc(`demandes/${id}`).get()).data();
@@ -736,6 +753,7 @@ async function controlerAvanceAuPaiement(id) {
 const modifierDemande = async (request) => {
   await controlerPlanningNourriture(valeursPropres(request.data?.v, Date.now()));
   await controlerAvances(valeursPropres(request.data?.v, Date.now()), Date.now(), String(request.data?.id || ""));
+  await controlerWavesConfirmes(valeursPropres(request.data?.v, Date.now()));
   const autres = await demandesRecentes(request.data?.v?.date);
   const relevesConnus = await relevesConnusServeur(request.data?.v || {}, null, String(request.data?.id || ""));
   return agir(request, (d, u, config, now) => {

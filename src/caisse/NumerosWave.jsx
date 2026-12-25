@@ -3,19 +3,19 @@
 // Pour chaque personne : ses numéros, les demandes payées ou à payer sur chacun ; « Retenir ce numéro » le garde pour
 // les prochaines fois. Une demande pas encore payée se corrige dans sa fiche (bouton « Corriger » près du numéro).
 import React, { useEffect, useMemo, useState } from "react";
-import { RefreshCw, Loader2, Check, AlertTriangle, Search } from "lucide-react";
+import { RefreshCw, Loader2, Check, AlertTriangle, Search, Lock, Unlock } from "lucide-react";
 import { EnTetePage, BoutonRetour, Bandeau, ChiffreBandeau } from "../habillage";
 import { Carte } from "./ui";
 import { commandeCaisse } from "./caisse-service";
 import { formatF, correspondRecherche } from "../../functions/shared/caisse/index.js";
 import { messageErreur } from "../session";
 import IconeWave from "../IconeWave";
-import { confirmer } from "../Dialogues";
+import { confirmer, demanderTexte } from "../Dialogues";
 
 const formatDate = (ms) => (ms ? new Date(Number(ms)).toISOString().slice(0, 10).split("-").reverse().join("/") : "");
 const lisible = (t) => String(t || "").replace(/(\d{2})(?=\d)/g, "$1 ");
 
-export default function NumerosWave({ onOuvrir, onRetour, onToast }) {
+export default function NumerosWave({ onOuvrir, onRetour, onToast, peutDebloquer = false }) {
   const [res, setRes] = useState(null);
   const [q, setQ] = useState("");
   const [enCours, setEnCours] = useState("");
@@ -36,10 +36,20 @@ export default function NumerosWave({ onOuvrir, onRetour, onToast }) {
     setEnCours("");
   };
 
+  // v582 : numéro confirmé par la personne (trois confirmations) : débloqué seulement par la RAF ou la Direction
+  const debloquer = async (p) => {
+    const motif = await demanderTexte(`Débloquer le numéro Wave confirmé par ${p.nom} ? La personne devra confirmer de nouveau son numéro. Indiquez pourquoi (téléphone perdu, numéro changé…).`, { titre: "Débloquer le numéro Wave", ok: "Débloquer", min: 4, placeholder: "Motif" });
+    if (!motif) return;
+    setEnCours(p.cle);
+    try { await commandeCaisse("debloquerNumeroWave", { nom: p.nom, motif }); onToast(`✅ Numéro débloqué : ${p.nom} va le confirmer de nouveau`); charger(); }
+    catch (e) { onToast("❌ " + messageErreur(e), "err"); }
+    setEnCours("");
+  };
+
   return (
     <div className="space-y-3">
       <BoutonRetour onClick={onRetour}>Demandes</BoutonRetour>
-      <EnTetePage Icone={IconeWave} titre="Numéros Wave à vérifier" sousTitre="Personnes payées sur un autre numéro que d'habitude depuis le 13/12/2026. Retenez le bon numéro ; une demande pas encore payée se corrige dans sa fiche." />
+      <EnTetePage Icone={IconeWave} titre="Numéros Wave à vérifier" sousTitre="Personnes payées sur un autre numéro que d'habitude depuis le 13/12/2026. Chacun confirme lui-même son numéro dans l'application ; tant qu'il ne l'a pas fait, retenez le bon numéro. Une demande pas encore payée se corrige dans sa fiche." />
       {!res ? (
         <div className="flex items-center justify-center gap-2 py-10 text-slate-500"><Loader2 className="w-5 h-5 animate-spin" /> Recherche des numéros…</div>
       ) : (
@@ -64,10 +74,16 @@ export default function NumerosWave({ onOuvrir, onRetour, onToast }) {
           ) : personnes.map((p) => (
             <Carte key={p.cle} titre={p.nom} Icone={p.retenu ? Check : AlertTriangle} classe={p.retenu ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}>
               <p className="text-xs text-slate-500 mb-2">
-                {p.retenu ? <>Numéro retenu : <b className="font-mono text-emerald-700">{lisible(p.retenu)}</b></> : "Aucun numéro retenu"}
+                {p.confirme ? <><Lock className="inline w-3.5 h-3.5 text-emerald-700 -mt-0.5" /> Confirmé par la personne : <b className="font-mono text-emerald-700">{lisible(p.retenu)}</b> (ne peut plus être changé)</>
+                  : p.retenu ? <>Numéro retenu : <b className="font-mono text-emerald-700">{lisible(p.retenu)}</b> · pas encore confirmé par la personne</> : "Aucun numéro retenu · pas encore confirmé par la personne"}
                 {p.telephone && <> · téléphone de la liste du personnel : <b className="font-mono">{lisible(p.telephone)}</b></>}
                 {!p.enListe && " · absent de la liste du personnel"}
               </p>
+              {p.confirme && peutDebloquer && (
+                <button disabled={enCours === p.cle} onClick={() => debloquer(p)} className="mb-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-50">
+                  <Unlock className="w-3.5 h-3.5" />Débloquer (changement de numéro)
+                </button>
+              )}
               <ul className="space-y-2">
                 {p.numeros.map((n) => (
                   <li key={n.wave} className={`rounded-2xl border border-l-4 px-3 py-2 bg-white ${n.wave === p.retenu ? "border-emerald-200 border-l-emerald-500" : n.avant ? "border-slate-200 border-l-sky-400" : "border-amber-200 border-l-amber-500"}`}>
@@ -76,7 +92,7 @@ export default function NumerosWave({ onOuvrir, onRetour, onToast }) {
                       <b className="font-mono">{lisible(n.wave)}</b>
                       <span className="text-[11px] text-slate-500">{n.avant ? "utilisé avant le 13/12" : `nouveau depuis le ${formatDate(n.depuis)}`}</span>
                       {n.wave === p.telephone && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">= téléphone</span>}
-                      {n.wave !== p.retenu && p.enListe && (
+                      {n.wave !== p.retenu && p.enListe && !p.confirme && (
                         <button disabled={enCours === p.cle} onClick={() => retenir(p, n.wave)} className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-xs font-bold disabled:from-slate-300 disabled:to-slate-300">
                           <Check className="w-3.5 h-3.5" />Retenir ce numéro
                         </button>
@@ -99,8 +115,23 @@ export default function NumerosWave({ onOuvrir, onRetour, onToast }) {
               </ul>
             </Carte>
           ))}
+          {peutDebloquer && <DebloquerAutre onDebloquer={(nom) => debloquer({ nom, cle: "autre" })} />}
         </>
       )}
     </div>
+  );
+}
+
+/** RAF, Direction : débloquer le numéro confirmé de n'importe quelle personne (téléphone perdu, numéro changé) */
+function DebloquerAutre({ onDebloquer }) {
+  const [nom, setNom] = useState("");
+  return (
+    <Carte titre="Débloquer le numéro d'une autre personne" Icone={Unlock}>
+      <p className="text-xs text-slate-500 mb-2">Pour une personne qui a changé de numéro Wave après l'avoir confirmé. Elle devra le confirmer de nouveau.</p>
+      <div className="flex gap-2">
+        <input value={nom} onChange={(e) => setNom(e.target.value)} placeholder="Nom de la personne (comme dans la liste du personnel)" className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-ls-blue-300" />
+        <button disabled={nom.trim().length < 3} onClick={() => onDebloquer(nom.trim())} className="shrink-0 px-3 py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white text-sm font-bold disabled:from-slate-300 disabled:to-slate-300">Débloquer</button>
+      </div>
+    </Carte>
   );
 }

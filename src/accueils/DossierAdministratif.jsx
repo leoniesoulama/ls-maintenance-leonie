@@ -12,6 +12,8 @@ import VerrouModule from "../VerrouModule";
 import { appeler, messageErreur } from "../session";
 import { JoursTravaillesPersonne } from "../JoursTravailles";
 import DemandeAvance from "./DemandeAvance";
+import IconeWave from "../IconeWave";
+import { ouvrirConfirmationWave } from "../wave/plusTard";
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const libelleMois = (m) => { const [a, n] = String(m || "").split("-"); return MOIS[Number(n) - 1] ? `${MOIS[Number(n) - 1][0].toUpperCase()}${MOIS[Number(n) - 1].slice(1)} ${a}` : m || "Fiche de paie"; };
@@ -92,6 +94,8 @@ export default function DossierAdministratif({ session, onToast, onJours = null,
   return (
     <div className="space-y-4">
       <CarteMontee m={d.montee} />
+
+      <MonNumeroWave />
 
       {/* Jours du mois, jour par jour (pointage, fichier superviseur du Drive, RH) : 16/12/2026 */}
       <JoursTravaillesPersonne titre="Mes jours de travail" />
@@ -179,6 +183,28 @@ export default function DossierAdministratif({ session, onToast, onJours = null,
           <span className="flex-1"><span className="block font-black text-[15px] text-[#0B1E45]">Mes jours et rations</span><span className="block text-xs text-slate-500">Jours travaillés, sommes reçues, mes demandes</span></span>
           <ChevronRight className="w-5 h-5 text-slate-400" />
         </button>
+      )}
+    </div>
+  );
+}
+
+/** Mon numéro Wave (v582) : confirmé (ne se change plus) ou à confirmer (trois confirmations) */
+function MonNumeroWave() {
+  const [w, setW] = useState(null);
+  useEffect(() => { appeler("monNumeroWave", {}).then(setW).catch(() => setW(false)); }, []);
+  if (!w) return null;
+  const lisible = (t) => String(t || "").replace(/(\d{2})(?=\d)/g, "$1 ");
+  return (
+    <div className={`rounded-3xl border shadow-sm p-4 flex items-center gap-3 ${w.confirme ? "bg-white border-slate-200" : "bg-amber-50 border-amber-200"}`}>
+      <span className="w-10 h-10 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><IconeWave className="w-6 h-6" /></span>
+      <div className="flex-1 min-w-0">
+        <p className="text-[15px] font-black text-[#0B1E45]">Mon numéro Wave</p>
+        {w.confirme
+          ? <p className="text-sm text-slate-600"><b className="font-chiffres tabular-nums">{lisible(w.wave)}</b> · confirmé, ne peut plus être changé</p>
+          : <p className="text-sm text-amber-900">Pas encore confirmé : vos rations et paiements partent sur ce numéro.</p>}
+      </div>
+      {!w.confirme && w.enListe && (
+        <button onClick={ouvrirConfirmationWave} className="shrink-0 px-3 py-2 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white text-sm font-bold">Confirmer</button>
       )}
     </div>
   );

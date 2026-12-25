@@ -227,20 +227,26 @@ export function annuaireWaves(demandes, personnel = []) {
   // numéro Wave payé ; son téléphone seulement à défaut (un numéro de contact n'est pas forcément son compte Wave)
   const fiches = new Map();
   const tels = new Map();
+  // v582 : numéro confirmé par la personne elle-même (trois confirmations) : il passe avant tout et ne se change pas
+  const confirmes = new Map();
   for (const p of personnel || []) {
     if (!p?.nom) continue;
     const w = chiffresTel(p.wave); if (waveValide(w)) fiches.set(cleSansOrdre(p.nom), w);
+    if (waveValide(w) && p.waveConfirme) confirmes.set(cleSansOrdre(p.nom), w);
     const t = chiffresTel(p.telephone); if (waveValide(t)) tels.set(cleSansOrdre(p.nom), t);
   }
-  return { exact, desordre, fiches, tels };
+  return { exact, desordre, fiches, tels, confirmes };
 }
 export function waveConnu(annuaire, nom) {
   if (!annuaire || !nom) return "";
   const k = String(nom).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
-  return annuaire.fiches?.get(cleSansOrdre(nom)) || annuaire.exact?.get(k) || annuaire.desordre?.get(cleSansOrdre(nom)) || annuaire.tels?.get(cleSansOrdre(nom)) || "";
+  return annuaire.confirmes?.get(cleSansOrdre(nom)) || annuaire.fiches?.get(cleSansOrdre(nom)) || annuaire.exact?.get(k) || annuaire.desordre?.get(cleSansOrdre(nom)) || annuaire.tels?.get(cleSansOrdre(nom)) || "";
 }
 /** Numéro proposé pour chaque ligne du calcul (celui déjà connu dans l'application) */
-export const avecWavesConnus = (droits, annuaire) => (droits || []).map((l) => ({ ...l, wave: l.wave || waveConnu(annuaire, l.nom) }));
+export const avecWavesConnus = (droits, annuaire) => (droits || []).map((l) => {
+  const confirme = annuaire?.confirmes?.get(cleSansOrdre(l.nom));
+  return confirme ? { ...l, wave: confirme, waveConfirme: true } : { ...l, wave: l.wave || waveConnu(annuaire, l.nom) };
+});
 /**
  * Numéro Wave de chaque ligne du lot : celui saisi par le superviseur (`saisies` = { [nom en clé sans ordre]: numéro }),
  * sinon celui déjà connu. Exige un numéro valable par personne et jamais le même numéro pour deux personnes.
@@ -249,6 +255,8 @@ export const avecWavesConnus = (droits, annuaire) => (droits || []).map((l) => (
 export function appliquerWaves(droits, saisies = {}, annuaire = null) {
   const s = saisies && typeof saisies === "object" ? saisies : {};
   const lignes = (droits || []).map((l) => {
+    const confirme = annuaire?.confirmes?.get(cleSansOrdre(l.nom));
+    if (confirme) return { ...l, wave: confirme, waveConfirme: true };
     const saisi = chiffresTel(s[cleSansOrdre(l.nom)]);
     return { ...l, wave: saisi || chiffresTel(l.wave) || waveConnu(annuaire, l.nom) };
   });

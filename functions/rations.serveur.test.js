@@ -6,10 +6,14 @@ let n = 0;
 const docRef = (chemin) => ({
   path: chemin, id: chemin.split("/").pop(),
   get: async () => ({ exists: base.has(chemin), data: () => base.get(chemin) }),
-  set: async (d) => { base.set(chemin, d); },
+  set: async (d, o) => {
+    const suite = o?.merge ? { ...(base.get(chemin) || {}), ...d } : { ...d };
+    for (const [k, v] of Object.entries(suite)) if (v?.constructor?.name === "DeleteTransform") delete suite[k];
+    base.set(chemin, suite);
+  },
   update: async (d) => { const a = base.get(chemin); base.set(chemin, { ...a, ...d, histo: d.histo?.__union ? [...(a.histo || []), ...d.histo.__union] : a.histo }); },
 });
-const docsDe = (nom, f = () => true) => [...base.keys()].filter((k) => k.startsWith(`${nom}/`) && f(base.get(k))).map((k) => ({ id: k.slice(nom.length + 1), data: () => base.get(k) }));
+const docsDe = (nom, f = () => true) => [...base.keys()].filter((k) => k.startsWith(`${nom}/`) && f(base.get(k))).map((k) => ({ id: k.slice(nom.length + 1), ref: docRef(k), data: () => base.get(k) }));
 const requete = (nom, filtres) => ({
   where: (c, op, v) => requete(nom, [...filtres, (d) => (op === ">=" ? d[c] >= v : op === "==" ? d[c] === v : op === "in" ? v.includes(d[c]) : d[c] <= v)]),
   select: () => requete(nom, filtres),
@@ -18,7 +22,7 @@ const requete = (nom, filtres) => ({
 const db = {
   doc: docRef,
   collection: (nom) => ({ doc: () => docRef(`${nom}/L${++n}`), ...requete(nom, []) }),
-  runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d) => r.set(d), update: (r, d) => r.update(d) }),
+  runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d, o) => r.set(d, o), update: (r, d) => r.update(d) }),
 };
 vi.mock("firebase-admin/firestore", () => ({ getFirestore: () => db, FieldValue: { arrayUnion: (...x) => ({ __union: x }), serverTimestamp: () => 1, increment: (n) => ({ __plus: n }) } }));
 vi.mock("./code-personnel.js", () => ({ exigerDeverrouillage: async () => {}, verifierCodePersonnel: async (_u, c) => { if (c !== "1234") throw new Error("Code incorrect"); } }));
@@ -453,3 +457,34 @@ describe("numéros Wave changés (v580, 25/12/2026)", () => {
     await expect(W.corrigerWaveDemande(req("caisse", "CAISSE", { id: r.id, index: i, wave: "0707070707", motif: "encore" }))).rejects.toThrow(/déjà payée/);
   });
 });
+
+describe("confirmation du numéro Wave par la personne (v582)", () => {
+  it("la personne confirme (3 fois) ; le lot prend son numéro ; plus de changement ; rappel à ceux qui ne l'ont pas fait", async () => {
+    const { COMMANDES_WAVES: W, tournerRappelsWave } = await import("./waves-caisse.js");
+    base.set("caisse_config/personnel", { personnel: [{ nom: "A", categorie: "CONDUITE POIDS LOURDS" }, { nom: "B", categorie: "CONDUITE POIDS LOURDS", wave: "0505050505" }] });
+    base.set("utilisateurs/ua", { nom: "A", actif: true, roleCaisse: "SUP" });
+    base.set("utilisateurs/ub", { nom: "B", actif: true, roleCaisse: "SUP" });
+    base.set("utilisateurs/dg", { nom: "DG", actif: true, roleCaisse: "DG" });
+    const m = await W.monNumeroWave(req("ua", "SUP", {}, "A"));
+    expect(m).toMatchObject({ enListe: true, confirme: false });
+    await expect(W.confirmerMonNumeroWave(req("ua", "SUP", { wave: "0707070707", confirmations: 2 }, "A"))).rejects.toThrow(/trois fois/);
+    await W.confirmerMonNumeroWave(req("ua", "SUP", { wave: "0707070707", confirmations: 3 }, "A"));
+    expect(base.get("caisse_config/personnel").personnel.find((p) => p.nom === "A")).toMatchObject({ wave: "0707070707", waveConfirme: { par: { uid: "ua" } } });
+    expect(base.get("utilisateurs/ua").waveConfirme.at).toBeTruthy();
+    await expect(W.confirmerMonNumeroWave(req("ua", "SUP", { wave: "0808080808", confirmations: 3 }, "A"))).rejects.toThrow(/ne peut plus être changé/);
+    // Le lot de rations : le numéro confirmé l'emporte sur ce que tape le superviseur
+    const r = await C.soumettreLotRations(req("sup", "SUP", { ...periode, waves: { A: "0303030303" } }));
+    expect(base.get(`demandes/${r.id}`).lignes.filter((l) => l.benef === "A").every((l) => l.wave === "0707070707")).toBe(true);
+    // La caisse ne peut plus le remplacer ; la RAF le débloque avec un motif
+    await expect(W.retenirNumeroWave(req("caisse", "CAISSE", { nom: "A", wave: "0909090909" }))).rejects.toThrow(/confirmé lui-même/);
+    await expect(W.debloquerNumeroWave(req("caisse", "CAISSE", { nom: "A", motif: "téléphone perdu" }))).rejects.toThrow(/RAF/);
+    await W.debloquerNumeroWave(req("raf", "RAF", { nom: "A", motif: "téléphone perdu" }));
+    expect(base.get("caisse_config/personnel").personnel.find((p) => p.nom === "A").waveConfirme).toBeUndefined();
+    // Rappel : une fois par jour, à ceux qui n'ont pas confirmé (pas la Direction)
+    const t = Date.parse("2026-12-26T08:00:00Z");
+    const x = await tournerRappelsWave(t);
+    expect(x.envoye).toBe(2);
+    expect((await tournerRappelsWave(t + 3600e3)).envoye).toBe(0);
+  });
+});
+

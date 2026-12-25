@@ -231,3 +231,5 @@ export { retardsValidation } from "./delais-validation.js";
 // Notifications du service HSE (21/12/2026) : accidents, pneus, malades, fatigue, reprise après alcool, listes du matin
 export { onEntreeAlerteHse, onPointageAlerteHse, alertesHseQuotidiennes } from "./alertes-hse.js";
 export { lecturesNotifications } from "./lectures-notifications.js";
+// v582 : rappel quotidien « Confirmez votre numéro Wave » à tout le personnel qui ne l'a pas encore fait
+export { rappelsNumeroWave } from "./waves-caisse.js";

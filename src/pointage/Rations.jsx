@@ -51,7 +51,8 @@ function Lignes({ titre, lignes, montant, baremes, onAction }) {
  */
 const chiffres = (x) => String(x ?? "").replace(/\D/g, "");
 /** Numéro Wave d'une personne : saisi par le superviseur, sinon celui déjà connu dans l'application */
-export const waveDe = (l, waves) => { const c = cleSansOrdre(l.nom); return c in waves ? chiffres(waves[c]) : chiffres(l.wave); };
+// v582 : numéro confirmé par la personne elle-même : il ne se change pas dans le lot
+export const waveDe = (l, waves) => { if (l.waveConfirme) return chiffres(l.wave); const c = cleSansOrdre(l.nom); return c in waves ? chiffres(waves[c]) : chiffres(l.wave); };
 
 function ChoixOuiNon({ lignes, non, basculer, toutOui, montants, changerMontant, waves, changerWave }) {
   const [ouvert, setOuvert] = useState("");
@@ -97,9 +98,9 @@ function ChoixOuiNon({ lignes, non, basculer, toutOui, montants, changerMontant,
                     <IconeWave className="w-4 h-4 text-sky-600 shrink-0" />
                     <span className="text-[11px] font-bold text-slate-600 shrink-0">N° Wave</span>
                     <input value={w} inputMode="numeric" maxLength={14} placeholder="07 00 00 00 00" aria-label={`Numéro Wave de ${l.nom}`}
-                      onChange={(e) => changerWave(l.nom, e.target.value)}
+                      readOnly={!!l.waveConfirme} onChange={(e) => { if (!l.waveConfirme) changerWave(l.nom, e.target.value); }}
                       className={`flex-1 min-w-0 bg-transparent text-sm font-bold font-chiffres tabular-nums outline-none ${ok ? "text-slate-900" : "text-red-700"}`} />
-                    <span className={`text-[10px] font-bold shrink-0 ${ok ? "text-emerald-700" : "text-red-600"}`}>{ok ? (connu ? "connu" : "✓") : "à saisir"}</span>
+                    <span className={`text-[10px] font-bold shrink-0 ${ok ? "text-emerald-700" : "text-red-600"}`}>{l.waveConfirme ? "confirmé par la personne" : ok ? (connu ? "connu" : "✓") : "à saisir"}</span>
                   </label>
                 );
               })()}

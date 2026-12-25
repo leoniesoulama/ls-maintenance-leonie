@@ -4,6 +4,7 @@ import { noterPas, enregistrerSetter } from "./navigation";
 import { DELAI_ROULANTE_JOURS, estRoulante, libelleRoulante, delaiDepasse } from "../functions/shared/maintenance/panne-roulante.js";
 import Select from "./Select";
 import { LIEN_ENTRANT, consommerLien } from "./lienEntrant";
+import { waveRemiseAPlusTard } from "./wave/plusTard";
 import { useVuePersistante } from "./vuePersistante";
 import { corrigerChamps } from "./correction.js";
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
@@ -128,6 +129,7 @@ const RegularisationRations = lazy(() => import("./pointage/RegularisationRation
 const ReparateursACompleter = lazy(() => import("./maintenance/ReparateursACompleter"));
 const SuiviPieces = lazy(() => import("./suivi/SuiviPieces"));
 const ConfirmationPointage = lazy(() => import("./pointage/ConfirmationPointage"));
+const ConfirmationWave = lazy(() => import("./wave/ConfirmationWave"));
 const QuestionInspections = lazy(() => import("./hse/QuestionInspections"));
 const MonPointage = lazy(() => import("./pointage/MonPointage"));
 import { estGestionnaireParametres } from "../functions/shared/parametres.js";
@@ -801,6 +803,16 @@ export default function App() {
     // Accueil par profil (v400) : photo des Lions de LS et « Je suis… » avant la connexion
   const [profilVisite, setProfilVisite] = useState(() => profilDeLaVisite());
   const [, setPointageTic] = useState(0);
+  // Confirmation du numéro Wave (v582) : demandée à l'entrée tant qu'elle n'est pas faite ; lien d'une notification ou
+  // bouton du dossier administratif l'ouvrent aussi
+  const [waveOuvert, setWaveOuvert] = useState(false);
+  const [waveTic, setWaveTic] = useState(0);
+  useEffect(() => {
+    const ouvrir = () => setWaveOuvert(true);
+    window.addEventListener("ls-confirmer-wave", ouvrir);
+    return () => window.removeEventListener("ls-confirmer-wave", ouvrir);
+  }, []);
+  useEffect(() => { if (sessionPrete && consommerLien("wave")) setWaveOuvert(true); }, [sessionPrete]);
   useEffect(() => { if (session === null) setProfilVisite(profilDeLaVisite()); }, [session]);
   // Formation du 19/10/2026 (point 3) : service financier sans rôle Maintenance (ou rôle « consultation ») = consultation seule
   const lectureSeule = modeComptes && !!session && (!session.roleMaintenance || session.roleMaintenance === "consultation");
@@ -1431,7 +1443,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 581 — 25/12/2026`;
+  const VERSION = `VERSION 582 — 25/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1470,6 +1482,20 @@ export default function App() {
       <Suspense fallback={<Chargement />}>
         <ConfirmationPointage session={session} categorie={monCompte?.categorie || ""} onToast={showToast}
           onFini={() => setPointageTic((n) => n + 1)} onDeconnexion={() => { choisirModule(null); seDeconnecter(); }} />
+        {refus !== null && <AvisRefus message={refus} onClose={() => setRefus(null)} />}
+        <Toast toast={toast} />
+      </Suspense>
+    );
+  }
+  // Numéro Wave (v582) : tout le personnel sauf la Direction et le support, tant qu'il n'est pas confirmé (« Plus tard » :
+  // redemandé le lendemain) ; ouvert aussi par le lien d'une notification ou le dossier administratif
+  const waveAConfirmer = modeComptes && session && !visionValide && compteLu && monCompte && !session.support
+    && session.roleCaisse !== "DG" && !monCompte.waveConfirme && !waveRemiseAPlusTard(session.uid) && waveTic === 0;
+  if (modeComptes && session && !visionValide && !session.support && (waveOuvert || waveAConfirmer)) {
+    return (
+      <Suspense fallback={<Chargement />}>
+        <ConfirmationWave session={session} onFini={() => { setWaveOuvert(false); setWaveTic((n) => n + 1); }}
+          onDeconnexion={waveOuvert ? null : () => { choisirModule(null); seDeconnecter(); }} />
         {refus !== null && <AvisRefus message={refus} onClose={() => setRefus(null)} />}
         <Toast toast={toast} />
       </Suspense>
