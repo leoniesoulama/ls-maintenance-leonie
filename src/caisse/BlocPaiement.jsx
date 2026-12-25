@@ -16,6 +16,7 @@ import { ChampCode } from "./CodeCaisse";
 import { commandeCaisse, compresserImage, envoyerPhotoCaisse } from "./caisse-service";
 import { formatF, formatDate } from "../../functions/shared/caisse/index.js";
 import { blocPaiement, lignesPaiement, regrouperParNumero, totauxBloc, texteBloc, COLONNES_BLOC, ligneBloc, blocsParType, typePaiement, libelleType, MAX_BLOC, sortieDemande, fichierWave } from "../../functions/shared/caisse/bloc-paiement.js";
+import { sansJustificatif } from "../../functions/shared/caisse/permissions.js";
 import { exporterBlocPaiement } from "./pdf";
 import { telechargerXlsx } from "../xlsx";
 import IconeWave from "../IconeWave";
@@ -253,12 +254,12 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
   const [code, setCode] = useState("");
   const [enCours, setEnCours] = useState("");
   // Rations (16/12/2026) : « J'ai envoyé l'argent » suffit, sans justificatif ni reçu
-  const avecRations = demandes.some((d) => d.type === "ration");
+  const avecRations = demandes.some((d) => sansJustificatif(d));
   const [envoye, setEnvoye] = useState(false);
   const total = demandes.reduce((t, d) => t + sortieDemande(d), 0);
   const valider = async () => {
     if (code.length < 4) { onToast?.("Saisissez votre code personnel", "err"); return; }
-    if (avecRations && !envoye) { onToast?.("Cochez « J'ai envoyé l'argent » pour confirmer l'envoi des rations", "err"); return; }
+    if (avecRations && !envoye) { onToast?.("Cochez « J'ai envoyé l'argent » pour confirmer l'envoi", "err"); return; }
     try {
       let refPhoto = null;
       if (photo) { setEnCours("Envoi du reçu…"); refPhoto = await envoyerPhotoCaisse(await compresserImage(photo), "Reçu du bloc de paiement"); }
@@ -293,8 +294,8 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
         {avecRations && (
           <label className={`flex items-start gap-2.5 rounded-xl border-2 p-3 text-sm cursor-pointer ${envoye ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
             <input type="checkbox" checked={envoye} onChange={(e) => setEnvoye(e.target.checked)} className="mt-0.5 w-5 h-5" />
-            <span><b className="text-[#0B1E45]">J'ai envoyé l'argent</b> des rations sur le numéro Wave de chaque personne.
-              <span className="block text-xs text-slate-600 mt-0.5">Rations : aucun justificatif ni reçu n'est demandé.</span></span>
+            <span><b className="text-[#0B1E45]">J'ai envoyé l'argent</b> sur le numéro Wave de chaque personne.
+              <span className="block text-xs text-slate-600 mt-0.5">Rations, avances, prêts, salaires, santé : aucun justificatif n'est demandé.</span></span>
           </label>
         )}
         {utilisateur?.codeCaisse === false

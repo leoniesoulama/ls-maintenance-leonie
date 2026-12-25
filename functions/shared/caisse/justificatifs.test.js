@@ -40,3 +40,17 @@ describe("Nature de la pièce justificative (SAF, 26/10/2026)", async () => {
     expect(joindreJustificatif(d, SUP, {}, { now: NOW, photo: { id: "f" }, nature: "recu_prestation" }).justificatif.nature).toBe("recu_prestation");
   });
 });
+
+// Accord de Mme SOULAMA du 25/12/2026 : chauffeurs bloqués par le délai de 48 h
+describe("Paiements faits au salarié et transport du personnel", () => {
+  it("avance, prêt, salaire, heures sup, santé : aucune pièce demandée, jamais de blocage", () => {
+    const l = ["avance", "pret", "salaire", "heures_sup", "sante"].map((type, i) => payee(`LS-${i}`, 100, { type }));
+    expect(justificatifsEnRetard(l, "sup", NOW)).toEqual([]);
+    expect(l.every((d) => aJustificatif(d) && justificatifFourni(d))).toBe(true);
+  });
+  it("transport du personnel : la pièce reste attendue mais ne bloque plus les nouvelles demandes", () => {
+    const l = [payee("LS-T", 100, { type: "transport" }), payee("LS-A", 100, { type: "transport_admin" }), payee("LS-C", 100)];
+    expect(justificatifsEnRetard(l, "sup", NOW).map((d) => d.num)).toEqual(["LS-C"]);
+    expect(aJustificatif(l[0])).toBe(false);
+  });
+});

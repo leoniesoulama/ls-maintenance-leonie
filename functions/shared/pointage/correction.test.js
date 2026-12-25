@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { peutCorrigerPointage, correctionPointage, bloqueParRations, resumeCorrection } from "./correction.js";
+import { peutCorrigerPointage, correctionPointage, bloqueParRations, resumeCorrection, annulationAuteur } from "./correction.js";
 
 const jour = {
   situation: "en_fonction_camion", site: "Tongon", details: { vehicule: "22824WWCI01", compteur: 1000, unite: "km" },
@@ -76,5 +76,25 @@ describe("correction par son auteur, gestion des pointages (18/12/2026)", () => 
     expect(correctionPointage(j, { situation: "sans_camion", site: "Tongon", motifSansCamion: "Attente" }, ["Tongon"]).erreurs).toEqual(["Aucun changement."]);
     expect(correctionPointage(j, { situation: "sans_camion", site: "Tongon", motifSansCamion: "Aide" }, ["Tongon"]).erreurs.join(" ")).toMatch(/situation sans camion/);
     expect(correctionPointage(j, { situation: "sans_camion", site: "Tongon", motifSansCamion: "Agent de bennage" }, ["Tongon"]).maj.details.motif).toBe("Agent de bennage");
+  });
+});
+
+// Accord de Mme SOULAMA du 25/12/2026 (proposition de Stephane Konan, réseau instable)
+describe("annulation d'un pointage par son auteur", () => {
+  const T = Date.parse("2026-12-25T08:00:00Z");
+  const j = (o = {}) => ({ situation: "en_fonction_camion", etat: "declaree", declaration: { par: { uid: "moi" }, recuLe: T }, ...o });
+  it("par son auteur, dans les 2 heures, tant que personne n'a confirmé", () => {
+    expect(annulationAuteur(j(), "moi", T + 3600000).ok).toBe(true);
+    expect(annulationAuteur(j(), "autre", T).ok).toBe(false);
+    expect(annulationAuteur(j(), "moi", T + 2 * 3600000 + 1).ok).toBe(false);
+  });
+  it("pas après une confirmation du valideur, mais oui après une confirmation d'office", () => {
+    expect(annulationAuteur(j({ etat: "validee", decision: { par: { uid: "sup" } } }), "moi", T).ok).toBe(false);
+    expect(annulationAuteur(j({ etat: "validee", decision: { auto: true } }), "moi", T).ok).toBe(true);
+  });
+  it("pas après la fin de journée ni un second service, ni sur une journée retournée", () => {
+    expect(annulationAuteur(j({ soir: { etat: "declaree" } }), "moi", T).ok).toBe(false);
+    expect(annulationAuteur(j({ second: { situation: "en_fonction_camion" } }), "moi", T).ok).toBe(false);
+    expect(annulationAuteur(j({ etat: "retournee" }), "moi", T).ok).toBe(false);
   });
 });

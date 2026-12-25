@@ -474,6 +474,27 @@ describe("modification et suppression d'un pointage (RAF, Direction, support —
   });
 });
 
+describe("annulation par son auteur dans les 2 heures (25/12/2026)", () => {
+  const id = "pointage_jours/2026-10-14_u:ch1";
+  it("la personne annule elle-même : copie dans les suppressions, elle peut pointer de nouveau", async () => {
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }));
+    await expect(COMMANDES_POINTAGE.annulerMonPointage(req("ch2", { id: "2026-10-14_u:ch1" }))).rejects.toThrow(/Seule la personne/);
+    await COMMANDES_POINTAGE.annulerMonPointage(req("ch1", { id: "2026-10-14_u:ch1" }));
+    expect(base.has(id)).toBe(false);
+    const trace = [...base.entries()].find(([k]) => k.startsWith("suppressions/"))[1];
+    expect(trace).toMatchObject({ collection: "pointage_jours", annulationAuteur: true, donnees: { situation: "repos" } });
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "malade", photo: PHOTO }));
+    expect(base.get(id).situation).toBe("malade");
+  });
+  it("refusée après 2 heures, ou dans un lot de rations", async () => {
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Tongon", situation: "repos", photo: PHOTO }));
+    base.set("rations_droits/2026-10-14_u:ch1", { lot: "RAT-9", libere: false });
+    await expect(COMMANDES_POINTAGE.annulerMonPointage(req("ch1", { id: "2026-10-14_u:ch1" }))).rejects.toThrow(/RAT-9/);
+    vi.setSystemTime(new Date(Date.UTC(2026, 9, 14, 14, 1)));
+    await expect(COMMANDES_POINTAGE.annulerMonPointage(req("ch1", { id: "2026-10-14_u:ch1" }))).rejects.toThrow(/2 heures/);
+  });
+});
+
 describe("correction par son auteur dans les 2 heures, gestion des pointages (18/12/2026)", () => {
   const id = "pointage_jours/2026-10-14_u:ch1";
   it("la personne corrige elle-même son pointage dans les 2 heures, tous les contrôles refaits, tracé", async () => {

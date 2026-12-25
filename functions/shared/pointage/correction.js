@@ -49,6 +49,27 @@ export function correctionAuteur(j, uid, now = Date.now()) {
   if (!t || reste <= 0) return { ok: false, raison: MESSAGE_CORRECTION_TARDIVE };
   return { ok: true, reste };
 }
+/**
+ * Annulation par son auteur (proposition de Stephane Konan, accord de Mme SOULAMA du 25/12/2026 : « si l'application
+ * disposait d'une annulation de pointage, cela éviterait de valider le pointage quand le réseau est instable ») : la
+ * personne qui a fait le pointage (elle-même, ou le responsable en pointage assisté) l'annule dans les 2 heures, tant
+ * que personne ne l'a confirmé (une confirmation d'office, sans geste du valideur, ne compte pas), sans fin de journée
+ * ni second service. Une journée comprise dans un lot de rations reste bloquée (contrôle serveur, `bloqueParRations`).
+ * La journée est copiée dans `suppressions` avant d'être retirée : la personne peut pointer de nouveau.
+ */
+export const MOTIF_ANNULATION_AUTEUR = "Annulé par son auteur (erreur ou réseau instable)";
+export function annulationAuteur(j, uid, now = Date.now()) {
+  if (!j?.situation || !uid) return { ok: false, raison: "Aucun pointage à annuler." };
+  if (j.declaration?.par?.uid !== uid) return { ok: false, raison: "Seule la personne qui a fait ce pointage peut l'annuler." };
+  if (j.etat === "validee" && !j.decision?.auto) return { ok: false, raison: "Ce pointage est déjà confirmé par le responsable : demandez-lui de le retourner." };
+  if (!["declaree", "validee"].includes(j.etat)) return { ok: false, raison: "Ce pointage ne peut plus être annulé ici." };
+  if (j.soir?.etat === "declaree") return { ok: false, raison: "La fin de journée est déjà pointée : l'annulation n'est plus possible ici." };
+  if (j.second?.situation) return { ok: false, raison: "Un second service est déjà pointé : demandez la correction à un responsable." };
+  const t = Number(j.declaration?.recuLe) || 0;
+  const reste = t + DELAI_CORRECTION_AUTEUR_MS - now;
+  if (!t || reste <= 0) return { ok: false, raison: "Plus de 2 heures depuis le pointage : demandez la correction à un responsable de la gestion des pointages ou à la RAF." };
+  return { ok: true, reste };
+}
 /** « encore 1 h 25 » */
 export const texteReste = (ms) => { const m = Math.max(1, Math.ceil(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`; };
 

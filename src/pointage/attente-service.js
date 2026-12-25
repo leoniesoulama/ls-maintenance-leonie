@@ -48,6 +48,17 @@ export function suivreAttente(uid, callback) {
   return () => abonnes.delete(lire);
 }
 
+/**
+ * Retirer une déclaration encore gardée sur le téléphone, avant son envoi (accord de Mme SOULAMA du 25/12/2026, réseau
+ * instable) : seulement une entrée de ce compte. Elle ne part plus ; rien n'a été enregistré sur le serveur.
+ */
+export async function retirerAttente(uid, id) {
+  const e = (await lister(uid)).find((x) => x.id === id);
+  if (!e) return false;
+  await retirer(id);
+  return true;
+}
+
 function avecDelai(promesse, ms) {
   let minuterie;
   const delai = new Promise((_, reject) => { minuterie = setTimeout(() => reject(Object.assign(new Error("Réseau trop lent."), { code: "deadline-exceeded" })), ms); });

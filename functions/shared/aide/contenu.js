@@ -508,8 +508,10 @@ export const QUESTIONS = [
         img: { e: "CAISSE", t: "Demandes", b: [["tuiles", ["À valider", "À compléter", "À payer"], 1]], f: 0 } },
       { t: "Touchez « Joindre la pièce justificative », choisissez facture, reçu d'achat ou reçu de prestation, prenez la photo.",
         img: { e: "CAISSE", t: "Pièce justificative", b: [["choix", ["Facture", "Reçu d'achat", "Reçu de prestation"], 0], ["photo", "Photo de la pièce"]], f: 1 } },
-      { t: "La preuve de transfert Wave n'est pas une pièce justificative. Les rations n'en demandent pas.",
+      { t: "La preuve de transfert Wave n'est pas une pièce justificative. Les rations, avances, prêts, salaires, heures supplémentaires et frais de santé n'en demandent pas : la caisse coche « J'ai envoyé l'argent ».",
         img: { e: "CAISSE", t: "Attention", b: [["alerte", "Preuve Wave refusée comme justificatif", "rouge"]] } },
+      { t: "Une pièce justificative en retard de plus de 48 h bloque les nouvelles demandes de la même personne, sauf pour le transport du personnel : la photo du ticket reste demandée, mais son absence ne bloque plus.",
+        img: { e: "CAISSE", t: "Nouvelle demande", b: [["alerte", "Pièce justificative en retard (plus de 48 h)", "rouge"], ["carte", "Transport du personnel", "Ne bloque plus les nouvelles demandes"]], f: 0 } },
     ] },
   { id: "demande-refusee", module: "caisse", q: "Ma demande est rejetée ou le paiement est refusé : que faire ?", mots: ["rejetee", "refusee", "corriger", "renvoyer", "paiement refuse"],
     etapes: [
@@ -908,6 +910,15 @@ export const QUESTIONS = [
         img: { e: "POINTAGE", t: "Corriger mon pointage", b: [["alerte", "Il remplacera le pointage précédent"], ["choix", ["Avec camion", "Sans camion", "Repos"], 0], ["bouton", "Enregistrer", "orange"]], f: 2 } },
       { t: "Après 2 heures, ou si la fin de journée est déjà pointée : demandez la modification à un responsable de la gestion des pointages (il confirme, modifie ou supprime sur tous les sites) ou à la RAF.",
         img: { e: "POINTAGE", t: "Équipe du jour", b: [["carte", "Nom fictif", "Pointé · à confirmer"], ["bouton", "Modifier le pointage", "violet"], ["bouton", "Supprimer", "rouge"]], f: 1 } },
+    ] },
+  { id: "annuler-mon-pointage", module: "pointage", q: "Je me suis trompé ou le réseau a coupé : comment annuler mon pointage ?", mots: ["annuler", "annulation", "pointage", "reseau", "instable", "retirer", "en attente", "telephone", "erreur", "double"], cible: { module: "pointage", vue: "jour" },
+    etapes: [
+      { t: "Pendant 2 heures après votre pointage, tant que votre superviseur ne l'a pas confirmé, ouvrez « Ma journée » et touchez « Annuler mon pointage ». Une copie est gardée pour le contrôle ; vous pouvez ensuite pointer de nouveau.",
+        img: { e: "POINTAGE", t: "Ma journée", b: [["carte", "Ma situation du jour", "Sans camion · Site A"], ["bouton", "Corriger mon pointage · encore 1 h 25", "orange"], ["bouton", "Annuler mon pointage · encore 1 h 25", "rouge"]], f: 2 } },
+      { t: "Réseau instable : un pointage pas encore parti reste gardé sur le téléphone (encadré orange). Touchez « Retirer » à côté de lui pour qu'il ne soit pas envoyé.",
+        img: { e: "POINTAGE", t: "Ma journée", b: [["alerte", "1 pointage gardé sur ce téléphone"], ["carte", "Situation du jour · 25/12 à 07:42", "Pas encore envoyé"], ["bouton", "Retirer", "rouge"]], f: 2 } },
+      { t: "Pas d'annulation après une confirmation par le superviseur, après la fin de journée, au-delà de 2 heures, ou si la journée est déjà dans une demande de rations : demandez au superviseur de retourner la journée, ou à la gestion des pointages de la corriger. Un superviseur qui a pointé pour quelqu'un peut aussi annuler ce pointage dans les 2 heures.",
+        img: { e: "POINTAGE", t: "Équipe du jour", b: [["carte", "Nom fictif", "Pointé par le superviseur"], ["bouton", "Annuler ce pointage", "rouge"]], f: 1 } },
     ] },
   { id: "suivi-demande-paiement", module: "caisse", q: "Comment suis-je prévenu de l'avancement de ma demande de paiement ?", mots: ["notification", "suivi", "demande", "paiement", "validation", "etape", "payeur", "urgent", "payee", "refusee"], cible: { module: "caisse", vue: "liste" },
     etapes: [
@@ -1380,6 +1391,8 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-25", version: 578, titre: "Annuler son pointage dans les 2 heures", texte: "Pointage › Ma journée : « Annuler mon pointage » pendant 2 heures, tant que le superviseur n'a pas confirmé (une copie est gardée). Un pointage encore gardé sur le téléphone, faute de réseau, peut être retiré avant son envoi.", question: "annuler-mon-pointage" },
+  { date: "2026-12-25", version: 578, titre: "Avances, prêts, salaires : plus de pièce justificative", texte: "Les avances, prêts, salaires, heures supplémentaires et frais de santé ne demandent plus de pièce justificative : la caisse coche « J'ai envoyé l'argent ». Pour le transport du personnel, la photo du ticket reste demandée mais ne bloque plus les nouvelles demandes.", question: "justificatif" },
   { date: "2026-12-24", version: 577, titre: "Besoins à acheter pour les interventions prévues", texte: "Maintenance › « Planif. » › « Besoins à acheter » : pour les vidanges et travaux du plan d'entretien prévus (en retard, 7, 30 ou 60 jours), la liste de l'huile, des filtres et de la graisse nécessaires, moins ce qui est déjà en stock sur le site. « Faire la demande d'achat » prépare la demande avec seulement ce qui manque.", question: "planification-maintenance" },
   { date: "2026-12-24", version: 576, titre: "Toutes les planifications au même endroit", texte: "Maintenance › « Planif. » réunit tout ce qui est prévu : « Toutes les échéances » (vidanges, travaux du plan d'entretien, visite technique, assurance, carte de transport, pneus), « Vidanges » et « Plan par engin ». Ouvert à toute la Maintenance, téléchargeable en PDF ou Excel.", question: "planification-maintenance" },
   { date: "2026-12-24", version: 575, titre: "Plan de maintenance préventive par engin", texte: "Le plan de maintenance préventive (82 engins) est dans l'application : Maintenance › Suivre › « Plan de maintenance par engin ». Pour chaque camion et engin, tous les points à contrôler ou à changer, quand et par qui, avec ce qui est en retard. La Maintenance coche les travaux faits et les note (date, compteur) ; la prochaine fois se calcule toute seule. La vidange suit l'intervalle de chaque engin (Renault, Volvo, DAF 15 000 km, Mercedes 20 000 km, pick-up 5 000 km, motos 2 000 km).", question: "plan-maintenance-engin" },

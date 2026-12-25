@@ -69,8 +69,8 @@ import { vueMonSite } from "../../functions/shared/pointage/mon-site.js";
 import { rapprochementPointage } from "../../functions/shared/operations/index.js";
 import { jourAvecAttente } from "../../functions/shared/pointage/attente.js";
 import { nuitPermise, regleNuit, controlerService, serviceExige, SITUATIONS_NUIT, premierJourPasse, JOURS_MAX_PASSE, journeePointee, libelleHoraire, dateDuService, SITUATIONS_SECOND_SERVICE, secondServicePossible, autreService, estPorteChar } from "../../functions/shared/pointage/jour-nuit.js";
-import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, estGestionnairePointage, correctionAuteur, texteReste, correctionSuperviseurPossible } from "../../functions/shared/pointage/correction.js";
-import { pointer, suivreAttente, synchroniserPointage } from "./attente-service";
+import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, estGestionnairePointage, correctionAuteur, texteReste, correctionSuperviseurPossible, annulationAuteur } from "../../functions/shared/pointage/correction.js";
+import { pointer, suivreAttente, synchroniserPointage, retirerAttente } from "./attente-service";
 import { ENGINS, REGISTRE, FAMILLES, getEngin, listeVivante } from "../data/parc";
 import { estVehiculeSuperviseur } from "../../functions/shared/maintenance/vehicules-service.js";
 import { compresserImage, suivrePersonnel } from "../caisse/caisse-service";
@@ -352,6 +352,17 @@ export function MaJournee({ session, config, sites, administratif = false, super
   const [minute, setMinute] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setMinute(Date.now()), 60000); return () => clearInterval(t); }, []);
   const correction = jour?.declaration?.recuLe && !jour?.enAttente ? correctionAuteur(jour, session.uid, minute) : { ok: false };
+  // Annulation par son auteur dans les 2 heures (25/12/2026, réseau instable) ; une déclaration encore sur le téléphone se retire
+  const annulation = jour?.id && jour?.declaration?.recuLe && !jour?.enAttente ? annulationAuteur(jour, session.uid, minute) : { ok: false };
+  const annuler = async () => {
+    if (!(await confirmer("Votre pointage du jour sera annulé. Vous pourrez pointer de nouveau ensuite.", { titre: "Annuler mon pointage ?", ok: "Annuler mon pointage", danger: true }))) return;
+    try { await commandePointage("annulerMonPointage", { id: jour.id }); setModifier(false); onToast("Pointage annulé : vous pouvez pointer de nouveau"); }
+    catch (e) { onToast(e?.message || "Annulation impossible", "err"); }
+  };
+  const retirerDeLaFile = async (e) => {
+    if (!(await confirmer("Ce pointage n'est pas encore parti. Il sera retiré de ce téléphone et ne sera pas envoyé.", { titre: "Retirer ce pointage ?", ok: "Retirer", danger: true }))) return;
+    try { await retirerAttente(session.uid, e.id); onToast("Pointage retiré de ce téléphone"); } catch { onToast("Retrait impossible", "err"); }
+  };
   const [notif, setNotif] = useState(() => pushActifPour(session.uid));
   // Lien avec les Opérations : le site d'affectation est proposé ; un écart sera signalé au responsable
   const [affOps, setAffOps] = useState(null);
@@ -387,6 +398,14 @@ export function MaJournee({ session, config, sites, administratif = false, super
       {miennes.length > 0 && (
         <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <b>{miennes.length} pointage(s) gardé(s) sur ce téléphone.</b> Ils partiront seuls au retour du réseau. Gardez l'application installée et ne vous déconnectez pas avant l'envoi.
+          <ul className="mt-2 space-y-1.5">
+            {miennes.map((e) => (
+              <li key={e.id} className="flex items-center justify-between gap-2 rounded-xl bg-white/70 border border-amber-200 px-2.5 py-1.5">
+                <span className="text-xs mot-entier">{e.type === "declarerFinDeJournee" ? "Fin de journée" : "Situation du jour"} · {dateFr(e.date)} à {new Date(e.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>
+                <button type="button" onClick={() => retirerDeLaFile(e)} className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white border-2 border-red-200 text-red-700 text-xs font-bold"><Trash2 className="w-3.5 h-3.5" /> Retirer</button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       <Carte titre={`Ma situation du ${dateFr(date)}`}>
@@ -414,6 +433,7 @@ export function MaJournee({ session, config, sites, administratif = false, super
         <div className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600 space-y-2">
           <p className="flex items-start gap-2"><Info className="w-4 h-4 shrink-0 text-ls-blue-600" />Vous êtes pointé(e) pour aujourd'hui{jour?.service === "nuit" ? " (service de nuit)" : ""}. {correction.ok ? "Une erreur ? Vous pouvez corriger votre pointage vous-même pendant 2 heures." : "En cas d'erreur, demandez à votre responsable de corriger la journée."}</p>
           {correction.ok && <BoutonCorriger reste={correction.reste} onClick={() => setModifier(true)} />}
+          {annulation.ok && <BoutonAnnulerPointage reste={annulation.reste} onClick={annuler} />}
         </div>
       ) : null}
       {/* Porte-char (15/12/2026) : service de jour et service de nuit le même jour, enregistrés à part */}
@@ -763,6 +783,14 @@ function DernierReleve({ vehicule, saisie, peutCorriger, onToast }) {
  * Déclaration de la situation du jour. `donnees.cle` = personne pointée ; `assiste` = le responsable
  * pointe pour elle (motif obligatoire). Photo obligatoire (décision du 14/10/2026), GPS facultatif.
  */
+/** Bouton « Annuler mon pointage » avec le temps qui reste (25/12/2026) */
+export function BoutonAnnulerPointage({ reste, onClick, libelle = "Annuler mon pointage" }) {
+  return (
+    <button type="button" onClick={onClick} className="w-full py-2.5 rounded-xl bg-white border-2 border-red-200 hover:bg-red-50 text-red-700 text-sm font-black flex items-center justify-center gap-2">
+      <Trash2 className="w-4 h-4" />{libelle}<span className="font-bold text-[11px] bg-red-50 rounded-full px-2 py-0.5">encore {texteReste(reste)}</span>
+    </button>
+  );
+}
 /** Bouton « Corriger mon pointage » avec le temps qui reste (18/12/2026) */
 export function BoutonCorriger({ reste, onClick, libelle = "Corriger mon pointage" }) {
   return (
@@ -1236,6 +1264,12 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
   // Le superviseur valideur du site corrige aussi les pointages de son site (Mme SOULAMA, 20/12/2026 : « le superviseur doit
   // pouvoir corriger s'ils font une erreur afin de payer quand même »)
   const peutCorrJour = (j) => peutCorr || (!!j?.site && peutValider(j.site) && correctionSuperviseurPossible(j).ok);
+  // Annulation d'un pointage assisté par le responsable qui l'a fait, dans les 2 heures (25/12/2026)
+  const annulerAssiste = async (j) => {
+    if (!(await confirmer(`Le pointage de ${j.nom} sera annulé. Vous pourrez le refaire ensuite.`, { titre: "Annuler ce pointage ?", ok: "Annuler le pointage", danger: true }))) return;
+    try { await commandePointage("annulerMonPointage", { id: j.id }); onToast(`${j.nom} : pointage annulé`); }
+    catch (e) { onToast(e?.message || "Annulation impossible", "err"); }
+  };
   // Régularisation d'un jour passé à Tongon (19/12/2026)
   const peutRegulariser = !!session.support || session.roleCaisse === "DG" || estGestionnairePointage({ uid: session.uid }, config || {});
   // Pointage assisté permis même à Tongon (21/12/2026, Landry) : la journée reste à confirmer par le valideur du site
@@ -1381,6 +1415,9 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                   {!passe && j?.declaration?.assiste && (() => { const c = correctionAuteur(j, session.uid); return c.ok ? (
                     <button onClick={() => setAssiste({ ...m, corriger: true })} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold"><Pencil className="w-4 h-4" /> Corriger (encore {texteReste(c.reste)})</button>
                   ) : null; })()}
+                  {!passe && j?.declaration?.assiste && annulationAuteur(j, session.uid).ok && (
+                    <button onClick={() => annulerAssiste(j)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-red-200 hover:bg-red-50 text-red-700 text-xs font-bold"><Trash2 className="w-4 h-4" /> Annuler ce pointage</button>
+                  )}
                   {soirAttendu(j) && j.soir?.etat !== "declaree" && (!passe || fermerVeille || pointablePasse) && (
                     <button onClick={() => setAssisteSoir({ m, j, veille: passe && fermerVeille, datePassee: passe && !fermerVeille ? date : "" })} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold"><Moon className="w-4 h-4" /> Fin de journée pour lui / elle</button>
                   )}

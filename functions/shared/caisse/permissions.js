@@ -150,9 +150,11 @@ export const paiementRefuse = (d) => d?.statut === "refuse" && d?.refus?.paiemen
 //  - la pièce justificative de la dépense (facture, ticket, bon), jointe par le demandeur (`justificatif`).
 // Une demande payée avant ce découpage avec son ancien « reçu » (`recu`) compte comme complète.
 // Rations (Mme SOULAMA, 16/12/2026) : ni pièce justificative ni reçu ; la caisse coche « J'ai envoyé » au paiement
-export const TYPES_SANS_JUSTIFICATIF = ["ration"];
+// Paiements faits directement au salarié (accord de Mme SOULAMA du 25/12/2026, chauffeurs bloqués par le délai de 48 h) :
+// l'envoi coché par la caisse vaut preuve, comme pour les rations (16/12/2026)
+export const TYPES_SANS_JUSTIFICATIF = ["ration", "avance", "pret", "salaire", "heures_sup", "sante"];
 export const sansJustificatif = (d) => TYPES_SANS_JUSTIFICATIF.includes(d?.type);
-export const MESSAGE_ENVOI_RATION = "Rations : cochez « J'ai envoyé l'argent » pour confirmer l'envoi. Aucun justificatif n'est demandé.";
+export const MESSAGE_ENVOI_RATION = "Cochez « J'ai envoyé l'argent » pour confirmer l'envoi. Aucun justificatif n'est demandé pour les rations, avances, prêts, salaires, heures supplémentaires et frais de santé.";
 export const aRecuPaiement = (d) => !!(d?.paiement?.photo || d?.recuPaiement || d?.recu || (d?.recusPaiement || []).length || (sansJustificatif(d) && d?.paiement));
 const avecAcomptes = (d) => Array.isArray(d?.acomptes) && d.acomptes.length > 0;
 /** Justificatif accepté : pièce jointe, ou « sans reçu » validé par la Direction (formation du 19/10/2026, point 15) */

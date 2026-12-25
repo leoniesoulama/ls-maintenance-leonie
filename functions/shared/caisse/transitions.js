@@ -172,7 +172,7 @@ export function payer(d, u, config, { now, mode, ref = "", photo = null, envoye 
   }
   c.paiement = { at: now, by: signature(u), mode: mode || c.mode, ref: String(ref).trim(), photo, ...(acomptesDe(d).length ? { acomptes: true } : {}), ...(sansJustificatif(d) ? { envoye: true } : {}) };
   c.mode = mode || c.mode;
-  c.histo.push(histo(u, now, acomptesDe(d).length ? "Paiement du reste — demande soldée" : sansJustificatif(d) ? "Argent envoyé (rations : sans justificatif)" : "Paiement effectué", c.paiement.ref));
+  c.histo.push(histo(u, now, acomptesDe(d).length ? "Paiement du reste — demande soldée" : sansJustificatif(d) ? "Argent envoyé (sans justificatif)" : "Paiement effectué", c.paiement.ref));
   c.updatedAt = now;
   return c;
 }

@@ -142,9 +142,12 @@ export function classerParPriorite(liste, u) {
  * reçu (en attente de la Direction) compte comme fourni. Les achats repris de la Maintenance ne comptent pas.
  */
 export const DELAI_JUSTIFICATIF_HEURES = 48;
+// Transport du personnel (accord de Mme SOULAMA du 25/12/2026) : la photo du ticket reste demandée, mais son absence ne
+// bloque plus les nouvelles demandes
+export const TYPES_SANS_BLOCAGE_JUSTIFICATIF = ["transport", "transport_admin"];
 export function justificatifsEnRetard(demandes = [], uid, now = Date.now(), heures = DELAI_JUSTIFICATIF_HEURES) {
   if (!uid) return [];
   return demandes.filter((d) => d.demandeur?.uid === uid && d.statut === "valide" && d.paiement?.at && now - d.paiement.at > heures * 3600000
-    && !justificatifFourni(d) && !estRepriseMaintenance(d)).sort((a, b) => a.paiement.at - b.paiement.at);
+    && !justificatifFourni(d) && !estRepriseMaintenance(d) && !TYPES_SANS_BLOCAGE_JUSTIFICATIF.includes(d.type)).sort((a, b) => a.paiement.at - b.paiement.at);
 }
 export const texteRetardJustificatif = (l) => `Pièce justificative en retard (plus de ${DELAI_JUSTIFICATIF_HEURES} h après le paiement) : ${l.map((d) => d.num).join(", ")}. Joignez-la (ou indiquez le motif d'absence de reçu) avant toute nouvelle demande.`;

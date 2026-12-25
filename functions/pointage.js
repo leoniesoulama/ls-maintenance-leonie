@@ -39,7 +39,7 @@ import { dateDeclaration } from "./shared/pointage/attente.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { controlerDatePassee, controlerService, serviceChoisi, jourDejaPointe, messageDejaPointe, regleNuit, familleVehicule, dateDuService, controlerSecondService } from "./shared/pointage/jour-nuit.js";
 import { nettoyerValidateurs, validateurUids, peutValiderSite, validateursDuSite, messageValidateur, SITE_MOBILE, mobilesDuSite, suppleantsDuSite, estValideurTitulaire } from "./shared/pointage/validateurs.js";
-import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, bloqueParRations, resumeCorrection, estGestionnairePointage, correctionAuteur, correctionSuperviseurPossible } from "./shared/pointage/correction.js";
+import { peutCorrigerPointage, peutSupprimerPointage, correctionPointage, bloqueParRations, resumeCorrection, estGestionnairePointage, correctionAuteur, correctionSuperviseurPossible, annulationAuteur, MOTIF_ANNULATION_AUTEUR } from "./shared/pointage/correction.js";
 import { compteurJours, palierDe, ecartPlanning, SEUIL_ALERTE, localisationManquante, MESSAGE_LOCALISATION_ECART } from "./shared/pointage/compteur.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { enCongeLe } from "./shared/rh/tracabilite.js";
@@ -1015,6 +1015,43 @@ async function supprimerPointage(request) {
   return { ok: true, trace: trace.id };
 }
 
+/**
+ * Annulation d'un pointage par son auteur dans les 2 heures (accord de Mme SOULAMA du 25/12/2026) : la journée est copiée
+ * dans `suppressions` puis retirée ; le dernier relevé du véhicule revient à celui d'avant si ce pointage l'avait posé.
+ */
+async function annulerMonPointage(request) {
+  const u = utilisateur(request);
+  const id = texte(request.data?.id, 160);
+  if (!id) refus("Pointage introuvable.", "invalid-argument");
+  const motif = texte(request.data?.motif, 300) || MOTIF_ANNULATION_AUTEUR;
+  const ref = db().doc(`pointage_jours/${id}`);
+  const avant = await ref.get();
+  if (!avant.exists) refus("Pointage introuvable (déjà annulé ?).", "not-found");
+  // Pointage assisté : le responsable qui l'a fait garde son code personnel, comme pour pointer
+  if (avant.data().declaration?.assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
+  const trace = db().collection("suppressions").doc();
+  const now = Date.now();
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) refus("Pointage introuvable (déjà annulé ?).", "not-found");
+    const j = s.data();
+    const a = annulationAuteur(j, u.uid, now);
+    if (!a.ok) refus(a.raison, "failed-precondition");
+    const droit = await tx.get(db().doc(`rations_droits/${j.date}_${j.cle}`));
+    const bloque = bloqueParRations(droit.exists ? droit.data() : null);
+    if (bloque) refus(bloque);
+    const refCompteur = j.details?.vehicule ? db().doc(`pointage_compteurs/${cleVehicule(j.details.vehicule)}`) : null;
+    const compteur = refCompteur ? await tx.get(refCompteur) : null;
+    if (compteur?.exists && compteur.data().date === j.date && compteur.data().cle === j.cle && !compteur.data().second) {
+      const c = compteur.data();
+      tx.set(refCompteur, { vehicule: c.vehicule, valeur: c.avant ?? null, unite: c.unite, date: c.dateAvant || "", cle: null, avant: null, dateAvant: "", majLe: FieldValue.serverTimestamp() });
+    }
+    tx.set(trace, { collection: "pointage_jours", libelle: `Pointage du ${j.date} — ${j.nom}`, docId: id, donnees: j, motif, annulationAuteur: true, par: { uid: u.uid, nom: u.nom }, at: now });
+    tx.delete(ref);
+  });
+  return { ok: true, trace: trace.id };
+}
+
 /** Personne visée par une commande du pointage : soi, ou (pointage assisté) une personne de la liste, pour un responsable */
 function personneVisee(u, config, participants, cle) {
   const soi = !cle || cle === `u:${u.uid}` || participants.some((m) => m.cle === cle && m.uid === u.uid);
@@ -1065,7 +1102,7 @@ async function deposerPiecePointage(request) {
   }
 }
 
-export const COMMANDES_POINTAGE = { piecesPointage, epiPointage, securitePointage, deposerPiecePointage, corrigerPointage, supprimerPointage, declarerSituation: avecTentative(declarerSituation), declarerFinDeJournee: avecTentative(declarerFinDeJournee), decisionPointage, enregistrerEquipePointage, enregistrerConfigPointage, congesDuJourPointage, syntheseJourRH, dernierCompteurPointage, corrigerDernierCompteur };
+export const COMMANDES_POINTAGE = { piecesPointage, epiPointage, securitePointage, deposerPiecePointage, corrigerPointage, supprimerPointage, annulerMonPointage, declarerSituation: avecTentative(declarerSituation), declarerFinDeJournee: avecTentative(declarerFinDeJournee), decisionPointage, enregistrerEquipePointage, enregistrerConfigPointage, congesDuJourPointage, syntheseJourRH, dernierCompteurPointage, corrigerDernierCompteur };
 
 // ---------------------------------------------------------------
 // Rappels (sections 21 à 23) : une sollicitation par personne attendue et par jour ; rappels selon la
