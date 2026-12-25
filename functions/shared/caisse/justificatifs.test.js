@@ -48,9 +48,10 @@ describe("Paiements faits au salarié et transport du personnel", () => {
     expect(justificatifsEnRetard(l, "sup", NOW)).toEqual([]);
     expect(l.every((d) => aJustificatif(d) && justificatifFourni(d))).toBe(true);
   });
-  it("transport du personnel : la pièce reste attendue mais ne bloque plus les nouvelles demandes", () => {
+  it("transport du personnel : plus aucun ticket demandé, jamais de blocage", () => {
     const l = [payee("LS-T", 100, { type: "transport" }), payee("LS-A", 100, { type: "transport_admin" }), payee("LS-C", 100)];
     expect(justificatifsEnRetard(l, "sup", NOW).map((d) => d.num)).toEqual(["LS-C"]);
-    expect(aJustificatif(l[0])).toBe(false);
+    expect(aJustificatif(l[0]) && aJustificatif(l[1]) && justificatifFourni(l[0])).toBe(true);
+    expect(aJustificatif(l[2])).toBe(false);
   });
 });

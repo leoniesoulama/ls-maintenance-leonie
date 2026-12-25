@@ -295,7 +295,7 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
           <label className={`flex items-start gap-2.5 rounded-xl border-2 p-3 text-sm cursor-pointer ${envoye ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
             <input type="checkbox" checked={envoye} onChange={(e) => setEnvoye(e.target.checked)} className="mt-0.5 w-5 h-5" />
             <span><b className="text-[#0B1E45]">J'ai envoyé l'argent</b> sur le numéro Wave de chaque personne.
-              <span className="block text-xs text-slate-600 mt-0.5">Rations, avances, prêts, salaires, santé : aucun justificatif n'est demandé.</span></span>
+              <span className="block text-xs text-slate-600 mt-0.5">Rations, transport du personnel, avances, prêts, salaires, santé : aucun justificatif n'est demandé.</span></span>
           </label>
         )}
         {utilisateur?.codeCaisse === false

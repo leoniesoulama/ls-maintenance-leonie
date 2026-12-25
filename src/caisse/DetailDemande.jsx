@@ -597,8 +597,8 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
           {ration ? (
             <label className={`flex items-start gap-2.5 rounded-xl border-2 p-3 text-sm cursor-pointer ${envoye ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
               <input type="checkbox" checked={envoye} onChange={(ev) => setEnvoye(ev.target.checked)} className="mt-0.5 w-5 h-5" />
-              <span><b className="text-[#0B1E45]">J'ai envoyé l'argent</b> {d.type === "ration" ? "sur le numéro Wave de chaque personne" : "au bénéficiaire"}.
-                <span className="block text-xs text-slate-600 mt-0.5">{d.type === "ration" ? "Rations" : "Avance, prêt, salaire, santé"} : aucun justificatif n'est demandé. La demande passe « Payée – justifiée ».</span></span>
+              <span><b className="text-[#0B1E45]">J'ai envoyé l'argent</b> {["ration", "transport", "transport_admin"].includes(d.type) ? "sur le numéro Wave de chaque personne" : "au bénéficiaire"}.
+                <span className="block text-xs text-slate-600 mt-0.5">{d.type === "ration" ? "Rations" : ["transport", "transport_admin"].includes(d.type) ? "Transport du personnel" : "Avance, prêt, salaire, santé"} : aucun justificatif n'est demandé. La demande passe « Payée – justifiée ».</span></span>
             </label>
           ) : null}
           {ration && d.type !== "ration" && <Champ label="Référence / n° de transaction (facultatif)"><input value={ref} onChange={(ev) => setRef(ev.target.value)} placeholder="ex. Wave TXN… ou n° chèque" className={classeChamp} /></Champ>}

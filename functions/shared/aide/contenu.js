@@ -508,10 +508,10 @@ export const QUESTIONS = [
         img: { e: "CAISSE", t: "Demandes", b: [["tuiles", ["À valider", "À compléter", "À payer"], 1]], f: 0 } },
       { t: "Touchez « Joindre la pièce justificative », choisissez facture, reçu d'achat ou reçu de prestation, prenez la photo.",
         img: { e: "CAISSE", t: "Pièce justificative", b: [["choix", ["Facture", "Reçu d'achat", "Reçu de prestation"], 0], ["photo", "Photo de la pièce"]], f: 1 } },
-      { t: "La preuve de transfert Wave n'est pas une pièce justificative. Les rations, avances, prêts, salaires, heures supplémentaires et frais de santé n'en demandent pas : la caisse coche « J'ai envoyé l'argent ».",
+      { t: "La preuve de transfert Wave n'est pas une pièce justificative. Les rations, le transport du personnel, les avances, prêts, salaires, heures supplémentaires et frais de santé n'en demandent pas : la caisse coche « J'ai envoyé l'argent ».",
         img: { e: "CAISSE", t: "Attention", b: [["alerte", "Preuve Wave refusée comme justificatif", "rouge"]] } },
-      { t: "Une pièce justificative en retard de plus de 48 h bloque les nouvelles demandes de la même personne, sauf pour le transport du personnel : la photo du ticket reste demandée, mais son absence ne bloque plus.",
-        img: { e: "CAISSE", t: "Nouvelle demande", b: [["alerte", "Pièce justificative en retard (plus de 48 h)", "rouge"], ["carte", "Transport du personnel", "Ne bloque plus les nouvelles demandes"]], f: 0 } },
+      { t: "Une pièce justificative en retard de plus de 48 h bloque les nouvelles demandes de la même personne. Le transport du personnel n'en demande plus : aucun ticket à photographier.",
+        img: { e: "CAISSE", t: "Nouvelle demande", b: [["alerte", "Pièce justificative en retard (plus de 48 h)", "rouge"], ["carte", "Transport du personnel", "Plus de ticket demandé"]], f: 0 } },
     ] },
   { id: "demande-refusee", module: "caisse", q: "Ma demande est rejetée ou le paiement est refusé : que faire ?", mots: ["rejetee", "refusee", "corriger", "renvoyer", "paiement refuse"],
     etapes: [
@@ -1391,6 +1391,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-25", version: 579, titre: "Transport du personnel : plus de ticket", texte: "Le transport du personnel (chauffeurs et administratif) ne demande plus de ticket ni de pièce justificative : la caisse coche « J'ai envoyé l'argent » et la demande passe « Payée – justifiée ».", question: "justificatif" },
   { date: "2026-12-25", version: 578, titre: "Annuler son pointage dans les 2 heures", texte: "Pointage › Ma journée : « Annuler mon pointage » pendant 2 heures, tant que le superviseur n'a pas confirmé (une copie est gardée). Un pointage encore gardé sur le téléphone, faute de réseau, peut être retiré avant son envoi.", question: "annuler-mon-pointage" },
   { date: "2026-12-25", version: 578, titre: "Avances, prêts, salaires : plus de pièce justificative", texte: "Les avances, prêts, salaires, heures supplémentaires et frais de santé ne demandent plus de pièce justificative : la caisse coche « J'ai envoyé l'argent ». Pour le transport du personnel, la photo du ticket reste demandée mais ne bloque plus les nouvelles demandes.", question: "justificatif" },
   { date: "2026-12-24", version: 577, titre: "Besoins à acheter pour les interventions prévues", texte: "Maintenance › « Planif. » › « Besoins à acheter » : pour les vidanges et travaux du plan d'entretien prévus (en retard, 7, 30 ou 60 jours), la liste de l'huile, des filtres et de la graisse nécessaires, moins ce qui est déjà en stock sur le site. « Faire la demande d'achat » prépare la demande avec seulement ce qui manque.", question: "planification-maintenance" },

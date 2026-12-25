@@ -142,8 +142,8 @@ export function classerParPriorite(liste, u) {
  * reçu (en attente de la Direction) compte comme fourni. Les achats repris de la Maintenance ne comptent pas.
  */
 export const DELAI_JUSTIFICATIF_HEURES = 48;
-// Transport du personnel (accord de Mme SOULAMA du 25/12/2026) : la photo du ticket reste demandée, mais son absence ne
-// bloque plus les nouvelles demandes
+// Transport du personnel : plus aucun ticket demandé depuis le 25/12/2026 (TYPES_SANS_JUSTIFICATIF) ; gardé ici pour
+// les demandes payées avant, qui ne bloquent jamais
 export const TYPES_SANS_BLOCAGE_JUSTIFICATIF = ["transport", "transport_admin"];
 export function justificatifsEnRetard(demandes = [], uid, now = Date.now(), heures = DELAI_JUSTIFICATIF_HEURES) {
   if (!uid) return [];
