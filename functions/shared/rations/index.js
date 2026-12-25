@@ -220,7 +220,7 @@ export const ligneDuLot = ({ date, cle, nom, poste, engin, situation, montant, r
 export const chiffresTel = (w) => String(w || "").replace(/\D/g, "");
 /** Numéros déjà connus dans l'application (lignes de ration, paiements groupés) : clé exacte et clé « mots dans le désordre » */
 export function annuaireWaves(demandes, personnel = []) {
-  const exact = derniersWaves(demandes);
+  const exact = derniersWaves(demandes, personnel);
   const desordre = new Map();
   for (const [k, w] of exact) { const c = cleSansOrdre(k); if (!desordre.has(c)) desordre.set(c, w); }
   // v580 (25/12/2026) : le numéro Wave retenu pour la personne (Paramètres, correction) passe avant tout ; puis le dernier

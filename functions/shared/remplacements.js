@@ -143,4 +143,4 @@ export const messageRemplacant = (r) => ({
   corps: `Vous remplacez ${r.remplace} à ${r.site} à partir du ${fr(r.dateDebut)}. Votre superviseur vous contactera pour le transport.`,
 });
 /** Ligne de transport préremplie pour la demande à compléter (remontée sur site du remplaçant) */
-export const ligneTransport = (r) => ({ lib: `Remontée sur ${r.site} : remplacement de ${r.remplace}`, sens: "remontee", nom: r.remplacant, wave: r.telephone || "", montant: "" });
+export const ligneTransport = (r) => ({ lib: `Remontée sur ${r.site} : remplacement de ${r.remplace}`, sens: "remontee", nom: r.remplacant, wave: r.wave || r.telephone || "", montant: "" });

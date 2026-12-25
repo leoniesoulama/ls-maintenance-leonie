@@ -103,7 +103,7 @@ async function calcul(v) {
 async function lireAnnuaireWaves() {
   const depuis = Date.now() - 400 * 864e5;
   const [snap, pers] = await Promise.all([
-    db().collection("demandes").where("createdAt", ">=", depuis).select("lignes", "groupe", "createdAt").get(),
+    db().collection("demandes").where("createdAt", ">=", depuis).select("lignes", "groupe", "createdAt", "statut", "entrainement").get(),
     db().doc("caisse_config/personnel").get(),
   ]);
   return annuaireWaves(snap.docs.map((d) => d.data()), (pers.exists && pers.data()?.personnel) || []);

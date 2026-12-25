@@ -505,7 +505,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     return { ...x, modele: e && !x.modele ? e.marque : x.modele, lignes: x.lignes.map((y, j) => (j === i ? { ...y, piece: { ...y.piece, ...champs } } : y)) };
   });
   const sorte = sorteLignes({ type: f.type, service: f.service });
-  const waves = useMemo(() => wavesAvecTelephones(derniersWaves(toutes), tousLesNoms), [toutes, tousLesNoms]);
+  const waves = useMemo(() => wavesAvecTelephones(derniersWaves(toutes, tousLesNoms), tousLesNoms), [toutes, tousLesNoms]);
   const retirerLigne = (i) => setF((x) => ({ ...x, lignes: x.lignes.length > 1 ? x.lignes.filter((_, j) => j !== i) : [ligneVide(x.type, config)] }));
 
   const ajouterPhotos = async (files) => {

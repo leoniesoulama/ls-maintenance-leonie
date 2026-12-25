@@ -16,21 +16,39 @@ import { estVehiculeSuperviseur, estEncadrementVehicule } from "../maintenance/v
 // reçoit le transfert ; obligatoire (10 chiffres) sur chaque ligne, quel que soit le mode de paiement (David, 10/11/2026).
 const chiffresWave = (w) => String(w || "").replace(/\D/g, "").slice(0, 13);
 
-/** Dernier numéro Wave connu par personne (clé = nom normalisé), tiré des lignes de ration et des paiements groupés */
-export function derniersWaves(demandes) {
-  const vus = new Map();
+const motsTries = (nom) => norm(nom).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).sort().join(" ");
+/**
+ * Dernier numéro Wave connu par personne (clé = nom normalisé), tiré des lignes de ration et des paiements groupés.
+ * Demandes refusées ou annulées ignorées. v581 (25/12/2026) : si le dernier numéro est le téléphone de la liste du personnel
+ * (numéro mis d'office à la place du compte Wave du 13 au 25/12) et qu'un autre numéro a déjà servi, c'est l'autre qui revient.
+ */
+export function derniersWaves(demandes, personnel = []) {
+  const hist = new Map();
   const ajouter = (nom, wave, at) => {
     const k = norm(nom).toUpperCase().trim();
     if (!k || !waveValide(wave)) return;
-    const deja = vus.get(k);
-    if (!deja || at >= deja.at) vus.set(k, { wave: chiffresWave(wave), at });
+    if (!hist.has(k)) hist.set(k, []);
+    hist.get(k).push({ wave: chiffresWave(wave), at });
   };
   (demandes || []).forEach((d) => {
+    if (["refuse", "annule"].includes(d?.statut) || d?.entrainement) return;
     const at = Number(d?.createdAt) || 0;
     (d?.lignes || []).forEach((l) => l?.wave && ajouter(l.benef, l.wave, at));
     (d?.groupe || []).forEach((p) => p?.wave && ajouter(p.nom, p.wave, at));
   });
-  return new Map([...vus].map(([k, v]) => [k, v.wave]));
+  const tels = new Map();
+  for (const p of personnel || []) {
+    const t = chiffresWave(p?.telephone);
+    if (p?.nom && waveValide(t)) { tels.set(norm(p.nom).toUpperCase().trim(), t); tels.set(motsTries(p.nom), t); }
+  }
+  const out = new Map();
+  for (const [k, liste] of hist) {
+    liste.sort((a, b) => b.at - a.at);
+    const tel = tels.get(k) || tels.get(motsTries(k));
+    const autre = tel && liste[0].wave === tel ? liste.find((x) => x.wave !== tel) : null;
+    out.set(k, (autre || liste[0]).wave);
+  }
+  return out;
 }
 export const cleWave = (nom) => norm(nom).toUpperCase().trim();
 /**

@@ -48,7 +48,7 @@ async function exigerDesignation(u) {
 }
 async function lirePersonnel() {
   const l = (await db().doc("caisse_config/personnel").get()).data()?.personnel || [];
-  return l.map((p) => ({ nom: p.nom, poste: p.poste || "", categorie: p.categorie || "", site: p.site || "", telephone: p.telephone || "" }));
+  return l.map((p) => ({ nom: p.nom, poste: p.poste || "", categorie: p.categorie || "", site: p.site || "", telephone: p.telephone || "", wave: p.wave || "" }));
 }
 /** Fiche de la personne (liste du personnel, sinon fonction du dernier pointage) */
 function trouver(personnel, nom, index) {
@@ -99,7 +99,7 @@ async function designerRemplacant(request) {
   const now = Date.now();
   const ref = db().collection("remplacements").doc();
   const doc = {
-    ...r, telephone: remplacant?.telephone || "", famille: familleMetier(remplace), remplaceCle: clePersonneR(r.remplace), remplacantCle: clePersonneR(r.remplacant),
+    ...r, telephone: remplacant?.telephone || "", wave: remplacant?.wave || "", famille: familleMetier(remplace), remplaceCle: clePersonneR(r.remplace), remplacantCle: clePersonneR(r.remplacant),
     origine: ["rotation", "panne", "bouton"].includes(v.origine) ? v.origine : "bouton", origineRef: texte(v.origineRef, 120),
     statut: "transport_a_completer", transport: null, par: { uid: u.uid, nom: u.nom }, at: now,
     histo: [{ at: now, par: { uid: u.uid, nom: u.nom }, action: `${r.remplacant} désigné(e) pour remplacer ${r.remplace} à ${r.site} à partir du ${r.dateDebut.split("-").reverse().join("/")} (${libelleMotifR(r)})` }],
