@@ -263,7 +263,7 @@ export async function calculerPlanPreventif(maintenant = Date.now()) {
   taches.sort((a, b) => ordre[a.periode] - ordre[b.periode] || (a.j ?? 1e9) - (b.j ?? 1e9) || String(a.engin).localeCompare(String(b.engin)));
   const part = partPreventif({ entries: entries.map((e) => ({ ...e, site: site(e.site) })), mois: aujourdhui.slice(0, 7), msDe });
   const enService = registre.filter((e) => !e.retire);
-  const flotte = { total: enService.length, parSite: enService.reduce((m, e) => { const s = siteDe(e.id) || ""; m[s] = (m[s] || 0) + 1; return m; }, {}) };
+  const flotte = { total: enService.length, parSite: enService.reduce((m, e) => { const s = siteDe(e.id); if (s) m[s] = (m[s] || 0) + 1; return m; /* jamais de clé vide : Firestore la refuse dans la réponse */ }, {}) };
   return { aujourdhui, horizon: HORIZON_PREVENTIF, horizonAdministratif: HORIZON_ADMINISTRATIF, taches, resume: resumePreventif(taches), part, flotte, genereLe: maintenant };
 }
 

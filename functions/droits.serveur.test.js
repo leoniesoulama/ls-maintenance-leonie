@@ -83,7 +83,7 @@ vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({ bucket: () => ({
 vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 vi.mock("firebase-functions/v2/firestore", () => ({ onDocumentWritten: (o, f) => f, onDocumentCreated: (o, f) => f, onDocumentUpdated: (o, f) => f, onDocumentDeleted: (o, f) => f }));
 vi.mock("firebase-functions/v2/https", () => ({ onCall: (o, f) => f, onRequest: (o, f) => f, HttpsError: class extends Error {} }));
-const { enregistrerDroits, reinitialiserMotDePasse, definirMotDePasseCompte } = await import("./comptes.js");
+const { enregistrerDroits, reinitialiserMotDePasse, definirMotDePasseCompte, sansClesVides } = await import("./comptes.js");
 const req = (uid, data, c = "RAF") => ({ auth: { uid, nom: uid.toUpperCase(), token: { actif: true, c } }, data });
 
 beforeEach(() => {
@@ -146,5 +146,12 @@ describe("Mots de passe depuis les Paramètres (v407)", () => {
     await reinitialiserMotDePasse(req("dg", { uid: "ali" }, "DG"));
     expect(base.get("comptes_prives/ali").data.mdp).toBeTruthy();
     expect(base.get("annuaire/ali").data.motDePasse).toBe(null);
+  });
+});
+
+describe("réponse des commandes (v583)", () => {
+  it("retire les noms de champ vides, même imbriqués", () => {
+    const d = new Date(0);
+    expect(sansClesVides({ flotte: { total: 3, parSite: { "": 1, Tongon: 2 } }, l: [{ "": 1, a: 2 }], d })).toEqual({ flotte: { total: 3, parSite: { Tongon: 2 } }, l: [{ a: 2 }], d });
   });
 });

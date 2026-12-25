@@ -590,6 +590,17 @@ const DONNEES_SECRETES = ["initialiserComptes", "definirMotDePasseCompte", "defi
   "payerDemande", "payerBlocDemandes", "payerAcompteDemande", "approvisionnerCaisse", "definirCodeCaisse", "confirmerRetourRations", "traiterCorrectionRation"];
 
 /** Exécute une commande déposée par l'application et y écrit la réponse */
+/** Une réponse ne doit contenir aucun nom de champ vide : Firestore refuserait toute la réponse (v583, nombre d'engins par site). */
+export function sansClesVides(v) {
+  if (Array.isArray(v)) return v.map(sansClesVides);
+  if (v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
+    const o = {};
+    for (const [k, x] of Object.entries(v)) if (k !== "") o[k] = sansClesVides(x);
+    return o;
+  }
+  return v;
+}
+
 export const traiterCommande = onDocumentCreated(
   { document: "commandes/{id}", region: REGION, timeoutSeconds: 300, memory: "1GiB" },
   async (event) => {
@@ -616,7 +627,7 @@ export const traiterCommande = onDocumentCreated(
       const resultat = auth?.voirCommePar
         ? await contexteCommande.run({ voirComme: true, par: auth.voirCommePar }, () => traiter({ data, auth }))
         : await traiter({ data, auth });
-      await snap.ref.update({ statut: "ok", resultat: resultat || {}, traiteLe: FieldValue.serverTimestamp(), ...effacer });
+      await snap.ref.update({ statut: "ok", resultat: sansClesVides(resultat || {}), traiteLe: FieldValue.serverTimestamp(), ...effacer });
       if (!auth?.voirCommePar) await journaliserAction(cmd, auth, SERVICE_DES_COMMANDES[cmd.type] || "administration");
     } catch (e) {
       console.error(`Commande ${cmd.type} refusée :`, e.message);
