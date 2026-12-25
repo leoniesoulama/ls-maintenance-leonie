@@ -99,7 +99,15 @@ function PagePorte({ porte, entrees, haut, onRetour }) {
       </div>
       {haut}
       <div className="space-y-2">
-        {entrees.filter(Boolean).map(([k, libelle, I, action, explication, nombre]) => (
+        {entrees.filter(Boolean).map((x) => !Array.isArray(x) ? (
+          // v583 : intertitre (Maintenance / Administratif, jamais mélangés)
+          <div key={`t-${x.titre}`} className="pt-2 first:pt-0 px-1 flex items-center gap-2">
+            {x.Icone && <x.Icone className="w-4 h-4 text-slate-500" />}
+            <span className="text-[12.5px] font-black text-[#0B1E45]">{x.titre}</span>
+            {x.sous && <span className="text-[11px] text-slate-500 truncate">· {x.sous}</span>}
+            <span className="flex-1 h-px bg-slate-200" />
+          </div>
+        ) : (([k, libelle, I, action, explication, nombre]) => (
           <button key={k} onClick={action} className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md hover:border-ls-blue-200 px-3 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-shadow">
             <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${p.clair}`}><I className="w-5 h-5" /></span>
             <span className="flex-1 min-w-0">
@@ -109,7 +117,7 @@ function PagePorte({ porte, entrees, haut, onRetour }) {
             {nombre > 0 && <span className="min-w-[24px] h-6 px-2 rounded-full bg-ls-orange-500 text-white text-xs font-black flex items-center justify-center font-chiffres">{nombre}</span>}
             <span className="text-xl font-black text-slate-300">›</span>
           </button>
-        ))}
+        ))(x))}
       </div>
     </div>
   );
@@ -139,6 +147,8 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   const dispo = cartes.reduce((n, c) => n + c.etats.operationnel, 0);
   const pilotage = !!session && (session.support || ["DG", "RAF", "TECH"].includes(session.roleCaisse) || estResponsableMnt(session, cfgOps));
   const aller = (v) => () => onVue(v);
+  // v583 : la planification s'ouvre sur le bon espace (maintenance préventive ou administratif)
+  const allerPlanif = (domaine) => () => { try { sessionStorage.setItem("ls-vue-mnt-planif-domaine", JSON.stringify(domaine)); } catch { /* rien */ } onVue("planification"); };
   // Bons d'intervention (22/12/2026)
   const bonsOuverts = entries.filter((e) => e.bon_intervention && e.statut !== "termine" && !e._supprime);
   const bonsAAttribuer = peutAffecterPanne(session, cfgOps || {}) ? bonsOuverts.filter((e) => e.bon_intervention.statut === "a_attribuer").length : 0;
@@ -156,7 +166,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     ["dispo", "Tableau de bord", LayoutDashboard, aller("dispo"), tableau ? "Camions qui peuvent travailler, urgences, pannes, pièces, préventif" : "État de chaque camion et engin, site par site"],
     tableau && ["dispo_sites", "Pannes en cours, site par site", MapPin, aller("dispo_sites"), "Déclarer « Réparé », changer l'état d'un camion, remise en service"],
     ["plan_entretien", "Plan de maintenance par engin", ClipboardList, aller("plan_entretien"), "Quoi contrôler, quoi changer et quand, pour chaque camion ; noter les travaux faits"],
-    ["planification", "Planification", CalendarDays, aller("planification"), "Prochaines vidanges d'après le kilométrage journalier moyen"],
+    ["planification", "Planification de la maintenance préventive", CalendarDays, allerPlanif("maintenance"), "Vidanges, travaux du plan d'entretien, pneus : en retard, sous 7 jours, sous 30 jours"],
     ["releves_compteurs", "Kilomètres et compteurs horaires", Gauge, aller("releves_compteurs"), "Relevés km et heures de toute la flotte, PDF et Excel"],
     ["tickets", "Tickets de panne", Siren, aller("tickets"), "Toutes les pannes, accidents et incidents, avec leurs coûts", pannes],
     ["pannes_categories", "Pannes par catégorie", Layers, aller("pannes_categories"), "Système, organe, cause ; les pannes qui reviennent"],
@@ -173,14 +183,18 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     pilotage && ["direction_pieces", "Vue Direction des pièces", Activity, aller("direction_pieces"), "Coûts, achats répétés, changements trop rapprochés"],
   ]} />;
   if (porte === "parc") return <PagePorte porte="parc" onRetour={() => setPorte(null)} entrees={[
+    { titre: "Maintenance", sous: "entretien des engins", Icone: Wrench },
     ["plan_entretien", "Plan de maintenance par engin", ClipboardList, aller("plan_entretien"), "Le plan préventif de chaque camion et engin, travaux faits et à faire"],
-    ["planification", "Planification de la maintenance", CalendarDays, aller("planification"), "Vidanges prévues d'après le kilométrage journalier moyen"],
-    ["releves_compteurs", "Kilomètres et compteurs horaires", Gauge, aller("releves_compteurs"), "Tous les relevés km et heures, à télécharger en PDF ou en Excel"],
-    ["flotte", "Flotte : camions et engins", Truck, aller("flotte"), "Registre du parc : ajouter, modifier, retirer"],
+    ["planification", "Planification de la maintenance préventive", CalendarDays, allerPlanif("maintenance"), "Vidanges, plan d'entretien, pneus, besoins à acheter ; PDF et Excel"],
     ["entretien", "Vidanges et compteurs", Gauge, aller("entretien"), "Dernier relevé et prochaine vidange de chaque engin"],
-    ["administratif", "Documents des engins", FileText, aller("administratif"), "Touchez un engin pour voir ses papiers"],
+    ["releves_compteurs", "Kilomètres et compteurs horaires", Gauge, aller("releves_compteurs"), "Tous les relevés km et heures, à télécharger en PDF ou en Excel"],
     ["pannes_categories", "Pannes par catégorie", Layers, aller("pannes_categories"), "Ce qui tombe en panne : système, organe, cause, pannes qui reviennent"],
     voitPannesChauffeurs(session) && ["chauffeurs_pannes", "Pannes par chauffeur", UserX, aller("chauffeurs_pannes"), "Les chauffeurs les plus concernés par les pannes"],
+    { titre: "Administratif", sous: "papiers des engins", Icone: FileText },
+    ["planification_admin", "Planification administrative", CalendarDays, allerPlanif("administratif"), "Visite technique, assurance, carte de transport : échéances et papiers sans date ; PDF et Excel"],
+    ["administratif", "Documents des engins", FileText, aller("administratif"), "Touchez un engin pour voir ses papiers et les mettre à jour"],
+    { titre: "Flotte et rapports", Icone: Truck },
+    ["flotte", "Flotte : camions et engins", Truck, aller("flotte"), "Registre du parc : ajouter, modifier, retirer"],
     pilotage && ["rapports", "Rapports et coûts", History, aller("rapports"), "Disponibilité, délais des pièces, exports"],
     pilotage && ["synthese", "Synthèse et rapport du mois", BarChart3Icone, onSynthese, "Chiffres du mois, rapport à imprimer"],
     pilotage && ["stats", "Statistiques", Layers, aller("stats"), "Comparaison par site et par période"],

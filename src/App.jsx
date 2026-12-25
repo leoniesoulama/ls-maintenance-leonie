@@ -1443,7 +1443,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 582 — 25/12/2026`;
+  const VERSION = `VERSION 583 — 25/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1986,7 +1986,7 @@ export default function App() {
         {view === "bons_intervention" && <BonsIntervention me={me} onBack={() => setView("home")} onToast={showToast} />}
         {view === "releves_compteurs" && <RelevesCompteurs sites={SITES} onBack={() => setView("home")} onToast={showToast} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "plan_entretien" && <PlanEngins onBack={() => setView("home")} onToast={showToast} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
-        {view === "planification" && <Planification sites={SITES} onToast={showToast} stock={stock} onDemande={modeComptes && session && !lectureSeule ? (p) => { setPiecesOuvrir(null); setPiecesReferentiel(false); setPiecesPreset(p); setView("pieces"); } : null} onBack={() => setView("home")} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
+        {view === "planification" && <Planification sites={SITES} onToast={showToast} stock={stock} onDocuments={() => setView("administratif")} onDemande={modeComptes && session && !lectureSeule ? (p) => { setPiecesOuvrir(null); setPiecesReferentiel(false); setPiecesPreset(p); setView("pieces"); } : null} onBack={() => setView("home")} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "dispo" && tableauNeuf && (
           <div className="p-4">{tableauMaintenance(
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2029,6 +2029,14 @@ export default function App() {
               <EnTetePage Icone={view === "administratif" ? ShieldCheck : view === "entretien" ? Gauge : TruckIcon}
                 titre={{ entretien: "Suivi entretien", pneus: "Pneus", administratif: "Documents des engins" }[view]}
                 sousTitre={{ entretien: "Compteurs et vidanges par engin", pneus: "Schéma de chaque camion, position de chaque pneu, historique", administratif: "Touchez un engin pour voir ses papiers" }[view]} />
+              {view === "administratif" && (
+                <button onClick={() => { try { sessionStorage.setItem("ls-vue-mnt-planif-domaine", JSON.stringify("administratif")); } catch { /* rien */ } setView("planification"); }}
+                  className="w-full rounded-2xl bg-gradient-to-r from-[#13294B] to-[#1F4E79] p-3 text-left text-white shadow flex items-center gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0"><CalendarDays className="w-5 h-5" /></span>
+                  <span className="flex-1 min-w-0"><b className="block text-[14px]">Planification administrative</b><span className="block text-[11.5px] text-blue-100">Échéances de tous les papiers, conformité de la flotte, PDF et Excel</span></span>
+                  <span className="text-xl font-black text-white/60">›</span>
+                </button>
+              )}
             </div>
             {view === "administratif" ? (
               <FichesView entries={entries} pneus={pneus}
@@ -6568,7 +6576,7 @@ function calculerAlertes({ entries, stock, pneus, journalPneus, isAdmin }) {
   ENGINS.forEach((eng) => {
     echeancesEngin(eng, entries).forEach((ech) => {
       if (ech.statut === "expiree" || ech.statut === "bientot") {
-        a.push({ id: `ech-${eng.id}-${ech.id}`, niveau: ech.statut === "expiree" ? "rouge" : "orange", groupe: "Échéances",
+        a.push({ id: `ech-${eng.id}-${ech.id}`, niveau: ech.statut === "expiree" ? "rouge" : "orange", groupe: "Administratif (papiers)",
           titre: `${ech.label} ${ech.statut === "expiree" ? "expirée" : "bientôt expirée"} : ${eng.id}`,
           detail: `Échéance ${fmtJour(ech.date)}`, action: { view: "parc", parcTab: "fiches" } });
       }
@@ -6608,10 +6616,10 @@ function calculerAlertes({ entries, stock, pneus, journalPneus, isAdmin }) {
   return a.sort((x, y) => ordre[x.niveau] - ordre[y.niveau] || String(y.ts || "").localeCompare(String(x.ts || "")));
 }
 
-const ALERTE_GROUPES = ["Pannes", "Validations", "Échéances", "Vidanges", "Pneus", "Immobilisations", "Compteurs", "Stock"];
+const ALERTE_GROUPES = ["Pannes", "Validations", "Vidanges", "Pneus", "Immobilisations", "Compteurs", "Stock", "Administratif (papiers)"];
 // Icône et teinte de chaque groupe d'alertes (présentation seule, v305)
 const ALERTE_ICONES = {
-  Pannes: [AlertTriangle, "bg-red-100 text-red-700"], Validations: [CheckCircle2, "bg-emerald-100 text-emerald-700"], "Échéances": [CalendarClock, "bg-violet-100 text-violet-700"],
+  Pannes: [AlertTriangle, "bg-red-100 text-red-700"], Validations: [CheckCircle2, "bg-emerald-100 text-emerald-700"], "Administratif (papiers)": [CalendarClock, "bg-sky-100 text-sky-800"],
   Vidanges: [Wrench, "bg-teal-100 text-teal-700"], Pneus: [CircleDot, "bg-slate-200 text-slate-700"], Immobilisations: [Hourglass, "bg-amber-100 text-amber-700"],
   Compteurs: [Gauge, "bg-sky-100 text-sky-700"], Stock: [Package, "bg-ls-orange-100 text-ls-orange-700"],
 };

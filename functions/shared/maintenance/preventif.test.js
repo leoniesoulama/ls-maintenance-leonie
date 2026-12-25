@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { periodeDe, tachesPreventives, resumePreventif, partPreventif, lignesExportPreventif } from "./preventif.js";
+import { periodeDe, tachesPreventives, resumePreventif, partPreventif, lignesExportPreventif, duDomaine, domaineDe, conformite } from "./preventif.js";
 
 const AUJ = "2026-12-20";
 const plan = [
@@ -40,7 +40,28 @@ describe("planification préventive", () => {
     expect(r.periodes).toMatchObject({ retard: 3, semaine: 2, suivante: 1, a_completer: 1 });
     expect(r.groupes).toEqual({ entretien: 3, papiers: 2, pneus: 2, plan: 0 });
     expect(r.sites[0]).toMatchObject({ site: "Tongon", retard: 3, semaine: 2 });
-    expect(lignesExportPreventif(t)[2]).toEqual(["Période", "Type", "Engin", "Site", "Date prévue", "Jours", "Détail"]);
+    const ex = lignesExportPreventif(t);
+    expect(ex.find((l) => l[0] === "Période")).toEqual(["Période", "Type", "Engin", "Site", "Date prévue", "Jours", "Avancement", "Détail"]);
+  });
+
+  it("sépare la maintenance préventive et l'administratif (v583)", () => {
+    const t = tachesPreventives({ plan, papiers: [...papiers, { engin: "AA-4", doc: "carte_transport", nom: "Carte de transport", date: null, manque: true },
+      { engin: "AA-1", doc: "vt", nom: "Visite technique", date: "2027-03-01", j: 71, expire: false }],
+    pneus, aujourdhui: AUJ, horizonPapiers: 90 });
+    const m = duDomaine(t, "maintenance"); const a = duDomaine(t, "administratif");
+    expect(m.every((x) => ["vidange", "plan", "pneu"].includes(x.type))).toBe(true);
+    expect(a.map((x) => x.cle).sort()).toEqual(["assurance-AA-3", "carte_transport-AA-4", "vt-AA-1", "vt-AA-2"]);
+    expect(domaineDe("assurance")).toBe("administratif");
+    expect(a.find((x) => x.cle === "carte_transport-AA-4")).toMatchObject({ periode: "a_completer", manque: true });
+    const ex = lignesExportPreventif(t, "", "administratif");
+    expect(ex[0][0]).toBe("Planification administrative");
+    expect(ex.some((l) => l[1] === "Vidange")).toBe(false);
+    expect(lignesExportPreventif(t, "", "maintenance").some((l) => l[1] === "Visite technique")).toBe(false);
+    // Conformité : AA-2 en retard (VT) et AA-4 sans date → 2 engins sur 4 non conformes
+    expect(conformite(a, 4, "administratif")).toMatchObject({ nonConformes: 2, aJour: 2, pct: 50 });
+    // Avancement d'une vidange : 0 → 1 sur l'intervalle
+    const v = tachesPreventives({ plan: [{ engin: { id: "B-1" }, unite: "km", dernier: { valeur: 15000 }, prochaine: { statut: "mois", derniere: { valeur: 10000 }, prochain: 20000, reste: 5000, joursRestants: 20, datePrevue: "2027-01-09" } }], aujourdhui: AUJ });
+    expect(v[0].avancement).toBe(0.5);
   });
 
   it("calcule la part du préventif du mois sans les doublons", () => {

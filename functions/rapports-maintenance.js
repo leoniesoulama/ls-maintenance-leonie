@@ -20,7 +20,7 @@ import {
   accesRapportMaintenance, MESSAGE_RAPPORT_MAINTENANCE_RESERVE, rapportMaintenance as calculer, dateMaintenance, idRapportMaintenance,
   momentMaintenance, messageRapportMaintenance, resumeRapportMaintenance, rapportMensuelMaintenance as mensuel, joursAttendusMaintenance, echeancesBrutes,
 } from "./shared/rapports/maintenance.js";
-import { tachesPreventives, resumePreventif, partPreventif, HORIZON_PREVENTIF, periodeDe, PERIODES_PREVENTIF } from "./shared/maintenance/preventif.js";
+import { tachesPreventives, resumePreventif, partPreventif, HORIZON_PREVENTIF, HORIZON_ADMINISTRATIF, periodeDe, PERIODES_PREVENTIF } from "./shared/maintenance/preventif.js";
 import { IDS_VIDANGE, planAvecEtats, echeancesPlan, texteEtat } from "./shared/maintenance/plan-preventif.js";
 import { siteActuel } from "./shared/sites.js";
 import { lireAnalyseImmobilisations } from "./immobilisations.js";
@@ -243,8 +243,9 @@ export async function chargerBasePreventif(maintenant = Date.now()) {
 export async function calculerPlanPreventif(maintenant = Date.now()) {
   const { aujourdhui, entries, registre, deposes, pneus, vidanges, plan, faits, siteDe, cle, site } = await chargerBasePreventif(maintenant);
   const sitesCle = new Map(registre.flatMap((e) => [e.id, ...(e.alias || [])].map((k) => [cle(k), siteDe(e.id)])));
-  const papiers = echeancesBrutes({ registre, entries, deposes, aujourdhui, jours: HORIZON_PREVENTIF, sites: new Map(registre.map((e) => [cle(e.id), { site: siteDe(e.id) }])) });
-  const taches = tachesPreventives({ plan, papiers, pneus, aujourdhui, sitesParc: sitesCle });
+  // v583 : papiers sur 90 jours, avec ceux dont la date manque (planification administrative, séparée de la maintenance)
+  const papiers = echeancesBrutes({ registre, entries, deposes, aujourdhui, jours: HORIZON_ADMINISTRATIF, manquants: true, sites: new Map(registre.map((e) => [cle(e.id), { site: siteDe(e.id) }])) });
+  const taches = tachesPreventives({ plan, papiers, pneus, aujourdhui, horizonPapiers: HORIZON_ADMINISTRATIF, sitesParc: sitesCle });
   // Travaux du plan déjà notés une fois, qui reviennent dans les 60 jours (les autres sont dans le plan de l'engin)
   const planParCle = new Map(plan.map((p) => [cle(p.engin.id), p]));
   for (const e of registre) {
@@ -261,7 +262,9 @@ export async function calculerPlanPreventif(maintenant = Date.now()) {
   const ordre = Object.fromEntries(PERIODES_PREVENTIF.map((p, i) => [p.k, i]));
   taches.sort((a, b) => ordre[a.periode] - ordre[b.periode] || (a.j ?? 1e9) - (b.j ?? 1e9) || String(a.engin).localeCompare(String(b.engin)));
   const part = partPreventif({ entries: entries.map((e) => ({ ...e, site: site(e.site) })), mois: aujourdhui.slice(0, 7), msDe });
-  return { aujourdhui, horizon: HORIZON_PREVENTIF, taches, resume: resumePreventif(taches), part, genereLe: maintenant };
+  const enService = registre.filter((e) => !e.retire);
+  const flotte = { total: enService.length, parSite: enService.reduce((m, e) => { const s = siteDe(e.id) || ""; m[s] = (m[s] || 0) + 1; return m; }, {}) };
+  return { aujourdhui, horizon: HORIZON_PREVENTIF, horizonAdministratif: HORIZON_ADMINISTRATIF, taches, resume: resumePreventif(taches), part, flotte, genereLe: maintenant };
 }
 
 /** Échéances préventives (v576) : aussi pour tout compte de la Maintenance (onglet « Planification » du module) */

@@ -198,6 +198,16 @@ export default function PlanEngins({ onBack, libelleRetour = "Accueil", enginDep
           <Truck className="w-8 h-8 mx-auto mb-2 text-slate-300" /> Aucun engin pour ce choix.
         </div>
       )}
+      {/* v583 : le plan de toute la flotte affichée se télécharge aussi (chaque engin a son export dans sa fiche) */}
+      {tries.length > 0 && (
+        <BoutonsExport nom={`Plan_maintenance_flotte_${d.aujourdhui || ""}`} rubrique="MAINTENANCE" onToast={onToast}
+          lignes={() => [
+            [`Plan de maintenance préventive — ${siteVu || "Toute la flotte"}${filtre ? ` · ${M.STATUTS_ACTION[filtre].nom}` : ""}`], [],
+            ["Engin", "Modèle", "Site", "En retard", "Cette semaine", "Dans le mois", "Jamais notés", "Prochain travail", "État du prochain travail"],
+            ...tries.map((p) => [p.engin.id, p.fiche?.modele || p.engin.marque || "", p.site || "", p.compte.retard || 0, p.compte.semaine || 0, p.compte.mois || 0, p.compte.a_noter || 0,
+              p.resume.prochaine?.lib || "", p.resume.prochaine ? M.texteEtat(p.resume.prochaine.e, p.unite) : "À jour"]),
+          ]} />
+      )}
       <Regles M={M} />
     </div>
   );

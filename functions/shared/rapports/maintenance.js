@@ -41,7 +41,8 @@ export const SECTIONS_MAINTENANCE = [
   { cle: "urgences", titre: "Urgences", sous: "À traiter tout de suite", couleur: "#C00000" },
   { cle: "disponibilite", titre: "Disponibilité de la flotte", sous: "Camions disponibles, pannes du jour", couleur: "#2F75B5" },
   { cle: "pieces", titre: "Pièces et achats", sous: "Ce qui bloque les réparations", couleur: "#ED7D31" },
-  { cle: "preventif", titre: "Préventif", sous: "Vidanges, papiers, pneus", couleur: "#7030A0" },
+  { cle: "preventif", titre: "Maintenance préventive", sous: "Vidanges, pneus", couleur: "#7030A0" },
+  { cle: "administratif", titre: "Administratif", sous: "Papiers des engins : VT, assurance, carte de transport", couleur: "#1F4E79" },
   { cle: "discipline", titre: "Discipline de l'équipe", sous: "Saisies, photos, diagnostics", couleur: "#548235" },
   { cle: "couts", titre: "Coûts", sous: "Pièces payées", couleur: "#375623" },
 ];
@@ -79,7 +80,7 @@ const attendDepuis = (d) => Math.max(0, ...(d.visas || []).filter((v) => v.versi
  * Échéances des papiers (visite technique, assurance, carte de transport) : saisie « document » la plus récente, sinon
  * fiche de départ. Expirées ou à 30 jours.
  */
-export function echeancesBrutes({ registre = [], entries = [], deposes = [], aujourdhui, jours = 30, sites = new Map() }) {
+export function echeancesBrutes({ registre = [], entries = [], deposes = [], aujourdhui, jours = 30, sites = new Map(), manquants = false }) {
   const DOCS = [["vt", "Visite technique", "vt_expiration"], ["assurance", "Assurance", "assurance_echeance"], ["carte_transport", "Carte de transport", "carte_transport_echeance"]];
   const limite = ajouterJours(aujourdhui, jours);
   const res = [];
@@ -93,7 +94,9 @@ export function echeancesBrutes({ registre = [], entries = [], deposes = [], auj
         ...deposes.filter((x) => !x.retire && x.dossier === id && x.echeance && cles.has(cle(x.engin))).map((x) => ({ date: x.echeance, at: Number(x.at) || 0 })),
       ].sort((a, b) => b.at - a.at);
       const date = saisies[0]?.date || fiche[champ] || null;
-      if (!date || date > limite) continue;
+      // v583 : planification administrative, un papier sans aucune date enregistrée est à compléter
+      if (!date) { if (manquants) res.push({ engin: e.id, site: site(sites.get(cle(e.id))?.site), doc: id, nom, date: null, j: null, expire: false, manque: true, source: null }); continue; }
+      if (date > limite) continue;
       const j = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${aujourdhui}T12:00:00Z`)) / JOUR);
       res.push({ engin: e.id, site: site(sites.get(cle(e.id))?.site), doc: id, nom, date, j, expire: date < aujourdhui, source: saisies.length ? "saisie" : "fiche" });
     }
@@ -228,7 +231,7 @@ export function rapportMaintenance({
     valeur: p.prochaine?.statut === "retard" ? "En retard" : `${p.prochaine?.joursRestants} j`, alerte: p.prochaine?.statut === "retard", lien: lienEngin(p.engin?.id) });
   mettre("vidanges_retard", "preventif", "Vidanges en retard", plan.filter((p) => p.statut === "retard").map(lignePlan), { alerte: true });
   mettre("vidanges_semaine", "preventif", "Vidanges dans les 7 jours", plan.filter((p) => p.statut === "semaine").map(lignePlan));
-  mettre("papiers", "preventif", "Papiers expirés ou à 30 jours (VT, assurance, carte de transport)",
+  mettre("papiers", "administratif", "Papiers expirés ou à 30 jours (VT, assurance, carte de transport)",
     echeancesPapiers({ registre, entries, deposes, aujourdhui, sites: sitesParc }));
   mettre("pneus_uses", "preventif", "Pneus de moins de 3 mm",
     pneus.filter((t) => t.location === "CAMION" && t.sculpture != null && Number(t.sculpture) < 3).map((t) => ({ cle: t.serial || t.id, titre: `${String(t.immat || "").toUpperCase()} · ${t.position || ""}`,

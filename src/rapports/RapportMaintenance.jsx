@@ -66,7 +66,7 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir,
     try { const v = JSON.parse(sessionStorage.getItem("ls-vue-rapport_maintenance") || "null"); sessionStorage.removeItem("ls-vue-rapport_maintenance"); return v; }
     catch { return null; }
   });
-  const [onglet, setOnglet] = useState(vueDemandee === "mois" ? "mois" : vueDemandee === "preventif" ? "preventif" : "jour");
+  const [onglet, setOnglet] = useState(["mois", "preventif", "administratif"].includes(vueDemandee) ? vueDemandee : "jour");
   const [liste, setListe] = useState(null);
   const [choix, setChoix] = useState(vueDemandee === "direct" ? "direct" : "");
   const [r, setR] = useState(null);
@@ -75,6 +75,7 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir,
   const [tour, setTour] = useState(0);
   const exportMois = useRef(null);
   const exportPrev = useRef(null);
+  const exportAdmin = useRef(null);
   const dt = useDetail();
   const direction = session?.roleCaisse === "DG" || session?.support;
   const estBoris = session?.roleCaisse === "TECH";
@@ -106,7 +107,7 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir,
     catch (e) { onToast?.(messageErreur(e), "err"); }
   };
   // Téléchargement PDF ou Excel (21/12/2026) : le rapport de l'onglet affiché
-  const exportSource = () => (onglet === "mois" ? exportMois.current : onglet === "preventif" ? exportPrev.current
+  const exportSource = () => (onglet === "mois" ? exportMois.current : onglet === "preventif" ? exportPrev.current : onglet === "administratif" ? exportAdmin.current
     : r ? { nom: `Rapport_maintenance_${r.date}_${r.moment}`, lignes: () => lignesExportMaintenance(r) } : null);
 
   const options = useMemo(() => {
@@ -218,15 +219,17 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir,
         <EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre={integre ? "Tableau de bord de la Maintenance" : "Rapport de la Maintenance"} sousTitre={integre ? "Camions qui peuvent travailler, urgences, pannes, pièces et préventif : touchez un chiffre pour voir le détail" : "Chaque jour à 7 h (urgences et bilan d'hier) et à 19 h (point du jour), le cumul du mois, et la planification préventive"}
           action={<BoutonsExport obtenir={exportSource} auteur={session?.nom} rubrique="MAINTENANCE" onToast={onToast} />} />
 
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-white border border-slate-200 shadow-sm">
-          {[["jour", "Journalier", Sun], ["mois", "Mensuel", CalendarDays], ["preventif", "Préventif", CalendarClock]].map(([k, l, I]) => (
-            <button key={k} onClick={() => setOnglet(k)} className={`py-2.5 rounded-full text-[13px] sm:text-sm font-black flex items-center justify-center gap-1.5 ${onglet === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-ls-blue-900"}`}>
-              <I className="w-4 h-4 shrink-0" /> {l}
+        {/* v583 : « Préventif » (maintenance) et « Administratif » (papiers) séparés */}
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-white border border-slate-200 shadow-sm">
+          {[["jour", "Journalier", "Jour", Sun], ["mois", "Mensuel", "Mois", CalendarDays], ["preventif", "Préventif", "Préventif", Wrench], ["administratif", "Administratif", "Papiers", FileWarning]].map(([k, l, c, I]) => (
+            <button key={k} onClick={() => setOnglet(k)} className={`py-2.5 rounded-full text-[12px] sm:text-sm font-black flex items-center justify-center gap-1 sm:gap-1.5 ${onglet === k ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow" : "text-ls-blue-900"}`}>
+              <I className="w-4 h-4 shrink-0 hidden sm:block" /> <span className="sm:hidden">{c}</span><span className="hidden sm:inline">{l}</span>
             </button>
           ))}
         </div>
 
-        {onglet === "preventif" ? <PreventifMaintenance onToast={onToast} onOuvrir={onOuvrir} exportRef={exportPrev} />
+        {onglet === "preventif" ? <PreventifMaintenance domaine="maintenance" onToast={onToast} onOuvrir={onOuvrir} exportRef={exportPrev} />
+          : onglet === "administratif" ? <PreventifMaintenance domaine="administratif" onToast={onToast} onOuvrir={onOuvrir} exportRef={exportAdmin} />
           : onglet === "mois" ? <MoisMaintenance onToast={onToast} exportRef={exportMois} onOuvrir={onOuvrir}
             onOuvrirJour={(id) => { setChoix(id); setSite(""); setOnglet("jour"); window.scrollTo(0, 0); }} /> : <>
           <div className="rounded-3xl bg-white border border-slate-200 shadow-sm p-3 space-y-2">
@@ -402,21 +405,31 @@ export default function RapportMaintenance({ session, onMenu, onToast, onOuvrir,
                   </div>
                 </Carte>
 
-                {/* 4. Préventif */}
-                <Carte titre="Préventif" Icone={CalendarClock} classe="bg-emerald-50 text-emerald-700">
-                  <p className="text-xs text-slate-500 -mt-2">Ce qui arrive à échéance</p>
-                  <div className="grid grid-cols-2 gap-2">
+                {/* 4. Maintenance préventive (v583 : sans les papiers, qui sont dans « Administratif ») */}
+                <Carte titre="Maintenance préventive" Icone={CalendarClock} classe="bg-emerald-50 text-emerald-700">
+                  <p className="text-xs text-slate-500 -mt-2">Entretien des engins qui arrive à échéance</p>
+                  <div className="grid grid-cols-3 gap-2">
                     <Case x={ind.vidanges_retard} libelle="Vidanges en retard" />
                     <Case x={ind.vidanges_semaine} libelle="Vidanges dans 7 jours" />
-                    <Case x={ind.papiers} libelle="VT, assurance, carte à 30 jours" />
                     <Case x={ind.pneus_uses} libelle="Pneus sous 3 mm" />
                   </div>
                   <Ligne x={ind.lots_sans_series} libelle="Lots de pneus sans numéros de série" />
                   <button onClick={() => { setOnglet("preventif"); window.scrollTo(0, 0); }} className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 py-2.5 text-[13px] font-black text-white flex items-center justify-center gap-1.5">
-                    Planification préventive (60 jours) <ArrowRight className="w-4 h-4" />
+                    Planification de la maintenance préventive <ArrowRight className="w-4 h-4" />
                   </button>
                 </Carte>
               </div>
+
+              {/* 4 bis. Administratif : papiers des engins, toujours à part de la maintenance */}
+              <Carte titre="Administratif : papiers des engins" Icone={FileWarning} classe="bg-sky-50 text-sky-800">
+                <p className="text-xs text-slate-500 -mt-2">Visite technique, assurance, carte de transport</p>
+                <div className="grid sm:grid-cols-[1fr_auto] gap-2 items-center">
+                  <Ligne x={ind.papiers} libelle="Papiers expirés ou à renouveler sous 30 jours" />
+                  <button onClick={() => { setOnglet("administratif"); window.scrollTo(0, 0); }} className="rounded-xl bg-gradient-to-r from-[#13294B] to-[#1F4E79] px-4 py-2.5 text-[13px] font-black text-white flex items-center justify-center gap-1.5">
+                    Planification administrative <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </Carte>
 
               <div className="grid lg:grid-cols-3 gap-4">
                 {/* 5. Équipe et saisies */}

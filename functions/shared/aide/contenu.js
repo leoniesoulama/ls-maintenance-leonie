@@ -814,18 +814,20 @@ export const QUESTIONS = [
     ] },
 
   // ============================================================ Financier
-  { id: "planification-maintenance", module: "maintenance", q: "Où voir toutes les planifications de la maintenance (vidanges, plan d'entretien, papiers, pneus) ?", mots: ["planification", "vidange", "entretien", "prevoir", "kilometrage", "moyenne", "date", "echeance", "plan", "papiers", "visite technique", "assurance", "pneus", "calendrier", "besoins", "acheter", "stock", "manquant", "filtre", "huile"], cible: { module: "maintenance", vue: "planification" },
+  { id: "planification-maintenance", module: "maintenance", q: "Où voir la planification de la maintenance préventive et la planification administrative (papiers) ?", mots: ["planification", "vidange", "entretien", "prevoir", "kilometrage", "moyenne", "date", "echeance", "plan", "papiers", "visite technique", "assurance", "carte de transport", "administratif", "conformite", "pneus", "calendrier", "besoins", "acheter", "stock", "manquant", "filtre", "huile", "telecharger", "pdf", "excel"], cible: { module: "maintenance", vue: "planification" },
     etapes: [
-      { t: "Dans la Maintenance, touchez « Planif. » dans la barre du bas (ou Suivre > Planification).",
+      { t: "Dans la Maintenance, touchez « Planif. » dans la barre du bas (ou Parc et rapports > Planification).",
         img: { e: "MAINTENANCE", t: "Maintenance", b: [["barre", ["Accueil", "Tâches", "Saisir", "Contrôle", "Planif.", "Historique"], 4]], f: 0 } },
-      { t: "Trois onglets : « Toutes les échéances » (vidanges, travaux du plan d'entretien, visite technique, assurance, carte de transport, pneus, rangés par période), « Vidanges » et « Plan par engin ».",
-        img: { e: "MAINTENANCE", t: "Planification de la maintenance", b: [["tuiles", ["Toutes les échéances", "Vidanges", "Plan par engin"], 0], ["carte", "AA-000-XX01", "Visite technique · dans 5 j"]], f: 0 } },
-      { t: "« Besoins à acheter » : ce qu'il faut pour ces interventions (huile, filtres, graisse…), moins ce qui est déjà en stock sur le site. Touchez « Faire la demande d'achat » : la demande s'ouvre préparée avec ce qui manque ; ajoutez la référence, le fournisseur et le prix, puis soumettez.",
+      { t: "En haut, choisissez l'espace : « Maintenance préventive » (vidanges, plan d'entretien, pneus, achats) ou « Administratif » (visite technique, assurance, carte de transport). Les deux ne sont jamais mélangés.",
+        img: { e: "MAINTENANCE", t: "Planification", b: [["tuiles", ["Maintenance préventive", "Administratif"], 0]], f: 0 } },
+      { t: "Le cercle montre la conformité : la part des engins sans rien en retard. Les tuiles « En retard », « Sous 7 jours », « Sous 30 jours », « Plus tard », « À compléter » filtrent la liste ; chaque ligne montre une barre d'avancement jusqu'à l'échéance.",
+        img: { e: "MAINTENANCE", t: "Maintenance préventive", b: [["etat", "92 % conformité", "vert"], ["tuiles", ["En retard", "Sous 7 jours", "Sous 30 jours", "Plus tard"], 0], ["carte", "AA-000-XX01", "Vidange · dépassée de 800 km"]], f: 1 } },
+      { t: "Dans « Administratif », « À compléter » liste les papiers sans date enregistrée : ajoutez le justificatif avec sa date d'échéance dans « Documents des engins ».",
+        img: { e: "MAINTENANCE", t: "Planification administrative", b: [["tuiles", ["En retard", "Sous 30 jours", "À compléter"], 2], ["carte", "AA-000-XX01", "Assurance : aucune date enregistrée"], ["bouton", "Documents des engins", "bleu"]], f: 2 } },
+      { t: "En bas de chaque espace, « Télécharger en PDF », « en Excel » ou « Envoyer sur WhatsApp » : la planification affichée (site et filtres compris). Les onglets « Vidanges » et « Plan par engin » se téléchargent aussi.",
+        img: { e: "MAINTENANCE", t: "Planification", b: [["bouton", "Télécharger en PDF", "rouge"], ["bouton", "Télécharger en Excel", "vert"]], f: 0 } },
+      { t: "« Besoins à acheter » (maintenance) : ce qu'il faut pour les interventions prévues (huile, filtres, graisse…), moins ce qui est déjà en stock sur le site. « Faire la demande d'achat » prépare la demande avec ce qui manque.",
         img: { e: "MAINTENANCE", t: "Besoins à acheter", b: [["tuiles", ["Retard + 7 j", "Retard + 30 j", "Retard + 60 j"], 1], ["carte", "Filtre à huile", "Besoin 4 · en stock 1 · à acheter 3"], ["bouton", "Faire la demande d'achat", "orange"]], f: 2 } },
-      { t: "Dans « Vidanges », chaque engin montre son dernier compteur, sa moyenne par jour, la prochaine vidange et la date prévue. Touchez « En retard » ou « Cette semaine » pour filtrer.",
-        img: { e: "MAINTENANCE", t: "Planification de la maintenance", b: [["tuiles", ["En retard", "Cette semaine", "Dans le mois", "À compléter"], 0], ["carte", "AA-000-XX01", "Vidange le 26/12 · dans 10 j"]], f: 0 } },
-      { t: "« À compléter » : il manque une vidange enregistrée avec son compteur, ou des relevés récents. Enregistrez la vidange avec le compteur dans la Maintenance.",
-        img: { e: "MAINTENANCE", t: "Planification de la maintenance", b: [["alerte", "Aucune vidange enregistrée"], ["bouton", "Recalculer", "bleu"]], f: 1 } },
     ] },
   { id: "releves-compteurs", module: "maintenance", q: "Comment télécharger tous les kilomètres et compteurs horaires en PDF ou en Excel ?", mots: ["kilometre", "km", "horodateur", "horametre", "compteur", "heures", "releve", "extraire", "telecharger", "pdf", "excel"], cible: { module: "maintenance", vue: "releves_compteurs" },
     etapes: [
@@ -1413,6 +1415,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-25", version: 583, titre: "Planification : maintenance et administratif séparés", texte: "Maintenance › « Planif. » a deux espaces : « Maintenance préventive » (vidanges, plan d'entretien, pneus, besoins à acheter) et « Administratif » (visite technique, assurance, carte de transport, y compris les papiers sans date). Chacun montre la conformité de la flotte, les échéances en retard, sous 7 jours, sous 30 jours, avec une barre d'avancement, et se télécharge en PDF, Excel ou WhatsApp. Le tableau de bord et les alertes séparent aussi l'administratif.", question: "planification-maintenance" },
   { date: "2026-12-25", version: 582, titre: "Chacun confirme son numéro Wave", texte: "Chaque personne confirme elle-même son numéro Wave, en trois fois ; elle peut le corriger avant. Ensuite il ne peut plus être changé : il passe avant tout dans les rations et la Caisse, et la caisse ne peut pas payer sur un autre numéro. La RAF ou la Direction le débloque en cas de changement de numéro.", question: "confirmer-numero-wave" },
   { date: "2026-12-25", version: 580, titre: "Numéros Wave : le bon numéro d'abord", texte: "Le numéro Wave retenu pour la personne passe avant tout, puis le dernier numéro payé ; son téléphone seulement à défaut. Un numéro faux se corrige dans la demande tant qu'elle n'est pas payée ; la caisse voit les personnes payées sur un autre numéro (« Numéros Wave à vérifier »).", question: "numero-wave" },
   { date: "2026-12-25", version: 579, titre: "Transport du personnel : plus de ticket", texte: "Le transport du personnel (chauffeurs et administratif) ne demande plus de ticket ni de pièce justificative : la caisse coche « J'ai envoyé l'argent » et la demande passe « Payée – justifiée ».", question: "justificatif" },
