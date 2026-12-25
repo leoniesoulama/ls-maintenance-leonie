@@ -45,6 +45,8 @@ import Operations from "./Operations";
 import Historique from "./Historique";
 import BlocPaiement from "./BlocPaiement";
 import DelaisValidation from "./DelaisValidation";
+import NumerosWave from "./NumerosWave";
+import IconeWave from "../IconeWave";
 import { aPayer } from "../../functions/shared/caisse/bloc-paiement.js";
 import { voitOngletSuperviseur, compteSuperviseur } from "../../functions/shared/caisse/superviseur.js";
 import { suivreConfigOps } from "../operations/operations-service";
@@ -76,7 +78,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
     const demande = consommerLien("demande") || ouvrir;
     // Alerte des retards de validation (21/12/2026) : ouvre l'écran des délais
     const vueLien = consommerLien("vue");
-    return demande ? { vue: "detail", id: demande } : nouvelle ? { vue: "nouvelle", id: null } : vueLien === "delais" ? { vue: "delais", id: null } : { vue: null, id: null };
+    return demande ? { vue: "detail", id: demande } : nouvelle ? { vue: "nouvelle", id: null } : vueLien === "delais" ? { vue: "delais", id: null } : vueLien === "waves" ? { vue: "waves", id: null } : { vue: null, id: null };
   });
   const [vue, setVue] = useVuePersistante("caisse", "liste", { exclure: ["detail", "nouvelle"], impose: arrivee.vue });
   const [detailId, setDetailId] = useState(arrivee.id);
@@ -104,6 +106,8 @@ export default function CaisseApp({ session, onMenu, onToast }) {
   const voitOperations = peutVoirOperations(utilisateur);
   // Bloc de paiement (14/12/2026) : caisse habilitée à payer, RAF, Direction, support
   const voitDelais = utilisateur.support || utilisateur.roles.some((r) => ["RAF", "DG"].includes(r));
+  // Numéros Wave à vérifier (v580) : RAF, caisse, Direction, support
+  const voitWaves = utilisateur.support || utilisateur.roles.some((r) => ["RAF", "DG", "CAISSE"].includes(r));
   const voitBloc = utilisateur.payeur || utilisateur.support || utilisateur.roles.some((r) => ["RAF", "DG"].includes(r));
   const [soldes, setSoldes] = useState({});
   const solde = soldes.wave;
@@ -284,6 +288,19 @@ export default function CaisseApp({ session, onMenu, onToast }) {
             </span>
           </button>
         )}
+        {vue === "liste" && voitWaves && (
+          <button onClick={() => aller("waves")}
+            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm bg-white text-ls-blue-700 hover:border-ls-blue-300">
+            <span className="w-10 h-10 shrink-0 rounded-xl bg-sky-50 text-sky-700 grid place-items-center"><IconeWave className="w-5 h-5" /></span>
+            <span className="min-w-0 text-left leading-tight">
+              <span className="block font-bold text-sm mot-entier">Numéros Wave à vérifier</span>
+              <span className="block text-xs text-slate-500 mot-entier">Personnes payées sur un autre numéro que d'habitude</span>
+            </span>
+          </button>
+        )}
+        {vue === "waves" && voitWaves && (
+          <NumerosWave onToast={onToast} onOuvrir={(id) => { setRetourVue("waves"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} />
+        )}
         {vue === "delais" && voitDelais && (
           <DelaisValidation onOuvrir={(id) => { setRetourVue("delais"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} />
         )}
@@ -312,7 +329,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         {vue === "detail" && detailId && (
           <GardeErreur key={detailId} onRetour={() => aller(retourVue)} libelleRetour="Retour aux demandes">
           <DetailDemande {...contexte} id={detailId} online={online} soldeWave={solde?.montant}
-            onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : retourVue === "bloc" ? "Bloc de paiement" : retourVue === "delais" ? "Délais de validation" : "Demandes"}
+            onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : retourVue === "bloc" ? "Bloc de paiement" : retourVue === "delais" ? "Délais de validation" : retourVue === "waves" ? "Numéros Wave à vérifier" : "Demandes"}
             onModifier={(d) => { setModif(d); setVue("nouvelle"); window.scrollTo(0, 0); }} />
           </GardeErreur>
         )}
@@ -340,7 +357,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
       </main>
 
       <BarreBas items={[
-        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || (vue === "detail" && retourVue !== "superviseur") || vue === "historique" || vue === "bloc" || vue === "delais", onClick: () => aller("liste") },
+        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || (vue === "detail" && retourVue !== "superviseur") || vue === "historique" || vue === "bloc" || vue === "delais" || vue === "waves", onClick: () => aller("liste") },
         { id: "nouvelle", Icone: Plus, libelle: "Nouvelle", actif: vue === "nouvelle", central: true, onClick: () => { setModif(null); aller("nouvelle"); } },
         ...(ongletSuperviseur ? [{ id: "superviseur", Icone: Hourglass, libelle: "En attente", actif: vue === "superviseur" || (vue === "detail" && retourVue === "superviseur"), onClick: () => aller("superviseur") }] : []),
         ...(voitOperations ? [{ id: "operations", Icone: CalendarDays, libelle: "Opérations", actif: vue === "operations" || vue === "solde", onClick: () => aller("operations") }] : []),

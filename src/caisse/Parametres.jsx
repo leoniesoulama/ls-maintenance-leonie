@@ -4,6 +4,7 @@ import { EnTetePage } from "../habillage";
 import React, { useEffect, useState } from "react";
 import { Plus, Trash2, Save, Loader2, Lock, Users, Download, Pencil, Settings, MapPin, AlertTriangle, CreditCard, UtensilsCrossed, ShieldCheck, BellRing, Car, Disc3, Ruler, ListChecks, Phone } from "lucide-react";
 import EditeurListe from "../EditeurListe";
+import IconeWave from "../IconeWave";
 import { ROLES, ROLE_COURT, validerConfig, norm, trierPersonnel, nomsProches, cleMotsTries, siteDuPersonnel, correspondRecherche, chiffresTelephone, telephoneValide, MESSAGE_TELEPHONE } from "../../functions/shared/caisse/index.js";
 import { messageErreur } from "../session";
 import { commandeCaisse } from "./caisse-service";
@@ -356,9 +357,14 @@ export function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutP
               { titre: "Poste", rendu: (p) => <span className="text-xs">{p.poste || "—"}</span> },
               { titre: "Catégorie", rendu: (p) => <Pastille>{p.categorie}</Pastille> },
               { titre: "Site", rendu: (p) => <span className="text-xs">{siteDuPersonnel(p.site) || "—"}</span> },
-              { titre: "Téléphone", rendu: (p) => (p.telephone
-                ? <span className="text-xs font-chiffres tabular-nums whitespace-nowrap">{telLisible(p.telephone)}</span>
-                : !lectureSeule ? <button type="button" onClick={() => setEdition(p)} className="text-[11px] font-bold text-amber-700 underline whitespace-nowrap">Ajouter</button> : <span className="text-xs text-slate-400">—</span>) },
+              { titre: "Téléphone / Wave", rendu: (p) => (
+                <>
+                  {p.telephone
+                    ? <span className="block text-xs font-chiffres tabular-nums whitespace-nowrap">{telLisible(p.telephone)}</span>
+                    : !lectureSeule ? <button type="button" onClick={() => setEdition(p)} className="text-[11px] font-bold text-amber-700 underline whitespace-nowrap">Ajouter</button> : <span className="text-xs text-slate-400">—</span>}
+                  {p.wave && p.wave !== p.telephone && <span className="block text-[11px] text-sky-700 font-chiffres tabular-nums whitespace-nowrap">Wave : {telLisible(p.wave)}</span>}
+                </>
+              ) },
               ...(!lectureSeule ? [{ titre: "", rendu: (p) => (
                 <span className="flex gap-1 justify-end">
                   <button type="button" onClick={() => setEdition(p)} title="Modifier" className="p-1.5 rounded-xl bg-ls-blue-50 text-ls-blue-700"><Pencil className="w-4 h-4" /></button>
@@ -413,12 +419,12 @@ export function CartePersonnel({ personnel, sites, onToast, lectureSeule, ajoutP
 /** Numéro de téléphone lisible : 07 07 00 00 00 */
 export const telLisible = (t) => { const c = chiffresTelephone(t); return c.length === 10 ? c.replace(/(\d{2})(?=\d)/g, "$1 ") : c; };
 
-/** Téléphone d'un salarié (v420) : aussi son numéro Wave pour les rations */
+/** Téléphone d'un salarié (v420). Depuis la v580, le numéro Wave a son propre champ (ChampWave) */
 function ChampTelephone({ valeur, onChange }) {
   const c = chiffresTelephone(valeur);
   const faux = !!c && !telephoneValide(c);
   return (
-    <Champ label="Numéro de téléphone (aussi son numéro Wave)" Icone={Phone}>
+    <Champ label="Numéro de téléphone" Icone={Phone}>
       <input value={valeur} inputMode="tel" maxLength={20} placeholder="07 07 00 00 00" onChange={(e) => onChange(e.target.value)}
         className={`${classeChamp} font-chiffres tabular-nums ${faux ? "border-red-400 ring-1 ring-red-300" : ""}`} />
       {faux && <span className="block text-[11px] font-bold text-red-600 mt-1">{MESSAGE_TELEPHONE}</span>}
@@ -426,9 +432,23 @@ function ChampTelephone({ valeur, onChange }) {
   );
 }
 
-/** Modification d'une personne (Direction, responsable des paramètres) : nom, poste, catégorie, site, téléphone */
+/** Numéro Wave retenu (v580) : celui sur lequel la personne est payée ; il passe avant le téléphone et les anciens paiements */
+function ChampWave({ valeur, onChange }) {
+  const c = chiffresTelephone(valeur);
+  const faux = !!c && !telephoneValide(c);
+  return (
+    <Champ label="Numéro Wave (paiements : rations, transport…)" Icone={IconeWave}>
+      <input value={valeur} inputMode="tel" maxLength={20} placeholder="Vide : dernier numéro payé, sinon le téléphone" onChange={(e) => onChange(e.target.value)}
+        className={`${classeChamp} font-chiffres tabular-nums ${faux ? "border-red-400 ring-1 ring-red-300" : ""}`} />
+      {faux && <span className="block text-[11px] font-bold text-red-600 mt-1">Numéro Wave : 10 chiffres.</span>}
+      <span className="block text-[11px] text-slate-500 mt-1">C'est ce numéro qui est proposé pour payer la personne. Laissez vide si vous ne le connaissez pas.</span>
+    </Champ>
+  );
+}
+
+/** Modification d'une personne (Direction, responsable des paramètres) : nom, poste, catégorie, site, téléphone, Wave */
 function FenetrePersonne({ p, categories, sites, onToast, onClose, commande = "modifierPersonne" }) {
-  const [v, setV] = useState({ nom: p.nom, poste: p.poste || "", categorie: p.categorie || "", site: siteDuPersonnel(p.site), telephone: telLisible(p.telephone || "") });
+  const [v, setV] = useState({ nom: p.nom, poste: p.poste || "", categorie: p.categorie || "", site: siteDuPersonnel(p.site), telephone: telLisible(p.telephone || ""), wave: telLisible(p.wave || "") });
   const [envoi, setEnvoi] = useState(false);
   const set = (k, x) => setV((y) => ({ ...y, [k]: x }));
   const listeSites = [...new Set([v.site, ...(sites || [])].filter(Boolean))];
@@ -453,7 +473,8 @@ function FenetrePersonne({ p, categories, sites, onToast, onClose, commande = "m
         </Select>
       </Champ>
       <ChampTelephone valeur={v.telephone} onChange={(t) => set("telephone", t)} />
-      <button type="button" disabled={envoi || v.nom.trim().length < 3 || (!!chiffresTelephone(v.telephone) && !telephoneValide(v.telephone))} onClick={enregistrer}
+      <ChampWave valeur={v.wave} onChange={(t) => set("wave", t)} />
+      <button type="button" disabled={envoi || v.nom.trim().length < 3 || (!!chiffresTelephone(v.telephone) && !telephoneValide(v.telephone)) || (!!chiffresTelephone(v.wave) && !telephoneValide(v.wave))} onClick={enregistrer}
         className="w-full flex items-center justify-center gap-1.5 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm">
         {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Enregistrer
       </button>

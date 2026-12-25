@@ -58,7 +58,12 @@ export function validerPersonnel(liste) {
     const tel = chiffresTelephone(p.telephone);
     const telOk = !tel || telephoneValide(tel);
     if (!telOk) erreurs.push(`${nom} : ${MESSAGE_TELEPHONE}`);
-    personnel.push({ nom, poste: net(p.poste), categorie: net(p.categorie, 40).toUpperCase() || "AUTRES", site: siteDuPersonnel(p.site), ...(tel && telOk ? { telephone: tel } : {}) });
+    // Numéro Wave retenu (v580) : distinct du téléphone, il passe avant lui pour les paiements
+    const wave = chiffresTelephone(p.wave);
+    const waveOk = !wave || telephoneValide(wave);
+    if (!waveOk) erreurs.push(`${nom} : numéro Wave faux (10 chiffres).`);
+    const waveMaj = wave && waveOk && p.waveMaj && typeof p.waveMaj === "object" ? { waveMaj: p.waveMaj } : {};
+    personnel.push({ nom, poste: net(p.poste), categorie: net(p.categorie, 40).toUpperCase() || "AUTRES", site: siteDuPersonnel(p.site), ...(tel && telOk ? { telephone: tel } : {}), ...(wave && waveOk ? { wave, ...waveMaj } : {}) });
   }
   if (!personnel.length) erreurs.push("La liste du personnel est vide.");
   personnel.splice(0, personnel.length, ...trierPersonnel(personnel));
@@ -104,7 +109,13 @@ export function ajouterPersonne(liste, p, { chauffeursSeulement = false, confirm
 export function modifierPersonneListe(liste, nomAvant, p) {
   const i = liste.findIndex((x) => x.nom === net(nomAvant).toUpperCase());
   if (i < 0) return { personnel: liste, erreurs: [`${net(nomAvant)} n'est plus dans la liste.`] };
-  const suite = p ? liste.map((x, k) => (k === i ? p : x)) : liste.filter((_, k) => k !== i);
+  // Numéro Wave retenu (v580) : gardé si la fiche envoyée ne le mentionne pas (ancien écran) ou ne le change pas
+  const ancien = liste[i];
+  let q = p;
+  if (p && !Object.prototype.hasOwnProperty.call(p, "wave")) q = { ...p, ...(ancien.wave ? { wave: ancien.wave, ...(ancien.waveMaj ? { waveMaj: ancien.waveMaj } : {}) } : {}) };
+  else if (p && chiffresTelephone(p.wave) && chiffresTelephone(p.wave) === chiffresTelephone(ancien.wave)) q = { ...p, ...(ancien.waveMaj ? { waveMaj: ancien.waveMaj } : {}) };
+  else if (p && chiffresTelephone(p.wave)) q = { ...p, waveMaj: { source: "Paramètres" } };
+  const suite = p ? liste.map((x, k) => (k === i ? q : x)) : liste.filter((_, k) => k !== i);
   if (p && !net(p.nom)) return { personnel: liste, erreurs: ["Nom obligatoire."] };
   return validerPersonnel(suite);
 }

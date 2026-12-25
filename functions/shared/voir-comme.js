@@ -8,7 +8,7 @@
 /** Commandes de lecture permises pendant la vision d'un collaborateur : elles sont exécutées
  *  au nom du collaborateur (ce qu'il verrait), sans rien enregistrer. Toute autre commande est refusée. */
 export const LECTURES_VOIR_COMME = new Set([
-  "accesPilotage", "recouvrementFin", "syntheseTresorerie", "depensesFinanceParCategorie", "aidesActivites", "apercuAnnonce", "apercuCloture", "apercuRations", "bonsDuJour",
+  "accesPilotage", "numerosWaveAVerifier", "recouvrementFin", "syntheseTresorerie", "depensesFinanceParCategorie", "aidesActivites", "apercuAnnonce", "apercuCloture", "apercuRations", "bonsDuJour",
   "caPeriodes", "candidatsRemontee", "candidatsRemplacement", "chiffreAffairesSalarie", "comparatifControleSites",
   "comportementSalarieRH", "congesDuJourPointage", "controleSites", "controlesAvantDepart", "demandeSuperviseur",
   "demandesSuperviseur", "dernierCompteurPointage", "dossierEngin", "epiPointage", "etatCamionsJour", "ficheRemise",

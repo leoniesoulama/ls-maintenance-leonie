@@ -35,12 +35,47 @@ import { BoutonRetour, ChargementZone } from "../habillage";
 import { demanderTexte } from "../Dialogues";
 import { imputationLigne, libelleCharge, montantsTva, nomMoisCategorie } from "../../functions/shared/caisse/categories-finance.js";
 import IconeWave from "../IconeWave";
+import { estPayee, chiffresWave } from "../../functions/shared/caisse/waves.js";
+
+/** Correction du numéro Wave d'une personne, tant que la demande n'est pas payée (v580) */
+function FenetreCorrWave({ d, c, onToast, onClose }) {
+  const [wave, setWave] = useState("");
+  const [motif, setMotif] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  const w = chiffresWave(wave);
+  const ok = w.length === 10 && w !== chiffresWave(c.wave) && motif.trim().length >= 4;
+  const envoyer = async () => {
+    setEnvoi(true);
+    try {
+      const r = await commandeCaisse("corrigerWaveDemande", { id: d.id, sorte: c.sorte, index: c.index, wave: w, motif });
+      onToast(`✅ Numéro Wave de ${c.nom} corrigé${r?.retenu ? " et retenu pour les prochaines fois" : ""}`);
+      onClose();
+    } catch (e) { onToast("❌ " + messageErreur(e), "err"); setEnvoi(false); }
+  };
+  return (
+    <Fenetre titre={`Numéro Wave de ${c.nom}`} Icone={IconeWave} onClose={onClose}>
+      <p className="text-sm text-slate-600">Numéro actuel dans la demande : <b className="font-mono">{c.wave}</b></p>
+      <Champ label="Bon numéro Wave" requis Icone={IconeWave}>
+        <input value={wave} inputMode="tel" maxLength={20} placeholder="07 07 00 00 00" onChange={(e) => setWave(e.target.value)} className={`${classeChamp} font-chiffres tabular-nums`} />
+      </Champ>
+      <Champ label="Pourquoi le numéro change" requis>
+        <input value={motif} maxLength={200} placeholder="Ex. : numéro donné par la personne, ancien numéro faux" onChange={(e) => setMotif(e.target.value)} className={classeChamp} />
+      </Champ>
+      <p className="text-[11px] text-slate-500">Le bon numéro est aussi retenu dans la liste du personnel : il sera proposé les prochaines fois.</p>
+      <button type="button" disabled={!ok || envoi} onClick={envoyer}
+        className="w-full flex items-center justify-center gap-1.5 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm">
+        {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Corriger le numéro
+      </button>
+    </Fenetre>
+  );
+}
 
 export default function DetailDemande({ id, config, utilisateur, utilisateurs, personnes = [], toutes, onToast, online, onRetour, onModifier, soldeWave, libelleRetour = "Demandes" }) {
   const chargee = toutes.find((d) => d.id === id);
   const [seule, setSeule] = useState(undefined);
   const [action, setAction] = useState(null);
   const [zoom, setZoom] = useState(null);
+  const [corrWave, setCorrWave] = useState(null);
   // Demande hors des listes chargées (autre mois) : lecture directe
   useEffect(() => (chargee ? undefined : suivreDemande(id, setSeule)), [id, !!chargee]);
   const d = chargee || seule;
@@ -53,6 +88,12 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
   const e = etapeCourante(d);
   const couleur = couleurEtat(d);
   const avecEngins = (d.lignes || []).some((l) => enginDeLigne(l));
+  // Numéro Wave d'une personne : corrigeable tant que la demande n'est pas payée (v580)
+  const peutCorrWave = !estPayee(d) && !["refuse", "annule"].includes(d.statut)
+    && (utilisateur?.support || (utilisateur?.roles || []).some((r) => ["RAF", "DG", "CAISSE"].includes(r)) || d.demandeur?.uid === utilisateur?.uid);
+  const boutonWave = (sorte, index, nom, wave) => (peutCorrWave
+    ? <button type="button" onClick={() => setCorrWave({ sorte, index, nom, wave })} className="ml-1.5 text-[11px] font-bold text-ls-blue-700 underline whitespace-nowrap">Corriger</button>
+    : null);
   // Rations : même chauffeur le même jour, ou même camion avec un autre chauffeur (alerte pour le valideur)
   const doublons = doublonsRations(d, toutes.filter((x) => x.id !== d.id));
   const manque = justificatifsManquants(d);
@@ -324,7 +365,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
               <>
                 {l.piece ? <LibellePiece l={l} /> : l.lib}{l.nature && !String(l.lib || "").includes(l.nature) ? ` · ${l.nature}` : ""}
                 {l.chauffeur && <span className="block text-xs text-slate-500">Chauffeur : <b className="text-slate-700">{l.chauffeur}</b></span>}
-                {l.wave && <span className="block text-xs text-slate-500">N° Wave : <b className="font-mono text-slate-700">{l.wave}</b></span>}
+                {l.wave && <span className="block text-xs text-slate-500">N° Wave : <b className="font-mono text-slate-700">{l.wave}</b>{boutonWave("ligne", (d.lignes || []).indexOf(l), l.benef, l.wave)}</span>}
                 {l.ref && <span className="block text-xs text-slate-500">Référence : <b className="text-slate-700">{l.ref}</b></span>}
                 {l.cat && (() => { const imp = imputationLigne(l, { siteDemande: d.site }); return imp.categorie ? (
                   <span className="block text-xs text-violet-700">Catégorie : <b>{imp.categorie.nom}</b>{imp.categorie.groupe ? ` (${imp.categorie.groupe})` : ""} · {imp.service}{imp.site ? ` · ${imp.site}` : ""} · {libelleCharge(imp.categorie.pilotage)} · compte {imp.categorie.compte}{l.catAuto ? " · proposée d'office" : ""}
@@ -355,7 +396,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
             colonnes={[
               ...(d.groupe.some((x) => x.lib) ? [{ titre: "Libellé", rendu: (p) => <span>{p.lib || "—"}{sensDe(p.sens) && <span className={`ml-1.5 inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${p.sens === "repos" ? "bg-amber-100 text-amber-900" : p.sens === "remontee" ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{sensDe(p.sens).libelle}</span>}</span> }] : []),
               { titre: d.groupe.some((x) => x.lib) ? "Chauffeur" : "Personne", rendu: (p) => <span className="font-medium">{p.nom}</span> },
-              { titre: "N° Wave", rendu: (p) => <span className="font-mono text-xs text-slate-600 whitespace-nowrap">{p.wave || "—"}</span> },
+              { titre: "N° Wave", rendu: (p) => <span className="font-mono text-xs text-slate-600 whitespace-nowrap">{p.wave || "—"}{p.wave && boutonWave("groupe", d.groupe.indexOf(p), p.nom, p.wave)}</span> },
               { titre: "Montant", classe: "text-right", rendu: (p) => <b className="whitespace-nowrap">{formatF(p.montant)}</b> },
             ]} />
         </Carte>
@@ -425,6 +466,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
         onExporter={() => exporterFicheDemande(d, { config, auteur: utilisateur.nom, autres: toutes })} />
 
       {action && <FenetreAction action={action} d={d} config={config} utilisateur={utilisateur} onToast={onToast} onClose={() => setAction(null)} />}
+      {corrWave && <FenetreCorrWave d={d} c={corrWave} onToast={onToast} onClose={() => setCorrWave(null)} />}
       {zoom && <Visionneuse url={zoom} onClose={() => setZoom(null)} />}
     </div>
   );

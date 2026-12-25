@@ -23,13 +23,14 @@ import { fusionnerConfig, avecEtat, estMobileMoney, cleCompteur, formaterNumero,
 import { fusionnerConfigPointage, estResponsableNomme, horloge } from "./shared/pointage/index.js";
 import { peutValiderSite, messageValidateur, validateursDuSite, mobilesDuSite, suppleantsDuSite } from "./shared/pointage/validateurs.js";
 import { avecSitesMobiles } from "./pointage-mobiles.js";
-import { indexPlanning, clePlanning } from "./shared/planning/index.js";
+import { indexPlanning, clePlanning, cleSansOrdre } from "./shared/planning/index.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { exigerDeverrouillage, verifierCodePersonnel } from "./code-personnel.js";
 import { ajouterReception, emarger, declarerRetour, confirmerRetour, cloturer, bilanRemise, etatRemise, personnesDuLot, remiseDe, blocagesCloture, signatureValide, MAX_FEUILLES } from "./shared/rations/remise.js";
 import { dateDeclaration } from "./shared/pointage/attente.js";
 import { proposerAjustement, deciderAjustement, lotDuComplement, reglerRemboursement, abandonnerRemboursement } from "./shared/rations/ajustements.js";
 import { journaliser } from "./journal-notifications.js";
+import { retenirWaves } from "./waves-caisse.js";
 import { COMPTES, montantPaye, resteAPayer } from "./shared/caisse/index.js";
 import { lireSanctions } from "./sanctions-blocage.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
@@ -175,7 +176,10 @@ async function soumettreLotRations(request) {
   if (r.droits.length > MAX_LIGNES_LOT) refus(`${MAX_LIGNES_LOT} lignes au plus par lot : réduisez la période.`);
   const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
   // Regroupement (13/12/2026) : ajout à une demande du site encore sans validation, même numéro, même circuit
-  if (v.ajouterA) return ajouterAuLot(u, { site, r, exclus, config, id: String(v.ajouterA).slice(0, 120) });
+  // v580 : un numéro corrigé par le superviseur est retenu pour la personne (il ne sera plus remplacé par son téléphone)
+  const saisis = r.droits.filter((l) => v.waves && typeof v.waves === "object" && v.waves[cleSansOrdre(l.nom)]).map((l) => ({ nom: l.nom, wave: l.wave }));
+  const retenir = (x) => (saisis.length ? retenirWaves(u, saisis, `Numéro saisi par le superviseur (rations ${site})`).then(() => x) : x);
+  if (v.ajouterA) return retenir(await ajouterAuLot(u, { site, r, exclus, config, id: String(v.ajouterA).slice(0, 120) }));
   const mode = String(v.mode || "");
   if (!config.modes.includes(mode)) refus("Choisissez le mode de paiement.", "invalid-argument");
   if (!modesPermis("ration", config.modes).includes(mode)) refus(MESSAGE_RATION_WAVE, "invalid-argument");
@@ -203,7 +207,7 @@ async function soumettreLotRations(request) {
     tx.set(refDemande, avecEtat(demandeDuLot(lot, { config, now, demandeur: { uid: u.uid, nom: u.nom }, mode, wave })));
     refsDroits.forEach((ref, i) => tx.set(ref, { date: lignes[i].date, cle: lignes[i].cle, lot: refLot.id, demande: refDemande.id, montant: lignes[i].montant, at: now, ...(lignes[i].corrige ? { montantCorrige: lignes[i].montant } : {}) }));
     return { id: refDemande.id, num, total: r.total, lignes: lignes.length };
-  });
+  }).then(retenir);
 }
 
 /** Ajoute les rations calculées à une demande de ration du Pointage du même site qui n'a encore reçu aucune validation */

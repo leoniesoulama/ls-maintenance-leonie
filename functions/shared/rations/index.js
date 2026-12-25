@@ -223,15 +223,21 @@ export function annuaireWaves(demandes, personnel = []) {
   const exact = derniersWaves(demandes);
   const desordre = new Map();
   for (const [k, w] of exact) { const c = cleSansOrdre(k); if (!desordre.has(c)) desordre.set(c, w); }
-  // v420 : le téléphone enregistré dans les Paramètres (liste du personnel) passe avant les anciennes demandes
+  // v580 (25/12/2026) : le numéro Wave retenu pour la personne (Paramètres, correction) passe avant tout ; puis le dernier
+  // numéro Wave payé ; son téléphone seulement à défaut (un numéro de contact n'est pas forcément son compte Wave)
   const fiches = new Map();
-  for (const p of personnel || []) { const t = chiffresTel(p?.telephone); if (p?.nom && waveValide(t)) fiches.set(cleSansOrdre(p.nom), t); }
-  return { exact, desordre, fiches };
+  const tels = new Map();
+  for (const p of personnel || []) {
+    if (!p?.nom) continue;
+    const w = chiffresTel(p.wave); if (waveValide(w)) fiches.set(cleSansOrdre(p.nom), w);
+    const t = chiffresTel(p.telephone); if (waveValide(t)) tels.set(cleSansOrdre(p.nom), t);
+  }
+  return { exact, desordre, fiches, tels };
 }
 export function waveConnu(annuaire, nom) {
   if (!annuaire || !nom) return "";
   const k = String(nom).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
-  return annuaire.fiches?.get(cleSansOrdre(nom)) || annuaire.exact?.get(k) || annuaire.desordre?.get(cleSansOrdre(nom)) || "";
+  return annuaire.fiches?.get(cleSansOrdre(nom)) || annuaire.exact?.get(k) || annuaire.desordre?.get(cleSansOrdre(nom)) || annuaire.tels?.get(cleSansOrdre(nom)) || "";
 }
 /** Numéro proposé pour chaque ligne du calcul (celui déjà connu dans l'application) */
 export const avecWavesConnus = (droits, annuaire) => (droits || []).map((l) => ({ ...l, wave: l.wave || waveConnu(annuaire, l.nom) }));

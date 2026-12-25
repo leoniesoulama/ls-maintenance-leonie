@@ -513,6 +513,17 @@ export const QUESTIONS = [
       { t: "Une pièce justificative en retard de plus de 48 h bloque les nouvelles demandes de la même personne. Le transport du personnel n'en demande plus : aucun ticket à photographier.",
         img: { e: "CAISSE", t: "Nouvelle demande", b: [["alerte", "Pièce justificative en retard (plus de 48 h)", "rouge"], ["carte", "Transport du personnel", "Plus de ticket demandé"]], f: 0 } },
     ] },
+  { id: "numero-wave", module: "caisse", q: "Le numéro Wave d'une personne est faux : comment le corriger ?", mots: ["numero wave", "wave", "mauvais numero", "faux numero", "paye sur un autre numero", "telephone", "ration"],
+    etapes: [
+      { t: "Demande pas encore payée : ouvrez-la ; à côté du numéro Wave de la personne, touchez « Corriger ».",
+        img: { e: "CAISSE", t: "Détail", b: [["carte", "KONE YAYA · 5 000 F", "N° Wave : 07 00 00 00 01 · Corriger"]], f: 0 } },
+      { t: "Saisissez le bon numéro et la raison. Le numéro est aussi retenu pour les prochaines fois.",
+        img: { e: "CAISSE", t: "Numéro Wave de KONE YAYA", b: [["champ", "Bon numéro Wave", "05 05 05 05 05"], ["champ", "Pourquoi le numéro change", "numéro donné par la personne"], ["bouton", "Corriger le numéro"]], f: 2 } },
+      { t: "Demande déjà payée : l'argent est parti. La caisse ouvre « Numéros Wave à vérifier », voit les personnes payées sur un autre numéro et touche « Retenir ce numéro » sur le bon ; elle voit avec Wave et la personne pour récupérer l'argent.",
+        img: { e: "CAISSE", t: "Numéros Wave à vérifier", b: [["carte", "KONE YAYA", "Nouveau numéro depuis le 20/12"], ["bouton", "Retenir ce numéro"]], f: 1 } },
+      { t: "Dans les Paramètres > Personnel, la fiche d'une personne a deux numéros : son téléphone, et son numéro Wave. C'est le numéro Wave qui est proposé pour la payer ; le téléphone ne sert qu'à défaut.",
+        img: { e: "PARAMÈTRES", t: "Modifier KONE YAYA", b: [["champ", "Numéro de téléphone", "07 07 00 00 01"], ["champ", "Numéro Wave (paiements)", "05 05 05 05 05"]], f: 1 } },
+    ] },
   { id: "demande-refusee", module: "caisse", q: "Ma demande est rejetée ou le paiement est refusé : que faire ?", mots: ["rejetee", "refusee", "corriger", "renvoyer", "paiement refuse"],
     etapes: [
       { t: "Ouvrez la demande : le motif du refus est écrit en rouge.",
@@ -1391,6 +1402,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-25", version: 580, titre: "Numéros Wave : le bon numéro d'abord", texte: "Le numéro Wave retenu pour la personne passe avant tout, puis le dernier numéro payé ; son téléphone seulement à défaut. Un numéro faux se corrige dans la demande tant qu'elle n'est pas payée ; la caisse voit les personnes payées sur un autre numéro (« Numéros Wave à vérifier »).", question: "numero-wave" },
   { date: "2026-12-25", version: 579, titre: "Transport du personnel : plus de ticket", texte: "Le transport du personnel (chauffeurs et administratif) ne demande plus de ticket ni de pièce justificative : la caisse coche « J'ai envoyé l'argent » et la demande passe « Payée – justifiée ».", question: "justificatif" },
   { date: "2026-12-25", version: 578, titre: "Annuler son pointage dans les 2 heures", texte: "Pointage › Ma journée : « Annuler mon pointage » pendant 2 heures, tant que le superviseur n'a pas confirmé (une copie est gardée). Un pointage encore gardé sur le téléphone, faute de réseau, peut être retiré avant son envoi.", question: "annuler-mon-pointage" },
   { date: "2026-12-25", version: 578, titre: "Avances, prêts, salaires : plus de pièce justificative", texte: "Les avances, prêts, salaires, heures supplémentaires et frais de santé ne demandent plus de pièce justificative : la caisse coche « J'ai envoyé l'argent ». Pour le transport du personnel, la photo du ticket reste demandée mais ne bloque plus les nouvelles demandes.", question: "justificatif" },

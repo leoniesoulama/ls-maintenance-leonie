@@ -428,3 +428,28 @@ describe("un numéro Wave par personne (13/12/2026)", () => {
     expect(base.get(`demandes/${r.id}`).lignes.map((l) => l.wave).every(Boolean)).toBe(true);
   });
 });
+
+describe("numéros Wave changés (v580, 25/12/2026)", () => {
+  it("le téléphone de contact ne remplace plus le numéro déjà payé ; un numéro saisi est retenu ; la demande se corrige avant paiement", async () => {
+    // Téléphone de contact différent du numéro Wave déjà payé (cas signalé à PFO-Bouna)
+    base.set("caisse_config/personnel", { personnel: [{ nom: "A", categorie: "CONDUITE POIDS LOURDS", telephone: "0101999999" }, { nom: "B", categorie: "CONDUITE POIDS LOURDS" }] });
+    const a = await C.apercuRations(req("sup", "SUP", periode));
+    expect(a.droits.find((l) => l.nom === "A").wave).toBe("0700000000");
+    // Le superviseur corrige le numéro de B : retenu dans la liste du personnel
+    const r = await C.soumettreLotRations(req("sup", "SUP", { ...periode, waves: { B: "0505050505" } }));
+    expect(base.get(`demandes/${r.id}`).lignes.find((l) => l.benef === "B").wave).toBe("0505050505");
+    expect(base.get("caisse_config/personnel").personnel.find((p) => p.nom === "B").wave).toBe("0505050505");
+    // Correction dans la demande (pas encore payée) par la caisse : la ligne du lot suit, le numéro est retenu
+    const { COMMANDES_WAVES: W } = await import("./waves-caisse.js");
+    const d = base.get(`demandes/${r.id}`);
+    const i = d.lignes.findIndex((l) => l.benef === "A");
+    await expect(W.corrigerWaveDemande(req("x", "SUP", { id: r.id, index: i, wave: "0606060606", motif: "bon numéro" }))).rejects.toThrow(/Réservé/);
+    await W.corrigerWaveDemande(req("caisse", "CAISSE", { id: r.id, index: i, wave: "0606060606", motif: "numéro donné par la personne" }));
+    expect(base.get(`demandes/${r.id}`).lignes[i].wave).toBe("0606060606");
+    expect(base.get(`rations_lots/${d.origine.id}`).lignes.find((l) => l.nom === "A").wave).toBe("0606060606");
+    expect(base.get("caisse_config/personnel").personnel.find((p) => p.nom === "A").wave).toBe("0606060606");
+    // Payée : plus de correction
+    base.set(`demandes/${r.id}`, { ...base.get(`demandes/${r.id}`), paiement: { at: 1 } });
+    await expect(W.corrigerWaveDemande(req("caisse", "CAISSE", { id: r.id, index: i, wave: "0707070707", motif: "encore" }))).rejects.toThrow(/déjà payée/);
+  });
+});

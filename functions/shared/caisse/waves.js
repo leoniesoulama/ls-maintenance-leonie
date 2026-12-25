@@ -1,0 +1,131 @@
+// =============================================================
+// Numéros Wave des personnes payées (v580, signalement d'un superviseur transmis par Mme SOULAMA le 25/12/2026 :
+// « depuis le 19, les numéros pour le paiement de ration de certains chauffeurs et moi-même ont été modifiés, causant le
+// paiement sur d'autres numéros »).
+//
+// Cause : depuis la v420, le téléphone de la liste du personnel passait AVANT le numéro Wave déjà payé. Ce téléphone est
+// parfois un numéro de contact (contrats importés, complétés chaque matin depuis les dossiers RH), pas le compte Wave.
+// Règle désormais :
+//   1. le numéro Wave retenu pour la personne (champ `wave` de la liste du personnel : saisi dans les Paramètres, ou corrigé
+//      par un superviseur, ou retenu par la caisse) ;
+//   2. sinon le dernier numéro Wave payé à la personne ;
+//   3. sinon seulement son téléphone.
+// Logique pure.
+// =============================================================
+
+import { waveValide } from "./groupe.js";
+import { cleSansOrdre } from "../planning/index.js";
+
+export const chiffresWave = (w) => String(w ?? "").replace(/\D/g, "");
+export const MESSAGE_WAVE_FAUX = "Numéro Wave : 10 chiffres (ex. 07 07 00 00 00).";
+export const MESSAGE_WAVE_PAYE = "Cette demande est déjà payée : l'argent est parti sur le numéro de la demande. La caisse doit voir avec Wave et la personne pour le récupérer. Le bon numéro peut être retenu pour les prochaines fois (Caisse > Numéros Wave à vérifier).";
+export const MESSAGE_MOTIF_WAVE = "Indiquez pourquoi le numéro change (4 caractères au moins).";
+/** Types où chaque personne est payée sur son propre numéro */
+export const TYPES_WAVE_PAR_PERSONNE = ["ration", "route", "transport", "transport_admin", "salaire", "heures_sup", "repas", "avance", "pret", "sante"];
+/** Début du contrôle des numéros changés : la v420 (13/12/2026) a fait passer le téléphone avant le numéro Wave */
+export const DEBUT_CONTROLE_WAVE = Date.parse("2026-12-13T00:00:00Z");
+
+/** Demande déjà payée, en tout ou en partie : son argent est parti */
+export const estPayee = (d) => !!d?.paiement || (d?.acomptes || []).length > 0 || ["paye_attente", "justifiee", "paiement_partiel"].includes(d?.etat);
+
+/** Personnes payées d'une demande : { sorte: "ligne" | "groupe", index, nom, wave, montant, date } */
+export function payesDeLaDemande(d) {
+  const out = [];
+  (d?.lignes || []).forEach((l, index) => { if (l?.benef && l?.wave) out.push({ sorte: "ligne", index, nom: l.benef, wave: chiffresWave(l.wave), montant: Number(l.montant) || 0, date: l.date || "" }); });
+  (d?.groupe || []).forEach((p, index) => { if (p?.nom && p?.wave) out.push({ sorte: "groupe", index, nom: p.nom, wave: chiffresWave(p.wave), montant: Number(p.montant) || 0, date: "" }); });
+  return out;
+}
+
+/** Fiche de la liste du personnel : nom exact, sinon mêmes mots dans un autre ordre (une seule fiche) */
+export function ficheDuPersonnel(personnel = [], nom) {
+  const n = String(nom || "").replace(/\s+/g, " ").trim().toUpperCase();
+  const exacte = (personnel || []).findIndex((p) => String(p?.nom || "").toUpperCase() === n);
+  if (exacte >= 0) return exacte;
+  const k = cleSansOrdre(nom);
+  const proches = (personnel || []).map((p, i) => [p, i]).filter(([p]) => p?.nom && cleSansOrdre(p.nom) === k);
+  return proches.length === 1 ? proches[0][1] : -1;
+}
+
+/**
+ * Retient le numéro Wave d'une personne dans la liste du personnel (champ `wave`).
+ * @returns {{ personnel, retenu: boolean, nom?: string, avant?: string }}
+ */
+export function retenirWave(personnel = [], nom, wave, trace = {}) {
+  const w = chiffresWave(wave);
+  if (!waveValide(w)) return { personnel, retenu: false };
+  const i = ficheDuPersonnel(personnel, nom);
+  if (i < 0) return { personnel, retenu: false };
+  const p = personnel[i];
+  if (chiffresWave(p.wave) === w) return { personnel, retenu: false, nom: p.nom };
+  const suite = personnel.map((x, k) => (k === i ? { ...x, wave: w, waveMaj: { ...trace } } : x));
+  return { personnel: suite, retenu: true, nom: p.nom, avant: chiffresWave(p.wave) };
+}
+
+/**
+ * Correction du numéro Wave d'une personne dans une demande pas encore payée.
+ * @returns {object} champs à écrire sur la demande. Lève une Error lisible.
+ */
+export function corrigerWave(d, { sorte = "ligne", index, wave, motif, par, now = Date.now() } = {}) {
+  if (!d) throw new Error("Demande introuvable.");
+  if (["refuse", "annule"].includes(d.statut)) throw new Error("Cette demande est refusée ou annulée.");
+  if (estPayee(d)) throw new Error(MESSAGE_WAVE_PAYE);
+  const champ = sorte === "groupe" ? "groupe" : "lignes";
+  const liste = Array.isArray(d[champ]) ? d[champ] : [];
+  const i = Number(index);
+  const x = Number.isInteger(i) ? liste[i] : null;
+  if (!x || !x.wave) throw new Error("Ligne introuvable dans la demande.");
+  const w = chiffresWave(wave);
+  if (!waveValide(w)) throw new Error(MESSAGE_WAVE_FAUX);
+  const avant = chiffresWave(x.wave);
+  if (w === avant) throw new Error("C'est déjà ce numéro.");
+  const m = String(motif || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  if (m.length < 4) throw new Error(MESSAGE_MOTIF_WAVE);
+  const nom = champ === "groupe" ? x.nom : x.benef;
+  // Une personne = un numéro : pas le numéro de quelqu'un d'autre dans la même demande
+  const autre = payesDeLaDemande(d).find((p) => p.wave === w && cleSansOrdre(p.nom) !== cleSansOrdre(nom));
+  if (autre) throw new Error(`Ce numéro est déjà celui de ${autre.nom} dans cette demande : une personne = un numéro.`);
+  const suite = liste.map((y, k) => (k === i ? { ...y, wave: w } : y));
+  const correction = { at: now, par, sorte: champ === "groupe" ? "groupe" : "ligne", index: i, nom, avant, apres: w, motif: m };
+  return {
+    [champ]: suite,
+    correctionsWave: [...(d.correctionsWave || []), correction],
+    histo: [...(d.histo || []), { at: now, by: par?.nom || "", action: `Numéro Wave corrigé pour ${nom} : ${m}` }],
+  };
+}
+
+/**
+ * Personnes dont le numéro Wave a changé dans les paiements depuis `depuis` (contrôle après la v420).
+ * Une personne est signalée si, dans les demandes faites depuis cette date, elle a été payée (ou est à payer) sur un numéro
+ * différent de celui utilisé avant, ou sur plusieurs numéros.
+ * @returns {Array<{ cle, nom, retenu, telephone, numeros: Array<{ wave, avant, depuis, demandes: Array<{id, num, date, montant, paye, statut}> }> }>}
+ */
+export function numerosAVerifier(demandes = [], personnel = [], { depuis = DEBUT_CONTROLE_WAVE } = {}) {
+  const parCle = new Map();
+  for (const d of demandes || []) {
+    if (["refuse", "annule"].includes(d?.statut) || d?.entrainement) continue;
+    const at = Number(d?.createdAt) || 0;
+    for (const p of payesDeLaDemande(d)) {
+      if (!waveValide(p.wave)) continue;
+      const k = cleSansOrdre(p.nom);
+      if (!k) continue;
+      if (!parCle.has(k)) parCle.set(k, { cle: k, nom: p.nom, usages: [] });
+      parCle.get(k).usages.push({ wave: p.wave, at, id: d.id, num: d.num || "", date: p.date || "", montant: p.montant, paye: estPayee(d), statut: d.etat || d.statut || "" });
+    }
+  }
+  const out = [];
+  for (const x of parCle.values()) {
+    const avant = new Set(x.usages.filter((u) => u.at < depuis).map((u) => u.wave));
+    const apres = x.usages.filter((u) => u.at >= depuis);
+    const nouveaux = new Set(apres.map((u) => u.wave));
+    const change = [...nouveaux].some((w) => avant.size && !avant.has(w)) || nouveaux.size > 1;
+    if (!change) continue;
+    const i = ficheDuPersonnel(personnel, x.nom);
+    const fiche = i >= 0 ? personnel[i] : null;
+    const numeros = [...new Set(x.usages.map((u) => u.wave))].map((w) => {
+      const us = x.usages.filter((u) => u.wave === w).sort((a, b) => a.at - b.at);
+      return { wave: w, avant: avant.has(w), depuis: us[0]?.at || 0, demandes: us.map(({ id, num, date, montant, paye, statut, at }) => ({ id, num, date, montant, paye, statut, at })) };
+    }).sort((a, b) => a.depuis - b.depuis);
+    out.push({ cle: x.cle, nom: fiche?.nom || x.nom, retenu: chiffresWave(fiche?.wave), telephone: chiffresWave(fiche?.telephone), enListe: !!fiche, numeros });
+  }
+  return out.sort((a, b) => a.nom.localeCompare(b.nom));
+}

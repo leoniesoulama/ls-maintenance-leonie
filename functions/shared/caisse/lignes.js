@@ -33,10 +33,17 @@ export function derniersWaves(demandes) {
   return new Map([...vus].map(([k, v]) => [k, v.wave]));
 }
 export const cleWave = (nom) => norm(nom).toUpperCase().trim();
-/** v420 : le téléphone du salarié enregistré dans les Paramètres passe avant les numéros des anciennes demandes */
+/**
+ * Numéros proposés dans une nouvelle demande (v580, 25/12/2026) : le numéro Wave retenu pour la personne (liste du personnel,
+ * champ `wave`) passe avant tout, puis le dernier numéro payé ; son téléphone seulement s'il n'y a rien d'autre.
+ */
 export function wavesAvecTelephones(waves, personnel = []) {
   const m = new Map(waves || []);
-  for (const p of personnel || []) if (p?.nom && waveValide(p.telephone)) m.set(cleWave(p.nom), String(p.telephone).replace(/\D/g, ""));
+  for (const p of personnel || []) {
+    if (!p?.nom) continue;
+    if (waveValide(p.wave)) m.set(cleWave(p.nom), String(p.wave).replace(/\D/g, ""));
+    else if (!m.has(cleWave(p.nom)) && waveValide(p.telephone)) m.set(cleWave(p.nom), String(p.telephone).replace(/\D/g, ""));
+  }
   return m;
 }
 
