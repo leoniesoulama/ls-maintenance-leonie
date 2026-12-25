@@ -138,6 +138,7 @@ export const CARTES_GENERAL = [
   { k: "comptabilite", titre: "Comptabilité et trésorerie", sous: "Trésorerie, caisse, factures, recouvrement, banques", direct: true, rubriques: [
     { k: "tresorerie", titre: "Comptabilité et trésorerie", sous: "Tableau de bord et tous les onglets du service financier", module: "tresorerie", acces: a("tresorerie") },
     { k: "caisse", titre: "Caisse", sous: "Demandes de dépenses, validations, paiements", module: "caisse", vue: "liste", acces: a("caisse") },
+    { k: "rotations", titre: "Rotations à l'avance", sous: "Transport préparé jusqu'à 2 semaines avant ; entre dans la Caisse la veille", module: "caisse", vue: "rotations", acces: a("caisse") },
     { k: "financier", titre: "Financier", sous: "Banques, chèques, CNPS, impôts", module: "financier", acces: a("financier") },
     { k: "caisseaa", titre: "Caisse AA", sous: "Caisse de L'Abidjanaise d'Assurances", module: "caisseaa", acces: a("caisseaa") },
   ] },

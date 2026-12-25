@@ -33,6 +33,8 @@ import { journaliser } from "./journal-notifications.js";
 import { retenirWaves } from "./waves-caisse.js";
 import { COMPTES, montantPaye, resteAPayer } from "./shared/caisse/index.js";
 import { lireSanctions } from "./sanctions-blocage.js";
+import { doublonsDe } from "./doublons-demandes.js";
+import { clePersonne as cleDoublon, texteDoublons } from "./shared/caisse/doublons.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
 
 const db = () => getFirestore();
@@ -119,9 +121,19 @@ async function apercuRations(request) {
   const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
   // Un numéro Wave par personne (13/12/2026) : celui déjà connu est proposé, le superviseur le vérifie
   const annuaire = droits.preparer ? await lireAnnuaireWaves() : null;
-  return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: avecWavesConnus(r.droits, annuaire).map(avecActions), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparerSite(r.site || request.data?.site), baremes,
+  // Une personne, une ration par jour (25/12/2026) : déjà dans une autre demande de ration (faite à la main dans la Caisse)
+  const deja = droits.preparer ? await dejaDemandees(r.droits) : new Map();
+  const avecDeja = (l) => (deja.has(`${cleDoublon(l.nom)}|${l.date}`) ? { ...l, dejaDemande: deja.get(`${cleDoublon(l.nom)}|${l.date}`) } : l);
+  return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: avecWavesConnus(r.droits, annuaire).map(avecActions).map(avecDeja), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparerSite(r.site || request.data?.site), baremes,
     valideurs: (() => { const p = droits.pointage; const s = r.site || request.data?.site; return [...validateursDuSite(p, s), ...mobilesDuSite(p, s), ...suppleantsDuSite(p, s)].map((x) => x.nom); })(),
     regroupables: droits.preparerSite(r.site || request.data?.site) ? await demandesRegroupables(r.site || request.data?.site) : [] };
+}
+
+/** Personnes du calcul qui ont déjà une ration ce jour-là dans une autre demande : clé « nom|date » → où en est cette demande */
+async function dejaDemandees(droits, sauf = "") {
+  if (!droits.length) return new Map();
+  const liste = await doublonsDe({ type: "ration", lignes: droits.map((l) => ({ benef: l.nom, date: l.date })) }, { id: sauf, sansLots: true });
+  return new Map(liste.filter((x) => !x.interne).map((x) => [`${cleDoublon(x.nom)}|${x.date}`, `${x.num}, ${x.ou}`]));
 }
 
 /** Demandes de ration du Pointage du site encore au niveau de la demande (aucune validation) : on peut y ajouter (13/12/2026) */
@@ -174,6 +186,11 @@ async function soumettreLotRations(request) {
   try { r = { ...r, droits: appliquerWaves(r.droits, v.waves, await lireAnnuaireWaves()) }; }
   catch (e) { refus(e.message, "invalid-argument"); }
   if (r.droits.length > MAX_LIGNES_LOT) refus(`${MAX_LIGNES_LOT} lignes au plus par lot : réduisez la période.`);
+  // Une personne, une ration par jour : refus si une personne envoyée a déjà sa ration dans une autre demande
+  {
+    const liste = (await doublonsDe({ type: "ration", lignes: r.droits.map((l) => ({ benef: l.nom, date: l.date })) }, { id: v.ajouterA ? String(v.ajouterA) : "", sansLots: true })).filter((x) => !x.interne);
+    if (liste.length) refus(`${texteDoublons(liste)} Répondez « Non » pour ces personnes, puis renvoyez.`);
+  }
   const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
   // Regroupement (13/12/2026) : ajout à une demande du site encore sans validation, même numéro, même circuit
   // v580 : un numéro corrigé par le superviseur est retenu pour la personne (il ne sera plus remplacé par son téléphone)
@@ -268,6 +285,8 @@ export async function ajouterRationApresConfirmation(u, jourId) {
     // Pas d'ajout sans numéro Wave connu pour la personne (sinon la journée reste au calcul du superviseur)
     const droits = appliquerWaves(trouvees, {}, await lireAnnuaireWaves());
     if (doublonsAvecLot(lots[cible.origine.id].lignes, droits).length) return null;
+    // Déjà une ration ce jour-là dans une autre demande (25/12/2026) : rien n'est ajouté
+    if ((await dejaDemandees(droits, cible.id)).size) return null;
     const config = fusionnerConfig((await db().doc("caisse_config/config").get()).data());
     const res = await ajouterAuLot(u, { site, r: { ...r, droits, total: droits.reduce((t, l) => t + (Number(l.montant) || 0), 0) }, exclus: [], config, id: cible.id, auto: true });
     return { num: res.num, montant: droits[0].montant };

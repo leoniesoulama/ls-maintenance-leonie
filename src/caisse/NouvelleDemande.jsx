@@ -104,6 +104,7 @@ const ETAPES = [
 /** Étape où se corrige un contrôle bloquant (messages de controlerDemande) */
 function etapeDuControle(m) {
   if (/motif de ce nouvel achat/i.test(m)) return 4;
+  if (/Transport à plus de 24 heures/i.test(m)) return 1;
   if (/site concerné|objet \/ le motif|Date manquante|poste de dépense HSE|chauffeur (présent|concerné)|personnes concernées/i.test(m)) return 1;
   // Carburant (15/12/2026) : compteur, photo du compteur et certification à l'étape 1, sous les camions
   if (/compteur|kilométrage|Carburant : choisir|Je certifie/i.test(m)) return 1;
@@ -534,7 +535,32 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
   const horsCouloir = (!modif && achatMaintenanceHorsCouloir(v)) || demandeHorsModuleHse(utilisateur.roles, v);
   // Point 15 : justificatif en retard de plus de 48 h → plus de nouvelle demande (le serveur le vérifie aussi)
   const retard = modif ? [] : justificatifsEnRetard(toutes, utilisateur?.uid);
+  const [repriseGlobale, setRepriseGlobale] = useState(false);
+  // Reprendre les rations de la veille (25/12/2026) : dernière journée de rations du demandeur (même site), recopiée pour aujourd'hui
+  const reprendreVeille = async () => {
+    const cible = aujourdhui();
+    const sites = f.sites || [];
+    const miennes = (toutes || []).filter((d) => d.type === "ration" && d.demandeur?.uid === utilisateur.uid && !["refuse", "annule"].includes(d.statut) && !d.entrainement
+      && (!sites.length || (d.sites || [d.site]).some((x) => sites.includes(x))));
+    const dates = miennes.flatMap((d) => (d.lignes || []).map((l) => l.date || d.date)).filter((x) => x && x < cible).sort();
+    const veille = dates.pop();
+    if (!veille) { onToast(`Aucune ration précédente trouvée${sites.length ? ` pour ${sites.join(", ")}` : ""}.`, "err"); return; }
+    const deja = new Set(f.lignes.filter((l) => l.benef && l.date === cible).map((l) => `${cleWave(l.benef)}|${l.service || ""}`));
+    const copies = [];
+    for (const d of miennes) for (const l of d.lignes || []) {
+      if ((l.date || d.date) !== veille || !l.benef) continue;
+      const k = `${cleWave(l.benef)}|${l.service === "nuit" ? "nuit" : ""}`;
+      if (deja.has(k)) continue;
+      deja.add(k);
+      copies.push({ ...ligneVide("ration", config, cible), benef: l.benef, poste: l.poste || "", engin: l.engin || "", wave: waves.get(cleWave(l.benef)) || l.wave || "", mt: String(l.mt || ""), ...(l.service === "nuit" ? { service: "nuit" } : {}), reprise: veille, confirme: false });
+    }
+    if (!copies.length) { onToast("Ces rations sont déjà dans la demande.", "err"); return; }
+    if (!(await confirmer(`Reprendre les ${copies.length} ration(s) du ${dateFr(veille)} pour le ${dateFr(cible)} ? L'application les propose ; vous confirmez chaque ligne, une à une, puis l'ensemble avant l'envoi.`, { titre: "Reprendre les rations de la veille", ok: "Reprendre" }))) return;
+    setRepriseGlobale(false);
+    setF((x) => ({ ...x, lignes: [...x.lignes.filter((l) => l.benef || Number(l.mt) > 0), ...copies] }));
+  };
   const envoyer = async () => {
+    if (repriseBloque) { onToast(repriseAConfirmer ? `❌ Confirmez chaque ration reprise (${repriseAConfirmer} restante(s)).` : "❌ Cochez la validation globale des rations reprises.", "err"); return; }
     if (ctl.bloquant || envoi || horsCouloir) return;
     try {
       const refs = [];
@@ -574,6 +600,12 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
 
   const koParEtape = { 1: [], 2: [], 3: [], 4: [] };
   ctl.checks.filter((c) => c.s === "ko").forEach((c) => koParEtape[etapeDuControle(c.m)].push(c.m));
+  // Rations reprises de la veille (25/12/2026) : l'application propose, le superviseur confirme chaque ligne puis l'ensemble
+  const reprises = sorte === "ration" ? f.lignes.filter((l) => l.reprise) : [];
+  const repriseAConfirmer = reprises.filter((l) => !l.confirme).length;
+  if (repriseAConfirmer) koParEtape[2].push(`Rations reprises de la veille : ${repriseAConfirmer} ligne(s) à confirmer une à une`);
+  if (reprises.length && !repriseAConfirmer && !repriseGlobale) koParEtape[4].push("Validation globale des rations reprises : cochez la case avant d'envoyer");
+  const repriseBloque = reprises.length > 0 && (repriseAConfirmer > 0 || !repriseGlobale);
   const manque = (n, re) => (vus.has(n) ? (koParEtape[n] || []).find((m) => re.test(m)) || "" : "");
   const allerA = (n) => {
     setVus((x) => new Set([...x, etape]));
@@ -733,6 +765,17 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
             : <EditeurGroupe groupe={f.groupe || []} personnes={pointage ? presents(f.date) : personnes} mobile={estMobileMoney(f.mode)} onChange={(g) => set("groupe", g)} />
         ) : (<>
         <div className="space-y-2">
+          {sorte === "ration" && !modif && (
+            <button type="button" onClick={reprendreVeille}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-bold text-sm">
+              <RotateCcw className="w-4 h-4" /> Reprendre les rations de la veille
+            </button>
+          )}
+          {reprises.length > 0 && (
+            <div className={`rounded-2xl border-2 p-2.5 text-xs ${repriseAConfirmer ? "border-amber-300 bg-amber-50 text-amber-900" : "border-emerald-300 bg-emerald-50 text-emerald-800"}`}>
+              <b>Rations reprises : {reprises.length - repriseAConfirmer} confirmée(s) sur {reprises.length}.</b> Vérifiez chaque ligne (personne pointée ce jour, poste, camion, numéro Wave, montant) et touchez « Confirmer cette ligne ». La validation globale se fait à l'étape Envoi.
+            </div>
+          )}
           {sorte === "ration" && (
             <div className="rounded-2xl border border-amber-200 border-l-[5px] border-l-amber-500 bg-amber-50 p-2.5 text-xs text-amber-900 space-y-1">
               <p><b>Date de la ration</b> = le jour où la personne a travaillé sur le site et a droit à sa ration, <b>pas la date d’aujourd’hui</b>. Exemple : ration du 07/11 demandée le 10/11 → choisir le 07/11.</p>
@@ -1007,7 +1050,13 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
                 <button type="button" onClick={() => setRelecture((n) => n + 1)} className="block mt-1 underline font-bold">Revérifier le pointage</button>
               </div>
             ))}
-          <button onClick={envoyer} disabled={nonInscrits.length > 0 || nonChauffeurs.length > 0 || (pointage && (!presences.pret || absents.length > 0)) || ctl.bloquant || horsCouloir || retard.length > 0 || !!envoi || !online}
+          {reprises.length > 0 && (
+            <label className={`flex items-start gap-2 rounded-xl border-2 p-3 text-sm mb-2 ${repriseGlobale ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-amber-300 bg-amber-50 text-amber-900"}`}>
+              <input type="checkbox" className="mt-0.5" disabled={repriseAConfirmer > 0} checked={repriseGlobale} onChange={(e) => setRepriseGlobale(e.target.checked)} />
+              <span><b>Validation globale :</b> je confirme l'ensemble des {reprises.length} ration(s) reprises, vérifiées une à une{repriseAConfirmer > 0 ? ` (encore ${repriseAConfirmer} ligne(s) à confirmer à l'étape Lignes)` : ""}.</span>
+            </label>
+          )}
+          <button onClick={envoyer} disabled={repriseBloque || nonInscrits.length > 0 || nonChauffeurs.length > 0 || (pointage && (!presences.pret || absents.length > 0)) || ctl.bloquant || horsCouloir || retard.length > 0 || !!envoi || !online}
             className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:shadow-none">
             {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
             {modif ? "Renvoyer la demande" : "Envoyer la demande"}
@@ -1225,6 +1274,10 @@ function LigneRoute({ n, l, personnes, waves, onChange, onRetirer }) {
             className={`${classeSaisie} w-full ${Number(l.mt) > 0 ? "" : "!border-red-400 !bg-red-50"}`} />
         </Champ>
       </div>
+      <label className="flex items-center gap-2 text-xs text-slate-600 px-1">
+        <input type="checkbox" checked={l.service === "nuit"} onChange={(e) => onChange({ service: e.target.checked ? "nuit" : "" })} />
+        <Moon className="w-3.5 h-3.5 text-indigo-500" /> Service de nuit (permet une demande de jour et une de nuit le même jour)
+      </label>
     </div>
   );
 }
@@ -1238,7 +1291,9 @@ function posteDeLaPersonne(p, postes) {
 }
 const AUTRE_POSTE = "Autre (à préciser)";
 
-function LigneRation({ n, l, personnes, config, waves, onChange, onRetirer, manque }) {
+function LigneRation({ n, l, personnes, config, waves, onChange: onChange0, onRetirer, manque }) {
+  // Ligne reprise de la veille : une modification demande de la confirmer de nouveau
+  const onChange = (c) => onChange0(l.reprise && !("confirme" in c) ? { ...c, confirme: false } : c);
   const postes = postesRation(config);
   // « Autre » : le poste exact est saisi ; `poste` garde le texte final
   const [autre, setAutre] = useState(() => !!l.poste && !postes.includes(l.poste));
@@ -1261,7 +1316,14 @@ function LigneRation({ n, l, personnes, config, waves, onChange, onRetirer, manq
   return (
     // En-tête (numéro, nom, état, montant), puis date et nom, puis poste, immatriculation, Wave et montant
     <div className={classeCarteLigne(completRation)}>
-      <EnteteLigne n={n} titre={l.benef || "Personne à choisir"} sous={[dateFr(l.date), l.poste].filter(Boolean).join(" · ")} montant={l.mt} complet={completRation} onRetirer={onRetirer} />
+      <EnteteLigne n={n} titre={l.benef || "Personne à choisir"} sous={[dateFr(l.date), l.poste, l.service === "nuit" && "nuit"].filter(Boolean).join(" · ")} montant={l.mt} complet={completRation} onRetirer={onRetirer} />
+      {l.reprise && (
+        <div className={`rounded-xl p-2 flex flex-col sm:flex-row sm:items-center gap-2 text-xs border ${l.confirme ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-amber-50 text-amber-900 border-amber-300"}`}>
+          <span className="flex-1">{l.confirme ? "Ligne confirmée." : `Reprise du ${dateFr(l.reprise)} : vérifiez la personne, le poste, le camion, le numéro Wave et le montant, puis confirmez.`}</span>
+          <button type="button" onClick={() => onChange({ confirme: !l.confirme })}
+            className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap ${l.confirme ? "border border-slate-300 bg-white text-slate-600" : "bg-gradient-to-r from-emerald-600 to-emerald-500 text-white"}`}>{l.confirme ? "Annuler la confirmation" : "Confirmer cette ligne"}</button>
+        </div>
+      )}
       {/* Téléphone : date de la ration puis nom, chacun sur toute la largeur (jamais coupé) ; ordinateur : date, nom */}
       <div className="grid grid-cols-1 sm:grid-cols-[9rem_1fr] gap-2 items-end">
         <Champ label="Date de la ration" requis icone={CalendarDays} teinte="ciel">
@@ -1290,6 +1352,10 @@ function LigneRation({ n, l, personnes, config, waves, onChange, onRetirer, manq
             className={`${classeSaisie} w-full ${Number(l.mt) > 0 ? "" : "!border-red-400 !bg-red-50"}`} />
         </Champ>
       </div>
+      <label className="flex items-center gap-2 text-xs text-slate-600 px-1">
+        <input type="checkbox" checked={l.service === "nuit"} onChange={(e) => onChange({ service: e.target.checked ? "nuit" : "" })} />
+        <Moon className="w-3.5 h-3.5 text-indigo-500" /> Service de nuit (permet une ration de jour et une de nuit le même jour)
+      </label>
     </div>
   );
 }

@@ -45,6 +45,9 @@ import { refusNourriture, moisDesNourritures, texteRefusNourriture } from "./sha
 import { datesAPointer, indexPresences, refusPresence, texteRefusPresence, clePresence } from "./shared/rations/presence.js";
 import { nonChauffeursRoute, texteNonChauffeursRoute } from "./shared/caisse/lignes.js";
 import { fusionnerRegistre } from "./shared/maintenance/registre.js";
+import { texteDoublons } from "./shared/caisse/doublons.js";
+import { MESSAGE_TRANSPORT_A_L_AVANCE, decaler } from "./shared/caisse/rotations-preparees.js";
+import { doublonsDe } from "./doublons-demandes.js";
 
 const db = () => getFirestore();
 
@@ -157,7 +160,8 @@ async function demandesRecentes(date) {
 
 /** Nouvelle demande : numéro LS-AAMM-NNN attribué dans la même transaction que l'écriture */
 async function creerDemande(request) {
-  return creerDemandeAvec(utilisateurCaisse(request), request.data);
+  // rotationId : seulement l'entrée automatique d'une rotation préparée (jamais envoyé par l'application)
+  return creerDemandeAvec(utilisateurCaisse(request), { ...(request.data || {}), rotationId: "" });
 }
 
 /**
@@ -176,6 +180,7 @@ export async function creerDemandeAvec(u, data) {
   await controlerPlanningNourriture(v);
   await controlerAvances(v, now);
   await controlerWavesConfirmes(v);
+  await controlerDoublons(v, "", { now, depuisRotation: !!data?.rotationId, rotationId: String(data?.rotationId || "") });
   // Point 15 : justificatif en retard de plus de 48 h → nouvelles demandes bloquées
   if (u.uid) {
     const miennes = (await db().collection("demandes").where("demandeur.uid", "==", u.uid).get()).docs.map((x) => ({ id: x.id, ...x.data() }));
@@ -737,6 +742,21 @@ async function controlerAvances(v, maintenant = Date.now(), id = "") {
   if (trop.length) throw new ErreurCaisse("failed-precondition", textePlafondAvance(trop));
 }
 
+/**
+ * Une personne, une demande (Mme SOULAMA, 25/12/2026) : même demande pour la même personne et le même jour refusée
+ * (sauf jour / nuit) ; avance ou prêt encore en cours refusé. Le message dit où en est la première demande.
+ * Transport à plus de 24 heures du départ : préparé dans « Rotations à l'avance » (pas dans la Caisse), sauf
+ * l'entrée automatique de la rotation la veille du départ (`depuisRotation`).
+ */
+export async function controlerDoublons(v, id = "", { now = Date.now(), depuisRotation = false, rotationId = "" } = {}) {
+  const aujourdhui = new Date(now).toISOString().slice(0, 10);
+  if (!depuisRotation && v?.type === "transport" && /^\d{4}-\d{2}-\d{2}$/.test(String(v.date || "")) && v.date > decaler(aujourdhui, 1)) {
+    throw new ErreurCaisse("failed-precondition", MESSAGE_TRANSPORT_A_L_AVANCE);
+  }
+  const liste = await doublonsDe(v, { id, rotationId, now });
+  if (liste.length) throw new ErreurCaisse("failed-precondition", texteDoublons(liste));
+}
+
 /** v582 : une demande ne peut pas mettre un autre numéro que celui confirmé par la personne elle-même */
 async function controlerWavesConfirmes(v) {
   const ecarts = ecartsWavesConfirmes(v, await lireConfirmes());
@@ -752,6 +772,7 @@ async function controlerAvanceAuPaiement(id) {
 
 const modifierDemande = async (request) => {
   await controlerPlanningNourriture(valeursPropres(request.data?.v, Date.now()));
+  await controlerDoublons(valeursPropres(request.data?.v, Date.now()), String(request.data?.id || ""), { now: Date.now() });
   await controlerAvances(valeursPropres(request.data?.v, Date.now()), Date.now(), String(request.data?.id || ""));
   await controlerWavesConfirmes(valeursPropres(request.data?.v, Date.now()));
   const autres = await demandesRecentes(request.data?.v?.date);

@@ -233,3 +233,4 @@ export { onEntreeAlerteHse, onPointageAlerteHse, alertesHseQuotidiennes } from "
 export { lecturesNotifications } from "./lectures-notifications.js";
 // v582 : rappel quotidien « Confirmez votre numéro Wave » à tout le personnel qui ne l'a pas encore fait
 export { rappelsNumeroWave } from "./waves-caisse.js";
+export { rotationsVersCaisse } from "./rotations-preparees.js";

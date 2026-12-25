@@ -8,6 +8,7 @@ import { waveValide, groupeParTrajet, sensDe, MESSAGE_SENS_TRAJET } from "./grou
 import { achatsDePieces } from "./historique.js";
 import { norm, formatF, formatDate, aujourdhui, decalerJours } from "./outils.js";
 import { controlerProformas, estDemandeMaintenance } from "./proformas.js";
+import { MESSAGE_TRANSPORT_A_L_AVANCE, decaler as decalerJour } from "./rotations-preparees.js";
 import { peutEtreGroupe } from "./groupe.js";
 
 /**
@@ -218,6 +219,8 @@ export function controlerDemande(v, ctx) {
   v.executant ? ok(`Exécutant du paiement : ${v.executantNom}`) : ko("Désigner l’exécutant du paiement");
   (v.demandeurNom || "").length >= 3 ? ok(`Demande formulée par ${v.demandeurNom}`) : ko("Indiquer qui formule la demande");
   if (!v.date) ko("Date manquante");
+  // Rotations préparées (25/12/2026) : un transport n'entre dans la Caisse que 24 heures avant le départ
+  else if (v.type === "transport" && v.date > decalerJour(jour, 1)) ko(MESSAGE_TRANSPORT_A_L_AVANCE);
   else if (v.date > jour) warn("Date dans le futur : vérifiez");
 
   // Formation du 19/10/2026 (point 15) : on demande les fonds, on paie, puis on joint le reçu. La facture n'est plus

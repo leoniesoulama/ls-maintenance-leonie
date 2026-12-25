@@ -54,6 +54,9 @@ const chiffres = (x) => String(x ?? "").replace(/\D/g, "");
 // v582 : numéro confirmé par la personne elle-même : il ne se change pas dans le lot
 export const waveDe = (l, waves) => { if (l.waveConfirme) return chiffres(l.wave); const c = cleSansOrdre(l.nom); return c in waves ? chiffres(waves[c]) : chiffres(l.wave); };
 
+// Une personne, une ration par jour (25/12/2026) : déjà demandée ailleurs → « Non » d'office, « Oui » impossible
+const dejaNon = (x) => new Set((x?.droits || []).filter((l) => l.dejaDemande).map((l) => String(l.id)));
+
 function ChoixOuiNon({ lignes, non, basculer, toutOui, montants, changerMontant, waves, changerWave }) {
   const [ouvert, setOuvert] = useState("");
   if (!lignes.length) return null;
@@ -77,6 +80,7 @@ function ChoixOuiNon({ lignes, non, basculer, toutOui, montants, changerMontant,
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-bold mot-entier">{l.nom}</div>
                   <div className="text-xs text-slate-500">{jourFr(l.date)}{l.poste ? ` · ${l.poste}` : ""}{l.engin ? ` · ${l.engin}` : ""}</div>
+                  {l.dejaDemande && <div className="text-[11px] font-bold text-red-700">Déjà une ration ce jour-là : {l.dejaDemande}. Une seule par personne et par jour.</div>}
                 </div>
                 <div className="text-right shrink-0">
                   {modifie && oui && <div className="text-[11px] text-slate-400 line-through font-chiffres tabular-nums">{f(l.montant)}</div>}
@@ -85,7 +89,7 @@ function ChoixOuiNon({ lignes, non, basculer, toutOui, montants, changerMontant,
                 {oui && <button onClick={() => setOuvert(ouvert === id ? "" : id)} aria-label={`Modifier le montant de ${l.nom}`} title="Modifier le montant"
                   className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${ouvert === id || modifie ? "bg-ls-orange-100 text-ls-orange-700" : "bg-slate-100 text-slate-500"}`}><PenLine className="w-4 h-4" /></button>}
                 <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-full p-1 shrink-0" role="group" aria-label={`Ration pour ${l.nom}`}>
-                  <button onClick={() => basculer(l.id, true)} aria-pressed={oui} className={`px-2.5 py-1.5 rounded-full text-xs font-black flex items-center gap-1 ${oui ? "bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow" : "text-slate-500"}`}><Check className="w-3.5 h-3.5" />Oui</button>
+                  <button onClick={() => basculer(l.id, true)} disabled={!!l.dejaDemande} aria-pressed={oui} className={`px-2.5 py-1.5 rounded-full text-xs font-black flex items-center gap-1 ${oui ? "bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow" : "text-slate-500"}`}><Check className="w-3.5 h-3.5" />Oui</button>
                   <button onClick={() => basculer(l.id, false)} aria-pressed={!oui} className={`px-2.5 py-1.5 rounded-full text-xs font-black flex items-center gap-1 ${!oui ? "bg-gradient-to-r from-red-600 to-red-500 text-white shadow" : "text-slate-500"}`}><X className="w-3.5 h-3.5" />Non</button>
                 </div>
               </div>
@@ -158,7 +162,7 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
   const [cible, setCible] = useState("");
   const calculer = async (p = { site, du, au }) => {
     setEnCours(true);
-    try { const x = await commandePointage("apercuRations", p); setR(x); remettre(); setCible(x?.regroupables?.[0]?.id || ""); }
+    try { const x = await commandePointage("apercuRations", p); setR(x); remettre(); setNon(dejaNon(x)); setCible(x?.regroupables?.[0]?.id || ""); }
     catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnCours(false); }
   };
   // Venu de « J'ai terminé le pointage » : site et jour pointés, calcul lancé tout de suite
@@ -177,7 +181,7 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
       const envoyes = Object.fromEntries(Object.entries(montants).filter(([id, m]) => !non.has(id) && String(m?.montant ?? "").trim() !== ""));
       const x = await commandePointage("soumettreLotRations", { site, du, au, exclus: [...non], montants: envoyes, montantsConfirmes: confirme, waves, ...(cible ? { ajouterA: cible } : { mode: mode || r?.modes?.[0] || "" }) });
       onToast(x.regroupe ? `✅ ${x.ajoutees} ration(s) ajoutée(s) à la demande ${x.num} : ${x.lignes} rations, ${f(x.total)}` : `✅ Demande envoyée en Caisse : ${x.num}, ${f(x.total)}`);
-      const y = await commandePointage("apercuRations", { site, du, au }); setR(y); remettre(); setCible(y?.regroupables?.[0]?.id || "");
+      const y = await commandePointage("apercuRations", { site, du, au }); setR(y); remettre(); setNon(dejaNon(y)); setCible(y?.regroupables?.[0]?.id || "");
     } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnCours(false); }
   };
   const avecMotif = (l, a) => (["justifier", "refuser"].includes(a) ? setFenetre({ l, a }) : agir(l, a));
@@ -232,7 +236,7 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
             <span className="text-sm text-white/90"><b className="text-white">{gardees.length}</b> ration{gardees.length > 1 ? "s" : ""} à demander sur {r.droits.length} pointée{r.droits.length > 1 ? "s" : ""} et confirmée{r.droits.length > 1 ? "s" : ""}</span>
             <b className="text-xl font-black whitespace-nowrap font-chiffres tabular-nums">{f(totalOui)}</b>
           </div>
-          <ChoixOuiNon lignes={r.droits} non={non} basculer={basculer} toutOui={() => { setConfirme(false); setNon(new Set()); }} montants={montants} changerMontant={changerMontant} waves={waves} changerWave={changerWave} />
+          <ChoixOuiNon lignes={r.droits} non={non} basculer={basculer} toutOui={() => { setConfirme(false); setNon(dejaNon(r)); }} montants={montants} changerMontant={changerMontant} waves={waves} changerWave={changerWave} />
           {r.droits.some((l) => l.exception || l.actions?.length) && <Lignes titre="Exceptions à traiter" lignes={r.droits.filter((l) => l.exception || l.actions?.length)} montant baremes={r.baremes} onAction={avecMotif} />}
           <p className="text-xs text-slate-600 px-1">Seules les personnes <b>pointées et confirmées</b> sur le site ont droit à une ration. Celles qui ne sont pas encore pointées sont listées dessous : pointez-les d'abord (le transport reste possible sans pointage).</p>
           <Lignes titre="Pas encore pointées ou confirmées (pas de ration)" lignes={r.aConfirmer} baremes={r.baremes} onAction={avecMotif} />

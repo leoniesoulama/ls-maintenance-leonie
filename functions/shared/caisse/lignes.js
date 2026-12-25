@@ -107,7 +107,9 @@ export function nettoyerLigne(l, sorte) {
     const engin = texte(l.engin, 40).toUpperCase();
     const poste = texte(l.poste, 60);
     const wave = chiffresWave(l.wave);
-    return { lib: [date && formatDate(date), benef, poste].filter(Boolean).join(" · ") || "Ration", mt, date, benef, poste, engin, ...(wave ? { wave } : {}) };
+    // Service de nuit (25/12/2026) : la même personne peut avoir une ration de jour et une de nuit le même jour
+    const nuit = l.service === "nuit";
+    return { lib: [date && formatDate(date), benef, poste, nuit && "nuit"].filter(Boolean).join(" · ") || "Ration", mt, date, benef, poste, engin, ...(wave ? { wave } : {}), ...(nuit ? { service: "nuit" } : {}) };
   }
   if (sorte === "route") {
     const date = dateIso(l.date);
@@ -115,7 +117,8 @@ export function nettoyerLigne(l, sorte) {
     const engin = texte(l.engin, 40).toUpperCase();
     const trajet = texte(l.trajet, 120);
     const wave = chiffresWave(l.wave);
-    return { lib: [date && formatDate(date), trajet, benef].filter(Boolean).join(" · ") || "Frais de route", mt, date, benef, engin, trajet, ...(wave ? { wave } : {}) };
+    const nuit = l.service === "nuit";
+    return { lib: [date && formatDate(date), trajet, benef, nuit && "nuit"].filter(Boolean).join(" · ") || "Frais de route", mt, date, benef, engin, trajet, ...(wave ? { wave } : {}), ...(nuit ? { service: "nuit" } : {}) };
   }
   if (sorte === "admin") {
     const date = dateIso(l.date);

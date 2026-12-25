@@ -19,6 +19,8 @@ import { sorteLignes, nettoyerLigne, enginsParLigne, camionsDesLignes, chauffeur
 import { acomptesDe, resteAPayer, controlerAcompte } from "./acomptes.js";
 import { controlerEntrainement, estDemandeEntrainement, MESSAGE_PAIEMENT_ENTRAINEMENT } from "./entrainement.js";
 import { estCarburant, nettoyerReleves, vehiculesCarburant } from "./carburant.js";
+import { transportTropTot, dateEntreeCaisse } from "./rotations-preparees.js";
+import { formatDate as frDate } from "./outils.js";
 import { estDemandeFinance, estTypeFinance, estServiceFinancier, SERVICE_FINANCE, MESSAGE_FINANCE_RESERVE } from "./finance.js";
 
 export class ErreurMetier extends Error {}
@@ -161,6 +163,7 @@ export function refuserPaiement(d, u, config, { now, motif }) {
 export function payer(d, u, config, { now, mode, ref = "", photo = null, envoye = false }) {
   if (estDemandeEntrainement(d)) refus(MESSAGE_PAIEMENT_ENTRAINEMENT);
   if (!peutPayer(d, u)) refus("Vous ne pouvez pas enregistrer le paiement de cette demande.");
+  if (transportTropTot(d, new Date(now).toISOString().slice(0, 10))) refus(`Transport du ${frDate(d.date)} : paiement possible à partir du ${frDate(dateEntreeCaisse(d.date))} (24 heures avant le départ).`);
   if (!modePermis(d.type, mode || d.mode)) refus(MESSAGE_RATION_WAVE);
   if (sansJustificatif(d) && envoye !== true) refus(MESSAGE_ENVOI_RATION);
   const c = copie(d);
@@ -184,6 +187,7 @@ export function payer(d, u, config, { now, mode, ref = "", photo = null, envoye 
 export function payerAcompte(d, u, config, { now, montant, mode, date = "", ref = "", photo = null }) {
   if (estDemandeEntrainement(d)) refus(MESSAGE_PAIEMENT_ENTRAINEMENT);
   if (!peutPayer(d, u)) refus("Vous ne pouvez pas enregistrer de paiement sur cette demande.");
+  if (transportTropTot(d, new Date(now).toISOString().slice(0, 10))) refus(`Transport du ${frDate(d.date)} : paiement possible à partir du ${frDate(dateEntreeCaisse(d.date))} (24 heures avant le départ).`);
   if (!modePermis(d.type, mode || d.mode)) refus(MESSAGE_RATION_WAVE);
   const m = Math.round(Number(montant) || 0);
   const erreur = controlerAcompte(d, m);

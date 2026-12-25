@@ -524,6 +524,33 @@ export const QUESTIONS = [
       { t: "Dans les Paramètres > Personnel, la fiche d'une personne a deux numéros : son téléphone, et son numéro Wave. C'est le numéro Wave qui est proposé pour la payer ; le téléphone ne sert qu'à défaut.",
         img: { e: "PARAMÈTRES", t: "Modifier KONE YAYA", b: [["champ", "Numéro de téléphone", "07 07 00 00 01"], ["champ", "Numéro Wave (paiements)", "05 05 05 05 05"]], f: 1 } },
     ] },
+  { id: "rotations-a-l-avance", module: "caisse", q: "Comment préparer une rotation (transport) à l'avance ?", mots: ["rotation", "a l'avance", "avance", "transport", "depart sur site", "depart en repos", "preparer", "deux semaines", "validation detaillee", "validation globale"],
+    etapes: [
+      { t: "Caisse › « Rotations à l'avance » › « Préparer une rotation » : type (départ sur site, départ en repos), site, date du départ (de demain à 14 jours), puis une ligne par personne : nom, trajet, numéro Wave, montant.",
+        img: { e: "CAISSE", t: "Préparer une rotation", b: [["choix", ["Départ sur site", "Départ en repos", "Autre"], 0], ["champ", "Date du départ", "02/01/2027"], ["carte", "KONE ALI", "Abidjan → Tongon · 15 000 F"], ["bouton", "Enregistrer la rotation", "bleu"]], f: 3 } },
+      { t: "Validation détaillée : ouvrez la rotation et vérifiez chaque ligne, une à une ; touchez « Valider cette ligne ».",
+        img: { e: "CAISSE", t: "Départ le 02/01/2027", b: [["carte", "KONE ALI", "Abidjan → Tongon · 15 000 F"], ["bouton", "Valider cette ligne", "vert"]], f: 1 } },
+      { t: "Validation globale : quand toutes les lignes sont validées, touchez « Validation globale de la rotation ».",
+        img: { e: "CAISSE", t: "Départ le 02/01/2027", b: [["etat", "Lignes validées : 2 sur 2", "vert"], ["bouton", "Validation globale de la rotation", "bleu"]], f: 1 } },
+      { t: "La veille du départ (24 heures avant), la demande entre toute seule dans la Caisse et suit le circuit habituel. Aucun paiement n'est possible avant. Une modification remet les deux validations à zéro.",
+        img: { e: "CAISSE", t: "Rotations à l'avance", b: [["tuiles", ["À valider", "Validées", "Dans la Caisse"]], ["carte", "Départ sur site — 02/01/2027", "Entre dans la Caisse le 01/01/2027"]], f: 1 } },
+    ] },
+  { id: "rations-veille", module: "caisse", q: "Comment reprendre les rations de la veille ?", mots: ["rations de la veille", "repeter", "reprendre", "hier", "ration", "meme demande", "confirmer chaque ligne"],
+    etapes: [
+      { t: "Nouvelle demande › nature « Ration » › étape Lignes : touchez « Reprendre les rations de la veille ». L'application recopie vos dernières rations pour aujourd'hui.",
+        img: { e: "CAISSE", t: "Nouvelle demande", b: [["bouton", "Reprendre les rations de la veille", "bleu"], ["carte", "KONE ALI", "Reprise du 24/12 · à confirmer"]], f: 0 } },
+      { t: "Vérifiez chaque ligne (personne pointée aujourd'hui, poste, camion, numéro Wave, montant) et touchez « Confirmer cette ligne », une à une.",
+        img: { e: "CAISSE", t: "Nouvelle demande", b: [["carte", "KONE ALI", "Reprise du 24/12"], ["bouton", "Confirmer cette ligne", "vert"]], f: 1 } },
+      { t: "À l'étape Envoi, cochez la validation globale, puis envoyez.",
+        img: { e: "CAISSE", t: "Nouvelle demande", b: [["case", "Je confirme l'ensemble des rations reprises"], ["bouton", "Envoyer la demande", "orange"]], f: 0 } },
+    ] },
+  { id: "demande-deja-faite", module: "caisse", q: "« Demande déjà faite » : pourquoi ma demande est refusée ?", mots: ["deja faite", "doublon", "deux fois", "meme demande", "refaire", "ou en est", "meme jour", "jour et nuit"],
+    etapes: [
+      { t: "Une personne ne peut pas avoir deux fois la même demande le même jour (ration, plat, transport, frais de route), sauf service de jour et service de nuit. Une avance ou un prêt en cours ne se redemande pas.",
+        img: { e: "CAISSE", t: "Demande déjà faite", b: [["alerte", "KONE ALI a déjà une demande de transport pour le 26/12 : en attente à la Direction financière", "rouge"]] } },
+      { t: "Le message dit où en est la première demande : chez qui elle attend, ou si elle attend seulement le paiement. Elle sera exécutée très bientôt : inutile de la refaire.",
+        img: { e: "CAISSE", t: "Mes demandes", b: [["carte", "LS-2612-900 · 15 000 F", "Chez la Direction financière"], ["frise", ["N1", "RH", "RAF", "SOULAMA"], 2]], f: 0 } },
+    ] },
   { id: "confirmer-numero-wave", module: "caisse", q: "Comment confirmer mon numéro Wave ?", mots: ["confirmer numero wave", "mon numero wave", "wave", "numero de telephone", "ration", "paiement", "changer numero"],
     etapes: [
       { t: "À l'ouverture de l'application (ou en touchant la notification), l'écran « Votre numéro Wave » s'affiche. Si c'est bien votre numéro, touchez « Oui, c'est mon numéro » ; sinon « Non, je corrige » et tapez-le.",
@@ -1415,6 +1442,9 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-25", version: 585, titre: "Rotations préparées à l'avance", texte: "Caisse › « Rotations à l'avance » : le superviseur prépare le transport d'une rotation jusqu'à 2 semaines avant le départ, valide chaque ligne puis l'ensemble. La demande entre dans la Caisse la veille du départ (24 heures avant) ; aucun paiement n'est possible avant.", question: "rotations-a-l-avance" },
+  { date: "2026-12-25", version: 585, titre: "Rations : reprendre celles de la veille", texte: "Nouvelle demande de ration : « Reprendre les rations de la veille ». L'application propose, le superviseur confirme chaque ligne une à une, puis l'ensemble.", question: "rations-veille" },
+  { date: "2026-12-25", version: 585, titre: "Une personne, une demande", texte: "Une même personne ne peut plus avoir deux fois la même demande le même jour (ration, plat, transport, frais de route), sauf jour et nuit ; une avance ou un prêt en cours ne se redemande pas. Le message dit où en est la première demande (chez qui, ou en attente du paiement) et qu'elle sera exécutée très bientôt.", question: "demande-deja-faite" },
   { date: "2026-12-25", version: 583, titre: "Planification : maintenance et administratif séparés", texte: "Maintenance › « Planif. » a deux espaces : « Maintenance préventive » (vidanges, plan d'entretien, pneus, besoins à acheter) et « Administratif » (visite technique, assurance, carte de transport, y compris les papiers sans date). Chacun montre la conformité de la flotte, les échéances en retard, sous 7 jours, sous 30 jours, avec une barre d'avancement, et se télécharge en PDF, Excel ou WhatsApp. Le tableau de bord et les alertes séparent aussi l'administratif.", question: "planification-maintenance" },
   { date: "2026-12-25", version: 582, titre: "Chacun confirme son numéro Wave", texte: "Chaque personne confirme elle-même son numéro Wave, en trois fois ; elle peut le corriger avant. Ensuite il ne peut plus être changé : il passe avant tout dans les rations et la Caisse, et la caisse ne peut pas payer sur un autre numéro. La RAF ou la Direction le débloque en cas de changement de numéro.", question: "confirmer-numero-wave" },
   { date: "2026-12-25", version: 580, titre: "Numéros Wave : le bon numéro d'abord", texte: "Le numéro Wave retenu pour la personne passe avant tout, puis le dernier numéro payé ; son téléphone seulement à défaut. Un numéro faux se corrige dans la demande tant qu'elle n'est pas payée ; la caisse voit les personnes payées sur un autre numéro (« Numéros Wave à vérifier »).", question: "numero-wave" },
