@@ -544,6 +544,15 @@ export const QUESTIONS = [
       { t: "À l'étape Envoi, cochez la validation globale, puis envoyez.",
         img: { e: "CAISSE", t: "Nouvelle demande", b: [["case", "Je confirme l'ensemble des rations reprises"], ["bouton", "Envoyer la demande", "orange"]], f: 0 } },
     ] },
+  { id: "accueil-maintenance", module: "maintenance", q: "Comment se présente l'accueil de la Maintenance ?", mots: ["accueil maintenance", "tableau de bord", "modules", "ou trouver", "portes", "declarer", "suivre", "pieces", "parc"],
+    etapes: [
+      { t: "En entrant dans la Maintenance, le tableau de bord s'affiche en haut : camions disponibles, pannes ouvertes, tâches à fermer, bons d'intervention, achats à viser. Touchez un chiffre pour voir le détail.",
+        img: { e: "MAINTENANCE", t: "Tableau de bord", b: [["tuiles", [["12 / 15", "Camions dispo."], ["3", "Pannes ouvertes"], ["2", "Achats à viser"]]]], f: 0 } },
+      { t: "Juste en dessous : « Mon pointage du jour » et « À faire pour vous », ce qui attend votre action.",
+        img: { e: "MAINTENANCE", t: "À faire pour vous", b: [["carte", "Vos tâches à fermer", "2"], ["carte", "Demandes d'achat à viser", "1"]], f: 0 } },
+      { t: "En descendant, tous les modules sont rangés par rubrique : Déclarer, Suivre, Pièces et pneus, Parc et rapports. Touchez un module pour l'ouvrir.",
+        img: { e: "MAINTENANCE", t: "Tous les modules", b: [["carte", "Déclarer", "Une panne, un accident, la journée du site"], ["carte", "Suivre", "Bons d'intervention, tickets, planification"], ["carte", "Pièces et pneus", "Demandes d'achat, stock, pneus"]], f: 1 } },
+    ] },
   { id: "demande-deja-faite", module: "caisse", q: "« Demande déjà faite » : pourquoi ma demande est refusée ?", mots: ["deja faite", "doublon", "deux fois", "meme demande", "refaire", "ou en est", "meme jour", "jour et nuit"],
     etapes: [
       { t: "Une personne ne peut pas avoir deux fois la même demande le même jour (ration, plat, transport, frais de route), sauf service de jour et service de nuit. Une avance ou un prêt en cours ne se redemande pas.",
@@ -1442,6 +1451,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-26", version: 586, titre: "Maintenance : le tableau de bord d'abord", texte: "En entrant dans la Maintenance, le tableau de bord s'affiche en haut : touchez un chiffre pour le détail. En descendant, tous les modules sont rangés par rubrique (Déclarer, Suivre, Pièces et pneus, Parc et rapports), sans page intermédiaire.", question: "accueil-maintenance" },
   { date: "2026-12-25", version: 585, titre: "Rotations préparées à l'avance", texte: "Caisse › « Rotations à l'avance » : le superviseur prépare le transport d'une rotation jusqu'à 2 semaines avant le départ, valide chaque ligne puis l'ensemble. La demande entre dans la Caisse la veille du départ (24 heures avant) ; aucun paiement n'est possible avant.", question: "rotations-a-l-avance" },
   { date: "2026-12-25", version: 585, titre: "Rations : reprendre celles de la veille", texte: "Nouvelle demande de ration : « Reprendre les rations de la veille ». L'application propose, le superviseur confirme chaque ligne une à une, puis l'ensemble.", question: "rations-veille" },
   { date: "2026-12-25", version: 585, titre: "Une personne, une demande", texte: "Une même personne ne peut plus avoir deux fois la même demande le même jour (ration, plat, transport, frais de route), sauf jour et nuit ; une avance ou un prêt en cours ne se redemande pas. Le message dit où en est la première demande (chez qui, ou en attente du paiement) et qu'elle sera exécutée très bientôt.", question: "demande-deja-faite" },

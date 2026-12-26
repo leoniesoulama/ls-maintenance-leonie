@@ -85,7 +85,6 @@ const PORTES = {
   parc: { titre: "Parc et rapports", sous: "La flotte et son historique", Icone: Truck, degrade: "from-emerald-600 to-emerald-500", clair: "bg-emerald-50 text-emerald-600" },
 };
 const CLE_PORTE = "ls-vue-mnt-porte";
-const lirePorte = () => { try { const v = sessionStorage.getItem(CLE_PORTE); return v ? JSON.parse(v) : null; } catch { return null; } };
 const ecrirePorte = (v) => { try { if (v) sessionStorage.setItem(CLE_PORTE, JSON.stringify(v)); else sessionStorage.removeItem(CLE_PORTE); } catch { /* rien */ } };
 
 function PagePorte({ porte, entrees, haut, onRetour }) {
@@ -127,7 +126,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   const { parc } = useParc(demo);
   const lues = useDemandesPieces();
   const demandes = demo?.demandes || lues || [];
-  const [porte, setPorteBrute] = useState(() => demo?.porte ?? lirePorte());
+  const [porte, setPorteBrute] = useState(() => demo?.porte ?? null);
   const setPorte = (v) => { ecrirePorte(v); setPorteBrute(v); window.scrollTo?.(0, 0); };
   const site = sitePrefere();
   const aApprouver = demandes.filter((d) => peutDecider(d, session)).length;
@@ -154,14 +153,15 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
   const bonsAAttribuer = peutAffecterPanne(session, cfgOps || {}) ? bonsOuverts.filter((e) => e.bon_intervention.statut === "a_attribuer").length : 0;
   const bonsARecevoir = bonsOuverts.filter((e) => e.bon_intervention.statut === "attribue" && (e.bon_intervention.maintenanciers || []).some((n) => memeNom(n, me))).length;
 
-  if (porte === "declarer" && !lectureSeule) return <PagePorte porte="declarer" onRetour={() => setPorte(null)} haut={journee} entrees={[
+  const sections = {
+    declarer: lectureSeule ? null : [
     ["mon_pointage", "Mon pointage", CalendarCheck, aller("mon_pointage"), "Pointer le matin et la fin de journée (plus besoin d'aller dans le module Pointage)"],
     ["panne", "Une panne", AlertTriangle, () => onNouveau("panne"), "Le camion ou l'engin ne roule plus ou fonctionne mal"],
     ["accident", "Un accident ou un incident", ShieldAlert, () => onNouveau("accident"), "Choc, sortie de route, blessé, dégât matériel"],
     ["entretien", "Un entretien ou un lavage", Droplets, () => onNouveau("maintenance_journaliere"), "Maintenance du jour, niveaux, graissage, lavage"],
     ["journal", "La journée du site", ClipboardCheck, aller("journal"), "Chaque matériel : en service ou non, ou rien à signaler"],
-  ]} />;
-  if (porte === "suivre") return <PagePorte porte="suivre" onRetour={() => setPorte(null)} entrees={[
+    ],
+    suivre: [
     ["bons_intervention", "Bons d'intervention", ClipboardCheck, aller("bons_intervention"), "Chaque panne : maintenancier, temps prévu, « Avoir reçu », retards", bonsAAttribuer + bonsARecevoir],
     ["dispo", "Tableau de bord", LayoutDashboard, aller("dispo"), tableau ? "Camions qui peuvent travailler, urgences, pannes, pièces, préventif" : "État de chaque camion et engin, site par site"],
     tableau && ["dispo_sites", "Pannes en cours, site par site", MapPin, aller("dispo_sites"), "Déclarer « Réparé », changer l'état d'un camion, remise en service"],
@@ -173,16 +173,16 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     ["open", "Tâches ouvertes", ClipboardList, aller("open"), "Pannes, réparations et attentes de pièces à fermer", tachesOuvertes],
     ["alertes", "Alertes", Bell, aller("alertes"), "Échéances, vidanges, photos manquantes, ruptures de stock"],
     pilotage && ["sites", "Contrôle des sites", Building2, aller("sites"), "Quels sites ont saisi leur journée aujourd'hui"],
-  ]} />;
-  if (porte === "pieces") return <PagePorte porte="pieces" onRetour={() => setPorte(null)} entrees={[
+    ],
+    pieces: [
     ["pieces", "Demandes d'achat", ShoppingCart, aller("pieces"), "Commander une pièce, viser, suivre jusqu'à la pose", aApprouver],
     onSuiviPieces && ["suivi_pieces", "Suivi des pièces", Truck, onSuiviPieces, "Achetée, déposée à la gare, arrivée sur le site, posée"],
     ["stock_general", "Stock général", PackageCheck, aller("stock_general"), "Toute la flotte : pneumatique, mécanique, électricité… ou par engin"],
     ["pneus", "Pneus", CircleDot, aller("pneus"), "Schéma de chaque camion, position de chaque pneu, historique"],
     ["referentiel", "Référentiel des pièces", FileText, onReferentiel, "Fiche de chaque pièce : référence, compatibilités"],
     pilotage && ["direction_pieces", "Vue Direction des pièces", Activity, aller("direction_pieces"), "Coûts, achats répétés, changements trop rapprochés"],
-  ]} />;
-  if (porte === "parc") return <PagePorte porte="parc" onRetour={() => setPorte(null)} entrees={[
+    ],
+    parc: [
     { titre: "Maintenance", sous: "entretien des engins", Icone: Wrench },
     ["plan_entretien", "Plan de maintenance par engin", ClipboardList, aller("plan_entretien"), "Le plan préventif de chaque camion et engin, travaux faits et à faire"],
     ["planification", "Planification de la maintenance préventive", CalendarDays, allerPlanif("maintenance"), "Vidanges, plan d'entretien, pneus, besoins à acheter ; PDF et Excel"],
@@ -198,7 +198,10 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     pilotage && ["rapports", "Rapports et coûts", History, aller("rapports"), "Disponibilité, délais des pièces, exports"],
     pilotage && ["synthese", "Synthèse et rapport du mois", BarChart3Icone, onSynthese, "Chiffres du mois, rapport à imprimer"],
     pilotage && ["stats", "Statistiques", Layers, aller("stats"), "Comparaison par site et par période"],
-  ]} />;
+    ],
+  };
+  // Ancien écran « porte » encore gardé au rafraîchissement : il s'ouvre toujours
+  if (porte && sections[porte]) return <PagePorte porte={porte} onRetour={() => setPorte(null)} haut={porte === "declarer" ? journee : null} entrees={sections[porte]} />;
 
   const aFaire = [
     bonsARecevoir > 0 && ["bons_recevoir", "Bons d'intervention à recevoir (« Avoir reçu »)", ClipboardCheck, aller("bons_intervention"), bonsARecevoir, "red"],
@@ -219,105 +222,128 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
       <div className="text-[10.5px] text-slate-600 mt-1 leading-tight">{libelle}</div>
     </button>
   );
-  const portes = [
-    !lectureSeule && ["declarer", 0],
-    ["suivre", pannes],
-    ["pieces", aApprouver],
-    ["parc", 0],
-  ].filter(Boolean);
-  /* v525 : le nouveau tableau de bord (maquette « Dynamique » validée le 20/12/2026) remplace l'ancienne présentation de l'accueil ;
-     les 4 portes restent accessibles en raccourcis au-dessus */
-  const raccourcis = (
-    <div className={`grid gap-2 ${portes.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
-      {portes.map(([k, nombre]) => {
-        const p = PORTES[k];
-        return (
-          <button key={k} onClick={() => setPorte(k)} className={`relative rounded-2xl bg-gradient-to-br ${p.degrade} text-white px-2.5 py-2.5 flex items-center gap-2 text-left shadow-sm active:scale-[0.98]`}>
-            <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0"><p.Icone className="w-5 h-5" /></span>
-            <span className="flex-1 min-w-0 text-[13px] font-black leading-tight mot-entier">{p.titre}</span>
-            {nombre > 0 && <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-white text-ls-orange-600 text-xs font-black flex items-center justify-center font-chiffres shrink-0">{nombre}</span>}
-          </button>
-        );
-      })}
-    </div>
+  /* 26/12/2026 (Mme SOULAMA) : en entrant dans la Maintenance, le tableau de bord avec les informations les plus importantes
+     (chaque chiffre se touche pour le détail), puis, en descendant, tous les modules pour aller vers les autres informations */
+  const nombres = { declarer: 0, suivre: pannes, pieces: aApprouver, parc: 0 };
+  const pointage = session && !session.support && session.roleCaisse !== "DG" && (
+    <button onClick={aller("mon_pointage")} className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm px-3 py-2.5 flex items-center gap-2.5 text-left text-sm font-bold text-[#0B1E45]">
+      <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-ls-blue-700 to-ls-blue-500 text-white flex items-center justify-center shrink-0"><CalendarCheck className="w-4 h-4" /></span>
+      <span className="flex-1">Mon pointage du jour</span>
+      <span className="text-lg font-black text-slate-300">›</span>
+    </button>
   );
-  if (tableau) return (
-    <div className="space-y-3">
-      {tableau(raccourcis)}
-      <div className="space-y-3">
-        {session && !session.support && session.roleCaisse !== "DG" && (
-          <button onClick={aller("mon_pointage")} className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm px-3 py-2.5 flex items-center gap-2.5 text-left text-sm font-bold text-[#0B1E45]">
-            <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-ls-blue-700 to-ls-blue-500 text-white flex items-center justify-center shrink-0"><CalendarCheck className="w-4 h-4" /></span>
-            <span className="flex-1">Mon pointage du jour</span>
-            <span className="text-lg font-black text-slate-300">›</span>
+  const blocAFaire = aFaire.length === 0 ? (
+    <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
+  ) : (
+    <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
+      <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />À faire pour vous</h2>
+      <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+        {aFaire.map(([k, libelle, I, action, nombre, c]) => (
+          <button key={k} onClick={action} className={`w-full rounded-xl border px-2.5 py-2 flex items-center gap-2.5 text-left text-sm font-bold ${COULEURS_AFAIRE[c]}`}>
+            <span className="ic w-8 h-8 rounded-lg text-white flex items-center justify-center shrink-0"><I className="w-4 h-4" /></span>
+            <span className="flex-1 min-w-0 mot-entier leading-tight">{libelle}</span>
+            {nombre > 0 && <span className="text-base font-black font-chiffres">{nombre}</span>}
+            <span className="text-lg font-black opacity-60">›</span>
           </button>
-        )}
-        {aFaire.length > 0 && (
-          <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
-            <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />À faire pour vous</h2>
-            <div className="mt-2 space-y-1.5">
-              {aFaire.map(([k, libelle, I, action, nombre, c]) => (
-                <button key={k} onClick={action} className={`w-full rounded-xl border px-2.5 py-2 flex items-center gap-2.5 text-left text-sm font-bold ${COULEURS_AFAIRE[c]}`}>
-                  <span className="ic w-8 h-8 rounded-lg text-white flex items-center justify-center shrink-0"><I className="w-4 h-4" /></span>
-                  <span className="flex-1 min-w-0 mot-entier leading-tight">{libelle}</span>
-                  {nombre > 0 && <span className="text-base font-black font-chiffres">{nombre}</span>}
-                  <span className="text-lg font-black opacity-60">›</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
+        ))}
       </div>
+    </section>
+  );
+  const modules = <ListeModules sections={sections} nombres={nombres} sauf={tableau ? ["dispo"] : []} />;
+
+  if (tableau) return (
+    <div className="space-y-4">
+      {tableau(null)}
+      {pointage}
+      {!lectureSeule && journee}
+      {blocAFaire}
+      {modules}
     </div>
   );
   return (
     <div className="space-y-3">
       {entete}
-      <div className="text-[11px] font-bold text-slate-500 flex items-center gap-1 px-1"><MapPin className="w-3.5 h-3.5 text-rose-500" />{site || "Tous les sites"} · aujourd'hui</div>
-      <div className="grid grid-cols-3 gap-2">
-        {chiffre(parc ? `${dispo} / ${total}` : "…", "Camions dispo.", "text-ls-blue-800", aller("dispo"))}
-        {chiffre(pannes, "Pannes ouvertes", pannes ? "text-red-700" : "text-slate-500", aller("tickets"))}
-        {chiffre(aApprouver + achats, "Achats à viser", aApprouver + achats ? "text-ls-orange-700" : "text-slate-500", aller(aApprouver ? "pieces" : "control"))}
-      </div>
-      {/* v400 : le pointage se greffe dans la Maintenance (Mme SOULAMA, 12/12/2026) */}
-      {session && !session.support && session.roleCaisse !== "DG" && (
-        <button onClick={aller("mon_pointage")} className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm px-3 py-2.5 flex items-center gap-2.5 text-left text-sm font-bold text-[#0B1E45]">
-          <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-ls-blue-700 to-ls-blue-500 text-white flex items-center justify-center shrink-0"><CalendarCheck className="w-4 h-4" /></span>
-          <span className="flex-1">Mon pointage du jour</span>
-          <span className="text-lg font-black text-slate-300">›</span>
-        </button>
-      )}
-      {aFaire.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
-      ) : (
-        <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
-          <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />À faire pour vous</h2>
-          <div className="mt-2 space-y-1.5">
-            {aFaire.map(([k, libelle, I, action, nombre, c]) => (
-              <button key={k} onClick={action} className={`w-full rounded-xl border px-2.5 py-2 flex items-center gap-2.5 text-left text-sm font-bold ${COULEURS_AFAIRE[c]}`}>
-                <span className="ic w-8 h-8 rounded-lg text-white flex items-center justify-center shrink-0"><I className="w-4 h-4" /></span>
-                <span className="flex-1 min-w-0 mot-entier leading-tight">{libelle}</span>
-                {nombre > 0 && <span className="text-base font-black font-chiffres">{nombre}</span>}
-                <span className="text-lg font-black opacity-60">›</span>
-              </button>
-            ))}
+      <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
+        <div className="flex items-center gap-2">
+          <span className="w-10 h-10 rounded-xl bg-ls-blue-50 text-ls-blue-700 flex items-center justify-center shrink-0"><LayoutDashboard className="w-5 h-5" /></span>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-black text-[#0B1E45] leading-tight">Tableau de bord</h2>
+            <div className="text-[11px] font-bold text-slate-500 flex items-center gap-1"><MapPin className="w-3.5 h-3.5 text-rose-500" />{site || "Tous les sites"} · aujourd'hui · touchez un chiffre pour le détail</div>
           </div>
-        </section>
-      )}
-      <div className="grid grid-cols-2 gap-2.5 auto-rows-fr">
-        {portes.map(([k, nombre]) => {
-          const p = PORTES[k];
-          return (
-            <button key={k} onClick={() => setPorte(k)} className={`relative rounded-3xl bg-gradient-to-br ${p.degrade} text-white p-3.5 min-h-[118px] flex flex-col items-center justify-center text-center gap-2 shadow-md active:scale-[0.98]`}>
-              {nombre > 0 && <span className="absolute top-2 right-2 min-w-[22px] h-[22px] px-1.5 rounded-full bg-white text-ls-orange-600 text-xs font-black flex items-center justify-center font-chiffres">{nombre}</span>}
-              <span className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center"><p.Icone className="w-6 h-6" /></span>
-              <span className="text-[15px] font-black leading-tight">{p.titre}</span>
-              <span className="text-[11px] text-white/85 leading-tight">{p.sous}</span>
-            </button>
-          );
-        })}
-      </div>
+        </div>
+        <div className="mt-2.5 grid grid-cols-3 sm:grid-cols-6 gap-2">
+          {chiffre(parc ? `${dispo} / ${total}` : "…", "Camions dispo.", "text-ls-blue-800", aller(tableau ? "dispo_sites" : "dispo"))}
+          {chiffre(pannes, "Pannes ouvertes", pannes ? "text-red-700" : "text-slate-500", aller("tickets"))}
+          {chiffre(tachesOuvertes, "Tâches à fermer", tachesOuvertes ? "text-amber-700" : "text-slate-500", aller("open"))}
+          {chiffre(bonsAAttribuer + bonsARecevoir, "Bons d'intervention", bonsAAttribuer + bonsARecevoir ? "text-red-700" : "text-slate-500", aller("bons_intervention"))}
+          {chiffre(aApprouver + achats, "Achats à viser", aApprouver + achats ? "text-ls-orange-700" : "text-slate-500", aller(aApprouver ? "pieces" : "control"))}
+          {chiffre(photos, "Photos à compléter", photos ? "text-amber-700" : "text-slate-500", aller("alertes"))}
+        </div>
+      </section>
+      {pointage}
+      {!lectureSeule && journee}
+      {blocAFaire}
+      {modules}
     </div>
+  );
+}
+
+/** Tous les modules de la Maintenance, rangés par rubrique, en descendant sous le tableau de bord (26/12/2026) */
+function ListeModules({ sections, nombres = {}, sauf = [] }) {
+  const vus = new Set(sauf);
+  const rubriques = ["declarer", "suivre", "pieces", "parc"].map((k) => {
+    const items = [];
+    for (const x of (sections[k] || []).filter(Boolean)) {
+      if (!Array.isArray(x)) { items.push(x); continue; }
+      if (vus.has(x[0])) continue;
+      vus.add(x[0]); items.push(x);
+    }
+    // un intertitre sans module derrière disparaît
+    const propres = items.filter((x, i) => Array.isArray(x) || Array.isArray(items[i + 1]));
+    return { k, items: propres };
+  }).filter((r) => r.items.some(Array.isArray));
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center gap-2 px-1 pt-2">
+        <span className="text-[15px] font-black text-[#0B1E45]">Tous les modules de la Maintenance</span>
+        <span className="flex-1 h-px bg-slate-200" />
+      </div>
+      {rubriques.map(({ k, items }) => {
+        const p = PORTES[k];
+        return (
+          <div key={k} className="rounded-3xl bg-white border border-slate-200 shadow-sm overflow-visible">
+            <div className={`rounded-t-3xl bg-gradient-to-br ${p.degrade} text-white px-3.5 py-2.5 flex items-center gap-2.5`}>
+              <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0"><p.Icone className="w-5 h-5" /></span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[15px] font-black leading-tight">{p.titre}</div>
+                <div className="text-[11px] text-white/85 leading-tight">{p.sous}</div>
+              </div>
+              {nombres[k] > 0 && <span className="min-w-[24px] h-6 px-2 rounded-full bg-white text-ls-orange-600 text-xs font-black flex items-center justify-center font-chiffres">{nombres[k]}</span>}
+            </div>
+            <div className="p-2.5 grid gap-2 sm:grid-cols-2">
+              {items.map((x) => !Array.isArray(x) ? (
+                <div key={`t-${x.titre}`} className="sm:col-span-2 pt-1 px-1 flex items-center gap-2">
+                  {x.Icone && <x.Icone className="w-4 h-4 text-slate-500" />}
+                  <span className="text-[12.5px] font-black text-[#0B1E45]">{x.titre}</span>
+                  {x.sous && <span className="text-[11px] text-slate-500 mot-entier">· {x.sous}</span>}
+                  <span className="flex-1 h-px bg-slate-200" />
+                </div>
+              ) : (([cle, libelle, I, action, explication, nombre]) => (
+                <button key={cle} onClick={action} className="w-full rounded-2xl bg-white border border-slate-200 hover:shadow-md hover:border-ls-blue-200 px-3 py-2.5 flex items-center gap-3 text-left active:scale-[0.99] transition-shadow">
+                  <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${p.clair}`}><I className="w-5 h-5" /></span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-black text-[#0B1E45] mot-entier leading-tight">{libelle}</span>
+                    <span className="block text-xs text-slate-500 leading-snug mt-0.5">{explication}</span>
+                  </span>
+                  {nombre > 0 && <span className="min-w-[24px] h-6 px-2 rounded-full bg-ls-orange-500 text-white text-xs font-black flex items-center justify-center font-chiffres">{nombre}</span>}
+                  <span className="text-xl font-black text-slate-300">›</span>
+                </button>
+              ))(x))}
+            </div>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 

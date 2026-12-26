@@ -1443,7 +1443,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 585 — 25/12/2026`;
+  const VERSION = `VERSION 586 — 26/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1875,10 +1875,9 @@ export default function App() {
         {view === "home" && (
           <Home entries={entries} me={me}
             tuiles={modeComptes && session ? (
-              /* Réorganisation du 12/12/2026 : accueil en 4 portes (maquette validée par Mme SOULAMA, simplifiée) ;
-                 « Ma journée » (Avenant V94c) est dans la porte « Déclarer » */
+              /* 26/12/2026 (Mme SOULAMA) : tableau de bord en haut (chaque chiffre se touche), puis tous les modules en descendant */
               <AccueilTuiles key={accueilCle} tableau={tableauNeuf ? tableauMaintenance : null} session={session} cfgOps={configOps} entries={entries} sites={SITES} isAdmin={isAdmin} me={me} lectureSeule={lectureSeule} estOuverte={isOpen}
-                entete={<EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Maintenance de la flotte" sousTitre="Déclarer, suivre et commander, au même endroit" />}
+                entete={<EnTetePage Icone={Wrench} decor={<IllustrationMaintenance />} titre="Maintenance de la flotte" sousTitre="Le tableau de bord en haut, puis tous les modules en descendant" />}
                 journee={<CarteJournee session={session} sites={SITES} onAjouter={() => { setNewPreset(null); setView("new"); }} onToast={showToast} />}
                 onVue={(v) => { setPiecesReferentiel(false); setView(v); }}
                 onNouveau={(t) => { setNewPreset({ type: t }); setView("new"); }}
