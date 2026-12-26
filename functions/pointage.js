@@ -31,7 +31,7 @@ import { synthesePointageJour } from "./shared/operations/accueil.js";
 import {
   situationDe, controlerDeclaration, fusionnerConfigPointage, avecCoordinateurs, nettoyerEquipe, cleSite, idJour, horloge, participantsDe, ID_PARTICIPANTS, avecSuperviseurs,
   attendusTous, avecComptes, avecChauffeursDuPersonnel, membreConnecte, rangDu, fenetreClose, fenetre, RANG_ESCALADE, MOTIFS_SANS_CAMION, MOTIFS_CHOIX_SANS_CAMION, MOTIF_COMMISSION, joursCommission, messageCommissionDepassee, FENETRE_COMMISSION_JOURS, MAX_JOURS_COMMISSION, controlerFinDeJournee, nettoyerChangement, soirAttendu, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, estResponsableNomme, periodeService, estAdministratif, estSiege, MOTIF_SIEGE,
-  nettoyerJourneeSoir, libelleJourneeSoir, estSuperviseurFonction, MOTIF_SUPERVISEUR,
+  nettoyerJourneeSoir, libelleJourneeSoir, estSuperviseurFonction, MOTIF_SUPERVISEUR, estNonChauffeur, MOTIF_TRAVAIL,
   photoAgentExigee, MESSAGE_PHOTO_AGENT, MESSAGE_PHOTO_AGENT_GALERIE,
 } from "./shared/pointage/index.js";
 import { confirmationSuperviseur, siteControle, margeDe, nettoyerMarges } from "./shared/pointage/zones.js";
@@ -391,6 +391,8 @@ async function declarerSituation(request) {
   }
   // Superviseurs (Mme SOULAMA, 16/12/2026) : sans camion ; ils se confirment eux-mêmes, la localisation confirmant la zone
   const superviseur = !second && estSuperviseurFonction(membre.fonction);
+  // Personnel non chauffeur (26/12/2026) : « Au travail sur le site », motif posé d'office, pas la question des chauffeurs
+  const nonChauffeur = !second && !superviseur && estNonChauffeur(membre);
   // Véhicule de service des superviseurs (21/12/2026) : le registre retrouve un JAC immatriculé depuis
   const registreSup = superviseur && s?.vehicule ? fusionnerRegistre((await db().doc("mnt_config/parc").get()).data()?.fiches || {}) : null;
   const siteZone = superviseur && !assiste ? siteControle(site) : "";
@@ -399,9 +401,9 @@ async function declarerSituation(request) {
   const details = {
     ...(s?.vehicule ? { vehicule: texte(v.vehicule, 40).toUpperCase(), compteur: v.compteur === "" || v.compteur == null ? "" : Number(v.compteur), unite: v.unite === "h" ? "h" : "km" } : {}),
     // Siège = administratif (14/12/2026) : « Au bureau », motif posé d'office
-    ...(s?.motif ? { motif: estSiege(site) ? MOTIF_SIEGE : superviseur ? MOTIF_SUPERVISEUR : MOTIFS_CHOIX_SANS_CAMION.includes(v.motif) ? v.motif : "" } : {}),
-    ...(s?.motif && !estSiege(site) && !superviseur && v.motif === MOTIF_COMMISSION ? { superviseurCommission: texte(v.superviseurCommission, 80) } : {}),
-    ...(s?.motif && !estSiege(site) && !superviseur && v.motif === MOTIF_CAMION_PARTAGE ? { camionPartage: texte(v.camionPartage, 40).toUpperCase() } : {}),
+    ...(s?.motif ? { motif: estSiege(site) ? MOTIF_SIEGE : superviseur ? MOTIF_SUPERVISEUR : nonChauffeur ? MOTIF_TRAVAIL : MOTIFS_CHOIX_SANS_CAMION.includes(v.motif) ? v.motif : "" } : {}),
+    ...(s?.motif && !estSiege(site) && !superviseur && !nonChauffeur && v.motif === MOTIF_COMMISSION ? { superviseurCommission: texte(v.superviseurCommission, 80) } : {}),
+    ...(s?.motif && !estSiege(site) && !superviseur && !nonChauffeur && v.motif === MOTIF_CAMION_PARTAGE ? { camionPartage: texte(v.camionPartage, 40).toUpperCase() } : {}),
     ...(s?.lieu ? { lieu: texte(v.lieu, 120) } : {}),
     ...(s?.commentaire || v.commentaire ? { commentaire: texte(v.commentaire, 300) } : {}),
   };
@@ -471,7 +473,7 @@ async function declarerSituation(request) {
     // Date du dernier relevé : sert au contrôle du saut de compteur (au plus 1 200 km / 24 h par jour écoulé)
     const dateDernier = plusRecent || !compteur?.exists ? "" : compteur.data().date !== date ? compteur.data().date : compteur.data().dateAvant || "";
     const erreurs = controlerDeclaration({ ...v, ...details, site, photo: photo || photoAgent, gps: gpsPropre(v.gps) }, {
-      dernierCompteur: Number.isFinite(dernier) ? dernier : null, dateDernier, date, assiste, administratif: estAdministratif(membre), superviseur, registre: registreSup,
+      dernierCompteur: Number.isFinite(dernier) ? dernier : null, dateDernier, date, assiste, administratif: estAdministratif(membre), superviseur, nonChauffeur, registre: registreSup,
     });
     if (erreurs.length) refus(erreurs[0], "invalid-argument");
     const auteur = { uid: u.uid, nom: u.nom };

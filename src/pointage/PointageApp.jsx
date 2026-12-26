@@ -56,7 +56,7 @@ import VerrouModule from "../VerrouModule";
 import { suivreUtilisateurs, suivreSitesAjoutes, messageErreur, appeler } from "../session";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
-  SITUATIONS, MOTIFS_CHOIX_SANS_CAMION, MOTIF_TRAVAIL, MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_BACHAGE, RATION_BACHAGE, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, ETATS_JOUR, situationsDuSite, situationsPour, estSuperviseurFonction, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
+  SITUATIONS, MOTIFS_CHOIX_SANS_CAMION, MOTIF_TRAVAIL, MOTIF_BENNAGE, MOTIF_COMMISSION, MOTIF_VILLA, MOTIF_BACHAGE, RATION_BACHAGE, MAX_JOURS_COMMISSION, FENETRE_COMMISSION_JOURS, ETATS_JOUR, situationsDuSite, situationsPour, estSuperviseurFonction, estNonChauffeur, estSiege, SIEGE, SITUATIONS_SIEGE, situationDe, controlerDeclaration, horloge, clePersonne,
   cadenceRappels, resumeJour, bilanEquipe, MESSAGE_ARRIVEE_FIN, nettoyerEquipe, ETATS_SOIR, soirAttendu, soirOuvert, veilleDe, finDeVeillePossible, HEURE_LIMITE_VEILLE, controlerFinDeJournee, ecartCompteur,
   participantsDe, attendusTous, avecComptes, sitesVisiblesPointage, estAdministratif, avecSuperviseurs, avecChauffeursDuPersonnel, membreConnecte, lecteurPointage, dernierSite, estResponsableNomme, avecCoordinateurs, MESSAGE_RATION_PANNE, MESSAGE_VERITE_COMPTEUR, MOTIF_PANNE,
   QUESTION_JOURNEE, QUESTION_EMPECHE, REPONSES_JOURNEE, MOTIFS_PANNE_SOIR, MOTIFS_ARRET_SOIR, AUTRE_MOTIF_SOIR, nettoyerJourneeSoir,
@@ -213,7 +213,7 @@ export default function PointageApp({ session, onMenu, onToast }) {
         {!vueActive && (
           <Carte><p className="text-sm text-slate-700">Le pointage n’est pas encore en service pour vous.</p></Carte>
         )}
-        {vueActive === "jour" && <MaJournee session={session} config={config} sites={sites} administratif={estAdministratif(moi) || estAdministratif(session)} superviseur={estSuperviseurFonction(moi ? moi.fonction : session.poste)} onToast={onToast} />}
+        {vueActive === "jour" && <MaJournee session={session} config={config} sites={sites} administratif={estAdministratif(moi) || estAdministratif(session)} superviseur={estSuperviseurFonction(moi ? moi.fonction : session.poste)} fonction={moi ? moi.fonction : session.poste} categorie={moi ? moi.categorie : session.categorie} onToast={onToast} />}
         {vueActive === "activites" && <MesActivites session={session} onToast={onToast} />}
         {verrou && !enLigne && (vueActive === "equipe" || vueActive === "monsite") && <AssisteHorsLigne session={session} participants={participants} sites={sites} onToast={onToast} />}
         {!enLigne && vueActive === "rations" && <RemiseRations session={session} enLigne={false} sites={sites} sitesPilotes={config.sitesPilotes} onToast={onToast} />}
@@ -328,15 +328,17 @@ function AssisteHorsLigne({ session, participants, sites, onToast }) {
         <option value="">Choisir la personne…</option>
         {participants.map((x) => <option key={x.cle} value={x.cle}>{x.nom}</option>)}
       </Select>
-      {m && <FormSituation key={m.cle} uid={session.uid} donnees={{ cle: m.cle }} assiste administratif={estAdministratif(m)} superviseur={estSuperviseurFonction(m.fonction)} nomPersonne={m.nom} sites={sites} onToast={onToast} onFini={() => setCle("")} />}
+      {m && <FormSituation key={m.cle} uid={session.uid} donnees={{ cle: m.cle }} assiste administratif={estAdministratif(m)} superviseur={estSuperviseurFonction(m.fonction)} nonChauffeur={estNonChauffeur(m)} nomPersonne={m.nom} sites={sites} onToast={onToast} onFini={() => setCle("")} />}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- Ma journée
-export function MaJournee({ session, config, sites, administratif = false, superviseur: superviseurProp, onToast, onTransport = null }) {
+export function MaJournee({ session, config, sites, administratif = false, superviseur: superviseurProp, fonction, categorie, onToast, onTransport = null }) {
   // Superviseur (16/12/2026) : sans camion, confirmé d'office par sa localisation
   const superviseur = superviseurProp ?? estSuperviseurFonction(session?.poste);
+  // Personnel non chauffeur (26/12/2026) : maintenanciers, débâcheurs… (fonction et catégorie de la personne)
+  const nonChauffeur = !superviseur && estNonChauffeur({ fonction: fonction ?? session?.poste, categorie: categorie ?? session?.categorie });
   const { date } = horloge();
   const cle = clePersonne({ uid: session.uid });
   const [jours, setJours] = useState(null);
@@ -421,12 +423,12 @@ export function MaJournee({ session, config, sites, administratif = false, super
         {(jour?.tentatives || []).map((t) => <p key={t.id} className="text-xs font-bold text-amber-800">⚠ Pointage hors connexion non retenu : {t.motif}</p>)}
       </Carte>
       {(etat === "attendu" || etat === "non_renseignee" || etat === "retournee") ? (
-        <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle }} sites={sites} administratif={administratif} superviseur={superviseur} nomPlanning={session.nom}
+        <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle }} sites={sites} administratif={administratif} superviseur={superviseur} nonChauffeur={nonChauffeur} nomPlanning={session.nom}
           siteParDefaut={jour?.site || (rappro && !rappro.transit ? rappro.siteAffecte : "") || dernierSite(jours)} siteAffecte={rappro && !rappro.transit ? rappro.siteAffecte : ""}
           siteImpose={estCoursier(session) ? SIEGE : ""} />
       ) : correction.ok && modifier ? (
         // Correction par son auteur dans les 2 heures (18/12/2026)
-        <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle, corriger: true }} sites={sites} administratif={administratif} superviseur={superviseur} nomPlanning={session.nom}
+        <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle, corriger: true }} sites={sites} administratif={administratif} superviseur={superviseur} nonChauffeur={nonChauffeur} nomPlanning={session.nom}
           siteParDefaut={jour?.site || ""} siteAffecte={rappro && !rappro.transit ? rappro.siteAffecte : ""} siteImpose={estCoursier(session) ? SIEGE : ""} corriger onAnnuler={() => setModifier(false)} />
       ) : etat === "declaree" || correction.ok ? (
         // Une seule fois par jour (13/12/2026) ; en cas d'erreur, correction par soi-même dans les 2 heures (18/12/2026)
@@ -800,7 +802,7 @@ export function BoutonCorriger({ reste, onClick, libelle = "Corriger mon pointag
   );
 }
 
-export function FormSituation({ uid, donnees, regularisation = false, assisteAutonome = false, assiste = false, administratif = false, superviseur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", corriger = false, onAnnuler = null, onToast, onFini }) {
+export function FormSituation({ uid, donnees, regularisation = false, assisteAutonome = false, assiste = false, administratif = false, superviseur = false, nonChauffeur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", corriger = false, onAnnuler = null, onToast, onFini }) {
   // Second service d'un porte-char (15/12/2026) : l'autre service, une situation de travail
   const second = donnees?.second === true;
   const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", superviseurCommission: "", camionPartage: "", lieu: "", commentaire: "", motifAssistance: "", service: serviceImpose || "" });
@@ -875,11 +877,13 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
   useEffect(() => { if (siege && v.situation && !SITUATIONS_SIEGE.includes(v.situation)) set("situation", ""); }, [siege]);
   // Superviseur (Mme SOULAMA, 16/12/2026) : il travaille sans camion ; ni motif ni photo, la localisation fait foi
   const sup = superviseur && !second;
+  // Personnel non chauffeur (26/12/2026) : « Au travail sur le site », sans la question des chauffeurs (motif posé d'office)
+  const nonCh = nonChauffeur && !sup && !second;
   // Au siège, pas de travail de nuit : « Travail de jour » choisi d'office
   useEffect(() => { if (siege && choixService && !v.service) set("service", "jour"); }, [siege, choixService]);
   // Photo de l'agent (Mme SOULAMA, 18/12/2026) : sur tous les sites sauf Tongon, où la photo du pointage est déjà la sienne
   const avecPhotoAgent = !autonome && photoAgentExigee({ situation: v.situation, date: datePassee || horloge().date, passe: !!datePassee, second });
-  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo || (siege && agent) ? { url: "x" } : null, gps: gps || null }, { assiste, administratif: administratif || siege, superviseur: sup, registre: REGISTRE }), ...(erreurService ? [erreurService] : []),
+  const erreurs = [...controlerDeclaration({ ...v, unite, photo: photo || (siege && agent) ? { url: "x" } : null, gps: gps || null }, { assiste, administratif: administratif || siege, superviseur: sup, nonChauffeur: nonCh, registre: REGISTRE }), ...(erreurService ? [erreurService] : []),
     ...(autonome && s && assiste ? [MESSAGE_SEUL] : []),
     ...(autonome && s && !photo ? ["Prenez une photo de vous, en direct."] : []),
     ...(autonome && s?.vehicule && !immat ? ["Prenez en direct la photo de l'immatriculation du camion (obligatoire pour la ration de 5 000 F)."] : []),
@@ -967,6 +971,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
           // Au siège, « Sur site sans camion » s'appelle « Au bureau » ; pour un superviseur, « Supervision »
           const x = siege && x0.k === "sans_camion" ? { ...x0, court: "Au bureau", libelle: "Au bureau (travail administratif)" }
             : sup && x0.k === "sans_camion" ? { ...x0, court: "Supervision", libelle: "Supervision du site (sans camion)" }
+            : nonCh && x0.k === "sans_camion" ? { ...x0, court: "Au travail", libelle: "Au travail sur le site (sans camion)" }
             : sup && x0.k === "en_fonction_camion" ? { ...x0, court: "Véhicule de service", libelle: "Avec le véhicule de service des superviseurs (MAZDA, MITSUBISHI, JAC)" } : x0;
           const [I, fond] = siege && x.k === "sans_camion" ? [Briefcase, "bg-ls-blue-600"] : LOOK_SITUATION[x.k] || [HelpCircle, "bg-slate-500"];
           const pris = v.situation === x.k;
@@ -983,7 +988,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
         })}
       </div>
       {s && s.libelle !== s.court && (
-        <p className="mt-2 rounded-xl bg-ls-orange-50 border border-ls-orange-200 px-3 py-2 text-xs font-bold text-ls-orange-900 text-center">{siege && s.k === "sans_camion" ? "Au bureau (travail administratif)" : sup && s.k === "sans_camion" ? "Supervision du site (sans camion)" : sup && s.k === "en_fonction_camion" ? "Avec le véhicule de service des superviseurs (MAZDA, MITSUBISHI, JAC)" : s.libelle}</p>
+        <p className="mt-2 rounded-xl bg-ls-orange-50 border border-ls-orange-200 px-3 py-2 text-xs font-bold text-ls-orange-900 text-center">{siege && s.k === "sans_camion" ? "Au bureau (travail administratif)" : sup && s.k === "sans_camion" ? "Supervision du site (sans camion)" : nonCh && s.k === "sans_camion" ? "Au travail sur le site (sans camion)" : sup && s.k === "en_fonction_camion" ? "Avec le véhicule de service des superviseurs (MAZDA, MITSUBISHI, JAC)" : s.libelle}</p>
       )}
       {sup && !siege && <p className="mt-2 text-[11px] text-slate-600 text-center">Superviseur : sans camion, ou avec le véhicule de service (MAZDA, MITSUBISHI, JAC). {assiste ? "La journée reste à confirmer par le valideur du site." : "Votre journée est confirmée d'office si votre position est dans la zone du site."}</p>}
       {siege && <p className="mt-2 text-[11px] text-slate-500 text-center">Au siège : personnel administratif. Ni camion, ni travail de nuit, ni fin de journée à pointer. Une photo ou la localisation suffit.</p>}
@@ -1032,7 +1037,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
       {s?.vehicule && (
         <p className="text-[11px] font-bold text-red-700 flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />Saisissez le compteur exact. {MESSAGE_VERITE_COMPTEUR}</p>
       )}
-      {s?.motif && !siege && !sup && (
+      {s?.motif && !siege && !sup && !nonCh && (
         <Champ label="Sans votre camion aujourd'hui, vous êtes :" requis>
           {/* Chauffeur sur site sans son camion (16/12/2026) : agent de bennage, commissionné par un superviseur, repos à la villa */}
           <ChoixBoutons options={[[MOTIF_BENNAGE, "Agent de bennage", Truck], [MOTIF_COMMISSION, "Commissionné par un superviseur", IconeEnvoi], [MOTIF_BACHAGE, "Bâcheur / Débâcheur", Layers], [MOTIF_TRAVAIL, "Travail sur le site sans camion", Wrench], [MOTIF_VILLA, "Repos à la villa", Moon], [MOTIF_PANNE, "Mon camion est en panne", AlertTriangle], ...(autonome ? [[MOTIF_CAMION_PARTAGE, "Deuxième chauffeur sur un camion", Truck]] : [])]}
@@ -1040,10 +1045,10 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
           <p className="mt-1.5 text-[11.5px] font-bold text-slate-500">Choisissez obligatoirement une de ces situations. Aide, attente, entretien ou formation sur le site = « Travail sur le site sans camion ».</p>
         </Champ>
       )}
-      {s?.motif && !siege && !sup && v.motif === MOTIF_TRAVAIL && (
+      {s?.motif && !siege && !sup && !nonCh && v.motif === MOTIF_TRAVAIL && (
         <p className="rounded-2xl border-2 border-amber-200 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">Sur le site sans camion : ration de 2 500 F. Si vous avez fait du bennage ou des courses pour un superviseur, choisissez-le au-dessus (5 000 F).</p>
       )}
-      {s?.motif && !siege && !sup && v.motif === MOTIF_COMMISSION && (
+      {s?.motif && !siege && !sup && !nonCh && v.motif === MOTIF_COMMISSION && (
         <>
           <Champ label="Superviseur qui vous a commissionné" requis>
             <input value={v.superviseurCommission} onChange={(e) => set("superviseurCommission", e.target.value)} className={classeChamp} placeholder="Nom du superviseur" />
@@ -1051,7 +1056,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
           <p className="rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50 px-3 py-2 text-sm font-bold text-ls-blue-900">Ration de 5 000 F. Les courses pour un superviseur : {MAX_JOURS_COMMISSION} jours au plus sur {FENETRE_COMMISSION_JOURS} jours.</p>
         </>
       )}
-      {s?.motif && !siege && !sup && v.motif === MOTIF_CAMION_PARTAGE && (
+      {s?.motif && !siege && !sup && !nonCh && v.motif === MOTIF_CAMION_PARTAGE && (
         <>
           <Champ label="Camion sur lequel vous êtes deuxième chauffeur" requis>
             <Select value={v.camionPartage} onChange={(e) => set("camionPartage", e.target.value)} className={classeChamp}>
@@ -1064,13 +1069,13 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
           <p className="rounded-2xl border-2 border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700">Deux chauffeurs ne touchent pas 5 000 F sur le même camion : le deuxième chauffeur touche 2 500 F. Pas de photo d'immatriculation.</p>
         </>
       )}
-      {s?.motif && !siege && !sup && v.motif === MOTIF_BENNAGE && (
+      {s?.motif && !siege && !sup && !nonCh && v.motif === MOTIF_BENNAGE && (
         <p className="rounded-2xl border-2 border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-900">Ration de 5 000 F. Enregistrez chaque camion benné dans « Mes bennages ».</p>
       )}
-      {s?.motif && !siege && !sup && v.motif === MOTIF_BACHAGE && (
+      {s?.motif && !siege && !sup && !nonCh && v.motif === MOTIF_BACHAGE && (
         <p className="rounded-2xl border-2 border-ls-blue-200 bg-ls-blue-50 px-3 py-2 text-sm font-bold text-ls-blue-900">Chauffeur sans son camion qui bâche ou débâche les camions : ration de {RATION_BACHAGE.toLocaleString("fr-FR")} F.</p>
       )}
-      {s?.motif && !siege && !sup && v.motif === MOTIF_VILLA && (
+      {s?.motif && !siege && !sup && !nonCh && v.motif === MOTIF_VILLA && (
         <p className="rounded-2xl border-2 border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700">Repos à la villa : ration de repos (2 500 F).</p>
       )}
       {s?.motif && v.motif === MOTIF_PANNE && (
@@ -1606,7 +1611,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
       )}
       {assiste && (
         <Fenetre titre={`${assiste.corriger ? "Corriger le pointage" : "Pointage assisté"} — ${assiste.nom}`} onClose={() => setAssiste(null)}>
-          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle, ...(assiste.second ? { second: true } : {}), ...(assiste.corriger ? { corriger: true } : {}) }} corriger={!!assiste.corriger} serviceImpose={assiste.serviceImpose || ""} assiste administratif={estAdministratif(assiste)} superviseur={!assiste.second && estSuperviseurFonction(assiste.fonction)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : filtreSite && filtreSite !== "__aucun" ? filtreSite : "")}
+          <FormSituation uid={session.uid} donnees={{ cle: assiste.cle, ...(assiste.second ? { second: true } : {}), ...(assiste.corriger ? { corriger: true } : {}) }} corriger={!!assiste.corriger} serviceImpose={assiste.serviceImpose || ""} assiste administratif={estAdministratif(assiste)} superviseur={!assiste.second && estSuperviseurFonction(assiste.fonction)} nonChauffeur={!assiste.second && estNonChauffeur(assiste)} nomPersonne={assiste.nom} sites={sites} siteParDefaut={parCle.get(assiste.cle)?.site || (monSite ? siteMS : filtreSite && filtreSite !== "__aucun" ? filtreSite : "")}
             datePassee={passe ? date : ""} regularisation={peutRegulariser} assisteAutonome={assisteAutonome} onToast={onToast} onFini={() => { setAssiste(null); setPointesIci((n) => n + 1); }} />
         </Fenetre>
       )}

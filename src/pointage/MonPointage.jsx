@@ -15,5 +15,5 @@ export default function MonPointage({ session, categorie = "", onToast }) {
   useEffect(() => suivreSitesAjoutes(setSitesAjoutes), []);
   if (!config) return <ChargementZone />;
   if (!config.actif) return <p className="rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-4 text-center text-sm text-slate-500">Le pointage n’est pas encore en service.</p>;
-  return <MaJournee session={session} config={config} sites={tousLesSites(sitesAjoutes)} administratif={estAdministratif({ categorie }) || estAdministratif(session)} onToast={onToast} />;
+  return <MaJournee session={session} config={config} sites={tousLesSites(sitesAjoutes)} administratif={estAdministratif({ categorie }) || estAdministratif(session)} categorie={categorie || session?.categorie} onToast={onToast} />;
 }

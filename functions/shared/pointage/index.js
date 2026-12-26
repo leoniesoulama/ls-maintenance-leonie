@@ -76,6 +76,19 @@ export const situationsDuSite = (site) => (estSiege(site) ? SITUATIONS.filter((x
  */
 export const estSuperviseurFonction = (f) => /SUPERVIS/i.test(String(f || "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
 export const MOTIF_SUPERVISEUR = "Supervision du site";
+/**
+ * Personnel non chauffeur (maintenanciers, soudeurs, débâcheurs, magasiniers… ; Mme SOULAMA, 26/12/2026, guide des
+ * maintenanciers) : « Sur site sans camion » devient « Au travail sur le site », sans la question des chauffeurs ; le motif
+ * « Travail sans camion » est posé d'office (leur ration ne dépend pas du motif). Fonction et catégorie inconnues : la
+ * question reste (on ne devine pas).
+ */
+const sansAccents = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+export function estNonChauffeur(p = {}) {
+  const t = `${sansAccents(p.fonction ?? p.poste)} ${sansAccents(p.categorie)}`.trim();
+  if (!t) return false;
+  if (/CONDU|CHAUFF|OPERAT/.test(t)) return false;
+  return !estSuperviseurFonction(t);
+}
 export const MESSAGE_SUPERVISEUR_CAMION = "Les superviseurs travaillent sans camion : choisissez « Supervision », ou « Véhicule de service » avec le MAZDA, le MITSUBISHI ou un JAC.";
 /**
  * Situations proposées selon le site et la personne. Un superviseur garde « avec camion » pour les seuls véhicules de
@@ -550,7 +563,7 @@ export const MESSAGE_PRECISION_HORS_SITE = "Hors site : précisez où vous êtes
 export const gpsValide = (g) => g != null && g.lat != null && g.lng != null && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng))
   && Math.abs(Number(g.lat)) <= 90 && Math.abs(Number(g.lng)) <= 180;
 
-export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = "", date = "", assiste = false, administratif = false, superviseur = false, registre = null } = {}) {
+export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = "", date = "", assiste = false, administratif = false, superviseur = false, nonChauffeur = false, registre = null } = {}) {
   const e = [];
   const s = situationDe(v?.situation);
   if (!s) return ["Choisir la situation du jour."];
@@ -577,7 +590,7 @@ export function controlerDeclaration(v, { dernierCompteur = null, dateDernier = 
       if (saut) e.push(saut);
     }
   }
-  if (s.motif && !siege && !superviseur && !MOTIFS_CHOIX_SANS_CAMION.includes(v.motif)) e.push("Choisissez ce que vous faites sans camion : bennage, courses pour un superviseur, bâcheur / débâcheur, travail sur le site sans camion, repos à la villa, camion en panne ou deuxième chauffeur.");
+  if (s.motif && !siege && !superviseur && !nonChauffeur && !MOTIFS_CHOIX_SANS_CAMION.includes(v.motif)) e.push("Choisissez ce que vous faites sans camion : bennage, courses pour un superviseur, bâcheur / débâcheur, travail sur le site sans camion, repos à la villa, camion en panne ou deuxième chauffeur.");
   if (s.motif && !siege && !superviseur && v.motif === MOTIF_COMMISSION && String(v.superviseurCommission || "").trim().length < 3) e.push("Indiquer le superviseur qui vous a commissionné.");
   if (s.motif && !siege && !superviseur && v.motif === MOTIF_CAMION_PARTAGE && !String(v.camionPartage || "").trim()) e.push("Indiquer le camion sur lequel vous êtes deuxième chauffeur.");
   if (s.lieu && String(v.lieu || "").trim().length < 3) e.push("Indiquer le lieu ou le trajet.");

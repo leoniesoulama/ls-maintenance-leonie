@@ -1197,6 +1197,17 @@ export const QUESTIONS = [
       { t: "Service HSE, RAF et Direction : le « Point des ÉPI » (HSE > Stocks et dotations) compare les réponses aux remises enregistrées : ÉPI à fournir, personnes jamais dotées, écarts (dit ne pas l'avoir alors qu'une remise est enregistrée) et stock disponible. Chaque chiffre se touche ; « Excel » télécharge le tout.",
         img: { e: "HSE", t: "Point des ÉPI", b: [["tuiles", ["Ont répondu 42", "ÉPI à fournir 17", "Jamais dotés 9"]], ["liste", ["Gants · pas reçu 12 · en stock 11", "Gilet réfléchissant · pas reçu 3 · en stock 63"]]], f: 0 } },
     ] },
+  { id: "maintenancier-atelier", module: "terrain", q: "Je suis maintenancier : comment pointer, recevoir un bon d'intervention et fermer une panne ?", mots: ["maintenancier", "mecanicien", "soudeur", "electricien", "pneumaticien", "atelier", "pointer", "bon", "intervention", "recu", "fermer", "panne", "reparee", "piece"],
+    etapes: [
+      { t: "Le matin, dans « Mon espace atelier », touchez « Pointage ». Choisissez le site, puis « Au travail » si vous travaillez sur le site : pas de question sur un camion, ce sont les chauffeurs qui l'ont. Prenez votre photo, laissez la localisation activée, puis « Enregistrer ».",
+        img: { e: "MON ESPACE ATELIER", t: "Déclarer ma situation", b: [["champ", "Site", "Tongon"], ["choix", ["Au travail", "Repos", "Malade"], 0], ["bouton", "Enregistrer"]], f: 1 } },
+      { t: "Quand une panne vous est attribuée, un message orange s'affiche : « Bon d'intervention à recevoir ». Touchez-le, puis « Avoir reçu » : le temps prévu pour la réparation commence.",
+        img: { e: "MON ESPACE ATELIER", t: "Bon d'intervention", b: [["alerte", "Bon d'intervention : AA-123-BC · 4 h prévues"], ["bouton", "Avoir reçu"]], f: 1 } },
+      { t: "Réparation finie ? Dans la fiche de l'intervention, touchez « Fermer la panne » : qui a réparé (votre nom), la date, ce qui a été réparé, si tout est réparé, les pièces posées, ce qui était en panne et pourquoi. Puis « Fermer la panne ». S'il reste à faire, répondez « Non, il reste à faire » : la panne reste ouverte.",
+        img: { e: "MON ESPACE ATELIER", t: "Fermer la panne", b: [["champ", "Qui a réparé ?", "KONE ALI"], ["champ", "Ce qui a été réparé", "démarreur changé"], ["choix", ["Oui, tout est réparé", "Non, il reste à faire"], 0], ["bouton", "Fermer la panne"]], f: 3 } },
+      { t: "Il vous faut une pièce ? Touchez « Demander une pièce » dans la fiche : la demande est préparée avec la panne et le camion.",
+        img: { e: "MON ESPACE ATELIER", t: "Intervention", b: [["bouton", "Fiche du véhicule"], ["bouton", "Demander une pièce"]], f: 1 } },
+    ] },
   { id: "voix-a-chaque-toucher", module: "terrain", q: "Le téléphone parle quand je touche un bouton : comment ça marche ? Comment couper la voix ?", mots: ["voix", "parle", "son", "entendre", "toucher", "clic", "haut", "parleur", "couper", "activer", "audio", "chauffeur", "operateur"],
     etapes: [
       { t: "Pour les chauffeurs, opérateurs, benneurs, maintenanciers et coursiers, le téléphone dit à voix haute ce que vous venez de toucher : « Vous avez touché : Pointage ». Quand c'est enregistré, il dit « C'est fait ». Si cela n'a pas marché, il dit « Attention, cela n'a pas été fait » et la raison.",
@@ -1465,6 +1476,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-26", version: 590, titre: "Maintenanciers : pointage plus simple, « Fermer la panne » dans l'espace atelier", texte: "Les maintenanciers et le personnel qui n'est pas chauffeur choisissent « Au travail » au pointage, sans la question des chauffeurs sur le camion. Dans « Mon espace atelier », la fiche d'une intervention a maintenant « Fermer la panne ».", question: "maintenancier-atelier" },
   { date: "2026-12-26", version: 589, titre: "Le téléphone dit ce que vous touchez", texte: "Chauffeurs, opérateurs, benneurs, maintenanciers et coursiers : à chaque bouton touché, une voix dit « Vous avez touché : … », puis « C'est fait » ou « Attention, cela n'a pas été fait ». Le haut-parleur vert en haut de l'écran coupe ou remet la voix.", question: "voix-a-chaque-toucher" },
   { date: "2026-12-26", version: 588, titre: "Un superviseur ne se déclare plus maintenancier", texte: "Les superviseurs, coordinateurs et responsables ne sont plus proposés comme maintenancier, réparateur ou intervenant, et l'application refuse leur nom. Pour une panne ou une réparation, on choisit le mécanicien qui a fait le travail.", question: "superviseur-pas-maintenancier" },
   { date: "2026-12-26", version: 586, titre: "Maintenance : le tableau de bord d'abord", texte: "En entrant dans la Maintenance, le tableau de bord s'affiche en haut : touchez un chiffre pour le détail. En descendant, tous les modules sont rangés par rubrique (Déclarer, Suivre, Pièces et pneus, Parc et rapports), sans page intermédiaire.", question: "accueil-maintenance" },

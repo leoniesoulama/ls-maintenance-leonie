@@ -1462,7 +1462,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 589 — 26/12/2026`;
+  const VERSION = `VERSION 590 — 26/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1730,7 +1730,7 @@ export default function App() {
     return (<>
       <EspaceAtelier session={session} entries={loading ? null : entries} libelleType={(t) => EVENT_TYPES.find((x) => x.id === t)?.label || t}
         onMenu={() => setMenuOuvert(true)} onCloche={() => setNotifsOuvert(true)} onToast={showToast}
-        rendreFiche={ficheSaisie}
+        rendreFiche={(e, fermer, pied) => ficheSaisie(e, fermer, <div className="space-y-2">{pied}{piedPanne(e)}</div>)}
         onDemanderPiece={modules.includes("maintenance") ? (e) => {
           setPiecesOuvrir(null); setPiecesReferentiel(false); setRetourAtelier(true);
           setPiecesPreset(e ? { site: e.site || "", immat: getEngin(e.camion)?.id || e.camion || "", origine: e.type === "accident" ? "accident" : e.type === "incident_pneu" ? "pneus" : "panne",

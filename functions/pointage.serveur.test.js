@@ -568,6 +568,11 @@ describe("jours passés, une seule fois par jour, service de nuit (13/12/2026)",
     await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion", motif: "Travail sans camion" }));
     expect(base.get("pointage_jours/2026-10-14_n:yao-paul")).toMatchObject({ etat: "declaree", situation: "sans_camion" });
   });
+  it("maintenancier sans camion : « Au travail sur le site », sans la question des chauffeurs, motif posé d'office (26/12/2026)", async () => {
+    base.set("pointage_equipes/tous", { membres: [{ cle: "u:ch1", nom: "KOUASSI JEAN", uid: "ch1" }, { cle: "n:yao-paul", nom: "YAO PAUL", uid: null, fonction: "MECANICIEN", categorie: "MAINTENANCE" }] });
+    await COMMANDES_POINTAGE.declarerSituation(assiste({ situation: "sans_camion" }));
+    expect(base.get("pointage_jours/2026-10-14_n:yao-paul")).toMatchObject({ situation: "sans_camion", details: { motif: "Travail sans camion" } });
+  });
   it("chauffeur sans camion commissionné par un superviseur : 2 jours au plus sur 14 jours (16/12/2026)", async () => {
     const commission = { situation: "sans_camion", motif: "Commissionné par un superviseur" };
     await expect(COMMANDES_POINTAGE.declarerSituation(assiste(commission))).rejects.toThrow(/superviseur qui vous a commissionné/);
