@@ -31,6 +31,8 @@ import { doitConfirmerPointage, profilDe } from "../functions/shared/terrain.js"
 import { horloge as horlogePointage } from "../functions/shared/pointage/index.js";
 import Comptes from "./Comptes";
 import { AccueilGeneral, EspaceAtelier, EspaceCoursier } from "./accueils/Accueils";
+import { definirProfilVoix, direReussite } from "./voixClic";
+import { voixPourEspace } from "../functions/shared/voix-clic.js";
 import DossierAdministratif from "./accueils/DossierAdministratif";
 import { espaceDe, estEncadrement, premierePageService } from "../functions/shared/espaces.js";
 import { arreterDemo } from "./demo/demo";
@@ -1011,6 +1013,7 @@ export default function App() {
   const showToast = (msg, type = "ok") => {
     if (type === "err") { setRefus(String(msg ?? "")); return; }
     setToast({ msg, type });
+    if (type === "ok") direReussite(msg);
     setTimeout(() => setToast(null), 3000);
   };
 
@@ -1459,7 +1462,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 588 — 26/12/2026`;
+  const VERSION = `VERSION 589 — 26/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1570,6 +1573,8 @@ export default function App() {
   // Accueil selon le profil (maquette du 16/12/2026) : terrain, atelier ou accueil général, lu dans le compte
   const cfgsEspace = { cfgOps: configOps, cfgRH: configRH, cfgParametres: configParametres, cfgPointage: configPointage };
   const espace = modeComptes && session ? espaceDe(session, monCompte || {}, cfgsEspace) : null;
+  // Voix à chaque toucher (v589) : chauffeurs, opérateurs, benneurs, maintenanciers, coursiers
+  definirProfilVoix(voixPourEspace(espace)); // sans hook : des retours anticipés précèdent ; l'avis aux boutons est différé
   if (modeComptes && session && !arriveeFaite()) marquerArrivee();
   // Compte terrain : son espace d'abord ; les courses s'ouvrent depuis son espace (14/12/2026)
   const moduleActif = modules.includes(module) ? module : terrainSeul ? "terrain" : modules.length === 1 && !["atelier", "coursier", "benneur"].includes(espace) ? modules[0] : null;

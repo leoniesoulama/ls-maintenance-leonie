@@ -9,6 +9,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Clock, Lightbulb, Moon, WifiOff } from "lucide-react";
 import { penseeDuJour } from "../../functions/shared/pensees.js";
+import { dire, voixActive } from "../voixClic";
 
 let afficher = null;
 const enAttente = [];
@@ -34,6 +35,12 @@ export function HoteMessagePointage() {
     return () => { afficher = null; };
   }, []);
   const m = file[0];
+  useEffect(() => {
+    if (!m || !voixActive()) return;
+    dire(m.sorte === "soir" ? "C'est fait. Votre fin de service est bien pointée. Bonne soirée !"
+      : m.horsLigne ? "C'est fait. Votre arrivée est gardée sur le téléphone, elle partira avec le réseau. Avant de partir, pointez votre fin de service."
+      : "C'est fait. Votre arrivée est bien pointée. Avant de partir, pointez votre fin de service. Bonne journée !");
+  }, [m]);
   if (!m) return null;
   const fermer = () => { m.resolve(); setFile((f) => f.slice(1)); };
   const matin = m.sorte !== "soir";

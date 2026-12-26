@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import { AlertTriangle, WifiOff, Lock, Info } from "lucide-react";
 import { expliquerRefus } from "../functions/shared/refus.js";
+import { direRefus } from "./voixClic";
 
 const ICONES = { "Pas de connexion": WifiOff, "Code personnel demandé": Lock, "Action réservée": Lock };
 
@@ -10,6 +11,7 @@ export default function AvisRefus({ message, onClose }) {
   const bouton = useRef(null);
   useEffect(() => { bouton.current?.focus(); }, []);
   const r = expliquerRefus(message);
+  useEffect(() => { direRefus(r.titre, r.raison); }, [message]); // eslint-disable-line react-hooks/exhaustive-deps
   const Icone = ICONES[r.titre] || AlertTriangle;
   return (
     <div className="fixed inset-0 z-[95] bg-slate-900/50 flex items-end sm:items-center justify-center p-3" onClick={onClose} role="presentation">

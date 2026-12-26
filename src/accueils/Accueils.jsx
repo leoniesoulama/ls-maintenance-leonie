@@ -14,6 +14,7 @@ import {
   ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet, BookOpen, HelpCircle, Package, Gauge, Hourglass } from "lucide-react";
 import { ouvrirAide } from "../aide/store";
 import { db } from "../firebase";
+import BoutonVoix from "../BoutonVoix";
 import Logo from "../Logo";
 import { consommerLien } from "../lienEntrant";
 import { BoutonRetour, ChargementZone, FlecheRetour } from "../habillage";
@@ -68,6 +69,7 @@ export function EnTeteAccueil({ titre = "", session, onMenu, onCloche }) {
         </span>
         <span aria-hidden className="w-px h-9 bg-white/40 shrink-0" />
         <span className="flex-1 min-w-0 text-white font-black text-[15px] min-[400px]:text-lg sm:text-xl truncate">{titre}</span>
+        <BoutonVoix />
         <button onClick={() => ouvrirAide({})} title="Mode d'emploi" aria-label="Mode d'emploi"
           className="w-10 h-10 rounded-full bg-ls-orange-500 hover:bg-ls-orange-600 text-white flex items-center justify-center shrink-0 shadow">
           <BookOpen className="w-5 h-5" />

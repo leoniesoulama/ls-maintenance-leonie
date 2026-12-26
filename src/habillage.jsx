@@ -6,6 +6,7 @@
 import React, { useLayoutEffect, useRef } from "react";
 import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, Home, ChevronLeft, ChevronRight, Headphones, Info, Loader2, Search, User } from "lucide-react";
 import Logo from "./Logo";
+import BoutonVoix from "./BoutonVoix";
 import { ouvrirRecherche, ouvrirAide } from "./aide/store";
 import { revenir, allerAccueil } from "./navigation";
 import { cleModuleDepuisLibelle, moduleAide } from "../functions/shared/aide/index.js";
@@ -88,6 +89,7 @@ export function EnTeteModule({ module, session, onMenu, children = null, largeur
         </div>
         <div className="flex items-center gap-1.5 min-w-0">
           {children}
+          <BoutonVoix className="!w-9 !h-9" />
           {!barre && <BoutonAccueil className={`${BOUTON_NAV} !bg-ls-orange-500 hover:!bg-ls-orange-600 !border-ls-orange-300`} />}
           <button onClick={onMenu} title={titreCompte}
             className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-sm border border-white/25 min-w-0 max-w-[40vw] sm:max-w-[45vw]">

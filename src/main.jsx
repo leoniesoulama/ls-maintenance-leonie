@@ -11,9 +11,11 @@ import "@fontsource-variable/montserrat";
 import "./index.css";
 import { ENVIRONNEMENT } from "./firebase";
 import { installerCameraDirecte } from "./cameraDirecte";
+import { installerVoixClics } from "./voixClic";
 
 // Photo prise dans l'application, sans ouvrir l'appareil photo du téléphone (v443)
 installerCameraDirecte();
+installerVoixClics();
 
 // Service worker : l'application installée sur un téléphone peut rester ouverte
 // des jours. On vérifie régulièrement s'il existe une nouvelle version ; quand
