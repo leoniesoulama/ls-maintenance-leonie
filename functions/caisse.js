@@ -23,6 +23,8 @@ import { verifierNouveauSite } from "./shared/sites.js";
 import { estDemandeEntrainement, PREFIXE_ENTRAINEMENT } from "./shared/caisse/entrainement.js";
 import { lireIndexRotations } from "./rotations.js";
 import { auDelaDeLaRotation, clePersonne as clePersonneRotation } from "./shared/pointage/rotation.js";
+import { fusionnerConfigPointage, horloge as horlogePointage } from "./shared/pointage/index.js";
+import { aPointeLe, exempteDePointage, MESSAGE_POINTAGE_DEMANDE } from "./shared/pointage/demande-pointage.js";
 import { estChauffeur } from "./shared/rations/index.js";
 import { plafondAvance, textePlafondAvance, ancienneteInsuffisante, texteAnciennete } from "./shared/caisse/avances.js";
 import { MAX_BLOC, typePaiement, libelleType, refusDansBloc, sortieDemande, numeroBloc } from "./shared/caisse/bloc-paiement.js";
@@ -158,6 +160,18 @@ async function demandesRecentes(date) {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
+/** Pas de demande de paiement sans pointage du jour (Mme SOULAMA, 26/12/2026), sauf exceptions (exempteDePointage) */
+export async function controlerPointageDemande(u, v, now = Date.now(), automatique = false) {
+  if (exempteDePointage(u, v, { automatique })) return;
+  const cfg = fusionnerConfigPointage((await db().doc("pointage_config/config").get()).data() || null);
+  if (!cfg.actif) return;
+  const jour = horlogePointage(now).date;
+  let q = db().collection("pointage_jours").where("date", "==", jour);
+  if (typeof q.select === "function") q = q.select("uid", "cle", "nom", "situation", "etat");
+  const journees = (await q.get()).docs.map((d) => d.data());
+  if (!aPointeLe(journees, { uid: u.uid, nom: u.nom })) throw new ErreurCaisse("failed-precondition", MESSAGE_POINTAGE_DEMANDE);
+}
+
 /** Nouvelle demande : numéro LS-AAMM-NNN attribué dans la même transaction que l'écriture */
 async function creerDemande(request) {
   // rotationId : seulement l'entrée automatique d'une rotation préparée (jamais envoyé par l'application)
@@ -175,6 +189,7 @@ export async function creerDemandeAvec(u, data) {
   const photos = photosPropres(data?.photos, now);
   if (achatMaintenanceHorsCouloir(v)) throw new ErreurCaisse("failed-precondition", MESSAGE_ACHAT_PAR_LA_MAINTENANCE);
   controlerCompteurHs(u, v);
+  await controlerPointageDemande(u, v, now, !!data?.rotationId);
   // Module HSE (SAF, 04/11/2026) : le profil HSE ne crée que des demandes du service HSE
   if (demandeHorsModuleHse(u.roles, v)) throw new ErreurCaisse("failed-precondition", MESSAGE_HSE_PAR_LE_MODULE);
   await controlerPlanningNourriture(v);

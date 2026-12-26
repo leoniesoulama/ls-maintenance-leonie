@@ -13,7 +13,7 @@ const JETON_INVALIDE = new Set(["messaging/registration-token-not-registered", "
 export async function prevenir(uids, message, module) {
   const liste = [...new Set(uids.filter(Boolean))];
   if (!liste.length) return 0;
-  const url = `/?module=${module}`;
+  const url = message.url || `/?module=${module}`;
   await journaliser(liste, { ...message, url }, module);
   const jetons = (await Promise.all(Array.from({ length: Math.ceil(liste.length / 30) }, (_, i) =>
     db().collection("push_tokens").where("uid", "in", liste.slice(i * 30, i * 30 + 30)).get()))).flatMap((x) => x.docs);

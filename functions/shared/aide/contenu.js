@@ -1208,6 +1208,24 @@ export const QUESTIONS = [
       { t: "Il vous faut une pièce ? Touchez « Demander une pièce » dans la fiche : la demande est préparée avec la panne et le camion.",
         img: { e: "MON ESPACE ATELIER", t: "Intervention", b: [["bouton", "Fiche du véhicule"], ["bouton", "Demander une pièce"]], f: 1 } },
     ] },
+  { id: "pointer-avant-demande", module: "caisse", q: "« Vous n'avez pas pointé aujourd'hui » : pourquoi je ne peux pas faire ma demande de paiement ?", mots: ["pointe", "pointage", "demande", "paiement", "refuse", "bloque", "pas pointe", "aujourd'hui", "ration", "transport", "avance", "pret", "carburant"],
+    etapes: [
+      { t: "Depuis le 26/12/2026, personne ne fait de demande de paiement sans avoir pointé le jour même. Pointez d'abord votre arrivée dans « Pointage », puis refaites votre demande.",
+        img: { e: "CAISSE", t: "Demande refusée", b: [["alerte", "Vous n'avez pas pointé aujourd'hui"], ["bouton", "Pointer mon arrivée"]], f: 1 } },
+      { t: "Vous avez pointé sans réseau ? Attendez que le pointage soit envoyé (il part tout seul au retour du réseau), puis réessayez. Un pointage retourné par le superviseur est à refaire.",
+        img: { e: "POINTAGE", t: "Ma journée", b: [["etat", "Pointage envoyé"], ["bouton", "Nouvelle demande"]], f: 1 } },
+      { t: "Exceptions : la Direction, et la demande de transport pour partir sur le site (vous êtes encore en repos chez vous).",
+        img: { e: "CAISSE", t: "Mon transport", b: [["choix", ["Départ sur site", "Départ en repos"], 0], ["bouton", "Envoyer"]], f: 0 } },
+    ] },
+  { id: "rapport-soir", module: "rapports", q: "Où voir le rapport du soir (collaborateurs qui n'ont rien saisi, camions en panne, contrôles HSE non faits) ?", mots: ["rapport", "soir", "pdf", "rien saisi", "saisie", "inactif", "collaborateur", "camion", "panne", "depuis", "hse", "inspection", "controle", "21 h 30"],
+    etapes: [
+      { t: "Chaque jour à 21 h 30, une notification « Rapport du soir » arrive à la Direction. Touchez-la : le PDF se télécharge et l'écran s'ouvre.",
+        img: { e: "NOTIFICATIONS", t: "Mes notifications", b: [["carte", "📄 Rapport du soir", "3 sans saisie · 5 camions en panne · 2 non inspectés"]], f: 0 } },
+      { t: "Le rapport montre trois listes : les collaborateurs qui n'ont rien saisi de la journée (ni pointage, ni saisie, ni demande ; repos, malades et congés à part), les camions en panne avec la date et le nombre de jours, et les contrôles HSE non faits (véhicules non inspectés, rapports HSE non envoyés).",
+        img: { e: "RAPPORT DU SOIR", t: "Rapport du soir", b: [["tuiles", ["Rien saisi : 3", "En panne : 5", "Non inspectés : 2"]], ["bouton", "Télécharger en PDF"]], f: 1 } },
+      { t: "Pour un autre jour, changez la date en haut. On peut aussi l'ouvrir à l'accueil : « Direction et indicateurs » puis « Rapport du soir (PDF) ».",
+        img: { e: "ACCUEIL", t: "Direction et indicateurs", b: [["carte", "Rapport du soir (PDF)", "21 h 30 : sans saisie, pannes, HSE"]], f: 0 } },
+    ] },
   { id: "voix-a-chaque-toucher", module: "terrain", q: "Le téléphone parle quand je touche un bouton : comment ça marche ? Comment couper la voix ?", mots: ["voix", "parle", "son", "entendre", "toucher", "clic", "haut", "parleur", "couper", "activer", "audio", "chauffeur", "operateur"],
     etapes: [
       { t: "Pour les chauffeurs, opérateurs, benneurs, maintenanciers et coursiers, le téléphone dit à voix haute ce que vous venez de toucher : « Vous avez touché : Pointage ». Quand c'est enregistré, il dit « C'est fait ». Si cela n'a pas marché, il dit « Attention, cela n'a pas été fait » et la raison.",
@@ -1476,6 +1494,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-26", version: 591, titre: "Pas de demande de paiement sans pointage, rapport du soir", texte: "On ne peut plus faire de demande de paiement sans avoir pointé le jour même (sauf la Direction et le transport de départ sur site). Chaque soir à 21 h 30, la Direction reçoit un PDF : collaborateurs qui n'ont rien saisi, camions en panne et depuis quand, contrôles HSE non faits.", question: "rapport-soir" },
   { date: "2026-12-26", version: 590, titre: "Maintenanciers : pointage plus simple, « Fermer la panne » dans l'espace atelier", texte: "Les maintenanciers et le personnel qui n'est pas chauffeur choisissent « Au travail » au pointage, sans la question des chauffeurs sur le camion. Dans « Mon espace atelier », la fiche d'une intervention a maintenant « Fermer la panne ».", question: "maintenancier-atelier" },
   { date: "2026-12-26", version: 589, titre: "Le téléphone dit ce que vous touchez", texte: "Chauffeurs, opérateurs, benneurs, maintenanciers et coursiers : à chaque bouton touché, une voix dit « Vous avez touché : … », puis « C'est fait » ou « Attention, cela n'a pas été fait ». Le haut-parleur vert en haut de l'écran coupe ou remet la voix.", question: "voix-a-chaque-toucher" },
   { date: "2026-12-26", version: 588, titre: "Un superviseur ne se déclare plus maintenancier", texte: "Les superviseurs, coordinateurs et responsables ne sont plus proposés comme maintenancier, réparateur ou intervenant, et l'application refuse leur nom. Pour une panne ou une réparation, on choisit le mécanicien qui a fait le travail.", question: "superviseur-pas-maintenancier" },

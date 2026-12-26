@@ -164,6 +164,7 @@ export const CARTES_GENERAL = [
   ] },
   { k: "direction", titre: "Direction et indicateurs", sous: "Rapport d'activité du jour : CA, camions, pannes", direct: true, rubriques: [
     { k: "rapport_jour", titre: "Rapport d'activité du jour", sous: "8 h et 20 h : chiffre d'affaires, camions, personnel, pannes, dépenses", module: "rapport_jour", acces: a("rapport_jour") },
+    { k: "rapport_soir", titre: "Rapport du soir (PDF)", sous: "21 h 30 : qui n'a rien saisi, camions en panne, contrôles HSE non faits", module: "rapport_soir", acces: a("rapport_soir") },
     { k: "rapport_hse", titre: "Rapport journalier HSE", sous: "Activités, contrôles des chauffeurs, inspections et refus de chaque site", module: "rapport_hse", acces: a("rapport_hse") },
     { k: "rapport_maintenance", titre: "Rapport de la Maintenance", sous: "7 h et 19 h : urgences, pannes, pièces, préventif, coûts", module: "rapport_maintenance", acces: a("rapport_maintenance") },
     { k: "controle_sites", titre: "Contrôle personnel et flotte", sous: "Questionnaire urgent par site, comparatif avec l'application", module: "controle", acces: a("controle") },

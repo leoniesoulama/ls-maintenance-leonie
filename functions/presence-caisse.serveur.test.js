@@ -65,3 +65,19 @@ describe("Carburant : « Le compteur ne fonctionne pas » réservé (16/12/2026)
     expect(String(err?.message || "")).not.toMatch(/réservé/);
   });
 });
+
+describe("Pas de demande de paiement sans pointage du jour (26/12/2026)", () => {
+  const reqU = (uid, nom, c, data) => ({ auth: { uid, nom, token: { actif: true, c } }, data });
+  const v = { type: "autre", site: "Tongon", date: "2026-11-08", lignes: [{ lib: "Test", montant: 1000 }] };
+  it("refusée si la personne n'a pas pointé ; acceptée au contrôle une fois pointée ; la Direction passe", async () => {
+    vi.setSystemTime(new Date("2026-11-08T10:00:00Z"));
+    base.set("pointage_config/config", { actif: true });
+    await expect(COMMANDES_CAISSE.creerDemande(reqU("z", "OUATTARA MOUSSA", "SUP", { v }))).rejects.toThrow(/pas pointé aujourd'hui/);
+    const err = await COMMANDES_CAISSE.creerDemande(reqU("a", "A", "SUP", { v })).then(() => null, (e) => e);
+    expect(String(err?.message || "")).not.toMatch(/pas pointé/);
+    const errDg = await COMMANDES_CAISSE.creerDemande(reqU("z", "OUATTARA MOUSSA", "DG", { v })).then(() => null, (e) => e);
+    expect(String(errDg?.message || "")).not.toMatch(/pas pointé/);
+    base.delete("pointage_config/config");
+    vi.useRealTimers();
+  });
+});

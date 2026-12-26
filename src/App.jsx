@@ -124,6 +124,7 @@ const CoursiersApp = lazy(() => import("./coursiers/CoursiersApp"));
 const RepertoireApp = lazy(() => import("./repertoire/RepertoireApp"));
 const RapportsApp = lazy(() => import("./rapports/RapportsApp"));
 const RapportJour = lazy(() => import("./rapports/RapportJour"));
+const RapportSoir = lazy(() => import("./rapports/RapportSoir"));
 const PilotageApp = lazy(() => import("./pilotage/PilotageApp"));
 const RapportMaintenance = lazy(() => import("./rapports/RapportMaintenance"));
 const RapportHseApp = lazy(() => import("./hse/RapportHseApp"));
@@ -1462,7 +1463,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 590 — 26/12/2026`;
+  const VERSION = `VERSION 591 — 26/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1561,6 +1562,8 @@ export default function App() {
       peutVoirComme(session) && "voir_comme",
       // Rapport d'activité quotidien (19/12/2026) : 8 h et 20 h ; Direction, service financier, responsable des opérations, coordinateur
       voitRapportQuotidien(session, configOps || {}) && "rapport_jour",
+      // Rapport du soir (26/12/2026) : chaque jour à 21 h 30, PDF des collaborateurs sans saisie, camions en panne, HSE non fait ; Direction
+      (session.roleCaisse === "DG" || session.support) && "rapport_soir",
       // Pilotage (20/12/2026) : activité de toute l'entreprise, coefficients d'exploitation ; Direction, Mme Tano, deux personnes nommées (serveur)
       accesPilotage && "pilotage",
       // Rapport de la Maintenance (v515) : 7 h et 19 h ; M. Boris, Loïc, responsable Maintenance, Direction
@@ -1778,7 +1781,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "tresorerie" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "reparateurs" || moduleActif === "demo_chauffeur" || moduleActif === "voir_comme") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "tresorerie" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "rapport_soir" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "reparateurs" || moduleActif === "demo_chauffeur" || moduleActif === "voir_comme") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1809,6 +1812,7 @@ export default function App() {
               onOuvrirDemande={modules.includes("caisse") ? (id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } choisirModule("caisse"); } : null} />
           : moduleActif === "rapports" ? <RapportsApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "rapport_jour" ? <RapportJour session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "rapport_soir" ? <RapportSoir session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "pilotage" ? <PilotageApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onOuvrir={(c) => (modules.includes(c.module) ? ouvrirCible(c) : showToast("Ce module n'est pas ouvert pour votre compte.", "err"))} />
           : moduleActif === "rapport_maintenance" ? <>
             <RapportMaintenance session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onOuvrir={ouvrirDepuisRapport} />
@@ -2188,7 +2192,7 @@ function Onboarding({ onSelect, onActiverComptes }) {
 
 /** Nom court de chaque module (liens « Mes autres services » de l'espace atelier) */
 const TITRES_MODULES = { caisse: "Caisse", coursiers: "Courses", planning: "Planning", flotte: "Flotte", operations: "Opérations", rh: "RH",
-  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", pilotage: "Pilotage", rapport_maintenance: "Rapport Maintenance", rapport_hse: "Rapport HSE", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces", demo_chauffeur: "Démonstration chauffeur", voir_comme: "Voir comme un collaborateur" };
+  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", rapport_soir: "Rapport du soir", pilotage: "Pilotage", rapport_maintenance: "Rapport Maintenance", rapport_hse: "Rapport HSE", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces", demo_chauffeur: "Démonstration chauffeur", voir_comme: "Voir comme un collaborateur" };
 
 /** Menu du compte : rôles, changement de module, comptes (Direction), code, déconnexion */
 /** Icône d'une ligne du menu du compte (habillage du 09/11/2026) */

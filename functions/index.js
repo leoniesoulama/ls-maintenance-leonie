@@ -219,6 +219,7 @@ export { immobilisationsQuotidiennes, onPointageCamionEnPanne } from "./immobili
 export { classementsDuSoir } from "./classements.js";
 // Rapport d'activité quotidien (19/12/2026) : 8 h (bilan d'hier) et 20 h (point du jour), notification « rapport prêt »
 export { rapportsActiviteQuotidiens } from "./rapports-quotidiens.js";
+export { rapportSoirQuotidien } from "./rapport-soir.js";
 export { rapportsMaintenanceQuotidiens } from "./rapports-maintenance.js";
 export { zonesPointage } from "./pointage-zones.js";
 export { syntheseEpiPointage } from "./pointage-epi.js";
