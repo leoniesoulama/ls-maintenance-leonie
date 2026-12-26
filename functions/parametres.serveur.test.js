@@ -54,6 +54,17 @@ describe("Paramètres", () => {
     expect(base.get("ops_config/config")).toMatchObject({ superviseurs: [{ sites: ["Tongon 2", "Tongon"] }], tarifs: { "Tongon 2": 1000 } });
     expect(base.get("caisse_config/personnel").personnel[0].site).toBe("Tongon 2");
   });
+  it("corriger un poste : le compte et le dossier RH suivent (v587)", async () => {
+    base.set("caisse_config/personnel", { personnel: [{ nom: "TOURE ALI", poste: "ASSISTANT SUPERVISEUR", categorie: "DIRECTION DE SITE", site: "Tongon" }] });
+    base.set("utilisateurs/u9", { nom: "ALI TOURE", poste: "ASSISTANT SUPERVISEUR" });
+    base.set("rh_salaries/LS-0009", { nom: "TOURE ALI", poste: "ASSISTANT SUPERVISEUR", histo: [] });
+    const r = await COMMANDES_PARAMETRES.modifierPersonneParametres(req({ nomAvant: "TOURE ALI", personne: { nom: "TOURE ALI", poste: "SUPERVISEUR", categorie: "DIRECTION DE SITE", site: "Tongon" } }));
+    expect(base.get("caisse_config/personnel").personnel[0].poste).toBe("SUPERVISEUR");
+    expect(base.get("utilisateurs/u9").poste).toBe("SUPERVISEUR");
+    expect(base.get("rh_salaries/LS-0009").poste).toBe("SUPERVISEUR");
+    expect(base.get("rh_salaries/LS-0009").histo[0].action).toMatch(/ASSISTANT SUPERVISEUR → SUPERVISEUR/);
+    expect(r.suite.poste).toEqual({ compte: 1, dossierRh: 1 });
+  });
   it("corriger un nom : liste du personnel, fiche du planning et affectation passent au nouveau nom", async () => {
     await COMMANDES_PARAMETRES.modifierPersonneParametres(req({ nomAvant: "KONE YAYA", personne: { nom: "KONE YAYA ISSA", poste: "CHAUFFEUR", categorie: "CONDUITE POIDS LOURDS", site: "Tongon" } }));
     expect(base.get("caisse_config/personnel").personnel[0].nom).toBe("KONE YAYA ISSA");

@@ -7,7 +7,7 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { fusionnerConfigParametres, estGestionnaireParametres, peutDesignerParametres, remplacerValeur, renommerSiteCases } from "./shared/parametres.js";
 import { tousLesSites, definirConfigSites, verifierNouveauSite, renommerDansConfigSites, cleSite } from "./shared/sites.js";
-import { modifierPersonneListe, ajouterPersonne } from "./shared/caisse/personnel.js";
+import { modifierPersonneListe, ajouterPersonne, cleMotsTries } from "./shared/caisse/personnel.js";
 import { clePlanning } from "./shared/planning/index.js";
 import { clePersonneOps } from "./shared/operations/index.js";
 
@@ -186,6 +186,29 @@ export async function propagerTelephone(nom, telephone, u, maintenant = Date.now
   return 1;
 }
 
+/**
+ * Poste d'un salarié (v587) : recopié sur son compte de l'application (menu, choix du profil) et dans son dossier RH,
+ * seulement quand un seul compte ou une seule fiche porte ce nom (mots dans n'importe quel ordre) ; vide = rien n'est effacé.
+ */
+export async function propagerPoste(nom, poste, u, maintenant = Date.now()) {
+  const p = String(poste || "").replace(/\s+/g, " ").trim().toUpperCase();
+  const cle = cleMotsTries(nom);
+  if (!p || !cle) return {};
+  const r = {};
+  const comptes = (await db().collection("utilisateurs").get()).docs.filter((d) => cleMotsTries(d.data().nom) === cle);
+  if (comptes.length === 1 && String(comptes[0].data().poste || "").toUpperCase() !== p) {
+    await comptes[0].ref.set({ poste: p, posteMajLe: maintenant, posteMajPar: signature(u) }, { merge: true });
+    r.compte = 1;
+  }
+  const fiches = (await db().collection("rh_salaries").get()).docs.filter((d) => cleMotsTries(d.data().nom) === cle && d.data().statut !== "sorti");
+  if (fiches.length === 1 && String(fiches[0].data().poste || "").toUpperCase() !== p) {
+    const d = fiches[0].data();
+    await fiches[0].ref.set({ poste: p, histo: [...(d.histo || []), { at: maintenant, par: signature(u), action: `Poste modifié : ${d.poste || "—"} → ${p}` }] }, { merge: true });
+    r.dossierRh = 1;
+  }
+  return r;
+}
+
 async function modifierPersonneParametres(request) {
   const u = await responsable(request);
   const ref = db().doc("caisse_config/personnel");
@@ -203,6 +226,7 @@ async function modifierPersonneParametres(request) {
   const nouveau = p ? texte(p.nom, 80).toUpperCase() : "";
   const suite = p && nouveau !== nomAvant ? await propagerNom(nomAvant, nouveau, u) : {};
   if (p) suite.dossierRh = await propagerTelephone(nouveau, p.telephone, u).catch(() => 0);
+  if (p) suite.poste = await propagerPoste(nouveau, p.poste, u).catch(() => ({}));
   await journal(u, p ? (nouveau !== nomAvant ? `Nom modifié : ${nomAvant} → ${nouveau}` : `Fiche modifiée : ${nomAvant}${res.telephone ? ` (téléphone ${res.telephone})` : ""}`) : `Personne retirée : ${nomAvant}`, { suite });
   return { ...res, suite };
 }

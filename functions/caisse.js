@@ -15,7 +15,7 @@
 // =============================================================
 import { lireConfirmes } from "./waves-caisse.js";
 import { ecartsWavesConfirmes, texteEcartsWave } from "./shared/caisse/waves.js";
-import { propagerNom, propagerTelephone } from "./parametres.js";
+import { propagerNom, propagerTelephone, propagerPoste } from "./parametres.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import personnelInitial from "./shared/personnel-initial.json" with { type: "json" };
 import { verifierCodePersonnel, definirCodePersonnel } from "./code-personnel.js";
@@ -832,6 +832,7 @@ async function modifierPersonneCaisse(request) {
   const apres = String(p?.nom || "").replace(/\s+/g, " ").trim().toUpperCase();
   const suite = p && apres && apres !== avant ? await propagerNom(avant, apres, u) : {};
   if (p && apres) suite.dossierRh = await propagerTelephone(apres, p.telephone, u).catch(() => 0);
+  if (p && apres) suite.poste = await propagerPoste(apres, p.poste, u).catch(() => ({}));
   return { ...res, suite };
 }
 
