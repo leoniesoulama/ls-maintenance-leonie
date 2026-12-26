@@ -213,6 +213,15 @@ describe("Affecter et fermer une panne : Loïc (21/12/2026)", () => {
     expect(r.intervenants).toEqual(["SAMBLE MOHAMED"]);
     expect(base.get("entries/p1").data).toMatchObject({ ot_intervenants: ["SAMBLE MOHAMED (Mécanicien)"], affecte_par: "BOUANDZI ISAAC LOIC KEVANE" });
   });
+  it("un superviseur n'est jamais affecté ni déclaré réparateur (26/12/2026)", async () => {
+    const { oublierIndexEncadrement } = await import("./reparateurs-encadrement.js");
+    oublierIndexEncadrement();
+    await expect(C.affecterPanne(loic({ entreeId: "p1", intervenants: ["OUATTARA IBRAHIMA (Superviseur)"] }))).rejects.toThrow(/ne peut pas être déclaré maintenancier/);
+    await expect(C.declarerRepare(loic({ entreeId: "p1", note: "Démarreur changé", reparateurs: ["IBRAHIMA OUATTARA"], complete: true }))).rejects.toThrow(/ne peut pas être déclaré maintenancier/);
+    // Ancienne version sans « qui a réparé » : le superviseur qui ferme n'est plus pris comme réparateur
+    await expect(C.declarerRepare(req("sup", { m: "responsable", nom: "OUATTARA IBRAHIMA" }, { entreeId: "p1", note: "Démarreur changé" }))).rejects.toThrow(/Indiquez qui a réparé/);
+    oublierIndexEncadrement();
+  });
   it("fermeture complète : qui a réparé, date définitive, panne close", async () => {
     const hier = new Date(Date.now() - 3600000).toISOString().slice(0, 16);
     await expect(C.declarerRepare(loic({ entreeId: "p1", note: "Démarreur changé", reparateurs: [], date: hier, complete: true }))).rejects.toThrow(/qui a réparé/);

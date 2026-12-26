@@ -33,6 +33,7 @@ export const panneOuverte = (e) => !!e && TYPES_REPARABLES.includes(e.type) && e
  */
 function optionsMaintenanciers(groupes = [], deja = [], { maintenanciers = [], exclus = [] } = {}) {
   const vus = new Set(exclus.map(nomSeul));
+  const exclusNoms = new Set(exclus.map(nomSeul)); // un superviseur n'est jamais proposé, même déjà choisi (26/12/2026)
   const out = [];
   for (const p of maintenanciers) {
     const n = nomSeul(p.nom);
@@ -50,7 +51,7 @@ function optionsMaintenanciers(groupes = [], deja = [], { maintenanciers = [], e
     out.push({ valeur: n, libelle: `${n} (${role || g.categorie})` });
   }
   const pris = new Set(out.map((o) => o.valeur));
-  for (const n of deja) if (n && !pris.has(n)) { pris.add(n); out.push({ valeur: n, libelle: n }); }
+  for (const n of deja) if (n && !pris.has(n) && !exclusNoms.has(nomSeul(n))) { pris.add(n); out.push({ valeur: n, libelle: n }); }
   return out;
 }
 
@@ -88,7 +89,7 @@ function EnTetePanne({ e, ligne }) {
 
 function FenetreAffecter({ e, groupes, personnes, onToast, onClose, onFait }) {
   const actuels = (Array.isArray(e.ot_intervenants) ? e.ot_intervenants : []).map(nomSeul).filter(Boolean);
-  const [choix, setChoix] = useState(actuels);
+  const [choix, setChoix] = useState(() => actuels.filter((n) => !(personnes?.exclus || []).map(nomSeul).includes(n)));
   // Bon d'intervention (22/12/2026) : le superviseur donne le temps que le maintenancier doit mettre sur la panne
   const [duree, setDuree] = useState(e.bon_intervention?.dureeMin ? String(e.bon_intervention.dureeMin) : "");
   const [envoi, setEnvoi] = useState(false);
@@ -261,7 +262,7 @@ function piecesAEnvoyer(v) {
 
 export function FenetreFermerPanne({ e, ligne, groupes, personnes, onToast, onClose, onFait }) {
   const intervenants = (Array.isArray(e?.ot_intervenants) ? e.ot_intervenants : []).map(nomSeul).filter(Boolean);
-  const [reparateurs, setReparateurs] = useState(intervenants);
+  const [reparateurs, setReparateurs] = useState(() => intervenants.filter((n) => !(personnes?.exclus || []).map(nomSeul).includes(n)));
   const [date, setDate] = useState(maintenantLocal());
   const [note, setNote] = useState("");
   const [complete, setComplete] = useState(ligne ? true : null);
@@ -349,7 +350,7 @@ export function FenetreFermerPanne({ e, ligne, groupes, personnes, onToast, onCl
 function FenetreReparateurs({ e, groupes, personnes, onToast, onClose }) {
   const actuels = (Array.isArray(e.reparateurs) && e.reparateurs.length ? e.reparateurs : Array.isArray(e.repare?.reparateurs) ? e.repare.reparateurs : []).map(nomSeul).filter(Boolean);
   const affectes = (Array.isArray(e.ot_intervenants) ? e.ot_intervenants : []).map(nomSeul).filter(Boolean);
-  const [choix, setChoix] = useState(actuels);
+  const [choix, setChoix] = useState(() => actuels.filter((n) => !(personnes?.exclus || []).map(nomSeul).includes(n)));
   const [motif, setMotif] = useState("");
   const [envoi, setEnvoi] = useState(false);
   const valider = async () => {

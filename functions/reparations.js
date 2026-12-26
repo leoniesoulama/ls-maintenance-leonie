@@ -39,6 +39,8 @@ import { estEncadrementVehicule } from "./shared/maintenance/vehicules-service.j
 import { personnesOps } from "./shared/operations/index.js";
 import { syncAvecDemande } from "./shared/maintenance/suivi-pieces.js";
 import { peutCloturer } from "./shared/maintenance/pieces.js";
+import { encadrementRefuse, estEncadrement } from "./reparateurs-encadrement.js";
+import { MESSAGE_FERMETURE_SANS_REPARATEUR } from "./shared/maintenance/reparateurs-autorises.js";
 import { nettoyerPiecesFermeture, controlerPiecesFermeture, lignesProposees, recuNonPose, textePiecesFermeture, libelleNouvelle } from "./shared/maintenance/pieces-fermeture.js";
 
 const db = () => getFirestore();
@@ -105,6 +107,9 @@ async function affecterPanne(request) {
   const v = request.data || {};
   const intervenants = (Array.isArray(v.intervenants) ? v.intervenants : []).map((n) => texte(n, 120)).filter(Boolean).slice(0, 10);
   if (!intervenants.length) refus("Choisissez au moins un maintenancier.");
+  // Un superviseur ne se déclare jamais maintenancier (26/12/2026)
+  const refusEnc = await encadrementRefuse(intervenants);
+  if (refusEnc) refus(refusEnc);
   const ref = db().doc(`entries/${texte(v.entreeId, 80)}`);
   const s = await ref.get();
   if (!s.exists) refus("Panne introuvable.", "not-found");
@@ -140,6 +145,9 @@ async function declarerRepare(request) {
   if (erreur) refus(erreur);
   const maintenant = Date.now();
   const reparateurs = v.reparateurs ? nettoyerReparateurs(v.reparateurs) : [u.nom].filter(Boolean);
+  // Un superviseur ne se déclare jamais maintenancier (26/12/2026) : ni comme réparateur choisi, ni par défaut
+  if (!v.reparateurs && (await estEncadrement(u.nom))) refus(MESSAGE_FERMETURE_SANS_REPARATEUR);
+  { const r = await encadrementRefuse(reparateurs); if (r) refus(r); }
   const complete = v.complete === false ? false : true;
   const reste = texte(v.reste, 250);
   const roule = v.roule === true;
@@ -333,6 +341,7 @@ async function corrigerReparateurs(request) {
   const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
   const reparateurs = nettoyerReparateurs(request.data?.reparateurs);
   if (!reparateurs.length) refus("Indiquez qui a réparé (au moins un maintenancier).");
+  { const r = await encadrementRefuse(reparateurs); if (r) refus(r); }
   const ref = db().doc(`entries/${texte(request.data?.entreeId, 80)}`);
   const s = await ref.get();
   if (!s.exists) refus("Panne introuvable.", "not-found");

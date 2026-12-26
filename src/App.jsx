@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import fichesInitiales from "./data/fiches-engins-initial.json";
 import { FAMILLES, ENGINS, REGISTRE, getEngin, enginId, suivreRegistreParc, surChangementParc } from "./data/parc";
 import { estVehiculeSuperviseur, estEncadrementVehicule } from "../functions/shared/maintenance/vehicules-service.js";
+import { indexEncadrement, estEncadrementNom } from "../functions/shared/maintenance/reparateurs-autorises.js";
 import { FlotteParc } from "./maintenance/FlotteParc";
 import { normaliserSerie } from "../functions/shared/caisse/pneus.js";
 import { ETATS as ETATS_CAISSE } from "../functions/shared/caisse/etat.js";
@@ -262,6 +263,15 @@ let MAINTENANCIERS_GROUPES = [
 // Liste plate dérivée, utilisée pour les filtres et autres besoins
 // qui n'ont pas besoin du groupement par catégorie.
 let MAINTENANCIERS = MAINTENANCIERS_GROUPES.flatMap((g) => g.membres);
+
+/** Un superviseur ne se déclare jamais maintenancier (26/12/2026) : noms de l'encadrement, tenus à jour par App */
+let ENCADREMENT_REP = new Map();
+function definirEncadrementRep(index) { ENCADREMENT_REP = index; }
+const estEncadre = (m) => estEncadrementNom(m, ENCADREMENT_REP);
+/** Groupes du personnel sans l'encadrement (on garde les noms déjà choisis pour pouvoir les retirer) */
+const groupesSansEncadrement = (garder = []) => MAINTENANCIERS_GROUPES
+  .map((g) => ({ ...g, membres: g.membres.filter((m) => !estEncadre(m) || garder.includes(m)) }))
+  .filter((g) => g.membres.length);
 
 /** Avec les comptes : le personnel proposé dans les listes vient de l'annuaire (par catégorie) */
 let personnelSignature = "";
@@ -955,6 +965,12 @@ export default function App() {
   const chauffeursMnt = useMemo(() => personnesOps(personnelMnt?.personnel || [], []).filter(estChauffeur).map((p) => p.nom).sort(), [personnelMnt]);
   // Superviseurs et responsables : conducteurs possibles des véhicules de service (21/12/2026)
   const encadrementMnt = useMemo(() => personnesOps(personnelMnt?.personnel || [], []).filter((p) => estEncadrementVehicule(p) && !estChauffeur(p)).map((p) => p.nom).sort(), [personnelMnt]);
+  // Un superviseur ne se déclare jamais maintenancier (26/12/2026)
+  const indexEncadrementRep = useMemo(() => indexEncadrement({ personnel: personnelMnt?.personnel || [],
+    comptes: monCompte ? [{ nom: monCompte.nom || session?.nom, poste: monCompte.poste, categorie: monCompte.categorie }] : [], cfgOps: configOps || {} }),
+  [personnelMnt, monCompte, configOps, session?.nom]);
+  definirEncadrementRep(indexEncadrementRep);
+  const encadrementRep = useMemo(() => [...new Set([...encadrementMnt, ...indexEncadrementRep.values()])], [encadrementMnt, indexEncadrementRep]);
   // Qui a réparé une panne (21/12/2026) : la Maintenance de la liste du personnel, sans superviseurs ni responsables
   const maintenanciersMnt = useMemo(() => personnesOps(personnelMnt?.personnel || [], []).filter((p) => /MAINT/i.test(p.categorie) && !estEncadrementVehicule(p)).map((p) => ({ nom: p.nom, poste: p.poste })).sort((a, b) => a.nom.localeCompare(b.nom)), [personnelMnt]);
   // Sites ajoutés par l'administrateur : lisibles une fois connecté
@@ -1443,7 +1459,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 587 — 26/12/2026`;
+  const VERSION = `VERSION 588 — 26/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1666,7 +1682,7 @@ export default function App() {
     return <FicheActivite auteur={me ? String(me).split(" (")[0] : ""} onClose={fermer} pied={pied} fiche={fiche} />;
   })();
   // 21/12/2026 : affecter un maintenancier / fermer une panne, depuis tous les écrans
-  const hotePanne = <HoteActionsPanne entries={entries} groupes={MAINTENANCIERS_GROUPES} session={session} cfgOps={configOps} onToast={showToast} maintenanciers={maintenanciersMnt} exclus={encadrementMnt} />;
+  const hotePanne = <HoteActionsPanne entries={entries} groupes={MAINTENANCIERS_GROUPES} session={session} cfgOps={configOps} onToast={showToast} maintenanciers={maintenanciersMnt} exclus={encadrementRep} />;
   const fenetresAccueil = (
     <>
       {fichePanneGlobale}
@@ -3121,7 +3137,9 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   // Ordre de travail
   const [otNature, setOtNature] = useState("Correctif");
   const [otPriorite, setOtPriorite] = useState("Normale");
-  const [intervenants, setIntervenants] = useState([me]);
+  const [intervenants, setIntervenants] = useState(estEncadre(me) ? [] : [me]);
+  // Un superviseur ne se déclare jamais maintenancier : il est retiré des intervenants dès que la liste est connue
+  useEffect(() => { if (estEncadre(me)) setIntervenants((l) => l.filter((m) => !estEncadre(m))); }, [me, ENCADREMENT_REP.size]);
   // Mouvements de stock
   const [provenance, setProvenance] = useState("stock");
   const [stockId, setStockId] = useState("");
@@ -3162,7 +3180,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   // Classement de la panne (v563) : système, sous-système, organe, symptôme, cause
   const [classement, setClassement] = useState({ diag_systeme: "", diag_sous_systeme: "", diag_composant: "", diag_symptome: "", diag_cause_cat: "" });
   const manquesPanne = type === "panne" ? manquesCategoriePanne(classement, "maintenance") : [];
-  const [intervenantPneu, setIntervenantPneu] = useState(MAINTENANCIERS.includes(me) ? me : "");
+  const [intervenantPneu, setIntervenantPneu] = useState(MAINTENANCIERS.includes(me) && !estEncadre(me) ? me : "");
   // Formation du 19/10/2026 (point 13) : options de la journalière, types de dépannage, saisie groupée
   const [prestationsJour, setPrestationsJour] = useState([]);
   const [typesDepannage, setTypesDepannage] = useState([]);
@@ -3279,6 +3297,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
       .slice(0, 15),
     [entries, camion]
   );
+  const manqueMecanicien = ["reparation", "vidange"].includes(type) && estEncadre(me) && !intervenants.filter((m) => !estEncadre(m)).length;
   const canSubmit = type
     && (type === "panne" ? camion : true)
     && (needsPiece ? finalPiece : true)
@@ -3298,6 +3317,8 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
     && (type === "panne" ? !manquesPanne.length : true)
     && (isLavage ? aEngin : true)
     && (enGroupe ? camionsGroupe.length >= 2 : true)
+    // Un superviseur ne se déclare jamais maintenancier (26/12/2026) : réparation ou vidange saisie par un superviseur = le mécanicien est choisi
+    && (manqueMecanicien ? false : true)
     && (estAchat ? fournisseur.trim().length > 0 : true)
     && (repetitions.length ? motifRepetition.trim().length >= 4 : true)
     && (TYPES_SIGNES.includes(type) ? !!signature : true)
@@ -3314,6 +3335,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   const compteurManque = counterRequired && !km && !heures;
   const descManque = (hasChecklist || isRebut || isIncidentPneu || isAccident) && !description.trim();
   const koEtapes = { 1: [], 2: [], 3: [], 4: [] };
+  if (manqueMecanicien) koEtapes[3].push("Choisir le mécanicien qui a fait le travail (un superviseur ne peut pas être déclaré maintenancier)");
   if (!type) koEtapes[1].push("Choisir le type de tâche");
   if (enginManque) koEtapes[2].push(enGroupe ? "Ajouter au moins deux engins" : type === "achat" ? "Choisir l’engin ou cocher « achat général »" : "Choisir l’engin");
   if (siteManque) koEtapes[2].push(isRecue ? "Choisir le magasin (site) qui reçoit la pièce" : "Choisir le site");
@@ -3455,7 +3477,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
       ot_numero: type === "piece_changee" ? otLink || null : undefined,
       ot_nature: isOt ? otNature : undefined,
       ot_priorite: isOt ? otPriorite : undefined,
-      ot_intervenants: isOt ? intervenants : undefined,
+      ot_intervenants: isOt ? intervenants.filter((m) => !estEncadre(m)) : undefined,
       // Mouvement de stock
       provenance: type === "piece_changee" ? provenance : undefined,
       stockId: pickFromStock ? stockId : undefined,
@@ -3753,7 +3775,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
                   <Select value={intervenantPneu} onChange={(e) => setIntervenantPneu(e.target.value)}
                     className={`w-full px-3 py-2.5 rounded-xl border bg-white ${!intervenantPneu ? "border-red-300" : "border-slate-200"} text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none`}>
                     <option value="">—</option>
-                    {MAINTENANCIERS_GROUPES.map((g) => <optgroup key={g.categorie} label={g.categorie}>{g.membres.map((m) => <option key={m} value={m}>{m.split(" (")[0]}</option>)}</optgroup>)}
+                    {groupesSansEncadrement().map((g) => <optgroup key={g.categorie} label={g.categorie}>{g.membres.map((m) => <option key={m} value={m}>{m.split(" (")[0]}</option>)}</optgroup>)}
                   </Select>
                 </div>
               </div>
@@ -4586,7 +4608,8 @@ function IntervenantsPicker({ value, onChange }) {
           : value.map((m) => m.split(" (")[0]).join(", ")}
       </summary>
       <div className="px-3 pb-3 space-y-3">
-        {MAINTENANCIERS_GROUPES.map((g) => (
+        <p className="text-[11px] text-slate-500 italic">Les superviseurs, coordinateurs et responsables ne sont pas proposés : choisissez le mécanicien qui fait le travail.</p>
+        {groupesSansEncadrement(value).map((g) => (
           <div key={g.categorie}>
             <div className="text-[11px] font-black text-slate-400 mb-1.5">{g.categorie}</div>
             <div className="flex flex-wrap gap-1.5">
@@ -5723,7 +5746,7 @@ function PneuSheet({ sheet, pneus, entries, journalPneus, me, chauffeurs = [], e
   const t = sheet.tire;
   const [f, setF] = useState({
     date: todayISO(), heure: nowHHMM(), km: last ? String(last.value) : "", site: "",
-    pneumaticien: /neumaticien/i.test(me) ? me : MAINTENANCIERS.includes(me) ? me : "", superviseur: "", bon: "", obs: "", chauffeur: "",
+    pneumaticien: estEncadre(me) ? "" : /neumaticien/i.test(me) ? me : MAINTENANCIERS.includes(me) ? me : "", superviseur: "", bon: "", obs: "", chauffeur: "",
     motif: kind === "permuter" ? "PERMUTATION PREVENTIVE" : "", sculptRetire: "", destination: "",
     mode: "place", poseSource: sheet.serieVue ? "nouveau" : "stock", poseSerial: sheet.serieVue || "",
     etat: t?.etat || "NEUF", dimension: t?.dimension || "", marque: t?.marque || "",
@@ -5804,7 +5827,7 @@ function PneuSheet({ sheet, pneus, entries, journalPneus, me, chauffeurs = [], e
       <Lbl>{label}</Lbl>
       <Select value={f[k]} onChange={(e) => set(k, e.target.value)} className={fieldCls}>
         <option value="">—</option>
-        {MAINTENANCIERS_GROUPES.map((g) => (
+        {(k === "pneumaticien" ? groupesSansEncadrement() : MAINTENANCIERS_GROUPES).map((g) => (
           <optgroup key={g.categorie} label={g.categorie}>
             {g.membres.map((m) => <option key={m} value={m}>{m.split(" (")[0]}</option>)}
           </optgroup>

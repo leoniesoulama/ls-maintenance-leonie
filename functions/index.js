@@ -41,6 +41,7 @@ export { tracabiliteRH } from "./rh-tracabilite.js";
 // Maintenance V5, lot M1 : état du parc (source unique), journal, remise en service, preuves photo
 export { onAffectationVehicule, onEntreeParc, photosMaintenance, pannesRoulantesQuotidien } from "./maintenance-parc.js";
 export { reparateursACompleter } from "./reparations.js";
+export { onIntervenantsEncadrement } from "./reparateurs-encadrement.js";
 // Bons d'intervention (22/12/2026) : escalade 2 h / 4 h, rappel « Avoir reçu », temps dépassé
 export { bonsInterventionSuivi } from "./bons-intervention.js";
 // Maintenance V5, lot M2 : retour de la Caisse vers les demandes de pièces (paiement, refus, annulation)

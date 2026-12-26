@@ -1224,6 +1224,13 @@ export const QUESTIONS = [
       { t: "Répondez « Toute la panne est-elle réparée ? ». Oui : la panne est fermée et le camion redevient opérationnel. Non : dites ce qui reste à réparer et si le camion peut travailler en attendant ; la panne reste ouverte.",
         img: { e: "MAINTENANCE", t: "Fermer la panne", b: [["choix", ["Oui, tout est réparé", "Non, il reste à faire"], 1], ["champ", "Ce qui reste à réparer", "Alternateur à changer"], ["choix", ["Oui, il travaille", "Non, il reste immobilisé"], 0], ["bouton", "Enregistrer"]], f: 3 } },
     ] },
+  { id: "superviseur-pas-maintenancier", module: "maintenance", q: "Un superviseur peut-il se mettre comme maintenancier ou réparateur d'une panne ?", mots: ["superviseur", "coordinateur", "responsable", "maintenancier", "reparateur", "intervenant", "qui a repare", "fermer", "panne", "reparation", "interdit", "bloque", "mecanicien"], cible: { module: "maintenance", vue: "open" },
+    etapes: [
+      { t: "Non. Un superviseur, un coordinateur ou un responsable ne peut jamais être déclaré maintenancier : ni affecté à une panne, ni « qui a réparé », ni intervenant d'une réparation, d'une vidange ou d'un incident de pneu. Son nom n'est pas proposé dans les listes, et l'application refuse s'il est écrit.",
+        img: { e: "MAINTENANCE", t: "Fermer la panne", b: [["liste", "Qui a réparé ?", "KONE EXEMPLE (Mécanicien)"], ["alerte", "Un superviseur ne peut pas être déclaré maintenancier", "rouge"]], f: 1 } },
+      { t: "Le superviseur peut fermer la panne ou saisir une réparation, mais il choisit le mécanicien qui a vraiment fait le travail. Sans mécanicien choisi, l'enregistrement est bloqué.",
+        img: { e: "MAINTENANCE", t: "Nouvelle saisie · Réparation", b: [["liste", "Intervenants", "KONE EXEMPLE (Mécanicien)"], ["bouton", "Enregistrer"]], f: 0 } },
+    ] },
   { id: "fin-service-accueil", module: "pointage", q: "Où pointer ma fin de service depuis l'accueil général ?", mots: ["fin de service", "fin de journee", "pointer", "pointage", "soir", "partir", "accueil", "arrivee", "bouton"], cible: { module: "pointage", vue: "jour" },
     etapes: [
       { t: "Tout en haut de l'accueil général, un grand bouton vous dit quoi faire : « Pointer mon arrivée » (bleu) si vous n'avez pas encore pointé, puis « Pointer ma fin de service » (orange) avant de partir. Touchez-le : le formulaire s'ouvre directement.",
@@ -1451,6 +1458,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-26", version: 588, titre: "Un superviseur ne se déclare plus maintenancier", texte: "Les superviseurs, coordinateurs et responsables ne sont plus proposés comme maintenancier, réparateur ou intervenant, et l'application refuse leur nom. Pour une panne ou une réparation, on choisit le mécanicien qui a fait le travail.", question: "superviseur-pas-maintenancier" },
   { date: "2026-12-26", version: 586, titre: "Maintenance : le tableau de bord d'abord", texte: "En entrant dans la Maintenance, le tableau de bord s'affiche en haut : touchez un chiffre pour le détail. En descendant, tous les modules sont rangés par rubrique (Déclarer, Suivre, Pièces et pneus, Parc et rapports), sans page intermédiaire.", question: "accueil-maintenance" },
   { date: "2026-12-25", version: 585, titre: "Rotations préparées à l'avance", texte: "Caisse › « Rotations à l'avance » : le superviseur prépare le transport d'une rotation jusqu'à 2 semaines avant le départ, valide chaque ligne puis l'ensemble. La demande entre dans la Caisse la veille du départ (24 heures avant) ; aucun paiement n'est possible avant.", question: "rotations-a-l-avance" },
   { date: "2026-12-25", version: 585, titre: "Rations : reprendre celles de la veille", texte: "Nouvelle demande de ration : « Reprendre les rations de la veille ». L'application propose, le superviseur confirme chaque ligne une à une, puis l'ensemble.", question: "rations-veille" },
