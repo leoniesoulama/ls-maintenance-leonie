@@ -6,7 +6,7 @@
 // Les réponses sont gardées sur le téléphone pendant le test (rechargement, coupure du réseau).
 // =============================================================
 import React, { useEffect, useRef, useState } from "react";
-import { KeyRound, User, Camera, MapPin, Clock, ChevronLeft, ChevronRight, Send, CheckCircle2, AlertTriangle, Loader2, ClipboardCheck, ZoomIn, X } from "lucide-react";
+import { KeyRound, User, Camera, MapPin, Clock, ChevronLeft, ChevronRight, Send, CheckCircle2, AlertTriangle, Loader2, ClipboardCheck, ZoomIn, X, ShieldAlert, PhoneOff, Ban } from "lucide-react";
 import { FondPhoto } from "../AccueilProfils";
 import Logo from "../Logo";
 import { BoutonRetour } from "../habillage";
@@ -54,6 +54,8 @@ export default function TestCandidat({ version, onRetour }) {
   const [gpsEtat, setGpsEtat] = useState("");
   const [erreur, setErreur] = useState("");
   const [occupe, setOccupe] = useState(false);
+  const [regles, setRegles] = useState(false);
+  const [sorti, setSorti] = useState(false);
 
   const maj = (m) => setEtat((e) => { const n = { ...e, ...m }; garderEtat(n); return n; });
 
@@ -87,15 +89,21 @@ export default function TestCandidat({ version, onRetour }) {
     return (
       <FondPhoto>
         <Carte className="max-w-md text-center">
-          <CheckCircle2 className="w-14 h-14 text-emerald-600 mx-auto" />
-          <h1 className="text-xl font-black text-[#0B1E45]">Test envoyé</h1>
-          <p className="text-sm text-slate-600">Merci. Vos réponses sont bien arrivées. La personne des ressources humaines de LS Logistic & Transport vous contactera.</p>
+          {!sorti && <CheckCircle2 className="w-14 h-14 text-emerald-600 mx-auto" />}
+          {sorti ? <>
+            <Ban className="w-10 h-10 text-red-600 mx-auto" />
+            <h1 className="text-xl font-black text-[#0B1E45]">Test terminé</h1>
+            <p className="text-sm text-slate-600">Vous avez quitté l'application pendant le test : il est terminé, comme prévu dans les règles. Les réponses déjà données ont été envoyées. La personne des ressources humaines de LS Logistic & Transport vous contactera.</p>
+          </> : <>
+            <h1 className="text-xl font-black text-[#0B1E45]">Test envoyé</h1>
+            <p className="text-sm text-slate-600">Merci. Vos réponses sont bien arrivées. La personne des ressources humaines de LS Logistic & Transport vous contactera.</p>
+          </>}
           <BoutonPrincipal onClick={recommencer}>Terminer</BoutonPrincipal>
         </Carte>
       </FondPhoto>
     );
   }
-  if (etape === "test" && etat?.passageId) return <Epreuve etat={etat} maj={maj} onEnvoye={() => { garderEtat(null); setEtat(null); setEtape("fin"); }} />;
+  if (etape === "test" && etat?.passageId) return <Epreuve etat={etat} maj={maj} onEnvoye={(s) => { garderEtat(null); setEtat(null); setSorti(!!s); setEtape("fin"); }} />;
 
   const identiteOk = id.nom.trim().split(/\s+/).length >= 2 && id.cni.replace(/[^A-Za-z0-9]/g, "").length >= 5 && id.telephone.replace(/\D/g, "").length === 10;
   return (
@@ -140,9 +148,21 @@ export default function TestCandidat({ version, onRetour }) {
             {gpsEtat === "recherche" ? <Loader2 className="w-6 h-6 animate-spin shrink-0" /> : <MapPin className="w-6 h-6 shrink-0" />}
             <span className="text-sm font-bold">{gpsEtat === "ok" ? "Position enregistrée" : gpsEtat === "recherche" ? "Recherche de votre position…" : gpsEtat === "refus" ? "Localisation refusée ou introuvable : activez-la dans le téléphone, puis touchez ici" : "Activer ma localisation"}</span>
           </button>
-          <p className="text-xs text-slate-500">Le test est minuté : le temps commence dès que vous touchez « Commencer le test ».</p>
+          <div className="rounded-2xl border-2 border-red-200 bg-red-50 p-3 space-y-2">
+            <p className="font-black text-red-800 flex items-center gap-2"><ShieldAlert className="w-5 h-5 shrink-0" />Règles du test : à lire</p>
+            <ul className="text-sm text-red-900 space-y-1.5">
+              <li className="flex gap-2"><Clock className="w-4 h-4 shrink-0 mt-0.5" />Le test est minuté : le temps commence dès que vous touchez « Commencer le test ».</li>
+              <li className="flex gap-2"><Ban className="w-4 h-4 shrink-0 mt-0.5" />Interdit de sortir de l'application pendant le test : pas de Google, pas d'autre site, pas d'intelligence artificielle (ChatGPT ou autre), pas de message pour demander les réponses.</li>
+              <li className="flex gap-2"><X className="w-4 h-4 shrink-0 mt-0.5" /><span><b>Dès que vous sortez de l'application, le test se ferme et il est terminé.</b> Les réponses déjà données sont envoyées, les autres sont perdues.</span></li>
+              <li className="flex gap-2"><PhoneOff className="w-4 h-4 shrink-0 mt-0.5" />Nous vous recommandons de ne pas décrocher d'appel pendant le test : mettez le téléphone en mode silencieux ou « Ne pas déranger » avant de commencer.</li>
+            </ul>
+            <label className="flex items-start gap-2 rounded-xl bg-white border border-red-200 p-2 cursor-pointer">
+              <input type="checkbox" checked={regles} onChange={(e) => setRegles(e.target.checked)} className="w-5 h-5 mt-0.5 accent-red-600" />
+              <span className="text-sm font-bold text-[#0B1E45]">J'ai lu et j'accepte : si je sors de l'application, mon test est terminé.</span>
+            </label>
+          </div>
           <Erreur texte={erreur} />
-          <BoutonPrincipal disabled={!photo || !gps || occupe} onClick={commencer}>{occupe ? <Loader2 className="w-5 h-5 animate-spin" /> : <ClipboardCheck className="w-5 h-5" />} Commencer le test</BoutonPrincipal>
+          <BoutonPrincipal disabled={!photo || !gps || !regles || occupe} onClick={commencer}>{occupe ? <Loader2 className="w-5 h-5 animate-spin" /> : <ClipboardCheck className="w-5 h-5" />} Commencer le test</BoutonPrincipal>
         </Carte>}
         <p className="text-center text-[11px] text-white/60">{version}</p>
       </div>
@@ -162,18 +182,40 @@ function Epreuve({ etat, maj, onEnvoye }) {
   const reponses = etat.reponses || {};
   const q = questions[idx];
 
-  const envoyer = async () => {
+  const reponsesRef = useRef(reponses);
+  reponsesRef.current = reponses;
+  const envoyer = async (sortie = etat.sortie || null) => {
     if (envoye.current) return;
     envoye.current = true; setEnvoi(true); setErreur("");
-    try { await appeler("testCandidatEnvoyer", { passageId: etat.passageId, jeton: etat.jeton, reponses }); onEnvoye(); }
+    try { await appeler("testCandidatEnvoyer", { passageId: etat.passageId, jeton: etat.jeton, reponses: reponsesRef.current, ...(sortie ? { sortie } : {}) }); window.__lsTestCandidatEnCours = false; onEnvoye(sortie); }
     catch (e) { envoye.current = false; setErreur(`${messageErreur(e)} Vos réponses sont gardées : touchez « Envoyer » de nouveau.`); }
     setEnvoi(false);
   };
+  // Sortie de l'application (autre application, Google, appel décroché, écran éteint, rechargement) : le test est terminé (v595)
+  const sortieRef = useRef(etat.sortie || null);
+  const quitter = (raison) => {
+    if (envoye.current || (raison === "retour" && !sortieRef.current)) return;
+    if (!sortieRef.current) { sortieRef.current = { raison, at: Date.now() }; maj({ sortie: sortieRef.current }); }
+    envoyer(sortieRef.current);
+  };
+  useEffect(() => {
+    window.__lsTestCandidatEnCours = true;
+    // La page a été rechargée ou rouverte pendant le test : c'est une sortie
+    if (etat.demarre && !etat.sortie) quitter("rechargement");
+    else if (etat.sortie) envoyer(etat.sortie);
+    else maj({ demarre: true });
+    // Caché : test terminé ; de retour : nouvel essai d'envoi si le réseau avait manqué
+    const cache = () => quitter(document.visibilityState === "hidden" ? "sortie" : "retour");
+    const part = () => quitter("fermeture");
+    document.addEventListener("visibilitychange", cache);
+    window.addEventListener("pagehide", part);
+    return () => { document.removeEventListener("visibilitychange", cache); window.removeEventListener("pagehide", part); window.__lsTestCandidatEnCours = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const t = setInterval(() => setReste(finPrevue - Date.now()), 1000);
     return () => clearInterval(t);
   }, [finPrevue]);
-  useEffect(() => { if (reste <= 0 && !envoye.current) envoyer(); }, [reste <= 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (reste <= 0 && !envoye.current) envoyer(null); }, [reste <= 0]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { maj({ idx }); }, [idx]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const repondre = (v) => maj({ reponses: { ...reponses, [q.id]: v } });
@@ -189,11 +231,19 @@ function Epreuve({ etat, maj, onEnvoye }) {
           <div className="min-w-0 flex-1"><p className="text-[11px] text-white/70">Test de recrutement · LS Logistic & Transport</p><p className="font-black leading-tight mot-entier">{titre}</p></div>
           <span className={`rounded-full px-3 py-1.5 font-chiffres font-black text-lg flex items-center gap-1.5 ${sec < 120 ? "bg-red-600" : "bg-white/15"}`}><Clock className="w-4 h-4" />{horloge}</span>
         </div>
+        <p className="max-w-2xl mx-auto mt-1 text-[11px] font-bold text-ls-orange-300 flex items-center gap-1"><ShieldAlert className="w-3.5 h-3.5" />Ne quittez pas l'application : si vous sortez, le test est terminé.</p>
         <div className="max-w-2xl mx-auto mt-2 h-1.5 rounded-full bg-white/20 overflow-hidden"><div className="h-full bg-ls-orange-500" style={{ width: `${questions.length ? (repondues / questions.length) * 100 : 0}%` }} /></div>
       </div>
       <div className="max-w-2xl mx-auto p-4 space-y-3">
         {consignes && idx === 0 && !revue && <p className="rounded-2xl bg-purple-50 border border-purple-200 p-3 text-sm text-purple-900 whitespace-pre-line">{consignes}</p>}
-        {!revue && q && <div className="rounded-3xl bg-white p-4 shadow space-y-3">
+        {etat.sortie && <div className="rounded-3xl bg-white p-4 shadow space-y-3 text-center">
+          <Ban className="w-10 h-10 text-red-600 mx-auto" />
+          <p className="font-black text-[#0B1E45]">Vous avez quitté l'application : le test est terminé.</p>
+          <Erreur texte={erreur} />
+          <button onClick={() => envoyer(etat.sortie)} disabled={envoi} className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300">
+            {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />} Envoyer mes réponses</button>
+        </div>}
+        {!etat.sortie && !revue && q && <div className="rounded-3xl bg-white p-4 shadow space-y-3">
           <p className="text-xs font-bold text-purple-700">Question {idx + 1} sur {questions.length} · {q.points} point{q.points > 1 ? "s" : ""}</p>
           {q.texte && <p className="text-base font-bold text-[#0B1E45] whitespace-pre-line">{q.texte}</p>}
           {q.type === "image" && (q.image
@@ -218,7 +268,7 @@ function Epreuve({ etat, maj, onEnvoye }) {
               : <button onClick={() => setRevue(true)} className="py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black flex items-center justify-center gap-1">Terminer<ChevronRight className="w-5 h-5" /></button>}
           </div>
         </div>}
-        {revue && <div className="rounded-3xl bg-white p-4 shadow space-y-3">
+        {!etat.sortie && revue && <div className="rounded-3xl bg-white p-4 shadow space-y-3">
           <h2 className="text-[15px] font-black text-[#0B1E45]">Vérifier avant d'envoyer</h2>
           <p className="text-sm text-slate-600">{repondues} question(s) répondue(s) sur {questions.length}. Touchez un numéro pour revenir à la question.</p>
           <div className="grid grid-cols-6 sm:grid-cols-10 gap-1.5">
@@ -228,12 +278,12 @@ function Epreuve({ etat, maj, onEnvoye }) {
           </div>
           {repondues < questions.length && <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3">{questions.length - repondues} question(s) sans réponse (en rouge).</p>}
           <Erreur texte={erreur} />
-          <button onClick={envoyer} disabled={envoi} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2 shadow disabled:from-slate-300 disabled:to-slate-300">
+          <button onClick={() => envoyer()} disabled={envoi} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2 shadow disabled:from-slate-300 disabled:to-slate-300">
             {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />} Envoyer mon test
           </button>
           <button onClick={() => setRevue(false)} className="w-full py-2.5 rounded-2xl bg-white border border-slate-300 font-bold text-slate-700">Revenir aux questions</button>
         </div>}
-        {!revue && erreur && <Erreur texte={erreur} />}
+        {!etat.sortie && !revue && erreur && <Erreur texte={erreur} />}
         {reste <= 0 && <p className="rounded-2xl bg-red-50 border border-red-200 p-3 text-sm text-red-800">Le temps est fini : vos réponses sont envoyées.</p>}
       </div>
       {zoom && <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-3" onClick={() => setZoom(null)}>

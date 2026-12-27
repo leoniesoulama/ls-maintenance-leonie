@@ -15,7 +15,7 @@ import { journaliser } from "./journal-notifications.js";
 import {
   nettoyerTest, controlerTest, questionsPourCandidat, nouveauCode, normaliserCode, finSeance, seanceOuverte, nettoyerCandidat,
   controlerCandidat, nettoyerGps, nettoyerReponses, corrigerAuto, nettoyerNotesEcrits, noteSur100Passage, aDesEcrits, enRetard,
-  totalPoints, MESSAGE_CODE, MESSAGE_PHOTO, MESSAGE_GPS, MAX_PASSAGES_SEANCE, TYPES_QUESTION, STATUTS_PASSAGE,
+  totalPoints, nettoyerSortie, MESSAGE_TEST_ROUVERT, MESSAGE_CODE, MESSAGE_PHOTO, MESSAGE_GPS, MAX_PASSAGES_SEANCE, TYPES_QUESTION, STATUTS_PASSAGE,
 } from "./shared/rh/tests-en-ligne.js";
 
 const db = () => getFirestore();
@@ -220,8 +220,12 @@ async function testCandidatOuvrir(request) {
   const memes = (await liste(db().collection("rh_passages_test").where("seanceId", "==", seance.id))).filter((p) => p.candidat?.cni === c.cni);
   const envoye = memes.find((p) => p.statut !== "en_cours");
   if (envoye) refus("Vous avez déjà passé ce test. Merci, la personne des ressources humaines vous contactera.");
-  const enCours = memes.find((p) => p.statut === "en_cours" && !enRetard(p, now));
-  if (enCours) return reponseOuverture(enCours.id, enCours, test, enCours.jeton);
+  // Test déjà commencé puis rouvert avec le code : le candidat est sorti de l'application, le test est terminé
+  const enCours = memes.find((p) => p.statut === "en_cours");
+  if (enCours) {
+    await terminerPassage(db().doc(`rh_passages_test/${enCours.id}`), { ...enCours }, {}, nettoyerSortie({ raison: "rouvert" }, now), now);
+    refus(MESSAGE_TEST_ROUVERT);
+  }
 
   const photo = String(d.photo || "");
   const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(photo);
@@ -267,18 +271,24 @@ async function testCandidatEnvoyer(request) {
   if (!s.exists || !d.jeton || s.data().jeton !== String(d.jeton)) refus("Test introuvable. Prévenez la personne des ressources humaines.", "not-found");
   const p = s.data();
   if (p.statut !== "en_cours") return { ok: true, deja: true };
-  const reponses = nettoyerReponses(p.questions, d.reponses);
+  await terminerPassage(ref, { ...p, id: s.id }, d.reponses, nettoyerSortie(d.sortie, now), now);
+  return { ok: true };
+}
+
+/** Fin du test : réponses corrigées, candidature rattachée, RH prévenue. `sortie` : le candidat a quitté l'application. */
+async function terminerPassage(ref, p, reponsesBrutes, sortie, now) {
+  const reponses = nettoyerReponses(p.questions, reponsesBrutes);
   const auto = corrigerAuto(p.questions, reponses);
   const ecrits = {};
   const note = aDesEcrits(p.questions) ? null : noteSur100Passage(p.questions, auto, ecrits);
   const retard = enRetard(p, now);
   const candidatureId = await rattacherCandidature(p, now);
-  const maj = { reponses, auto, ecrits, note, fin: now, enRetard: retard, statut: note === null ? "envoye" : "corrige", candidatureId,
-    histo: FieldValue.arrayUnion({ at: now, action: `Test envoyé${retard ? " après la fin du temps" : ""}` }) };
-  if (note !== null) maj.evaluationId = await noterCandidature(candidatureId, { ...p, id: s.id }, note, null, null);
+  const action = sortie ? `Test terminé : ${sortie.libelle.toLowerCase()}` : `Test envoyé${retard ? " après la fin du temps" : ""}`;
+  const maj = { reponses, auto, ecrits, note, fin: now, enRetard: retard, sortie: sortie || null, statut: note === null ? "envoye" : "corrige", candidatureId,
+    histo: FieldValue.arrayUnion({ at: now, action }) };
+  if (note !== null) maj.evaluationId = await noterCandidature(candidatureId, { ...p, id: p.id || ref.id }, note, null, null);
   await ref.update(maj);
-  await prevenirRh(p, note).catch((e) => console.error("Avis test en ligne :", e.message));
-  return { ok: true };
+  await prevenirRh(p, note, sortie).catch((e) => console.error("Avis test en ligne :", e.message));
 }
 
 /** La candidature de la même personne (n° de CNI), sinon une nouvelle « à examiner » */
@@ -305,14 +315,14 @@ async function rattacherCandidature(p, now) {
   return ref.id;
 }
 
-async function prevenirRh(p, note) {
+async function prevenirRh(p, note, sortie) {
   const seance = await db().doc(`rh_seances_test/${p.seanceId}`).get();
   const cfg = fusionnerConfigRH((await db().doc("rh_config/config").get()).data());
   const uids = [...new Set([seance.data()?.par?.uid, ...(cfg.habiliteUids || [])].filter(Boolean))];
   if (!uids.length) return;
   await journaliser(uids, {
     titre: "Test en ligne envoyé",
-    corps: `${p.candidat.nom} a terminé « ${p.titre} »${note === null ? " : réponses écrites à noter." : "."}`,
+    corps: `${p.candidat.nom} a terminé « ${p.titre} »${sortie ? " en quittant l'application" : ""}${note === null ? " : réponses écrites à noter." : "."}`,
     url: "/?module=rh&vue=recrutement", tag: `test-${p.seanceId}`,
   }, "rh");
 }

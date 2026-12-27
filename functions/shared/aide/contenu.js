@@ -749,6 +749,8 @@ export const QUESTIONS = [
         img: { e: "ACCUEIL", t: "Bienvenue chez les Lions de LS", b: [["bouton", "Je suis un agent"], ["bouton", "Je suis candidat (je viens postuler)"]], f: 1 } },
       { t: "Écrivez votre nom et vos prénoms, le numéro de votre CNI et votre téléphone. Prenez ensuite votre photo avec l'appareil photo et activez la localisation : les deux sont obligatoires.",
         img: { e: "TEST DE RECRUTEMENT", t: "Photo et localisation", b: [["photo", "Prendre ma photo"], ["bouton", "Activer ma localisation"], ["bouton", "Commencer le test"]], f: 2 } },
+      { t: "Avant de commencer, lisez les règles et cochez « J'ai lu et j'accepte ». Interdit de sortir de l'application pendant le test : pas de Google, pas d'autre site, pas d'intelligence artificielle. Dès que vous sortez, le test se ferme et il est terminé. Mettez le téléphone en silencieux et ne décrochez pas d'appel.",
+        img: { e: "TEST DE RECRUTEMENT", t: "Règles du test", b: [["alerte", "Si vous sortez de l'application, le test est terminé"], ["case", "J'ai lu et j'accepte"], ["bouton", "Commencer le test"]], f: 1 } },
       { t: "Le test est minuté : le temps s'affiche en haut. Touchez la bonne réponse, regardez bien les images, écrivez vos réponses quand c'est demandé. À la fin, vérifiez puis touchez « Envoyer mon test ». Vous ne voyez pas votre note : la RH vous contactera.",
         img: { e: "TEST DE RECRUTEMENT", t: "Question 3 sur 20 · 18:42", b: [["choix", ["A. 30 km/h", "B. 50 km/h", "C. 90 km/h"]], ["bouton", "Suivante"]], f: 0 } },
     ] },
@@ -1528,6 +1530,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-27", version: 595, titre: "Test en ligne : sortir de l'application termine le test", texte: "Avant le test, le candidat lit les règles et les accepte : interdit d'aller sur Google, un autre site ou une intelligence artificielle, et pas d'appel pendant le test. Dès qu'il sort de l'application (ou la recharge), le test se ferme et il est terminé ; la RH le voit dans les résultats.", question: "candidat-test-en-ligne" },
   { date: "2026-12-27", version: 594, titre: "Tests en ligne pour les candidats", texte: "À l'entrée de l'application : « Je suis candidat (je viens postuler) ». Avec le code donné par la RH, le candidat donne son nom, sa CNI et son téléphone, prend sa photo, active sa localisation et passe le test minuté (QCM, tests visuels avec image, réponses écrites). La RH prépare les tests et voit les résultats dans RH › Recrutement › Tests en ligne ; la note va dans la fiche du candidat.", question: "tests-en-ligne-rh" },
   { date: "2026-12-27", version: 593, titre: "Maintenance : pointage jusqu'à 100 km autour du site", texte: "Les maintenanciers en dépannage peuvent pointer jusqu'à 100 km autour de la zone de leur site, au lieu de 5 km.", question: "maintenancier-hors-site" },
   { date: "2026-12-27", version: 592, titre: "Maintenance : ration seulement avec pointage du soir et saisie", texte: "Les maintenanciers (mécaniciens, aides, soudeurs, pneumaticiens, graisseurs…) n'ont la ration que s'ils ont pointé le matin et le soir et entré au moins une donnée dans l'application dans la journée. Sinon, pas de ration ce jour-là.", question: "ration-maintenance" },

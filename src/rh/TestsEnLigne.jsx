@@ -70,6 +70,7 @@ export default function TestsEnLigne({ onToast }) {
           <span className="min-w-0 flex-1">
             <span className="block font-bold text-[#0B1E45] mot-entier">{p.candidat?.nom}</span>
             <span className="block text-xs text-slate-500 mot-entier">{[p.titre, `CNI ${cniMasquee(p.candidat?.cni)}`, quand(p.debut), p.enRetard ? "envoyé après la fin du temps" : ""].filter(Boolean).join(" · ")}</span>
+            {p.sortie && <span className="block text-xs font-bold text-red-700">A quitté l'application pendant le test</span>}
           </span>
           <span className={`rounded-full px-2.5 py-1 text-xs font-black whitespace-nowrap ${p.statut === "en_cours" ? "bg-slate-100 text-slate-600" : couleurNote(p.note)}`}>
             {p.statut === "en_cours" ? "En cours" : p.note != null ? `${fmt(p.note)}/100` : `À corriger (${p.ecritsANoter})`}
@@ -182,6 +183,7 @@ function FichePassage({ id, onRetour, onToast }) {
         <Info Icone={Check} titre="QCM et visuels" valeur={p.auto ? `${fmt(p.auto.points)}/${p.auto.max} pts` : "—"} />
         <a href={lienCarte(p.gps)} target="_blank" rel="noreferrer" className="rounded-2xl bg-white border border-slate-200 p-2"><MapPin className="w-4 h-4 mx-auto text-ls-blue-700" /><p className="text-[11px] text-slate-500">Position</p><p className="text-xs font-bold text-ls-blue-700 underline">Voir sur la carte{p.gps?.precision ? ` (± ${p.gps.precision} m)` : ""}</p></a>
       </div>
+      {p.sortie && <p className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />Test terminé à {heure(p.sortie.at)} : {String(p.sortie.libelle || "a quitté l'application").toLowerCase()}. Seules les réponses données avant sont comptées.</p>}
       {p.enRetard && <p className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />Test envoyé après la fin du temps.</p>}
       <Carte titre={`Réponses (${qs.length} questions, ${totalPoints(qs)} points)`} Icone={ListChecks}>
         <div className="space-y-3">

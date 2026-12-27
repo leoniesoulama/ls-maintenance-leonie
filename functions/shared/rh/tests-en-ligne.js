@@ -163,3 +163,19 @@ export const ecritsANoter = (p) => (p?.questions || []).filter((q) => q.type ===
 export const enRetard = (p, maintenant) => !!p?.finPrevue && maintenant > p.finPrevue + GRACE_MS;
 
 export const STATUTS_PASSAGE = { en_cours: "En cours", envoye: "À corriger", corrige: "Noté" };
+
+/** Sortie de l'application pendant le test (v595, Mme SOULAMA : « dès qu'il sort, l'application se referme et le test est
+ *  terminé ») : autre application, appel, écran éteint, page fermée ou rechargée, test rouvert avec le code. */
+export const RAISONS_SORTIE = {
+  sortie: "A quitté l'application (autre application, appel, écran éteint)",
+  fermeture: "A fermé l'application",
+  rechargement: "A rechargé ou rouvert la page",
+  rouvert: "A rouvert le test avec le code",
+};
+export const MESSAGE_TEST_ROUVERT = "Vous avez quitté l'application pendant le test : il est terminé. La personne des ressources humaines vous contactera.";
+export function nettoyerSortie(s, maintenant) {
+  if (!s || typeof s !== "object") return null;
+  const raison = RAISONS_SORTIE[s.raison] ? s.raison : "sortie";
+  const at = Number(s.at);
+  return { raison, libelle: RAISONS_SORTIE[raison], at: maintenant, atAppareil: Number.isFinite(at) ? at : null };
+}

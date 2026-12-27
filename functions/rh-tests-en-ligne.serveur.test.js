@@ -86,9 +86,6 @@ describe("Tests en ligne (serveur)", () => {
     expect(o.questions.every((q) => !("bonne" in q))).toBe(true);
     expect(o.questions[1].image).toMatch(/^https:\/\/lien\//);
     expect(fichiers.has(`rh/candidats/${o.passageId}.jpg`)).toBe(true);
-    // Rechargement du téléphone : même passage repris
-    const o2 = await C.testCandidatOuvrir(sans({ code, ...cand, photo: PHOTO, gps: GPS }));
-    expect(o2.passageId).toBe(o.passageId);
     await expect(C.testCandidatEnvoyer(sans({ passageId: o.passageId, jeton: "faux", reponses: {} }))).rejects.toThrow(/introuvable/);
     const [q1, q2] = o.questions;
     const r = await C.testCandidatEnvoyer(sans({ passageId: o.passageId, jeton: o.jeton, reponses: { [q1.id]: { choix: 1 }, [q2.id]: { choix: 1 } } }));
@@ -124,6 +121,23 @@ describe("Tests en ligne (serveur)", () => {
     const ev = base.get("rh_candidatures/c1").evaluations;
     expect(ev.filter((e) => !e.annulee).map((e) => e.note)).toEqual([100]);
     expect(ev.filter((e) => e.annulee)).toHaveLength(1);
+  });
+
+  it("v595 : sortie de l'application = test terminé ; rouvrir le test avec le code le termine aussi", async () => {
+    const t = await C.enregistrerTestEnLigne(yte({ titre: "Test chauffeur", questions: QUESTIONS }));
+    const { code } = await C.ouvrirSeanceTest(yte({ testId: t.id }));
+    const a = { nom: "Kone Paul", cni: "CI123456", telephone: "0701020304", photo: PHOTO, gps: GPS };
+    const o = await C.testCandidatOuvrir(sans({ code, ...a }));
+    await C.testCandidatEnvoyer(sans({ passageId: o.passageId, jeton: o.jeton, reponses: { [o.questions[0].id]: { choix: 1 } }, sortie: { raison: "sortie", at: 1 } }));
+    const p = base.get(`rh_passages_test/${o.passageId}`);
+    expect(p).toMatchObject({ statut: "corrige", note: 50, sortie: { raison: "sortie" } });
+    expect(p.histo.at(-1).action).toMatch(/quitté l'application/);
+    // Un autre candidat ferme l'application puis rouvre avec le code : refus, test terminé sans réponse
+    const b = { ...a, nom: "Yao Marc", cni: "CI999888" };
+    const o2 = await C.testCandidatOuvrir(sans({ code, ...b }));
+    await expect(C.testCandidatOuvrir(sans({ code, ...b }))).rejects.toThrow(/quitté l'application/);
+    expect(base.get(`rh_passages_test/${o2.passageId}`)).toMatchObject({ statut: "corrige", note: 0, sortie: { raison: "rouvert" } });
+    await expect(C.testCandidatOuvrir(sans({ code, ...b }))).rejects.toThrow(/déjà passé/);
   });
 
   it("séance fermée : plus de test possible", async () => {

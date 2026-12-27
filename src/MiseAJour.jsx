@@ -113,7 +113,8 @@ export default function MiseAJour() {
     location.reload();
   };
 
-  if (!dispo || Date.now() < reporteJusqua) return null;
+  // Pendant le test en ligne d'un candidat (v595) : jamais de mise à jour, le test se terminerait
+  if (!dispo || Date.now() < reporteJusqua || window.__lsTestCandidatEnCours) return null;
 
   return (
     <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center bg-slate-900/50 p-3"
