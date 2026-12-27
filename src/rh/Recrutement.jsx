@@ -7,7 +7,7 @@
 // « rh/dossiers/RECRUTEMENT/… » (dépôt seul, ouverture par lien signé de 5 minutes).
 // =============================================================
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Briefcase, Users, CalendarClock, Plus, FileText, Check, X, Phone, MapPin, Video, ChevronRight, Inbox, UserCheck, RefreshCw, Contact as IdCard, Star, Download, FileDown, Trash2, PenLine, AlertTriangle, Bookmark } from "lucide-react";
+import { ClipboardCheck, Briefcase, Users, CalendarClock, Plus, FileText, Check, X, Phone, MapPin, Video, ChevronRight, Inbox, UserCheck, RefreshCw, Contact as IdCard, Star, Download, FileDown, Trash2, PenLine, AlertTriangle, Bookmark } from "lucide-react";
 import Select from "../Select";
 import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
 import { GrilleOnglets, Recherche } from "../hse/habillageHse";
@@ -16,6 +16,7 @@ import { HistoriqueFiche } from "../vuesFiche";
 import { demanderTexte, confirmer } from "../Dialogues";
 import { appeler, messageErreur } from "../session";
 import { envoyerFichierDossier, envoyerTestVierge } from "./rh-service";
+import TestsEnLigne from "./TestsEnLigne";
 import { tousLesSites } from "../../functions/shared/sites.js";
 import {
   posteOuvert, cniMasquee, normaliserCni, cniValide, candidatCorrespond, moyenneCandidat, evaluationsValables, noteSur100, texteNote, dateRecrutementManquante, JOURS_MAX_DATE_RECRUTEMENT, autresCandidatures, MESSAGE_CNI,
@@ -37,7 +38,7 @@ const COULEUR_ENT = { prevu: "bg-sky-100 text-sky-800", fait: "bg-emerald-100 te
 export default function Recrutement({ onToast, cible = {} }) {
   const [donnees, setDonnees] = useState(null);
   const [erreur, setErreur] = useState("");
-  const [onglet, setOnglet] = useState(["candidatures", "entretiens", "tests"].includes(cible.onglet) ? cible.onglet : "postes");
+  const [onglet, setOnglet] = useState(["candidatures", "entretiens", "tests", "enligne"].includes(cible.onglet) ? cible.onglet : "postes");
   const [tri, setTri] = useState("recent");
   const [filtreCand, setFiltreCand] = useState(["reserve", "embauchee"].includes(cible.filtre) ? cible.filtre : "tous");
   const [q, setQ] = useState("");
@@ -115,13 +116,15 @@ export default function Recrutement({ onToast, cible = {} }) {
         </button>
         <button onClick={charger} aria-label="Actualiser" className="w-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-ls-blue-700"><RefreshCw className="w-4 h-4" /></button>
       </div>
-      <GrilleOnglets colonnes={etroit ? 2 : 4} actif={onglet} onChange={setOnglet} onglets={[
+      <GrilleOnglets colonnes={etroit ? 2 : 5} actif={onglet} onChange={setOnglet} onglets={[
         { id: "postes", libelle: `Postes (${postes.filter(posteOuvert).length} ouverts)`, Icone: Briefcase },
         { id: "candidatures", libelle: `Candidats (${candidatures.filter((c) => c.statut === "a_examiner").length} à examiner)`, Icone: Users },
         { id: "entretiens", libelle: `Entretiens (${entretiens.filter((e) => e.statut === "prevu").length} prévus)`, Icone: CalendarClock },
         { id: "tests", libelle: `Tests vierges (${testsVierges.length})`, Icone: FileDown, teinte: "vert" },
+        { id: "enligne", libelle: "Tests en ligne", Icone: ClipboardCheck, teinte: "orange" },
       ]} />
-      <Recherche value={q} onChange={setQ} placeholder={onglet === "candidatures" ? "Nom ou n° de CNI du candidat…" : onglet === "tests" ? "Rechercher un test…" : "Rechercher un nom, un poste, un site…"} />
+      {onglet === "enligne" && <TestsEnLigne onToast={onToast} />}
+      {onglet !== "enligne" && <Recherche value={q} onChange={setQ} placeholder={onglet === "candidatures" ? "Nom ou n° de CNI du candidat…" : onglet === "tests" ? "Rechercher un test…" : "Rechercher un nom, un poste, un site…"} />}
       {onglet === "candidatures" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Select value={filtreCand} onChange={(e) => setFiltreCand(e.target.value)} aria-label="Afficher les candidats">

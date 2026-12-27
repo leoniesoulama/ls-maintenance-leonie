@@ -102,6 +102,7 @@ import { COMMANDES_AIDE } from "./aide.js";
 import { COMMANDES_ROTATIONS } from "./rotations.js";
 import { COMMANDES_REMPLACEMENTS } from "./remplacements.js";
 import { COMMANDES_RH_AUJOURDHUI } from "./rh-aujourdhui.js";
+import { COMMANDES_TESTS_EN_LIGNE, TESTS_SANS_CONNEXION } from "./rh-tests-en-ligne.js";
 import { COMMANDES_SUPERVISEUR } from "./demandes-superviseur.js";
 import { COMMANDES_WAVES } from "./waves-caisse.js";
 import { COMMANDES_ROTATIONS_PREPAREES } from "./rotations-preparees.js";
@@ -566,6 +567,7 @@ const COMMANDES = {
   ...COMMANDES_ROTATIONS,
   ...COMMANDES_REMPLACEMENTS,
   ...COMMANDES_RH_AUJOURDHUI,
+  ...COMMANDES_TESTS_EN_LIGNE,
   ...COMMANDES_SUPERVISEUR,
   ...COMMANDES_PILOTAGE_GENERAL,
   ...COMMANDES_WAVES,
@@ -576,7 +578,7 @@ const SERVICE_DES_COMMANDES = (() => {
   const groupes = {
     caisse: [COMMANDES_CAISSE, COMMANDES_SUPERVISEUR, COMMANDES_TERRAIN, COMMANDES_DELAIS, COMMANDES_WAVES, COMMANDES_ROTATIONS_PREPAREES],
     pointage: [COMMANDES_POINTAGE, COMMANDES_POINTAGE_EPI, COMMANDES_POINTAGE_SECURITE, COMMANDES_ZONES, COMMANDES_ACTIVITES, COMMANDES_RATIONS, COMMANDES_REGUL_RATIONS],
-    rh: [COMMANDES_RH, COMMANDES_RH_DOSSIERS, COMMANDES_RH_TRACABILITE, COMMANDES_PLANNING, COMMANDES_PLANNING_DRIVE, COMMANDES_ENTREES, COMMANDES_RH_SIGNALEMENTS, COMMANDES_ROTATIONS, COMMANDES_REMPLACEMENTS, COMMANDES_RH_AUJOURDHUI],
+    rh: [COMMANDES_RH, COMMANDES_RH_DOSSIERS, COMMANDES_RH_TRACABILITE, COMMANDES_PLANNING, COMMANDES_PLANNING_DRIVE, COMMANDES_ENTREES, COMMANDES_RH_SIGNALEMENTS, COMMANDES_ROTATIONS, COMMANDES_REMPLACEMENTS, COMMANDES_RH_AUJOURDHUI, COMMANDES_TESTS_EN_LIGNE],
     operations: [COMMANDES_OPERATIONS, COMMANDES_BONS, COMMANDES_SUIVI_CONVOIS, COMMANDES_BENNAGES, COMMANDES_CLOTURES, COMMANDES_CONTROLES],
     maintenance: [COMMANDES_MAINTENANCE, COMMANDES_PIECES, COMMANDES_SUIVI_PIECES, COMMANDES_PILOTAGE, COMMANDES_LOTS, COMMANDES_ARTICLES, COMMANDES_PARC, COMMANDES_FLOTTE, COMMANDES_RELANCES, COMMANDES_IMMOBILISATIONS, COMMANDES_REPARATIONS, COMMANDES_BONS_INTERVENTION, COMMANDES_RAPPORTS_MAINTENANCE, COMMANDES_PLAN_PREVENTIF],
     hse: [COMMANDES_HSE_STOCKS, COMMANDES_HSE_FORMATIONS, COMMANDES_HSE_INSPECTIONS, COMMANDES_HSE_RAPPORT, COMMANDES_HSE_TABLEAU],
@@ -588,10 +590,12 @@ const SERVICE_DES_COMMANDES = (() => {
   return m;
 })();
 /** Commandes possibles sans connexion (les règles Firestore appliquent la même liste) */
-const SANS_CONNEXION = ["initialiserComptes", "connexionSansMotDePasse", "definirPremierMotDePasse"];
+const SANS_CONNEXION = ["initialiserComptes", "connexionSansMotDePasse", "definirPremierMotDePasse", ...TESTS_SANS_CONNEXION];
 /** Commandes dont les données contiennent un mot de passe : effacées dès le traitement */
 const DONNEES_SECRETES = ["initialiserComptes", "definirMotDePasseCompte", "definirPremierMotDePasse",
-  "payerDemande", "payerBlocDemandes", "payerAcompteDemande", "approvisionnerCaisse", "definirCodeCaisse", "confirmerRetourRations", "traiterCorrectionRation"];
+  "payerDemande", "payerBlocDemandes", "payerAcompteDemande", "approvisionnerCaisse", "definirCodeCaisse", "confirmerRetourRations", "traiterCorrectionRation",
+  // Tests en ligne des candidats (v594) : photo, n° de CNI et réponses ne restent pas dans la commande
+  ...TESTS_SANS_CONNEXION];
 
 /** Exécute une commande déposée par l'application et y écrit la réponse */
 /** Une réponse ne doit contenir aucun nom de champ vide : Firestore refuserait toute la réponse (v583, nombre d'engins par site). */

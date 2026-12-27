@@ -7,7 +7,8 @@ const ecrire = (st, k, v) => { try { v == null ? st.removeItem(k) : st.setItem(k
 export const profilDeLaVisite = () => lire(sessionStorage, "ls-profil-visite");
 export function choisirProfil(p) {
   ecrire(sessionStorage, "ls-profil-visite", p);
-  if (p) ecrire(localStorage, "ls-profil", p);
+  // Le choix « candidat » (v594) ne décide jamais de l'écran d'arrivée d'un compte
+  if (p && p !== "candidat") ecrire(localStorage, "ls-profil", p);
 }
 /** Dernier profil choisi sur ce téléphone (écran d'arrivée après la connexion) */
 export const dernierProfil = () => lire(localStorage, "ls-profil") || "";

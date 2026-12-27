@@ -1,0 +1,325 @@
+// =============================================================
+// Tests en ligne des candidats (v594, Mme SOULAMA, 27/12/2026). Logique : shared/rh/tests-en-ligne.js.
+// Côté RH (compte RH, Direction) : listerTestsEnLigne, imagesTestEnLigne, enregistrerTestEnLigne, retirerTestEnLigne, ouvrirSeanceTest,
+// fermerSeanceTest, passageTestEnLigne, corrigerPassageTest.
+// Côté candidat, SANS connexion (règles Firestore et SANS_CONNEXION de comptes.js) : testCandidatOuvrir (code de la
+// séance, identité, photo, position), testCandidatEnvoyer (réponses). Le candidat ne reçoit jamais les bonnes réponses ni
+// sa note. Le test envoyé est rattaché à sa candidature (même n° de CNI) ou en crée une « à examiner ».
+// =============================================================
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
+import { randomBytes } from "node:crypto";
+import { fusionnerConfigRH } from "./shared/rh/index.js";
+import { accesRhAujourdhui } from "./shared/rh/aujourdhui.js";
+import { journaliser } from "./journal-notifications.js";
+import {
+  nettoyerTest, controlerTest, questionsPourCandidat, nouveauCode, normaliserCode, finSeance, seanceOuverte, nettoyerCandidat,
+  controlerCandidat, nettoyerGps, nettoyerReponses, corrigerAuto, nettoyerNotesEcrits, noteSur100Passage, aDesEcrits, enRetard,
+  totalPoints, MESSAGE_CODE, MESSAGE_PHOTO, MESSAGE_GPS, MAX_PASSAGES_SEANCE, TYPES_QUESTION, STATUTS_PASSAGE,
+} from "./shared/rh/tests-en-ligne.js";
+
+const db = () => getFirestore();
+class ErreurTest extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+const refus = (m, code = "failed-precondition") => { throw new ErreurTest(code, m); };
+const texte = (s, max = 300) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const signature = (u) => ({ uid: u.uid, nom: u.nom });
+const jourDe = (t) => new Date(t).toISOString().slice(0, 10);
+const liste = async (q) => (await q.get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+const MAX_PHOTO_OCTETS = 600 * 1024;
+
+async function autorise(request) {
+  if (!request.auth) refus("Connexion requise.", "unauthenticated");
+  const t = request.auth.token || {};
+  if (t.actif !== true) refus("Compte inactif.", "permission-denied");
+  const u = { uid: request.auth.uid, nom: request.auth.nom || "", roleCaisse: t.c || null, roleMaintenance: t.m || null, support: t.t === true };
+  const cfg = fusionnerConfigRH((await db().doc("rh_config/config").get()).data());
+  if (!accesRhAujourdhui(u, cfg)) refus("Réservé au service RH et à la Direction.", "permission-denied");
+  return { u, cfg };
+}
+
+async function lien(path, minutes) {
+  try {
+    const [url] = await getStorage().bucket().file(path).getSignedUrl({ action: "read", expires: Date.now() + minutes * 60000, version: "v4" });
+    return url;
+  } catch (e) {
+    console.error("Lien signé (tests en ligne) :", e.message);
+    return null;
+  }
+}
+
+// ================================================================ Côté RH
+async function listerTestsEnLigne(request) {
+  await autorise(request);
+  const depuis = Date.now() - 62 * 86400000;
+  const [tests, seances, passages, postes] = await Promise.all([
+    liste(db().collection("rh_tests_en_ligne")),
+    liste(db().collection("rh_seances_test").where("at", ">=", depuis)),
+    liste(db().collection("rh_passages_test").where("debut", ">=", depuis)),
+    liste(db().collection("rh_postes")),
+  ]);
+  const now = Date.now();
+  return {
+    tests: tests.filter((t) => !t.retire).map(({ histo, ...t }) => ({ ...t, total: totalPoints(t.questions) }))
+      .sort((a, b) => String(a.titre).localeCompare(String(b.titre), "fr")),
+    seances: seances.map((s) => ({ ...s, active: seanceOuverte(s, now) })).sort((a, b) => b.at - a.at),
+    passages: passages.map(({ questions, jeton, reponses, ...p }) => ({
+      ...p, nbQuestions: (questions || []).length, ecritsANoter: (questions || []).filter((q) => q.type === "ecrit" && typeof p.ecrits?.[q.id] !== "number").length,
+    })).sort((a, b) => b.debut - a.debut),
+    postes: postes.filter((p) => !["pourvu", "annule"].includes(p.etat)).map((p) => ({ id: p.id, intitule: p.intitule, site: p.site || p.service || "" })),
+    types: Object.fromEntries(Object.entries(TYPES_QUESTION).map(([k, v]) => [k, v.libelle])),
+    statuts: STATUTS_PASSAGE,
+  };
+}
+
+async function enregistrerTestEnLigne(request) {
+  const { u } = await autorise(request);
+  const t = nettoyerTest(request.data);
+  const err = controlerTest(t);
+  if (err) refus(err, "invalid-argument");
+  const images = t.questions.filter((q) => q.image).map((q) => q.image.path);
+  for (const p of images) {
+    const [existe] = await getStorage().bucket().file(p).exists().catch(() => [false]);
+    if (!existe) refus("Une image n'a pas été reçue : renvoyez-la.");
+  }
+  const id = texte(request.data?.id, 80);
+  const now = Date.now();
+  if (id) {
+    const ref = db().doc(`rh_tests_en_ligne/${id}`);
+    const s = await ref.get();
+    if (!s.exists || s.data().retire) refus("Test introuvable.", "not-found");
+    await ref.update({ ...t, majLe: now, histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Test modifié (${t.questions.length} questions)` }) });
+    return { ok: true, id };
+  }
+  const ref = db().collection("rh_tests_en_ligne").doc();
+  await ref.set({ ...t, retire: false, at: now, par: signature(u), histo: [{ at: now, par: signature(u), action: `Test créé (${t.questions.length} questions)` }] });
+  return { ok: true, id: ref.id };
+}
+
+async function retirerTestEnLigne(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_tests_en_ligne/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists || s.data().retire) refus("Test introuvable.", "not-found");
+  await ref.update({ retire: true, retireLe: Date.now(), histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: "Test retiré" }) });
+  return { ok: true };
+}
+
+/** Images d'un test (pour le modifier) : liens valables 30 minutes */
+async function imagesTestEnLigne(request) {
+  await autorise(request);
+  const s = await db().doc(`rh_tests_en_ligne/${texte(request.data?.id, 80)}`).get();
+  if (!s.exists) refus("Test introuvable.", "not-found");
+  const images = {};
+  for (const q of s.data().questions || []) if (q.image?.path) images[q.image.path] = await lien(q.image.path, 30);
+  return { ok: true, images };
+}
+
+/** La RH ouvre une séance : un code à 6 chiffres, valable jusqu'à ce soir (ou le nombre d'heures demandé) */
+async function ouvrirSeanceTest(request) {
+  const { u } = await autorise(request);
+  const t = await db().doc(`rh_tests_en_ligne/${texte(request.data?.testId, 80)}`).get();
+  if (!t.exists || t.data().retire) refus("Test introuvable.", "not-found");
+  let poste = null;
+  const posteId = texte(request.data?.posteId, 80);
+  if (posteId) {
+    const p = await db().doc(`rh_postes/${posteId}`).get();
+    if (!p.exists) refus("Poste introuvable.", "not-found");
+    poste = { id: p.id, intitule: p.data().intitule, site: p.data().site || p.data().service || "" };
+  }
+  const now = Date.now();
+  const ouvertes = await liste(db().collection("rh_seances_test").where("ouverte", "==", true));
+  const pris = new Set(ouvertes.filter((s) => seanceOuverte(s, now)).map((s) => s.code));
+  let code = nouveauCode();
+  for (let i = 0; i < 20 && pris.has(code); i++) code = nouveauCode();
+  if (pris.has(code)) refus("Trop de séances ouvertes : fermez-en une.");
+  const ref = db().collection("rh_seances_test").doc();
+  const seance = { testId: t.id, titre: t.data().titre, posteId: poste?.id || null, poste: poste?.intitule || "", site: poste?.site || "",
+    code, ouverte: true, expire: finSeance(now, request.data?.heures), at: now, par: signature(u), passages: 0 };
+  await ref.set(seance);
+  return { ok: true, id: ref.id, code, expire: seance.expire };
+}
+
+async function fermerSeanceTest(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_seances_test/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Séance introuvable.", "not-found");
+  await ref.update({ ouverte: false, fermeLe: Date.now(), fermePar: signature(u) });
+  return { ok: true };
+}
+
+async function passageTestEnLigne(request) {
+  await autorise(request);
+  const s = await db().doc(`rh_passages_test/${texte(request.data?.id, 80)}`).get();
+  if (!s.exists) refus("Test introuvable.", "not-found");
+  const { jeton, ...p } = s.data();
+  const photo = p.photo?.path ? await lien(p.photo.path, 10) : null;
+  const images = {};
+  for (const q of p.questions || []) if (q.image?.path) images[q.id] = await lien(q.image.path, 10);
+  return { ok: true, passage: { id: s.id, ...p }, photo, images };
+}
+
+/** Notes des réponses écrites ; quand tout est noté, la note sur 100 va dans la candidature */
+async function corrigerPassageTest(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_passages_test/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Test introuvable.", "not-found");
+  const p = s.data();
+  if (p.statut === "en_cours") refus("Le candidat n'a pas encore envoyé son test.");
+  const ecrits = { ...(p.ecrits || {}), ...nettoyerNotesEcrits(p.questions, request.data?.notes) };
+  const note = noteSur100Passage(p.questions, p.auto, ecrits);
+  const maj = { ecrits, note, commentaire: texte(request.data?.commentaire, 1000) || p.commentaire || "", corrigeLe: Date.now(), corrigePar: signature(u) };
+  if (note !== null) {
+    maj.statut = "corrige";
+    maj.evaluationId = await noterCandidature(p.candidatureId, p, note, u, p.evaluationId);
+  }
+  await ref.update({ ...maj, histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: note === null ? "Correction en cours" : `Corrigé : ${String(note).replace(".", ",")}/100` }) });
+  return { ok: true, note };
+}
+
+/** Note du test dans la fiche du candidat (une ancienne note du même test est annulée, rien ne s'efface) */
+async function noterCandidature(candidatureId, p, note, u, ancienne) {
+  if (!candidatureId) return null;
+  const ref = db().doc(`rh_candidatures/${candidatureId}`);
+  return db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) return null;
+    const par = u ? signature(u) : { uid: null, nom: "Test en ligne" };
+    const now = Date.now();
+    let evals = s.data().evaluations || [];
+    if (ancienne) evals = evals.map((x) => (x.id === ancienne && !x.annulee ? { ...x, annulee: true, annulation: { at: now, par, motif: "Test en ligne corrigé à nouveau" } } : x));
+    const ev = { id: `ev${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`, type: "test_ecrit", intitule: `Test en ligne : ${p.titre}`,
+      date: jourDe(p.debut), note, sur: 100, appreciation: "", commentaire: "", entretienId: null, passageId: p.id || null, at: now, par, annulee: false };
+    tx.update(ref, { evaluations: [...evals, ev], histo: FieldValue.arrayUnion({ at: now, par, action: `Note test en ligne (${p.titre}) : ${String(note).replace(".", ",")}/100` }) });
+    return ev.id;
+  });
+}
+
+// ================================================================ Côté candidat (sans connexion)
+async function testCandidatOuvrir(request) {
+  const d = request.data || {};
+  const code = normaliserCode(d.code);
+  if (code.length !== 6) refus("Le code a 6 chiffres. Demandez-le à la personne des ressources humaines.", "invalid-argument");
+  const now = Date.now();
+  const seances = (await liste(db().collection("rh_seances_test").where("code", "==", code))).filter((s) => seanceOuverte(s, now));
+  if (!seances.length) refus(MESSAGE_CODE, "not-found");
+  const seance = seances[0];
+  const c = nettoyerCandidat(d);
+  const err = controlerCandidat(c);
+  if (err) refus(err, "invalid-argument");
+  const gps = nettoyerGps(d.gps);
+  if (!gps) refus(MESSAGE_GPS, "invalid-argument");
+  const t = await db().doc(`rh_tests_en_ligne/${seance.testId}`).get();
+  if (!t.exists || t.data().retire) refus(MESSAGE_CODE, "not-found");
+  const test = t.data();
+
+  // Même personne, même séance : reprise si le test est en cours (téléphone rechargé), refus s'il est déjà envoyé
+  const memes = (await liste(db().collection("rh_passages_test").where("seanceId", "==", seance.id))).filter((p) => p.candidat?.cni === c.cni);
+  const envoye = memes.find((p) => p.statut !== "en_cours");
+  if (envoye) refus("Vous avez déjà passé ce test. Merci, la personne des ressources humaines vous contactera.");
+  const enCours = memes.find((p) => p.statut === "en_cours" && !enRetard(p, now));
+  if (enCours) return reponseOuverture(enCours.id, enCours, test, enCours.jeton);
+
+  const photo = String(d.photo || "");
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(photo);
+  if (!m) refus(MESSAGE_PHOTO, "invalid-argument");
+  const octets = Buffer.from(m[1], "base64");
+  if (octets.length < 2000 || octets.length > MAX_PHOTO_OCTETS) refus("Photo illisible ou trop lourde : reprenez-la.", "invalid-argument");
+
+  const ref = db().collection("rh_passages_test").doc();
+  const path = `rh/candidats/${ref.id}.jpg`;
+  await getStorage().bucket().file(path).save(octets, { contentType: "image/jpeg", resumable: false });
+  const jeton = randomBytes(18).toString("hex");
+  const passage = {
+    seanceId: seance.id, testId: t.id, titre: test.titre, posteId: seance.posteId || null, poste: seance.poste || "", site: seance.site || "",
+    candidat: c, photo: { path }, gps, questions: test.questions, consignes: test.consignes || "", dureeMin: test.dureeMin,
+    jeton, debut: now, finPrevue: now + test.dureeMin * 60000, fin: null, enRetard: false, reponses: {}, auto: null, ecrits: {}, note: null,
+    statut: "en_cours", candidatureId: null, evaluationId: null, histo: [{ at: now, action: "Test commencé" }],
+  };
+  await db().runTransaction(async (tx) => {
+    const sref = db().doc(`rh_seances_test/${seance.id}`);
+    const ss = await tx.get(sref);
+    if ((ss.data()?.passages || 0) >= MAX_PASSAGES_SEANCE) refus("Cette séance est complète. Prévenez la personne des ressources humaines.");
+    tx.set(ref, passage);
+    tx.update(sref, { passages: (ss.data()?.passages || 0) + 1 });
+  });
+  return reponseOuverture(ref.id, passage, test, jeton);
+}
+
+async function reponseOuverture(id, passage, test, jeton) {
+  const minutes = (passage.dureeMin || test.dureeMin) + 30;
+  const liens = {};
+  for (const q of passage.questions || []) if (q.image?.path) liens[q.id] = await lien(q.image.path, minutes);
+  return {
+    ok: true, passageId: id, jeton, titre: passage.titre, consignes: passage.consignes || "", dureeMin: passage.dureeMin,
+    debut: passage.debut, finPrevue: passage.finPrevue, questions: questionsPourCandidat(passage.questions, liens),
+  };
+}
+
+async function testCandidatEnvoyer(request) {
+  const d = request.data || {};
+  const ref = db().doc(`rh_passages_test/${texte(d.passageId, 80)}`);
+  const now = Date.now();
+  const s = await ref.get();
+  if (!s.exists || !d.jeton || s.data().jeton !== String(d.jeton)) refus("Test introuvable. Prévenez la personne des ressources humaines.", "not-found");
+  const p = s.data();
+  if (p.statut !== "en_cours") return { ok: true, deja: true };
+  const reponses = nettoyerReponses(p.questions, d.reponses);
+  const auto = corrigerAuto(p.questions, reponses);
+  const ecrits = {};
+  const note = aDesEcrits(p.questions) ? null : noteSur100Passage(p.questions, auto, ecrits);
+  const retard = enRetard(p, now);
+  const candidatureId = await rattacherCandidature(p, now);
+  const maj = { reponses, auto, ecrits, note, fin: now, enRetard: retard, statut: note === null ? "envoye" : "corrige", candidatureId,
+    histo: FieldValue.arrayUnion({ at: now, action: `Test envoyé${retard ? " après la fin du temps" : ""}` }) };
+  if (note !== null) maj.evaluationId = await noterCandidature(candidatureId, { ...p, id: s.id }, note, null, null);
+  await ref.update(maj);
+  await prevenirRh(p, note).catch((e) => console.error("Avis test en ligne :", e.message));
+  return { ok: true };
+}
+
+/** La candidature de la même personne (n° de CNI), sinon une nouvelle « à examiner » */
+async function rattacherCandidature(p, now) {
+  const memes = (await liste(db().collection("rh_candidatures").where("cni", "==", p.candidat.cni)))
+    .filter((c) => c.statut !== "refusee").sort((a, b) => (b.at || 0) - (a.at || 0));
+  const meme = memes.find((c) => !p.posteId || c.posteId === p.posteId) || memes[0];
+  const action = { at: now, par: { uid: null, nom: "Test en ligne" }, action: `Test en ligne passé : ${p.titre}` };
+  if (meme) {
+    await db().doc(`rh_candidatures/${meme.id}`).update({ histo: FieldValue.arrayUnion(action), ...(p.candidat.telephone && !meme.telephone ? { telephone: p.candidat.telephone } : {}) });
+    return meme.id;
+  }
+  const ref = db().collection("rh_candidatures").doc();
+  await ref.set({
+    posteId: p.posteId || "", poste: p.poste || `Candidature spontanée (${p.titre})`, site: p.site || "", nom: p.candidat.nom, cni: p.candidat.cni,
+    telephone: p.candidat.telephone, recuLe: jourDe(now), cv: null, note: "", statut: "a_examiner", source: "test_en_ligne",
+    at: now, par: { uid: null, nom: "Test en ligne" }, histo: [{ ...action, action: `Candidature créée par le test en ligne (${p.titre})` }],
+  });
+  if (p.posteId) {
+    const pr = db().doc(`rh_postes/${p.posteId}`);
+    const ps = await pr.get();
+    if (ps.exists && ps.data().etat === "ouvert") await pr.update({ etat: "candidatures" });
+  }
+  return ref.id;
+}
+
+async function prevenirRh(p, note) {
+  const seance = await db().doc(`rh_seances_test/${p.seanceId}`).get();
+  const cfg = fusionnerConfigRH((await db().doc("rh_config/config").get()).data());
+  const uids = [...new Set([seance.data()?.par?.uid, ...(cfg.habiliteUids || [])].filter(Boolean))];
+  if (!uids.length) return;
+  await journaliser(uids, {
+    titre: "Test en ligne envoyé",
+    corps: `${p.candidat.nom} a terminé « ${p.titre} »${note === null ? " : réponses écrites à noter." : "."}`,
+    url: "/?module=rh&vue=recrutement", tag: `test-${p.seanceId}`,
+  }, "rh");
+}
+
+export const COMMANDES_TESTS_EN_LIGNE = {
+  listerTestsEnLigne, imagesTestEnLigne, enregistrerTestEnLigne, retirerTestEnLigne, ouvrirSeanceTest, fermerSeanceTest, passageTestEnLigne, corrigerPassageTest,
+  testCandidatOuvrir, testCandidatEnvoyer,
+};
+/** Commandes possibles sans connexion (à ajouter aux règles Firestore des commandes) */
+export const TESTS_SANS_CONNEXION = ["testCandidatOuvrir", "testCandidatEnvoyer"];

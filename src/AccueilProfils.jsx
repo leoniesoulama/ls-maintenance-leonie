@@ -4,7 +4,7 @@
 // Le choix filtre la liste des noms de la connexion et décide de l'écran d'arrivée.
 // =====================================================================
 import React from "react";
-import { Truck, Wrench, BriefcaseBusiness, ChevronRight, Container } from "lucide-react";
+import { Truck, Wrench, BriefcaseBusiness, ChevronRight, Container, ClipboardCheck } from "lucide-react";
 import Logo from "./Logo";
 import { PROFILS_ACCUEIL } from "../functions/shared/terrain.js";
 
@@ -15,6 +15,8 @@ const CHOIX = [
   { k: "maintenancier", Icone: Wrench, teinte: "from-ls-blue-700 to-ls-blue-500" },
   { k: "benneur", Icone: Container, teinte: "from-amber-500 to-amber-400" },
   { k: "agent", Icone: BriefcaseBusiness, teinte: "from-emerald-600 to-emerald-500" },
+  // v594 : personne qui vient postuler (test en ligne, sans compte)
+  { k: "candidat", Icone: ClipboardCheck, teinte: "from-purple-700 to-purple-500" },
 ];
 
 /** Fond commun : la photo en haut de l'écran, entière, pour que le dos des t-shirts se voie bien ;

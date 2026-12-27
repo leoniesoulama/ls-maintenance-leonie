@@ -22,6 +22,8 @@ export const PROFILS_ACCUEIL = {
   agent: { libelle: "Je suis un agent", court: "Agent" },
   // Benneurs (16/12/2026) : pointage, bennages effectués, dossier administratif
   benneur: { libelle: "Je suis un benneur", court: "Benneur" },
+  // Candidats (v594, 27/12/2026) : personne qui vient postuler ; passe le test en ligne avec le code donné par la RH, sans compte
+  candidat: { libelle: "Je suis candidat (je viens postuler)", court: "Candidat" },
 };
 
 /** Profil d'une personne de l'annuaire d'après sa catégorie (liste des noms de l'écran de connexion) */

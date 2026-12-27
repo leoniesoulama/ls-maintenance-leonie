@@ -43,6 +43,7 @@ import { voitRapportMaintenance } from "../functions/shared/rapports/acces-maint
 import { voitRapportHse } from "../functions/shared/hse/rapport-jour.js";
 const MaJourneeAtelier = lazy(() => import("./pointage/PointageApp").then((m) => ({ default: m.MaJournee })));
 const CaisseApp = lazy(() => import("./caisse/CaisseApp"));
+const TestCandidat = lazy(() => import("./candidats/TestCandidat"));
 const PointageApp = lazy(() => import("./pointage/PointageApp"));
 import { accesPointage } from "./pointage/acces.js";
 import { avecCoordinateurs } from "../functions/shared/pointage/index.js";
@@ -1463,7 +1464,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 593 — 27/12/2026`;
+  const VERSION = `VERSION 594 — 27/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1473,6 +1474,10 @@ export default function App() {
   if (annuaire === undefined || (modeComptes && session === undefined)) return chargement;
   if (modeComptes && !session && !profilVisite) {
     return <AccueilProfils version={VERSION} onChoisir={(p) => { choisirProfil(p); setProfilVisite(p); }} />;
+  }
+  // Candidat (v594) : test en ligne avec le code donné par la RH, sans compte ni connexion
+  if (modeComptes && !session && profilVisite === "candidat") {
+    return <Suspense fallback={chargement}><TestCandidat version={VERSION} onRetour={() => { choisirProfil(null); setProfilVisite(null); }} /></Suspense>;
   }
   if (modeComptes && !session) {
     return <Connexion annuaire={annuaire} version={VERSION} profil={profilVisite}

@@ -51,6 +51,14 @@ service firebase.storage {
     }
 
     // Recrutement (v538) : tests vierges à télécharger (PDF, Word, Excel ou photo). Dépôt seul : ouverture par lien signé du serveur.
+    // Tests en ligne des candidats (v594) : images des tests visuels, déposées par la RH ; le candidat les voit par lien signé.
+    match /rh/tests-en-ligne/{fichier} {
+      allow read: if false;
+      allow create: if request.auth != null && request.auth.token.get('actif', false) == true
+                    && request.resource.size < 5 * 1024 * 1024
+                    && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
     match /rh/tests/{fichier} {
       allow read: if false;
       allow create: if request.auth != null && request.auth.token.get('actif', false) == true

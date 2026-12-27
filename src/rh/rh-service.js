@@ -123,3 +123,12 @@ export const suivreCourriersRH = (callback) => suivreListe(query(collection(db, 
 /** Ce que la personne a émis (Opérations, Maintenance) */
 export const suivreMesSignalements = (uid, callback) => suivreListe(query(collection(db, "rh_signalements"), where("par.uid", "==", uid)), "Mes signalements", callback);
 export const suivreMesCourriers = (uid, callback) => suivreListe(query(collection(db, "rh_courriers"), where("par.uid", "==", uid)), "Mes demandes d'explication", callback);
+
+/** Image d'une question de test en ligne (v594) : réduite, déposée dans Storage « rh/tests-en-ligne/… » */
+export async function envoyerImageTest(file) {
+  if (!/^image\//.test(file.type || "")) throw new Error("Choisissez une image (photo, JPG, PNG).");
+  const blob = await compresserImage(file, 1400, 0.82);
+  const path = `rh/tests-en-ligne/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  bloquerSiVoirComme(); await uploadBytes(ref(storage, path), blob, { contentType: "image/jpeg" });
+  return { path, apercu: URL.createObjectURL(blob) };
+}

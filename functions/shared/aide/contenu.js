@@ -743,6 +743,24 @@ export const QUESTIONS = [
       { t: "Touchez un chiffre pour voir la liste des personnes.",
         img: { e: "RH", t: "Sans pointage · 6", b: [["liste", ["CHAUFFEUR A · Tongon", "OPÉRATEUR B · Gabiadji"]]], f: 0 } },
     ] },
+  { id: "candidat-test-en-ligne", module: "general", q: "Je viens postuler chez LS : comment passer le test en ligne ?", mots: ["candidat", "postuler", "postulant", "test", "recrutement", "code", "emploi", "embauche", "examen", "qcm"],
+    etapes: [
+      { t: "À l'entrée de l'application, touchez « Je suis candidat (je viens postuler) ». Tapez le code à 6 chiffres que la personne des ressources humaines vous donne.",
+        img: { e: "ACCUEIL", t: "Bienvenue chez les Lions de LS", b: [["bouton", "Je suis un agent"], ["bouton", "Je suis candidat (je viens postuler)"]], f: 1 } },
+      { t: "Écrivez votre nom et vos prénoms, le numéro de votre CNI et votre téléphone. Prenez ensuite votre photo avec l'appareil photo et activez la localisation : les deux sont obligatoires.",
+        img: { e: "TEST DE RECRUTEMENT", t: "Photo et localisation", b: [["photo", "Prendre ma photo"], ["bouton", "Activer ma localisation"], ["bouton", "Commencer le test"]], f: 2 } },
+      { t: "Le test est minuté : le temps s'affiche en haut. Touchez la bonne réponse, regardez bien les images, écrivez vos réponses quand c'est demandé. À la fin, vérifiez puis touchez « Envoyer mon test ». Vous ne voyez pas votre note : la RH vous contactera.",
+        img: { e: "TEST DE RECRUTEMENT", t: "Question 3 sur 20 · 18:42", b: [["choix", ["A. 30 km/h", "B. 50 km/h", "C. 90 km/h"]], ["bouton", "Suivante"]], f: 0 } },
+    ] },
+  { id: "tests-en-ligne-rh", module: "rh", q: "Comment préparer un test en ligne pour les candidats, donner le code et noter les réponses ?", mots: ["test en ligne", "candidat", "code", "seance", "qcm", "test visuel", "image", "reponse ecrite", "note", "recrutement", "photo", "localisation"], cible: { module: "rh", vue: "recrutement" },
+    etapes: [
+      { t: "RH › Recrutement › « Tests en ligne » › « Tests » › « Créer un test » : ajoutez des QCM, des tests visuels (une image, par exemple un panneau, et les réponses proposées) et des réponses écrites. Touchez la lettre de la bonne réponse. Indiquez la durée.",
+        img: { e: "RH", t: "Créer un test", b: [["champ", "Nom du test", "Test chauffeur poids lourd"], ["choix", ["QCM", "Test visuel", "Réponse écrite"]], ["bouton", "Enregistrer le test"]], f: 2 } },
+      { t: "Le jour du test, touchez « Ouvrir une séance (donner un code) » : un code à 6 chiffres s'affiche. Donnez-le au candidat, qui touche « Je suis candidat » à l'entrée de l'application. Sans téléphone, « Faire passer le test sur ce téléphone ».",
+        img: { e: "RH", t: "Code à donner au candidat", b: [["etat", "482 915"], ["bouton", "Compris"]], f: 0 } },
+      { t: "Dans « Résultats », chaque test passé montre la photo du candidat, sa position sur la carte, la durée, les réponses justes et fausses. Notez les réponses écrites puis « Enregistrer la correction » : la note sur 100 va dans la fiche du candidat.",
+        img: { e: "RH", t: "Résultats", b: [["carte", "KOUASSI JEAN", "Test chauffeur · 75/100"], ["carte", "YAO MARC", "À corriger (1)"]], f: 1 } },
+    ] },
   { id: "candidats-tests", module: "rh", q: "Comment retrouver un candidat, noter ses tests et télécharger un test vierge ?", mots: ["candidat", "cni", "carte d'identite", "test", "note", "entretien", "test vierge", "telecharger", "recrutement", "moyenne"], cible: { module: "rh", vue: "recrutement" },
     etapes: [
       { t: "Onglet « Recrutement » : « Ajouter une candidature ». Le n° de CNI est obligatoire : il sert à retrouver la personne. Si le même n° existe déjà, l'application le signale.",
@@ -1510,6 +1528,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-27", version: 594, titre: "Tests en ligne pour les candidats", texte: "À l'entrée de l'application : « Je suis candidat (je viens postuler) ». Avec le code donné par la RH, le candidat donne son nom, sa CNI et son téléphone, prend sa photo, active sa localisation et passe le test minuté (QCM, tests visuels avec image, réponses écrites). La RH prépare les tests et voit les résultats dans RH › Recrutement › Tests en ligne ; la note va dans la fiche du candidat.", question: "tests-en-ligne-rh" },
   { date: "2026-12-27", version: 593, titre: "Maintenance : pointage jusqu'à 100 km autour du site", texte: "Les maintenanciers en dépannage peuvent pointer jusqu'à 100 km autour de la zone de leur site, au lieu de 5 km.", question: "maintenancier-hors-site" },
   { date: "2026-12-27", version: 592, titre: "Maintenance : ration seulement avec pointage du soir et saisie", texte: "Les maintenanciers (mécaniciens, aides, soudeurs, pneumaticiens, graisseurs…) n'ont la ration que s'ils ont pointé le matin et le soir et entré au moins une donnée dans l'application dans la journée. Sinon, pas de ration ce jour-là.", question: "ration-maintenance" },
   { date: "2026-12-26", version: 591, titre: "Pas de demande de paiement sans pointage, rapport du soir", texte: "On ne peut plus faire de demande de paiement sans avoir pointé le jour même (sauf la Direction et le transport de départ sur site). Chaque soir à 21 h 30, la Direction reçoit un PDF : collaborateurs qui n'ont rien saisi, camions en panne et depuis quand, contrôles HSE non faits.", question: "rapport-soir" },
