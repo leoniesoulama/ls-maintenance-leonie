@@ -557,7 +557,8 @@ export function lignesARelancer(convois = [], aujourdhui, { sorte = "tonnage", j
   const j = (d) => Math.floor(Date.parse(`${d}T00:00:00Z`) / 86400000);
   const res = [];
   for (const c of convois) {
-    if (!["en_route", "arrive"].includes(c.statut) || !c.date) continue;
+    // Convoi repris d'un rapport WhatsApp (27/12/2026) : historique, jamais relancé
+    if (c.reprise || !["en_route", "arrive"].includes(c.statut) || !c.date) continue;
     const ecart = j(aujourdhui) - j(c.date);
     if (ecart < jours) continue;
     for (const l of c.vehicules || []) {

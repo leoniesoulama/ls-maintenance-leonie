@@ -38,6 +38,7 @@ import { Convois, Camions, Equipes, FenetreAnomalie } from "./ExploitationOps";
 import { TableauBord } from "./TableauBordOps";
 import { AccueilPortesOps, PagePorteOps, PORTES_OPS } from "./PortesOps";
 import EntreesSite from "../planning/EntreesSite";
+import RepriseWhatsApp from "./RepriseWhatsApp";
 import { AccueilOps, SuiviCamions, BLDocuments, MaintenanceOps, HseOps, StockOps, DepensesCaisse, ProductionOps } from "./AccueilOps";
 import { TableauDispo } from "../maintenance/ParcMaintenance";
 import SuiviConvois from "./SuiviConvois";
@@ -265,6 +266,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
         {vue === "exploitation" && sousExpl === "equipes" && <Equipes {...ctx} />}
         {vue === "rapports" && <Rapports {...ctx} />}
         {vue === "alertes" && <Alertes {...ctx} />}
+        {vue === "reglages" && estDirectionOps(u) && <RepriseWhatsApp onToast={ctx.onToast} />}
         {vue === "reglages" && (peutParametrerOps(u) ? <Reglages {...ctx} /> : <Carte titre="Paramètres"><p className="text-sm text-slate-600">Les paramètres (rôles, superviseurs, tarifs) sont réglés par la Direction.</p></Carte>)}
       </main>
       <BarreBas items={NAV.map(([v, I, l]) => ({ id: v, Icone: I, libelle: l, actif: navActive === v, badge: v === "alertes" ? aLire : 0,

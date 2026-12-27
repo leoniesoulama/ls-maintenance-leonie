@@ -105,7 +105,8 @@ export function syntheseAccueil({ contexte = "", du, au, actives = [], parc = []
         l.tonnage += tonnes;
         if (tonnes) { if (t) l.ca += tonnes * t; else l.caInconnu = true; }
       }
-      if (!String(v.bl || "").trim()) l.blManquants++;
+      // Convoi repris d'un rapport WhatsApp sans rapport de BL pour la nuit (27/12/2026) : ni reçu, ni manquant
+      if (!String(v.bl || "").trim() && !v.blInconnu) l.blManquants++;
     }
   }
   const lignesSites = [...sites.values()].map((l) => ({ ...l, tonnage: Math.round(l.tonnage * 10) / 10, ca: Math.round(l.ca) }))

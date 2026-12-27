@@ -667,6 +667,17 @@ export const QUESTIONS = [
       { t: "Pour les personnes, touchez « Sur le site » dans la carte Personnel et pointages, puis « Télécharger en PDF » : les personnes au travail, puis celles sur le site sans travailler, avec leur fonction, leur situation et l'état du pointage.",
         img: { e: "OPÉRATIONS", t: "Personnes sur le site", b: [["tuiles", ["Sur le site 40", "Au travail 35", "Pas au travail 5"]], ["bouton", "Télécharger en PDF", "rouge"]], f: 0 } },
     ] },
+  { id: "reprise-convois-whatsapp", module: "operations", q: "Comment reprendre dans l'application les convois de Tongon écrits sur WhatsApp ?", mots: ["whatsapp", "reprise", "historique", "convois", "tongon", "rapport", "superviseur", "bl", "anciens convois"], cible: { module: "operations", vue: "reglages" },
+    etapes: [
+      { t: "Opérations > Plus > « Paramètres » (Direction). La carte « Reprise des convois de Tongon (groupe WhatsApp) » est en haut.",
+        img: { e: "OPÉRATIONS", t: "Paramètres", b: [["carte", "Reprise des convois de Tongon (groupe WhatsApp)", "Septembre à décembre 2026"], ["bouton", "Voir ce qui sera repris", "bleu"]], f: 1 } },
+      { t: "« Voir ce qui sera repris » : rien n'est encore écrit. Nuit par nuit : camions partis, déjà saisis dans l'application, restés au garage, sans chauffeur, BL manquants. Les onglets montrent aussi les noms hors liste et les camions hors registre.",
+        img: { e: "OPÉRATIONS", t: "Aperçu de la reprise", b: [["tuiles", [["Nuits à reprendre", "53"], ["Camions partis", "1069"], ["Chauffeurs reconnus", "47"], ["Noms hors liste", "20"]]], ["liste", ["07/10 · 20 partis · 0 BL manquant", "08/10 · 21 partis · déjà dans l'appli : 2"]]], f: 0 } },
+      { t: "« Reprendre dans l'application » puis confirmez. Chaque nuit devient un convoi « arrivé », marqué repris de WhatsApp. Un camion déjà saisi la même nuit n'est pas repris deux fois, et aucune alerte n'est envoyée pour ces convois.",
+        img: { e: "OPÉRATIONS", t: "Reprise", b: [["bouton", "Reprendre dans l'application", "orange"], ["alerte", "53 nuits reprises", "vert"]], f: 0 } },
+      { t: "Ces nuits apparaissent ensuite dans les convois, le dossier de chaque camion (module Flotte : conducteurs, jours travaillés) et les jours de chaque chauffeur. Dans le dossier RH, elles restent « à confirmer ».",
+        img: { e: "FLOTTE", t: "Dossier AA-000-XX01", b: [["liste", ["07/10 · CHAUFFEUR EXEMPLE · convoi repris de WhatsApp"]]], f: 0 } },
+    ] },
   { id: "suivi-convois", module: "operations", q: "Comment suivre un convoi (vidéosurveillance) et faire son rapport de mission ?", mots: ["suivi des convois", "videosurveillance", "camera", "gps", "mission", "relève", "releve", "dechargement", "reception", "stationnement", "rapport de mission", "position"], cible: { module: "operations", vue: "suivi_convois" },
     etapes: [
       { t: "Opérations > « Suivi des convois ». En haut, quatre chiffres : convois en cours, véhicules en attente de déchargement, alertes ouvertes, points de suivi échus. Touchez un chiffre pour sa liste.",
@@ -1534,6 +1545,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-27", version: 597, titre: "Convois de Tongon repris du groupe WhatsApp", texte: "Les rapports du groupe « Site de tongon » (septembre à décembre 2026) entrent dans l'application : chaque nuit, les camions partis avec leur chauffeur, ceux restés au garage et les bons de livraison reçus ou manquants. La Direction lance la reprise dans Opérations > Paramètres, après un aperçu.", question: "reprise-convois-whatsapp" },
   { date: "2026-12-27", version: 596, titre: "Test en ligne : questions orales", texte: "La RH peut ajouter des questions où le candidat répond à voix haute, une seule fois. L'enregistrement arrive dans les résultats avec une mesure des hésitations (temps avant de parler, pauses). La RH écoute et note. Le micro est essayé avant que le temps commence.", question: "tests-en-ligne-rh" },
   { date: "2026-12-27", version: 595, titre: "Test en ligne : sortir de l'application termine le test", texte: "Avant le test, le candidat lit les règles et les accepte : interdit d'aller sur Google, un autre site ou une intelligence artificielle, et pas d'appel pendant le test. Dès qu'il sort de l'application (ou la recharge), le test se ferme et il est terminé ; la RH le voit dans les résultats.", question: "candidat-test-en-ligne" },
   { date: "2026-12-27", version: 594, titre: "Tests en ligne pour les candidats", texte: "À l'entrée de l'application : « Je suis candidat (je viens postuler) ». Avec le code donné par la RH, le candidat donne son nom, sa CNI et son téléphone, prend sa photo, active sa localisation et passe le test minuté (QCM, tests visuels avec image, réponses écrites). La RH prépare les tests et voit les résultats dans RH › Recrutement › Tests en ligne ; la note va dans la fiche du candidat.", question: "tests-en-ligne-rh" },

@@ -68,7 +68,8 @@ export function sessionsConduite({ convois = [], jours = [], index }) {
       const r = resoudre(index, { nom: p.nom });
       const ligne = { date: jourDe(c.departAt), immat: cleImmat(l.immat), immatAffichee: l.immat, debut: c.departAt, fin: c.arriveeAt || null,
         mission: c.mission || "", trajet: c.destination ? `${c.contexte} → ${c.destination}` : c.contexte, site: c.contexte, convoi: c.id,
-        source: "convoi", statut: "valide", nom: p.nom, km: l.distance ?? null };
+        // Convoi repris d'un rapport WhatsApp (27/12/2026) : à confirmer, jamais compté dans les signaux
+        source: c.reprise ? "rapport" : "convoi", statut: c.reprise ? "a_confirmer" : "valide", nom: p.nom, km: l.distance ?? null };
       if (r?.matricule) res.push({ ...ligne, matricule: r.matricule }); else ambigus.push(ligne);
     }
   }

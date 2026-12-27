@@ -110,6 +110,7 @@ export const ECRANS_MODULES = {
     ["sites", "Rotation", "personnel et véhicules par site, affecter, sortir"],
     ["suivi", "Camions", "suivi des camions, états"],
     ["alertes", "Alertes", "alertes à traiter, tickets"],
+    ["reglages", "Paramètres", "rôles, superviseurs, tarifs, reprise des convois WhatsApp de Tongon"],
   ],
   hse: [
     ["journee", "Ma journée", "par quoi commencer, où faire mon rapport, 4 étapes, inspecter, contrôler, activités, photos, envoyer"],
