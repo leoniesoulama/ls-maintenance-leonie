@@ -1226,6 +1226,13 @@ export const QUESTIONS = [
       { t: "Sans fin de journée pointée, ou sans aucune saisie ce jour-là, la ration n'est pas donnée. Elle ne se rattrape pas le lendemain.",
         img: { e: "POINTAGE", t: "Rations", b: [["alerte", "Maintenance : aucune donnée saisie dans l'application"], ["etat", "Pas de ration"]], f: 0 } },
     ] },
+  { id: "maintenancier-hors-site", module: "pointage", q: "Maintenancier : puis-je pointer quand je suis en dépannage hors du site ?", mots: ["maintenancier", "mecanicien", "depannage", "hors zone", "hors site", "100 km", "zone", "localisation", "pointer", "alentours", "route"], cible: { module: "pointage", vue: "jour" },
+    etapes: [
+      { t: "Oui. Le service Maintenance peut pointer jusqu'à 100 km autour de la zone de son site : par exemple quand vous êtes parti dépanner un camion sur la route.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["champ", "Site", "Tongon"], ["etat", "Position : 42 km de la zone du site"], ["bouton", "Enregistrer"]], f: 2 } },
+      { t: "Au-delà de 100 km, le pointage du matin est refusé à Tongon et signalé ailleurs. Le soir, la fin de service reste possible jusqu'à 250 km.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["alerte", "Vous n'êtes pas sur le site : position trop loin de la zone"]], f: 0 } },
+    ] },
   { id: "rapport-soir", module: "rapports", q: "Où voir le rapport du soir (collaborateurs qui n'ont rien saisi, camions en panne, contrôles HSE non faits) ?", mots: ["rapport", "soir", "pdf", "rien saisi", "saisie", "inactif", "collaborateur", "camion", "panne", "depuis", "hse", "inspection", "controle", "21 h 30"],
     etapes: [
       { t: "Chaque jour à 21 h 30, une notification « Rapport du soir » arrive à la Direction. Touchez-la : le PDF se télécharge et l'écran s'ouvre.",
@@ -1503,6 +1510,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-27", version: 593, titre: "Maintenance : pointage jusqu'à 100 km autour du site", texte: "Les maintenanciers en dépannage peuvent pointer jusqu'à 100 km autour de la zone de leur site, au lieu de 5 km.", question: "maintenancier-hors-site" },
   { date: "2026-12-27", version: 592, titre: "Maintenance : ration seulement avec pointage du soir et saisie", texte: "Les maintenanciers (mécaniciens, aides, soudeurs, pneumaticiens, graisseurs…) n'ont la ration que s'ils ont pointé le matin et le soir et entré au moins une donnée dans l'application dans la journée. Sinon, pas de ration ce jour-là.", question: "ration-maintenance" },
   { date: "2026-12-26", version: 591, titre: "Pas de demande de paiement sans pointage, rapport du soir", texte: "On ne peut plus faire de demande de paiement sans avoir pointé le jour même (sauf la Direction et le transport de départ sur site). Chaque soir à 21 h 30, la Direction reçoit un PDF : collaborateurs qui n'ont rien saisi, camions en panne et depuis quand, contrôles HSE non faits.", question: "rapport-soir" },
   { date: "2026-12-26", version: 590, titre: "Maintenanciers : pointage plus simple, « Fermer la panne » dans l'espace atelier", texte: "Les maintenanciers et le personnel qui n'est pas chauffeur choisissent « Au travail » au pointage, sans la question des chauffeurs sur le camion. Dans « Mon espace atelier », la fiche d'une intervention a maintenant « Fermer la panne ».", question: "maintenancier-atelier" },

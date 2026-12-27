@@ -88,7 +88,7 @@ export async function controlerZones(maintenant = Date.now()) {
     for (const p of positionsJournee(j)) {
       if (j.zoneControle?.[p.moment]) continue;
       const z = zones[p.site];
-      const c = controlerPosition(z?.zones, p, margeDuMoment(config, { uid: j.uid, nom: j.nom }, p.moment)); // fin de service : 250 km (20/12/2026)
+      const c = controlerPosition(z?.zones, p, margeDuMoment(config, { uid: j.uid, nom: j.nom, fonction: j.fonction }, p.moment)); // fin de service : 250 km (20/12/2026)
       if (c.statut === "sans_zone") continue; // contrôlé plus tard, quand le site aura ses zones
       maj[`zoneControle.${p.moment}`] = { statut: c.statut, km: c.km, audela: c.audela, at: maintenant, definitif: !!z?.definitif };
       controles += 1;

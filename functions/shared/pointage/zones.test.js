@@ -88,3 +88,22 @@ describe("Rayon de pointage élargi (M. Badji, 18/12/2026)", () => {
     expect(confirmationSuperviseur({ site: "Tongon", situation: "sans_camion", gps, zones, marge: 200 }).auto).toBe(true);
   });
 });
+
+describe("service Maintenance : pointage jusqu'à 100 km autour du site (27/12/2026)", () => {
+  it("donne 100 km aux maintenanciers, 5 km aux autres, garde un rayon personnel plus grand", async () => {
+    const { margeDe, MARGE_MAINTENANCE_KM, MARGE_KM, controlerPosition } = await import("./zones.js");
+    expect(MARGE_MAINTENANCE_KM).toBe(100);
+    expect(margeDe({}, { nom: "A", fonction: "MECANICIEN" })).toBe(100);
+    expect(margeDe({}, { nom: "A", fonction: "AIDE MAINTENANCIER" })).toBe(100);
+    expect(margeDe({}, { nom: "A", categorie: "MAINTENANCE", fonction: "SOUDEUR" })).toBe(100);
+    expect(margeDe({}, { nom: "A", fonction: "CHAUFFEUR PL" })).toBe(MARGE_KM);
+    expect(margeDe({}, { nom: "A", fonction: "SUPERVISEUR MAINTENANCE", categorie: "MAINTENANCE" })).toBe(MARGE_KM);
+    expect(margeDe({}, { nom: "A" })).toBe(MARGE_KM);
+    expect(margeDe({ margesZone: [{ uid: "u1", nom: "A", km: 200 }] }, { uid: "u1", fonction: "MECANICIEN" })).toBe(200);
+    const zones = [{ lat: 9.0, lng: -5.0, rayonKm: 1 }];
+    const loin = { lat: 9.0 + 60 / 111, lng: -5.0 };
+    expect(controlerPosition(zones, loin, margeDe({}, { fonction: "MECANICIEN" })).statut).toBe("dans_zone");
+    expect(controlerPosition(zones, loin, margeDe({}, { fonction: "CHAUFFEUR" })).statut).toBe("hors_zone");
+    expect(controlerPosition(zones, { lat: 9.0 + 120 / 111, lng: -5.0 }, 100).statut).toBe("hors_zone");
+  });
+});

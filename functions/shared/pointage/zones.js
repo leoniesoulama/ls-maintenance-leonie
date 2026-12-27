@@ -14,6 +14,7 @@
 // Logique pure, sans Firebase.
 
 import { siteActuel } from "../sites.js";
+import { estServiceMaintenance } from "../rations/maintenance.js";
 
 export const DEBUT_SIGNALEMENT = "2026-12-16";
 export const DATE_ZONES_DEFINITIVES = "2026-12-22";
@@ -149,11 +150,18 @@ export function nettoyerMarges(l) {
     .filter((x) => x?.uid && Number(x.km) > 0 && !vus.has(String(x.uid)) && vus.add(String(x.uid)))
     .map((x) => ({ uid: String(x.uid), nom: String(x.nom || "").replace(/\s+/g, " ").trim().slice(0, 80), km: Math.min(MARGE_PERSO_MAX_KM, Math.round(Number(x.km))) }));
 }
-/** Marge (km) d'une personne : la sienne si elle en a une, sinon 5 km. Reconnue par son compte ou par son nom (mots dans le désordre). */
-export function margeDe(config, { uid = "", nom = "" } = {}) {
+/**
+ * Service Maintenance (Mme SOULAMA, 27/12/2026 : « leur permettre de [pointer] même dans les zones alentours, pas plus de
+ * 100 km ») : les maintenanciers vont dépanner les camions autour du site ; leur pointage est accepté jusqu'à 100 km au-delà
+ * des zones de leur site (encadrement et coursier exclus, comme pour la ration du service Maintenance).
+ */
+export const MARGE_MAINTENANCE_KM = 100;
+/** Marge (km) d'une personne : la sienne si elle en a une, sinon 5 km (100 km pour le service Maintenance). Reconnue par son compte ou par son nom (mots dans le désordre). */
+export function margeDe(config, { uid = "", nom = "", fonction = "", categorie = "" } = {}) {
   const l = nettoyerMarges(config?.margesZone);
   const x = l.find((m) => uid && m.uid === uid) || (nom ? l.find((m) => m.nom && motsNom(m.nom) === motsNom(nom)) : null);
-  return x ? Math.max(MARGE_KM, x.km) : MARGE_KM;
+  const base = x ? Math.max(MARGE_KM, x.km) : MARGE_KM;
+  return (fonction || categorie) && estServiceMaintenance({ fonction, categorie }) ? Math.max(base, MARGE_MAINTENANCE_KM) : base;
 }
 
 /**

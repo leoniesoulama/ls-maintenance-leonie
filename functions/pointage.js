@@ -346,7 +346,7 @@ async function declarerSituation(request) {
     controleAuto = controlerAutonome({
       site, assiste, photo: photoPropre(v.photo), galerie: v.photoGalerie === true, avecCamion: !!situationDe(v.situation)?.vehicule,
       immat: photoPropre(v.photoImmat), immatGalerie: v.photoImmatGalerie === true, gps: gpsPropre(v.gps), zones: zonesA,
-      marge: margeDe(config, { uid: membre.uid, nom: membre.nom }),
+      marge: margeDe(config, { uid: membre.uid, nom: membre.nom, fonction: membre.fonction, categorie: membre.categorie }),
     });
     if (controleAuto.erreur) refus(controleAuto.erreur, "failed-precondition");
   }
@@ -397,7 +397,7 @@ async function declarerSituation(request) {
   const registreSup = superviseur && s?.vehicule ? fusionnerRegistre((await db().doc("mnt_config/parc").get()).data()?.fiches || {}) : null;
   const siteZone = superviseur && !assiste ? siteControle(site) : "";
   const zonesSite = siteZone ? (await db().doc(`pointage_zones/${cleSite(siteZone)}`).get()).data()?.zones || [] : [];
-  const confirmation = superviseur && !assiste && s ? confirmationSuperviseur({ site, situation: s.k, gps: gpsPropre(v.gps), zones: zonesSite, marge: margeDe(config, { uid: membre.uid, nom: membre.nom }) }) : null;
+  const confirmation = superviseur && !assiste && s ? confirmationSuperviseur({ site, situation: s.k, gps: gpsPropre(v.gps), zones: zonesSite, marge: margeDe(config, { uid: membre.uid, nom: membre.nom, fonction: membre.fonction, categorie: membre.categorie }) }) : null;
   const details = {
     ...(s?.vehicule ? { vehicule: texte(v.vehicule, 40).toUpperCase(), compteur: v.compteur === "" || v.compteur == null ? "" : Number(v.compteur), unite: v.unite === "h" ? "h" : "km" } : {}),
     // Siège = administratif (14/12/2026) : « Au bureau », motif posé d'office
@@ -620,7 +620,7 @@ async function declarerFinDeJournee(request) {
   if (autonome) {
     const zonesA = (await db().doc(`pointage_zones/${cleSite(siteControle(jSoir.site) || jSoir.site)}`).get()).data()?.zones || [];
     const c = controlerAutonome({ site: jSoir.site, assiste, photo, galerie: v.photoGalerie === true, gps: gpsPropre(v.gps), zones: zonesA, soir: true,
-      marge: margeDe(config, { uid: jSoir.uid, nom: jSoir.nom }) });
+      marge: margeDe(config, { uid: jSoir.uid, nom: jSoir.nom, fonction: jSoir.fonction }) });
     if (c.erreur) refus(c.erreur, "failed-precondition");
   }
   const now = Date.now();
