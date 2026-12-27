@@ -474,6 +474,8 @@ export const onEntreeParc = onDocumentWritten({ document: "entries/{id}", region
   const id = event.params.id;
   const avant = event.data?.before?.data(); const apres = event.data?.after?.data();
   if (!apres) return;
+  // Historique repris du groupe WhatsApp (27/12/2026) : ni ticket, ni état du camion, ni activité du jour, ni notification
+  if (apres.reprise) return;
   const site = apres.site || null;
   // Activité de saisie (création, ou mise à jour d'un champ métier)
   const auteur = apres.maintenancier ? { uid: null, nom: String(apres.maintenancier).split(" (")[0] } : null;

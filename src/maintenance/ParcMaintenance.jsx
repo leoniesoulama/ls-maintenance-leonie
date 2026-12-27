@@ -15,7 +15,7 @@ import {
   LayoutDashboard, ClipboardCheck, AlertTriangle, ShieldAlert, CircleDot, Droplets, ShoppingCart, ClipboardList, PackageCheck, Bell, History,
   ChevronLeft, Loader2, Check, X, Plus, Camera, Gauge, FileText, UserX, Truck,
   Clock, MessageSquare, Stethoscope, RefreshCw, BadgeCheck, LogOut, Hourglass, UserCheck, Wrench,
-  Filter, Layers, Building2, Activity, BarChart3 as BarChart3Icone, Users, ListChecks, PenLine, History as Releve, CalendarDays, MapPin, Siren, Inbox, CalendarCheck } from "lucide-react";
+  Filter, Layers, Building2, Activity, BarChart3 as BarChart3Icone, Users, ListChecks, PenLine, History as Releve, CalendarDays, MapPin, Siren, Inbox, CalendarCheck, MessageCircle } from "lucide-react";
 import { EnTetePage, Bandeau, ChiffreBandeau, BoutonRetour, ChargementZone } from "../habillage";
 import { useDetail } from "../DetailChiffre";
 import { Champ as ChampI, Banniere, Bloc, ChoixBoutons, CaseConfirmation, initiales } from "../hse/habillageHse";
@@ -198,6 +198,7 @@ export function AccueilTuiles({ session, cfgOps, entries, sites, isAdmin, me, le
     pilotage && ["rapports", "Rapports et coûts", History, aller("rapports"), "Disponibilité, délais des pièces, exports"],
     pilotage && ["synthese", "Synthèse et rapport du mois", BarChart3Icone, onSynthese, "Chiffres du mois, rapport à imprimer"],
     pilotage && ["stats", "Statistiques", Layers, aller("stats"), "Comparaison par site et par période"],
+    (session?.support || session?.roleCaisse === "DG") && ["reprise_whatsapp", "Reprise du groupe WhatsApp", MessageCircle, aller("reprise_whatsapp"), "Historique de septembre à décembre : pannes, dépannages, pneus, graissages, vidanges"],
     ],
   };
   // Ancien écran « porte » encore gardé au rafraîchissement : il s'ouvre toujours

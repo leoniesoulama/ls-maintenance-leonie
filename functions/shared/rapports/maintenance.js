@@ -170,10 +170,11 @@ export function rapportMaintenance({
     ouverts.slice().sort((x, y) => (msDe(x.ts) || 0) - (msDe(y.ts) || 0)).map((e) => ligneTicket(e, maintenant)));
   mettre("declarees", "disponibilite", moment === "matin" ? "Pannes déclarées hier" : "Pannes déclarées aujourd'hui",
     tickets.filter((e) => { const t = msDe(e.ts); return t && t >= de && t <= a; }).map((e) => ligneTicket(e, maintenant, e.statut === "termine" ? "déjà clôturée" : "")));
-  const clotures = tickets.filter((e) => { const t = msDe(e.closed_at); return t && t >= de && t <= a; });
+  // Pannes reprises du groupe WhatsApp sans suite connue : ni clôture du jour, ni durée de réparation
+  const clotures = tickets.filter((e) => { const t = msDe(e.closed_at); return t && !e.cloture_inconnue && t >= de && t <= a; });
   mettre("cloturees", "disponibilite", moment === "matin" ? "Pannes clôturées hier" : "Pannes clôturées aujourd'hui",
     clotures.map((e) => ({ ...ligneTicket(e, maintenant, e.resolution_note || ""), valeur: `${Math.round((msDe(e.closed_at) - msDe(e.ts)) / 3600000)} h` })));
-  const recentes = tickets.filter((e) => { const t = msDe(e.closed_at); return t && t > maintenant - 30 * JOUR && msDe(e.ts); });
+  const recentes = tickets.filter((e) => { const t = msDe(e.closed_at); return t && !e.cloture_inconnue && t > maintenant - 30 * JOUR && msDe(e.ts); });
   const durees = recentes.map((e) => (msDe(e.closed_at) - msDe(e.ts)) / 3600000).filter((h) => h >= 0);
   const mttr = durees.length ? durees.reduce((s, h) => s + h, 0) / durees.length : null;
   mettre("mttr", "disponibilite", "Durée moyenne de réparation (30 jours)",

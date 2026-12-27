@@ -77,7 +77,7 @@ export function correctionsEncadrement(avant, apres, index) {
 
 export const onIntervenantsEncadrement = onDocumentWritten({ document: "entries/{id}", region: "europe-west1" }, async (event) => {
   const avant = event.data?.before?.data(); const apres = event.data?.after?.data();
-  if (!apres) return;
+  if (!apres || apres.reprise) return; // historique repris : l'encadrement y est déjà écarté
   const champs = ["ot_intervenants", "reparateurs", "intervenant_pneu"];
   const change = champs.some((k) => JSON.stringify(avant?.[k] ?? null) !== JSON.stringify(apres[k] ?? null))
     || JSON.stringify(avant?.repare?.reparateurs ?? null) !== JSON.stringify(apres?.repare?.reparateurs ?? null);

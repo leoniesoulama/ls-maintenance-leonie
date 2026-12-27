@@ -84,7 +84,7 @@ const jourDeTs = (ts) => {
 };
 
 export async function traiterEntreeHse(id, e) {
-  if (!e || e.doublon_de) return false;
+  if (!e || e.doublon_de || e.reprise) return false;
   if (e.type === "accident") return alerteHse({ ...messageAccident(e), url: "/?module=hse&vue=tableau" }, { cle: `accident_${id}` });
   if (e.type === "incident_pneu") return alerteHse({ ...messageIncidentPneu(e), url: "/?module=hse&vue=tableau" }, { cle: `pneu_${id}` });
   return false;

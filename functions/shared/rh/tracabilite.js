@@ -146,6 +146,8 @@ export const TYPES_INCIDENT_PNEU = { crevaison: "Crevaison", eclatement: "Éclat
 export function incidentsMaintenance(entries = []) {
   const res = [];
   for (const e of entries) {
+    // Historique repris du groupe WhatsApp (27/12/2026) : jamais imputé à un conducteur ni compté dans les signaux
+    if (e?.reprise) continue;
     // Avenant V94 : une panne = un ticket ; un second signalement rattaché à une panne active n'est pas une autre panne
     if (e.type === "panne" && e.camion && !e.doublon_de) {
       res.push({ id: e.id, type: "panne", at: msDe(e.ts), immat: cleImmat(e.camion), immatAffichee: e.camion, site: e.site || "", description: e.description || "",

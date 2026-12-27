@@ -667,6 +667,17 @@ export const QUESTIONS = [
       { t: "Pour les personnes, touchez « Sur le site » dans la carte Personnel et pointages, puis « Télécharger en PDF » : les personnes au travail, puis celles sur le site sans travailler, avec leur fonction, leur situation et l'état du pointage.",
         img: { e: "OPÉRATIONS", t: "Personnes sur le site", b: [["tuiles", ["Sur le site 40", "Au travail 35", "Pas au travail 5"]], ["bouton", "Télécharger en PDF", "rouge"]], f: 0 } },
     ] },
+  { id: "reprise-maintenance-whatsapp", module: "maintenance", q: "Comment reprendre dans l'application l'historique du groupe WhatsApp de la Maintenance ?", mots: ["whatsapp", "reprise", "historique", "maintenance", "pannes", "depannage", "graissage", "vidange", "pneus", "soudure", "anciens rapports"], cible: { module: "maintenance", vue: "reprise_whatsapp" },
+    etapes: [
+      { t: "Maintenance > « Parc et rapports » > « Reprise du groupe WhatsApp » (Direction).",
+        img: { e: "MAINTENANCE", t: "Parc et rapports", b: [["carte", "Reprise du groupe WhatsApp", "Septembre à décembre 2026"], ["bouton", "Voir ce qui sera repris", "bleu"]], f: 0 } },
+      { t: "« Voir ce qui sera repris » : rien n'est encore écrit. Mois par mois : pannes déclarées, réparations, pneus, graissages, vidanges, soudures. Les onglets montrent le détail, les maintenanciers reconnus ou non et les camions hors registre.",
+        img: { e: "MAINTENANCE", t: "Aperçu de la reprise", b: [["tuiles", [["À reprendre", "770"], ["Pannes déclarées", "244"], ["Réparations et pneus", "470"], ["Graissages et vidanges", "58"]]], ["liste", ["10/10 · AA-000-XX01 · Réparation · MECANICIEN EXEMPLE", "08/10 · AA-000-XX01 · Panne déclarée · suite le 10/10"]]], f: 0 } },
+      { t: "« Reprendre dans l'application » puis confirmez. Chaque rapport devient une saisie terminée, marquée « repris de WhatsApp » : ce qui est déjà saisi dans l'application n'est pas repris, rien n'est écrit deux fois, aucune alerte n'est envoyée et l'état des camions ne change pas.",
+        img: { e: "MAINTENANCE", t: "Reprise", b: [["bouton", "Reprendre dans l'application", "orange"], ["alerte", "770 saisies reprises", "vert"]], f: 0 } },
+      { t: "Ces saisies apparaissent dans l'historique, les tickets, le dossier de chaque camion (module Flotte : pannes, réparations, vidanges, pneus) et les pannes par chauffeur, avec le maintenancier qui a travaillé. Elles ne comptent pas comme du travail saisi par quelqu'un (ration, rapport du soir).",
+        img: { e: "FLOTTE", t: "Dossier AA-000-XX01", b: [["liste", ["10/10 · Réparation · Réparée par MECANICIEN EXEMPLE · repris de WhatsApp"]]], f: 0 } },
+    ] },
   { id: "reprise-convois-whatsapp", module: "operations", q: "Comment reprendre dans l'application les convois de Tongon écrits sur WhatsApp ?", mots: ["whatsapp", "reprise", "historique", "convois", "tongon", "rapport", "superviseur", "bl", "anciens convois"], cible: { module: "operations", vue: "reglages" },
     etapes: [
       { t: "Opérations > Plus > « Paramètres » (Direction). La carte « Reprise des convois de Tongon (groupe WhatsApp) » est en haut.",
@@ -1545,6 +1556,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-27", version: 598, titre: "Historique du groupe WhatsApp de la Maintenance repris", texte: "Les rapports du groupe WhatsApp de la Maintenance (septembre à décembre 2026) entrent dans l'application : pannes déclarées par les chauffeurs, dépannages, rapports du jour, soudures, vidanges, graissages et pneus, avec le maintenancier qui a travaillé. La Direction lance la reprise dans Maintenance > Parc et rapports, après un aperçu.", question: "reprise-maintenance-whatsapp" },
   { date: "2026-12-27", version: 597, titre: "Convois de Tongon repris du groupe WhatsApp", texte: "Les rapports du groupe « Site de tongon » (septembre à décembre 2026) entrent dans l'application : chaque nuit, les camions partis avec leur chauffeur, ceux restés au garage et les bons de livraison reçus ou manquants. La Direction lance la reprise dans Opérations > Paramètres, après un aperçu.", question: "reprise-convois-whatsapp" },
   { date: "2026-12-27", version: 596, titre: "Test en ligne : questions orales", texte: "La RH peut ajouter des questions où le candidat répond à voix haute, une seule fois. L'enregistrement arrive dans les résultats avec une mesure des hésitations (temps avant de parler, pauses). La RH écoute et note. Le micro est essayé avant que le temps commence.", question: "tests-en-ligne-rh" },
   { date: "2026-12-27", version: 595, titre: "Test en ligne : sortir de l'application termine le test", texte: "Avant le test, le candidat lit les règles et les accepte : interdit d'aller sur Google, un autre site ou une intelligence artificielle, et pas d'appel pendant le test. Dès qu'il sort de l'application (ou la recharge), le test se ferme et il est terminé ; la RH le voit dans les résultats.", question: "candidat-test-en-ligne" },

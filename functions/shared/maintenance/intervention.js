@@ -71,6 +71,10 @@ export const maintenanciersPanne = (e) => resumeIntervention(e).tous;
  */
 export function texteIntervention(e) {
   const r = resumeIntervention(e);
+  // Historique repris du groupe WhatsApp (27/12/2026) : rien à compléter, la suite n'était pas toujours écrite
+  if (e?.reprise && r.ferme && !r.reparateurs.length && !r.affectes.length) {
+    return { texte: e.cloture_inconnue ? "Repris du groupe WhatsApp · suite non indiquée" : "Repris du groupe WhatsApp · maintenancier non indiqué", aucun: false, ferme: true };
+  }
   if (r.ferme && r.repare) {
     const quand = r.repare.date ? ` le ${date(r.repare.date)}` : "";
     // « Réparée par » seulement quand qui a réparé a été indiqué (fermeture depuis le 21/12/2026, ou correction) ;

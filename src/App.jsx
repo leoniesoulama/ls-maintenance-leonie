@@ -66,6 +66,7 @@ import { voitDepensesMaintenance } from "./financier/accesDepenses.js";
 import { AccueilTuiles, TableauDispo, JournalJour, FicheDiagnostic } from "./maintenance/ParcMaintenance";
 import Planification from "./maintenance/Planification";
 import RelevesCompteurs from "./maintenance/RelevesCompteurs";
+import RepriseWhatsAppMnt from "./maintenance/RepriseWhatsAppMnt";
 import PlanEngins from "./maintenance/PlanEngins";
 import { intervalleVidange } from "../functions/shared/maintenance/vidanges-plan.js";
 import BonsIntervention from "./maintenance/BonsIntervention";
@@ -1392,7 +1393,7 @@ export default function App() {
     pannes.forEach((e) => {
       if (pannesConnues.current.has(e.id)) return;
       pannesConnues.current.add(e.id);
-      if (e.maintenancier === me || notifStatut !== "granted") return;
+      if (e.reprise || e.maintenancier === me || notifStatut !== "granted") return; // historique repris : jamais de notification
       const titre = `🚨 Panne : ${enginId(e.camion) || "engin non précisé"}`;
       const corps = [e.site, e.description, e.maintenancier && `Signalée par ${e.maintenancier.split(" (")[0]}`]
         .filter(Boolean).join("\n");
@@ -1464,7 +1465,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 597 — 27/12/2026`;
+  const VERSION = `VERSION 598 — 27/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -2013,6 +2014,7 @@ export default function App() {
         )}
         {view === "depenses" && <Suspense fallback={<Chargement />}><DepensesMaintenance onBack={() => setView("synthese")} /></Suspense>}
         {view === "bons_intervention" && <BonsIntervention me={me} onBack={() => setView("home")} onToast={showToast} />}
+        {view === "reprise_whatsapp" && <RepriseWhatsAppMnt onBack={() => setView("home")} onToast={showToast} />}
         {view === "releves_compteurs" && <RelevesCompteurs sites={SITES} onBack={() => setView("home")} onToast={showToast} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "plan_entretien" && <PlanEngins onBack={() => setView("home")} onToast={showToast} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}
         {view === "planification" && <Planification sites={SITES} onToast={showToast} stock={stock} onDocuments={() => setView("administratif")} onDemande={modeComptes && session && !lectureSeule ? (p) => { setPiecesOuvrir(null); setPiecesReferentiel(false); setPiecesPreset(p); setView("pieces"); } : null} onBack={() => setView("home")} onDossier={modules.includes("flotte") ? (id) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(id)); } catch { /* rien */ } choisirModule("flotte"); } : null} />}

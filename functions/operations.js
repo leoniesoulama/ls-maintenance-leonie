@@ -1126,7 +1126,7 @@ export const COMMANDES_OPERATIONS = { completerBLConvoi,
  */
 export const onPanneOperationsEcrite = onDocumentWritten({ document: "entries/{id}", region: "europe-west1" }, async (event) => {
   const e = event.data?.after?.exists ? event.data.after.data() : null;
-  if (!e || e.type !== "panne" || e.origine !== "operations" || e.statut !== "termine") return;
+  if (!e || e.reprise || e.type !== "panne" || e.origine !== "operations" || e.statut !== "termine") return;
   const snap = await db().collection("ops_etats_camions").where("entreeMaintenance", "==", event.params.id).get();
   const fin = Date.parse(e.closed_at || "") || Date.now();
   await Promise.all(snap.docs.filter((d) => !d.data().fin).map((d) => d.ref.update({ fin, finPar: { uid: null, nom: e.closed_by || "Maintenance" }, clotureMaintenance: true })));

@@ -95,7 +95,7 @@ export const onPanneCreated = onDocumentCreated(
   { document: "entries/{entryId}", region: REGION },
   async (event) => {
     const data = event.data?.data();
-    if (!data || data.type !== "panne") return;
+    if (!data || data.type !== "panne" || data.reprise) return; // saisie reprise du groupe WhatsApp : pas d'alerte
     await notifier("pannes", data.maintenancier, {
       titre: `🚨 Panne : ${engin(data)}`,
       corps: [data.site, data.description, `Signalée par ${prenom(data.maintenancier)}`].filter(Boolean).join("\n"),
@@ -109,7 +109,7 @@ export const onValidationDemandee = onDocumentCreated(
   { document: "entries/{entryId}", region: REGION },
   async (event) => {
     const data = event.data?.data();
-    if (!data) return;
+    if (!data || data.reprise) return;
     const achat = data.validation_achat === "en_attente";
     const sortie = data.validation === "en_attente";
     if (!achat && !sortie) return;
@@ -160,7 +160,7 @@ export const onPanneWhatsApp = onDocumentCreated(
   { document: "entries/{entryId}", region: REGION, secrets: [WHATSAPP_TOKEN] },
   async (event) => {
     const data = event.data?.data();
-    if (!data || data.type !== "panne") return;
+    if (!data || data.type !== "panne" || data.reprise) return;
 
     const phoneId = process.env.WHATSAPP_PHONE_ID;
     const destinataires = String(process.env.WHATSAPP_DESTINATAIRES || "")
