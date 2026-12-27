@@ -44,3 +44,45 @@ describe("Rapport du soir : collaborateurs qui n'ont rien saisi (26/12/2026)", (
     expect(s.sections.some((x) => x.head?.[0]?.startsWith("Camions en panne (2)"))).toBe(true);
   });
 });
+
+describe("Rapport du soir v599 : groupes justes et Maintenance jugée sur le travail saisi", () => {
+  // Comme en production : le profil porte son identifiant dans `id` (pas de champ uid)
+  const prod = [
+    { id: "m1", nom: "KONE ALI", poste: "MECANICIEN", categorie: "MAINTENANCE", roleMaintenance: "saisie" },
+    { id: "m2", nom: "SANOGO BAKARY", poste: "Soudeur", categorie: "MAINTENANCE", roleMaintenance: "saisie" },
+    { id: "m3", nom: "DIARRA YAO", poste: "AIDE MAINTENANCIER", categorie: "MAINTENANCE", roleMaintenance: "saisie" },
+    { id: "t1", nom: "TRAORE SIDI", poste: "CHAUFFEUR POIDS LOURD", categorie: "CONDUITE POIDS LOURDS", terrain: true },
+    { id: "s1", nom: "COULIBALY OUMAR", poste: "SUPERVISEUR SITE", roleCaisse: "SUP" },
+  ];
+  const r = inactifsDuJour({
+    comptes: prod,
+    actions: [{ uid: "m3", nom: "DIARRA YAO", service: "maintenance" }],
+    entries: [{ maintenancier: "KONE ALI" }],
+    pneus: [],
+    personnel: [
+      { nom: "KONE ALI", poste: "MECANICIEN", categorie: "MAINTENANCE" },
+      { nom: "BAMBA LASSINA", poste: "MECANICIEN", categorie: "MAINTENANCE", site: "Tongon" },
+      { nom: "KOFFI JEAN", poste: "CHAUFFEUR POIDS LOURD", categorie: "CONDUITE POIDS LOURDS" },
+    ],
+    journees: [
+      { uid: "m1", nom: "KONE ALI", situation: "sans_camion", etat: "validee", declaration: { assiste: false } },
+      { uid: "m2", nom: "SANOGO BAKARY", situation: "autre", etat: "validee", site: "Tongon", declaration: { assiste: false } },
+      { uid: "t1", nom: "TRAORE SIDI", situation: "en_fonction_camion", etat: "validee", declaration: { assiste: false } },
+    ],
+  });
+  const g = (k) => r.groupes.find((x) => x.cle === k).personnes;
+  it("chacun dans son groupe (plus tout le monde en « Bureau et encadrement »)", () => {
+    expect(g("general").map((p) => p.nom)).toEqual(["COULIBALY OUMAR"]);
+    expect(g("terrain")).toEqual([]);
+  });
+  it("un maintenancier qui a pointé sans saisir de travail est signalé ; une action de la Maintenance suffit", () => {
+    const at = g("atelier");
+    expect(at.map((p) => p.nom)).toEqual(["BAMBA LASSINA", "SANOGO BAKARY"]);
+    expect(at.find((p) => p.nom === "SANOGO BAKARY").note).toBe("A pointé, aucun travail saisi");
+    expect(at.find((p) => p.nom === "BAMBA LASSINA").note).toMatch(/^Sans compte dans l'application · N'a ni pointé/);
+  });
+  it("les chauffeurs sans compte ne sont pas ajoutés (seule la Maintenance l'est)", () => {
+    expect(r.attendus).toBe(6);
+    expect(r.ontSaisi).toBe(3);
+  });
+});

@@ -5,10 +5,11 @@
 // =============================================================
 import { cleSansOrdre } from "../planning/index.js";
 import { espaceDe } from "../espaces.js";
+import { estServiceMaintenance } from "../rations/maintenance.js";
 
 export const GROUPES_DISCIPLINE = [
   { cle: "terrain", titre: "Chauffeurs, opérateurs et manutention" },
-  { cle: "atelier", titre: "Maintenance" },
+  { cle: "atelier", titre: "Maintenance (aucun travail saisi, même pointés)" },
   { cle: "coursier", titre: "Coursiers" },
   { cle: "general", titre: "Bureau et encadrement" },
 ];
@@ -19,35 +20,68 @@ const fr = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "
 
 /**
  * Collaborateurs qui n'ont rien saisi ce jour-là.
- * - comptes : profils `utilisateurs` (uid, nom, poste, categorie, site, roleCaisse, roleMaintenance, terrain, actif, sortieRH)
- * - actions : journal des actions du jour (uid) ; entries : saisies de la Maintenance du jour (maintenancier = nom) ;
- *   journees : journées de pointage du jour (uid, nom, situation, etat, declaration.assiste, site)
+ * - comptes : profils `utilisateurs` (uid ou id, nom, poste, categorie, site, roleCaisse, roleMaintenance, terrain, actif, sortieRH)
+ * - actions : journal des actions du jour (uid, nom, service) ; entries : saisies de la Maintenance du jour (maintenancier = nom) ;
+ *   pneus : opérations du registre des pneus du jour (saisiPar) ; journees : journées de pointage du jour
+ *   (uid, cle, nom, situation, etat, declaration.assiste, site) ; personnel : liste du personnel (nom, poste, categorie, site)
  * Une personne a « saisi » si elle a fait une action, une saisie de la Maintenance ou son propre pointage.
+ * Service Maintenance (mécaniciens, aides, soudeurs, pneumaticiens, graisseurs…, v599) : le pointage seul ne compte pas,
+ * il faut une saisie de travail (saisie de la Maintenance, opération sur les pneus, action de la Maintenance : « Avoir reçu »,
+ * fermer une panne, poser une pièce…). Les maintenanciers de la liste du personnel sans compte sont aussi comptés.
  * En repos, malade ou en congé ce jour-là (pointage) : excusée, listée à part. La Direction n'est pas comptée.
  */
-export function inactifsDuJour({ comptes = [], actions = [], entries = [], journees = [], cfgs = {} } = {}) {
+export function inactifsDuJour({ comptes = [], actions = [], entries = [], pneus = [], journees = [], personnel = [], cfgs = {} } = {}) {
+  const cle = (n) => cleSansOrdre(nomSeul(n));
   const uidsActifs = new Set(actions.map((a) => a.uid).filter(Boolean));
-  const nomsSaisies = new Set(entries.map((e) => cleSansOrdre(nomSeul(e.maintenancier))).filter(Boolean));
-  const journeesDe = (c) => {
-    const k = cleSansOrdre(c.nom || "");
-    return journees.filter((j) => j.etat !== "retournee" && ((c.uid && (j.uid === c.uid || j.cle === `u:${c.uid}`)) || (k && j.nom && cleSansOrdre(j.nom) === k)));
+  const nomsActions = new Set(actions.map((a) => cle(a.nom)).filter(Boolean));
+  const uidsMaintenance = new Set(actions.filter((a) => a.service === "maintenance").map((a) => a.uid).filter(Boolean));
+  const nomsMaintenance = new Set([
+    ...actions.filter((a) => a.service === "maintenance").map((a) => cle(a.nom)),
+    ...entries.filter((e) => !e.doublon_de && !e.reprise).map((e) => cle(e.maintenancier)),
+    ...pneus.map((x) => cle(x.saisiPar)),
+  ].filter(Boolean));
+  const journeesDe = (uid, nom) => {
+    const k = cle(nom);
+    return journees.filter((j) => j.etat !== "retournee" && ((uid && (j.uid === uid || j.cle === `u:${uid}`)) || (k && j.nom && cleSansOrdre(j.nom) === k)));
   };
   const groupes = Object.fromEntries(GROUPES_DISCIPLINE.map((g) => [g.cle, []]));
   const excuses = [];
   let attendus = 0;
   let ontSaisi = 0;
-  for (const c of comptes) {
-    if (c.actif === false || c.sortieRH || c.roleCaisse === "DG") continue;
-    const js = journeesDe(c);
+  const examiner = ({ uid, nom, poste, categorie, site, groupe, sansCompte }) => {
+    const js = journeesDe(uid, nom);
     const excuse = js.map((j) => SITUATIONS_EXCUSEES[j.situation]).find(Boolean);
-    const groupe = groupeDe(espaceDe({ uid: c.uid, roleCaisse: c.roleCaisse || null, roleMaintenance: c.roleMaintenance || null, terrain: c.terrain === true }, c, cfgs));
-    const personne = { nom: c.nom || "", poste: c.poste || c.categorie || "", site: js.find((j) => j.site)?.site || c.site || "", groupe };
-    if (excuse) { excuses.push({ ...personne, motif: excuse }); continue; }
+    const maintenance = estServiceMaintenance({ poste, categorie });
+    const personne = { nom: nom || "", poste: poste || categorie || "", site: js.find((j) => j.site)?.site || site || "", groupe: maintenance ? "atelier" : groupe };
+    if (excuse) { excuses.push({ ...personne, motif: excuse }); return; }
     attendus++;
-    const soiMeme = js.some((j) => j.declaration?.assiste !== true);
-    if (uidsActifs.has(c.uid) || nomsSaisies.has(cleSansOrdre(c.nom || "")) || soiMeme) { ontSaisi++; continue; }
+    const k = cle(nom);
+    const pointeSoi = js.some((j) => j.declaration?.assiste !== true);
     const parResp = js.find((j) => j.declaration?.assiste === true);
-    groupes[groupe].push({ ...personne, note: parResp ? `Pointé(e) par ${parResp.declaration?.par?.nom || "un responsable"}, rien saisi soi-même` : "Rien du tout aujourd'hui" });
+    const pointe = pointeSoi || !!parResp;
+    const a = sansCompte ? "Sans compte dans l'application · " : "";
+    if (maintenance) {
+      if ((uid && uidsMaintenance.has(uid)) || nomsMaintenance.has(k)) { ontSaisi++; return; }
+      const note = pointe ? `A pointé${parResp && !pointeSoi ? ` (par ${parResp.declaration?.par?.nom || "un responsable"})` : ""}, aucun travail saisi` : "N'a ni pointé ni saisi de travail";
+      groupes.atelier.push({ ...personne, pointe, note: a + note });
+      return;
+    }
+    if ((uid && uidsActifs.has(uid)) || (!uid && nomsActions.has(k)) || pointeSoi) { ontSaisi++; return; }
+    groupes[personne.groupe].push({ ...personne, pointe, note: a + (parResp ? `Pointé(e) par ${parResp.declaration?.par?.nom || "un responsable"}, rien saisi soi-même` : "Rien du tout aujourd'hui") });
+  };
+  const vus = new Set();
+  for (const c of comptes) {
+    const uid = c.uid || c.id || null;
+    if (c.actif === false || c.sortieRH || c.roleCaisse === "DG") continue;
+    vus.add(cle(c.nom));
+    const groupe = groupeDe(espaceDe({ uid, roleCaisse: c.roleCaisse || null, roleMaintenance: c.roleMaintenance || null, terrain: c.terrain === true }, c, cfgs));
+    examiner({ uid, nom: c.nom, poste: c.poste, categorie: c.categorie, site: c.site, groupe });
+  }
+  for (const p of personnel) {
+    const k = cle(p?.nom);
+    if (!k || vus.has(k) || !estServiceMaintenance({ poste: p.poste, categorie: p.categorie })) continue;
+    vus.add(k);
+    examiner({ uid: null, nom: p.nom, poste: p.poste, categorie: p.categorie, site: p.site, groupe: "atelier", sansCompte: true });
   }
   const tri = (a, b) => (a.site || "~").localeCompare(b.site || "~", "fr") || a.nom.localeCompare(b.nom, "fr");
   const liste = GROUPES_DISCIPLINE.map((g) => ({ ...g, personnes: groupes[g.cle].sort(tri) }));

@@ -21,10 +21,12 @@ export async function calculerRapportSoir(date = horloge().date, maintenant = Da
   const lire = async (q) => (await q.get()).docs.map((d) => ({ id: d.id, ...d.data() }));
   const sel = (q, ...champs) => (typeof q.select === "function" ? q.select(...champs) : q);
   const lendemain = new Date(Date.parse(`${date}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
-  const [comptes, actions, entries, journees, ops, rh, pointage, analyse, hse] = await Promise.all([
+  const [comptes, actions, entries, pneus, personnelDoc, journees, ops, rh, pointage, analyse, hse] = await Promise.all([
     lire(db().collection("utilisateurs")),
-    lire(sel(db().collection("journal_actions").where("date", "==", date), "uid")),
-    lire(sel(db().collection("entries").where("ts", ">=", date).where("ts", "<", lendemain), "maintenancier", "ts")),
+    lire(sel(db().collection("journal_actions").where("date", "==", date), "uid", "nom", "service")),
+    lire(sel(db().collection("entries").where("ts", ">=", date).where("ts", "<", lendemain), "maintenancier", "ts", "doublon_de", "reprise")),
+    lire(sel(db().collection("journal_pneus").where("date", "==", date), "saisiPar", "date")).catch(() => []),
+    db().doc("caisse_config/personnel").get().catch(() => null),
     lire(sel(db().collection("pointage_jours").where("date", "==", date), "uid", "cle", "nom", "situation", "etat", "site", "declaration")),
     db().doc("ops_config/config").get(), db().doc("rh_config/config").get(), db().doc("pointage_config/config").get(),
     lireAnalyseImmobilisations(date).catch(() => ({ liste: [], aVerifier: [] })),
@@ -33,7 +35,7 @@ export async function calculerRapportSoir(date = horloge().date, maintenant = Da
   const cfgs = { cfgOps: fusionnerConfigOps(ops.data()), cfgRH: rh.data() || {}, cfgPointage: fusionnerConfigPointage(pointage.data() || null) };
   return {
     date, calculeLe: maintenant,
-    inactifs: inactifsDuJour({ comptes, actions, entries, journees, cfgs }),
+    inactifs: inactifsDuJour({ comptes, actions, entries, pneus, journees, personnel: personnelDoc?.data()?.personnel || [], cfgs }),
     pannes: pannesDuRapport(analyse.liste || [], analyse.aVerifier || []),
     hse: hseDuRapport(hse.ind || {}),
   };
