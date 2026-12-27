@@ -1217,6 +1217,15 @@ export const QUESTIONS = [
       { t: "Exceptions : la Direction, et la demande de transport pour partir sur le site (vous êtes encore en repos chez vous).",
         img: { e: "CAISSE", t: "Mon transport", b: [["choix", ["Départ sur site", "Départ en repos"], 0], ["bouton", "Envoyer"]], f: 0 } },
     ] },
+  { id: "ration-maintenance", module: "pointage", q: "Maintenancier : pourquoi je n'ai pas de ration aujourd'hui ?", mots: ["ration", "maintenance", "maintenancier", "mecanicien", "soudeur", "pneumaticien", "graisseur", "aide", "saisie", "saisir", "donnee", "soir", "fin de journee", "pas de ration"], cible: { module: "pointage", vue: "jour" },
+    etapes: [
+      { t: "Depuis le 27/12/2026, la ration du service Maintenance demande trois choses le même jour : pointer votre arrivée le matin, entrer vos travaux dans l'application pendant la journée, et pointer votre fin de journée le soir.",
+        img: { e: "POINTAGE", t: "Ma journée", b: [["etat", "Arrivée pointée"], ["etat", "Travaux saisis : 2"], ["bouton", "Pointer ma fin de journée"]], f: 2 } },
+      { t: "Entrez vous-même ce que vous faites : panne, réparation, pièce changée, vidange, maintenance journalière, opération sur les pneus, « Avoir reçu » un bon d'intervention, fermeture d'une panne. Si c'est un autre qui saisit pour vous, cela ne compte pas pour vous.",
+        img: { e: "MAINTENANCE", t: "Nouvelle saisie", b: [["tuiles", ["Panne", "Réparation", "Pièce changée", "Vidange"]], ["bouton", "Enregistrer"]], f: 1 } },
+      { t: "Sans fin de journée pointée, ou sans aucune saisie ce jour-là, la ration n'est pas donnée. Elle ne se rattrape pas le lendemain.",
+        img: { e: "POINTAGE", t: "Rations", b: [["alerte", "Maintenance : aucune donnée saisie dans l'application"], ["etat", "Pas de ration"]], f: 0 } },
+    ] },
   { id: "rapport-soir", module: "rapports", q: "Où voir le rapport du soir (collaborateurs qui n'ont rien saisi, camions en panne, contrôles HSE non faits) ?", mots: ["rapport", "soir", "pdf", "rien saisi", "saisie", "inactif", "collaborateur", "camion", "panne", "depuis", "hse", "inspection", "controle", "21 h 30"],
     etapes: [
       { t: "Chaque jour à 21 h 30, une notification « Rapport du soir » arrive à la Direction. Touchez-la : le PDF se télécharge et l'écran s'ouvre.",
@@ -1494,6 +1503,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-27", version: 592, titre: "Maintenance : ration seulement avec pointage du soir et saisie", texte: "Les maintenanciers (mécaniciens, aides, soudeurs, pneumaticiens, graisseurs…) n'ont la ration que s'ils ont pointé le matin et le soir et entré au moins une donnée dans l'application dans la journée. Sinon, pas de ration ce jour-là.", question: "ration-maintenance" },
   { date: "2026-12-26", version: 591, titre: "Pas de demande de paiement sans pointage, rapport du soir", texte: "On ne peut plus faire de demande de paiement sans avoir pointé le jour même (sauf la Direction et le transport de départ sur site). Chaque soir à 21 h 30, la Direction reçoit un PDF : collaborateurs qui n'ont rien saisi, camions en panne et depuis quand, contrôles HSE non faits.", question: "rapport-soir" },
   { date: "2026-12-26", version: 590, titre: "Maintenanciers : pointage plus simple, « Fermer la panne » dans l'espace atelier", texte: "Les maintenanciers et le personnel qui n'est pas chauffeur choisissent « Au travail » au pointage, sans la question des chauffeurs sur le camion. Dans « Mon espace atelier », la fiche d'une intervention a maintenant « Fermer la panne ».", question: "maintenancier-atelier" },
   { date: "2026-12-26", version: 589, titre: "Le téléphone dit ce que vous touchez", texte: "Chauffeurs, opérateurs, benneurs, maintenanciers et coursiers : à chaque bouton touché, une voix dit « Vous avez touché : … », puis « C'est fait » ou « Attention, cela n'a pas été fait ». Le haut-parleur vert en haut de l'écran coupe ou remet la voix.", question: "voix-a-chaque-toucher" },

@@ -2,6 +2,7 @@
 // Module Pointage (étape 1, sans argent) : situation du jour de chaque salarié, pointage assisté par
 // le responsable, équipe du jour, réglages de la Direction. Règles : functions/shared/pointage/.
 // =============================================================
+import { estServiceMaintenance } from "../../functions/shared/rations/maintenance.js";
 import { ouvrirPanne } from "../ouvrirPanne";
 import { useVuePersistante } from "../vuePersistante";
 import { usePlanning, useCasesPlanning } from "../planning/planning-service";
@@ -339,6 +340,8 @@ export function MaJournee({ session, config, sites, administratif = false, super
   const superviseur = superviseurProp ?? estSuperviseurFonction(session?.poste);
   // Personnel non chauffeur (26/12/2026) : maintenanciers, débâcheurs… (fonction et catégorie de la personne)
   const nonChauffeur = !superviseur && estNonChauffeur({ fonction: fonction ?? session?.poste, categorie: categorie ?? session?.categorie });
+  // Service Maintenance (26/12/2026) : ration seulement avec pointage du matin et du soir, et au moins une saisie dans la journée
+  const maintenance = estServiceMaintenance({ fonction: fonction ?? session?.poste, categorie: categorie ?? session?.categorie });
   const { date } = horloge();
   const cle = clePersonne({ uid: session.uid });
   const [jours, setJours] = useState(null);
@@ -423,7 +426,7 @@ export function MaJournee({ session, config, sites, administratif = false, super
         {(jour?.tentatives || []).map((t) => <p key={t.id} className="text-xs font-bold text-amber-800">⚠ Pointage hors connexion non retenu : {t.motif}</p>)}
       </Carte>
       {(etat === "attendu" || etat === "non_renseignee" || etat === "retournee") ? (
-        <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle }} sites={sites} administratif={administratif} superviseur={superviseur} nonChauffeur={nonChauffeur} nomPlanning={session.nom}
+        <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle }} sites={sites} administratif={administratif} superviseur={superviseur} nonChauffeur={nonChauffeur} maintenance={maintenance} nomPlanning={session.nom}
           siteParDefaut={jour?.site || (rappro && !rappro.transit ? rappro.siteAffecte : "") || dernierSite(jours)} siteAffecte={rappro && !rappro.transit ? rappro.siteAffecte : ""}
           siteImpose={estCoursier(session) ? SIEGE : ""} />
       ) : correction.ok && modifier ? (
@@ -802,7 +805,7 @@ export function BoutonCorriger({ reste, onClick, libelle = "Corriger mon pointag
   );
 }
 
-export function FormSituation({ uid, donnees, regularisation = false, assisteAutonome = false, assiste = false, administratif = false, superviseur = false, nonChauffeur = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", corriger = false, onAnnuler = null, onToast, onFini }) {
+export function FormSituation({ uid, donnees, regularisation = false, assisteAutonome = false, assiste = false, administratif = false, superviseur = false, nonChauffeur = false, maintenance = false, nomPersonne = "", nomPlanning = "", sites = [], siteParDefaut = "", siteAffecte = "", siteImpose = "", datePassee = "", serviceImpose = "", corriger = false, onAnnuler = null, onToast, onFini }) {
   // Second service d'un porte-char (15/12/2026) : l'autre service, une situation de travail
   const second = donnees?.second === true;
   const [v, setV] = useState({ site: siteImpose || siteParDefaut, precisionSite: "", situation: "", vehicule: "", compteur: "", motif: "", superviseurCommission: "", camionPartage: "", lieu: "", commentaire: "", motifAssistance: "", service: serviceImpose || "" });
@@ -910,7 +913,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
       else if (second || assiste) onToast(second ? "✅ Second service enregistré" : `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}`);
       // Message de confirmation avec la pensée du jour (v495, demande de Mme SOULAMA du 18/12/2026)
       if (!assiste && !second && !corriger) {
-        montrerMessagePointage({ sorte: "matin", horsLigne: !!enAttente, lignes: [["Site", v.site === "Hors site" && v.precisionSite ? `Hors site (${v.precisionSite})` : v.site],
+        montrerMessagePointage({ sorte: "matin", horsLigne: !!enAttente, ...(maintenance ? { rappel: <>Ration du jour : entrez <b>vous-même vos travaux</b> dans l'application pendant la journée, puis pointez votre <b>fin de journée</b> ce soir. Sans saisie ou sans fin de journée, pas de ration.</> } : {}), lignes: [["Site", v.site === "Hors site" && v.precisionSite ? `Hors site (${v.precisionSite})` : v.site],
           ["Situation", situationDe(v.situation)?.libelle], ["Camion", v.vehicule || ""], ...(v.service === "nuit" ? [["Service", "Travail de nuit"]] : [])] });
       }
       onFini?.({ site: v.site, date: datePassee || horloge().date, nuit: v.service === "nuit" });

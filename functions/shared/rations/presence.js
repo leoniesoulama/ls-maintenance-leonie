@@ -5,6 +5,7 @@
 // 3. alors seulement une demande de ration ou de plat peut être faite pour elle, ce jour-là, sur ce site.
 // Sans planning ni pointage confirmé, la demande est impossible. Logique pure (aucune dépendance Firebase).
 // =============================================================
+import { LIBELLES_BLOCAGE_MAINTENANCE, CONSEILS_BLOCAGE_MAINTENANCE } from "./maintenance.js";
 import { nourrituresDatees } from "../planning/grille.js";
 import { cleSansOrdre } from "../planning/index.js";
 import { SITE_SIEGE, HORS_SITE, baremeDu } from "./index.js";
@@ -62,6 +63,8 @@ export function presenceNourriture(j, sitesDemande = [], route = false) {
   if (j.situation === "conge") return { ok: false, libelle: "en congé ou permission au pointage" };
   if (route) return j.situation === "malade" ? { ok: false, libelle: "malade au pointage" } : { ok: true, libelle: "" };
   if (soirManquant(j)) return { ok: false, libelle: "fin de journée pas pointée le soir avec le compteur" };
+  // Service Maintenance (26/12/2026) : pointage du soir et au moins une saisie dans la journée
+  if (j.maintenance) return { ok: false, libelle: LIBELLES_BLOCAGE_MAINTENANCE[j.maintenance] || LIBELLES_BLOCAGE_MAINTENANCE.saisie };
   // Rotation (15/12/2026) : un chauffeur au-delà de 14 jours de présence dans sa rotation n'a plus de ration
   if (j.finRotation) return { ok: false, libelle: "au-delà des jours de la rotation : 12 jours à Tongon, 14 jours ailleurs (repos à prendre)" };
   if (j.situation === "malade" && (!j.site || j.site === HORS_SITE)) return { ok: false, libelle: "malade hors site au pointage" };
@@ -170,6 +173,7 @@ export function explicationPresence(j, date, sitesDemande = [], engage = false, 
   }
   if (!p.ok) {
     if (j.finRotation) return { ok: false, raison: `Le ${le}, au-delà des jours de sa rotation (12 jours à Tongon, 14 jours ailleurs).`, conseil: "Après la fin de la rotation (13e jour à Tongon, 15e ailleurs), le chauffeur sort de la liste des rations : il doit partir en repos (transport « Départ en repos »)." };
+    if (j.maintenance) return { ok: false, raison: j.maintenance === "soir" ? `Maintenancier : fin de journée du ${le} pas pointée le soir.` : `Maintenancier : aucune donnée saisie dans l'application le ${le}.`, conseil: CONSEILS_BLOCAGE_MAINTENANCE[j.maintenance] || CONSEILS_BLOCAGE_MAINTENANCE.saisie };
     if (soirManquant(j)) return { ok: false, raison: `Fin de journée du ${le} pas pointée le soir.`, conseil: "Le chauffeur (ou son superviseur) pointe la fin de journée avec le kilométrage du camion ou de l'engin. Sans cela, pas de ration." };
     if (j.situation === "conge") return { ok: false, raison: `En congé ou permission le ${le} selon le pointage.`, conseil: "Pas de ration ni de plat un jour de congé." };
     if (j.situation === "malade") return { ok: false, raison: `Malade hors site le ${le} selon le pointage.`, conseil: "Pas de ration ni de plat hors site." };
