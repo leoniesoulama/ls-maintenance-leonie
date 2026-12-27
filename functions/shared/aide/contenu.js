@@ -753,8 +753,10 @@ export const QUESTIONS = [
         img: { e: "TEST DE RECRUTEMENT", t: "Règles du test", b: [["alerte", "Si vous sortez de l'application, le test est terminé"], ["case", "J'ai lu et j'accepte"], ["bouton", "Commencer le test"]], f: 1 } },
       { t: "Le test est minuté : le temps s'affiche en haut. Touchez la bonne réponse, regardez bien les images, écrivez vos réponses quand c'est demandé. À la fin, vérifiez puis touchez « Envoyer mon test ». Vous ne voyez pas votre note : la RH vous contactera.",
         img: { e: "TEST DE RECRUTEMENT", t: "Question 3 sur 20 · 18:42", b: [["choix", ["A. 30 km/h", "B. 50 km/h", "C. 90 km/h"]], ["bouton", "Suivante"]], f: 0 } },
+      { t: "Questions orales : avant le test, touchez « Autoriser le micro et faire un essai » et dites votre nom. Pendant le test, lisez la question, touchez « Je suis prêt : enregistrer ma réponse », répondez à voix haute puis touchez « J'ai fini ». Une seule fois : mettez-vous dans un endroit calme.",
+        img: { e: "TEST DE RECRUTEMENT", t: "Question 5 sur 20 · orale", b: [["alerte", "Répondez à voix haute, une seule fois", "orange"], ["bouton", "Je suis prêt : enregistrer ma réponse"]], f: 1 } },
     ] },
-  { id: "tests-en-ligne-rh", module: "rh", q: "Comment préparer un test en ligne pour les candidats, donner le code et noter les réponses ?", mots: ["test en ligne", "candidat", "code", "seance", "qcm", "test visuel", "image", "reponse ecrite", "note", "recrutement", "photo", "localisation"], cible: { module: "rh", vue: "recrutement" },
+  { id: "tests-en-ligne-rh", module: "rh", q: "Comment préparer un test en ligne pour les candidats, donner le code et noter les réponses ?", mots: ["test en ligne", "candidat", "code", "seance", "qcm", "test visuel", "image", "reponse ecrite", "oral", "voix", "micro", "hesitation", "note", "recrutement", "photo", "localisation"], cible: { module: "rh", vue: "recrutement" },
     etapes: [
       { t: "RH › Recrutement › « Tests en ligne » › « Tests » › « Créer un test » : ajoutez des QCM, des tests visuels (une image, par exemple un panneau, et les réponses proposées) et des réponses écrites. Touchez la lettre de la bonne réponse. Indiquez la durée.",
         img: { e: "RH", t: "Créer un test", b: [["champ", "Nom du test", "Test chauffeur poids lourd"], ["choix", ["QCM", "Test visuel", "Réponse écrite"]], ["bouton", "Enregistrer le test"]], f: 2 } },
@@ -762,6 +764,8 @@ export const QUESTIONS = [
         img: { e: "RH", t: "Code à donner au candidat", b: [["etat", "482 915"], ["bouton", "Compris"]], f: 0 } },
       { t: "Dans « Résultats », chaque test passé montre la photo du candidat, sa position sur la carte, la durée, les réponses justes et fausses. Notez les réponses écrites puis « Enregistrer la correction » : la note sur 100 va dans la fiche du candidat.",
         img: { e: "RH", t: "Résultats", b: [["carte", "KOUASSI JEAN", "Test chauffeur · 75/100"], ["carte", "YAO MARC", "À corriger (1)"]], f: 1 } },
+      { t: "Question « Réponse orale » : le candidat répond à voix haute, une seule fois, dans le temps choisi (30 s à 2 min). Dans les résultats, écoutez l'enregistrement. L'application indique s'il a hésité : temps avant de commencer à parler, pauses de plus de 1,5 s, la plus longue pause. C'est une indication : écoutez, puis donnez les points.",
+        img: { e: "RH", t: "Question 5 · orale", b: [["etat", "Quelques hésitations"], ["alerte", "A commencé à parler après 5 s, 2 pauses", "orange"], ["champ", "Points", "3 sur 5"]], f: 0 } },
     ] },
   { id: "candidats-tests", module: "rh", q: "Comment retrouver un candidat, noter ses tests et télécharger un test vierge ?", mots: ["candidat", "cni", "carte d'identite", "test", "note", "entretien", "test vierge", "telecharger", "recrutement", "moyenne"], cible: { module: "rh", vue: "recrutement" },
     etapes: [
@@ -1530,6 +1534,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-27", version: 596, titre: "Test en ligne : questions orales", texte: "La RH peut ajouter des questions où le candidat répond à voix haute, une seule fois. L'enregistrement arrive dans les résultats avec une mesure des hésitations (temps avant de parler, pauses). La RH écoute et note. Le micro est essayé avant que le temps commence.", question: "tests-en-ligne-rh" },
   { date: "2026-12-27", version: 595, titre: "Test en ligne : sortir de l'application termine le test", texte: "Avant le test, le candidat lit les règles et les accepte : interdit d'aller sur Google, un autre site ou une intelligence artificielle, et pas d'appel pendant le test. Dès qu'il sort de l'application (ou la recharge), le test se ferme et il est terminé ; la RH le voit dans les résultats.", question: "candidat-test-en-ligne" },
   { date: "2026-12-27", version: 594, titre: "Tests en ligne pour les candidats", texte: "À l'entrée de l'application : « Je suis candidat (je viens postuler) ». Avec le code donné par la RH, le candidat donne son nom, sa CNI et son téléphone, prend sa photo, active sa localisation et passe le test minuté (QCM, tests visuels avec image, réponses écrites). La RH prépare les tests et voit les résultats dans RH › Recrutement › Tests en ligne ; la note va dans la fiche du candidat.", question: "tests-en-ligne-rh" },
   { date: "2026-12-27", version: 593, titre: "Maintenance : pointage jusqu'à 100 km autour du site", texte: "Les maintenanciers en dépannage peuvent pointer jusqu'à 100 km autour de la zone de leur site, au lieu de 5 km.", question: "maintenancier-hors-site" },

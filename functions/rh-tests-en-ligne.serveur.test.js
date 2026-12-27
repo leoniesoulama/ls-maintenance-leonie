@@ -48,6 +48,7 @@ vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 const fichiers = new Map();
 vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({ bucket: () => ({ file: (p) => ({
   exists: async () => [fichiers.has(p) || p.includes("ok")], getSignedUrl: async () => [`https://lien/${p}`], save: async (b) => { fichiers.set(p, b); },
+  download: async () => [fichiers.get(p)], delete: async () => { fichiers.delete(p); },
 }) }) }) }));
 const { COMMANDES_TESTS_EN_LIGNE: C } = await import("./rh-tests-en-ligne.js");
 const req = (uid, data, c = "SUP", nom = uid.toUpperCase()) => ({ auth: { uid, nom, token: { actif: true, c } }, data });
@@ -145,5 +146,43 @@ describe("Tests en ligne (serveur)", () => {
     const s = await C.ouvrirSeanceTest(yte({ testId: t.id }));
     await C.fermerSeanceTest(yte({ id: s.id }));
     await expect(C.testCandidatOuvrir(sans({ code: s.code, nom: "Kone Paul", cni: "CI123456", telephone: "0701020304", photo: PHOTO, gps: GPS }))).rejects.toThrow(/Code inconnu/);
+  });
+
+  it("v596 : réponse orale envoyée en morceaux, une seule fois ; hésitations mesurées ; notée par la RH", async () => {
+    const t = await C.enregistrerTestEnLigne(yte({ titre: "Test oral", questions: [QUESTIONS[0], { type: "oral", texte: "Présentez-vous", points: 8, dureeOral: 60 }] }));
+    const { code } = await C.ouvrirSeanceTest(yte({ testId: t.id }));
+    expect(await C.testCandidatInfo(sans({ code }))).toMatchObject({ titre: "Test oral", oral: 1, nbQuestions: 2 });
+    await expect(C.testCandidatInfo(sans({ code: "999999" }))).rejects.toThrow(/Code inconnu/);
+    const o = await C.testCandidatOuvrir(sans({ code, nom: "Kone Paul", cni: "CI123456", telephone: "0701020304", photo: PHOTO, gps: GPS }));
+    const qo = o.questions[1];
+    expect(qo).toMatchObject({ type: "oral", dureeOral: 60 });
+    const b64 = Buffer.alloc(9000, 3).toString("base64");
+    const niveaux = [...Array(20).fill(2), ...Array(80).fill(45)];
+    const base0 = { passageId: o.passageId, jeton: o.jeton, questionId: qo.id, envoi: "e1", mime: "audio/webm;codecs=opus", parties: 2 };
+    await expect(C.testCandidatOral(sans({ ...base0, jeton: "x", partie: 0, morceau: b64.slice(0, 6000) }))).rejects.toThrow(/introuvable/);
+    await expect(C.testCandidatOral(sans({ ...base0, questionId: o.questions[0].id, partie: 0, morceau: "AAAA" }))).rejects.toThrow(/Question introuvable/);
+    expect(await C.testCandidatOral(sans({ ...base0, partie: 0, morceau: b64.slice(0, 6000) }))).toMatchObject({ partie: 0 });
+    expect(await C.testCandidatOral(sans({ ...base0, partie: 1, morceau: b64.slice(6000), niveaux, reflexion: 4000 }))).toEqual({ ok: true });
+    let p = base.get(`rh_passages_test/${o.passageId}`);
+    const or = p.oraux[qo.id];
+    expect(or).toMatchObject({ path: `rh/candidats/oral/${o.passageId}/${qo.id}.webm`, mime: "audio/webm", octets: 9000, mesures: { niveau: "fluide", delaiDebut: 2000, reflexion: 4000 } });
+    expect(fichiers.get(or.path).length).toBe(9000);
+    expect([...fichiers.keys()].some((k) => k.includes(".part"))).toBe(false);
+    // Renvoi du même envoi : accepté sans rien changer ; nouvel enregistrement : refusé
+    expect(await C.testCandidatOral(sans({ ...base0, partie: 1, morceau: b64.slice(6000) }))).toMatchObject({ deja: true });
+    await expect(C.testCandidatOral(sans({ ...base0, envoi: "e2", parties: 1, partie: 0, morceau: b64 }))).rejects.toThrow(/une seule réponse orale/);
+    await C.testCandidatEnvoyer(sans({ passageId: o.passageId, jeton: o.jeton, reponses: { [o.questions[0].id]: { choix: 1 } } }));
+    p = base.get(`rh_passages_test/${o.passageId}`);
+    expect(p).toMatchObject({ statut: "envoye", note: null });
+    const lst = await C.listerTestsEnLigne(yte({}));
+    expect(lst.passages[0]).toMatchObject({ ecritsANoter: 1, nbOraux: 1 });
+    const fiche = await C.passageTestEnLigne(yte({ id: o.passageId }));
+    expect(fiche.audios[qo.id]).toMatch(/^https:\/\/lien\//);
+    const r = await C.corrigerPassageTest(yte({ id: o.passageId, notes: { [qo.id]: "6" } }));
+    expect(r.note).toBe(80);
+    // Test terminé depuis longtemps : plus d'envoi
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 27, 10, 0)));
+    base.set(`rh_passages_test/${o.passageId}`, { ...base.get(`rh_passages_test/${o.passageId}`), oraux: {} });
+    await expect(C.testCandidatOral(sans({ ...base0, envoi: "e3", parties: 1, partie: 0, morceau: b64 }))).rejects.toThrow(/terminé/);
   });
 });

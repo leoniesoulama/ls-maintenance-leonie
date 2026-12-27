@@ -4,13 +4,18 @@
 // 4. Le test (QCM, tests visuels avec image, réponses écrites), minuté  5. « Test envoyé » (ni note ni bonnes réponses).
 // Sans compte : commandes testCandidatOuvrir / testCandidatEnvoyer (functions/rh-tests-en-ligne.js).
 // Les réponses sont gardées sur le téléphone pendant le test (rechargement, coupure du réseau).
+// v596 : questions orales (le candidat répond à voix haute, une seule fois ; le micro est essayé avant le test).
 // =============================================================
 import React, { useEffect, useRef, useState } from "react";
-import { KeyRound, User, Camera, MapPin, Clock, ChevronLeft, ChevronRight, Send, CheckCircle2, AlertTriangle, Loader2, ClipboardCheck, ZoomIn, X, ShieldAlert, PhoneOff, Ban } from "lucide-react";
+import { KeyRound, User, Camera, MapPin, Clock, ChevronLeft, ChevronRight, Send, CheckCircle2, AlertTriangle, Loader2, ClipboardCheck, ZoomIn, X, ShieldAlert, PhoneOff, Ban, Mic, Square, RefreshCw } from "lucide-react";
 import { FondPhoto } from "../AccueilProfils";
 import Logo from "../Logo";
 import { BoutonRetour } from "../habillage";
 import { appeler, messageErreur } from "../session";
+import { peutEnregistrer, essaiMicro, demarrer, enBase64, morceaux } from "./enregistreur";
+
+/** Réponses orales enregistrées mais pas encore arrivées (réseau coupé) : renvoyées avant l'envoi du test */
+const ORAUX_A_ENVOYER = new Map();
 
 const CLE = "ls-test-candidat";
 const lireEtat = () => { try { return JSON.parse(sessionStorage.getItem(CLE) || "null"); } catch { return null; } };
@@ -56,8 +61,16 @@ export default function TestCandidat({ version, onRetour }) {
   const [occupe, setOccupe] = useState(false);
   const [regles, setRegles] = useState(false);
   const [sorti, setSorti] = useState(false);
+  const [info, setInfo] = useState(null);
+  const [micro, setMicro] = useState(false);
 
-  const maj = (m) => setEtat((e) => { const n = { ...e, ...m }; garderEtat(n); return n; });
+  const maj = (m) => setEtat((e) => { const n = { ...e, ...(typeof m === "function" ? m(e) : m) }; garderEtat(n); return n; });
+  const verifierCode = async () => {
+    setOccupe(true); setErreur("");
+    try { setInfo(await appeler("testCandidatInfo", { code })); setEtape("identite"); }
+    catch (e) { setErreur(messageErreur(e)); }
+    setOccupe(false);
+  };
 
   const localiser = () => {
     setGpsEtat("recherche"); setErreur("");
@@ -122,11 +135,13 @@ export default function TestCandidat({ version, onRetour }) {
           <Titre Icone={KeyRound} n="Étape 1 sur 3" sous="La personne des ressources humaines vous donne un code à 6 chiffres.">Code du test</Titre>
           <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
             placeholder="000000" aria-label="Code du test" className={`${champ} text-center text-3xl font-black tracking-[0.4em] font-chiffres`} />
-          <BoutonPrincipal disabled={code.length !== 6} onClick={() => setEtape("identite")}>Continuer <ChevronRight className="w-5 h-5" /></BoutonPrincipal>
+          <Erreur texte={erreur} />
+          <BoutonPrincipal disabled={code.length !== 6 || occupe} onClick={verifierCode}>{occupe ? <Loader2 className="w-5 h-5 animate-spin" /> : null}Continuer <ChevronRight className="w-5 h-5" /></BoutonPrincipal>
         </Carte>}
 
         {etape === "identite" && <Carte>
           <Titre Icone={User} n="Étape 2 sur 3" sous="Écrivez comme sur votre pièce d'identité.">Qui êtes-vous ?</Titre>
+          {info && <p className="rounded-xl bg-purple-50 border border-purple-200 p-2 text-xs text-purple-900"><b>{info.titre}</b> · {info.nbQuestions} questions · {info.dureeMin} min{info.oral ? ` · dont ${info.oral} à l'oral (micro)` : ""}</p>}
           <label className="block"><span className="text-xs font-bold text-[#0B1E45]">Nom et prénoms</span>
             <input value={id.nom} onChange={(e) => setId({ ...id, nom: e.target.value })} autoComplete="name" className={champ} placeholder="Ex. KOUASSI JEAN MARC" /></label>
           <label className="block"><span className="text-xs font-bold text-[#0B1E45]">N° de votre CNI (ou autre pièce d'identité)</span>
@@ -137,7 +152,7 @@ export default function TestCandidat({ version, onRetour }) {
         </Carte>}
 
         {etape === "photo" && <Carte>
-          <Titre Icone={Camera} n="Étape 3 sur 3" sous="Votre photo et votre position sont obligatoires.">Photo et localisation</Titre>
+          <Titre Icone={Camera} n="Étape 3 sur 3" sous={info?.oral ? "Votre photo, votre position et le micro sont obligatoires." : "Votre photo et votre position sont obligatoires."}>Photo et localisation</Titre>
           <label className="block cursor-pointer">
             <input type="file" accept="image/*" capture="user" data-camera-seule className="hidden" onChange={choisirPhoto} />
             {photo
@@ -148,12 +163,14 @@ export default function TestCandidat({ version, onRetour }) {
             {gpsEtat === "recherche" ? <Loader2 className="w-6 h-6 animate-spin shrink-0" /> : <MapPin className="w-6 h-6 shrink-0" />}
             <span className="text-sm font-bold">{gpsEtat === "ok" ? "Position enregistrée" : gpsEtat === "recherche" ? "Recherche de votre position…" : gpsEtat === "refus" ? "Localisation refusée ou introuvable : activez-la dans le téléphone, puis touchez ici" : "Activer ma localisation"}</span>
           </button>
+          {info?.oral > 0 && <EssaiMicro ok={micro} onOk={setMicro} />}
           <div className="rounded-2xl border-2 border-red-200 bg-red-50 p-3 space-y-2">
             <p className="font-black text-red-800 flex items-center gap-2"><ShieldAlert className="w-5 h-5 shrink-0" />Règles du test : à lire</p>
             <ul className="text-sm text-red-900 space-y-1.5">
               <li className="flex gap-2"><Clock className="w-4 h-4 shrink-0 mt-0.5" />Le test est minuté : le temps commence dès que vous touchez « Commencer le test ».</li>
               <li className="flex gap-2"><Ban className="w-4 h-4 shrink-0 mt-0.5" />Interdit de sortir de l'application pendant le test : pas de Google, pas d'autre site, pas d'intelligence artificielle (ChatGPT ou autre), pas de message pour demander les réponses.</li>
               <li className="flex gap-2"><X className="w-4 h-4 shrink-0 mt-0.5" /><span><b>Dès que vous sortez de l'application, le test se ferme et il est terminé.</b> Les réponses déjà données sont envoyées, les autres sont perdues.</span></li>
+              {info?.oral > 0 && <li className="flex gap-2"><Mic className="w-4 h-4 shrink-0 mt-0.5" /><span>Questions orales : vous répondez à voix haute, <b>une seule fois</b>. L'enregistrement commence quand vous touchez le bouton. Mettez-vous dans un endroit calme et parlez clairement.</span></li>}
               <li className="flex gap-2"><PhoneOff className="w-4 h-4 shrink-0 mt-0.5" />Nous vous recommandons de ne pas décrocher d'appel pendant le test : mettez le téléphone en mode silencieux ou « Ne pas déranger » avant de commencer.</li>
             </ul>
             <label className="flex items-start gap-2 rounded-xl bg-white border border-red-200 p-2 cursor-pointer">
@@ -162,7 +179,7 @@ export default function TestCandidat({ version, onRetour }) {
             </label>
           </div>
           <Erreur texte={erreur} />
-          <BoutonPrincipal disabled={!photo || !gps || !regles || occupe} onClick={commencer}>{occupe ? <Loader2 className="w-5 h-5 animate-spin" /> : <ClipboardCheck className="w-5 h-5" />} Commencer le test</BoutonPrincipal>
+          <BoutonPrincipal disabled={!photo || !gps || !regles || occupe || (info?.oral > 0 && !micro)} onClick={commencer}>{occupe ? <Loader2 className="w-5 h-5 animate-spin" /> : <ClipboardCheck className="w-5 h-5" />} Commencer le test</BoutonPrincipal>
         </Carte>}
         <p className="text-center text-[11px] text-white/60">{version}</p>
       </div>
@@ -180,13 +197,38 @@ function Epreuve({ etat, maj, onEnvoye }) {
   const [envoi, setEnvoi] = useState(false);
   const envoye = useRef(false);
   const reponses = etat.reponses || {};
+  const oraux = etat.oraux || {};
   const q = questions[idx];
+  const [enregistrement, setEnregistrement] = useState(false);
+  const arretRef = useRef(null); // arrête l'enregistrement en cours (et l'envoie)
+  const envoisRef = useRef(new Map()); // question → envoi en cours
+  const majOral = (qid, statut) => maj((e) => ({ oraux: { ...(e.oraux || {}), [qid]: statut } }));
+  const envoyerOral = (qid, d) => {
+    if (envoisRef.current.has(qid)) return envoisRef.current.get(qid);
+    const pr = (async () => {
+      const parts = morceaux(d.b64);
+      for (let i = 0; i < parts.length; i++) {
+        await appeler("testCandidatOral", { passageId: etat.passageId, jeton: etat.jeton, questionId: qid, envoi: d.envoi, mime: d.mime, parties: parts.length, partie: i, morceau: parts[i],
+          ...(i === parts.length - 1 ? { niveaux: d.niveaux, reflexion: d.reflexion } : {}) });
+      }
+    })();
+    envoisRef.current.set(qid, pr);
+    pr.then(() => { ORAUX_A_ENVOYER.delete(qid); majOral(qid, "envoye"); }, () => majOral(qid, "a_envoyer")).finally(() => envoisRef.current.delete(qid));
+    return pr;
+  };
+  // Première fois qu'une question orale s'affiche : temps de lecture avant d'enregistrer
+  useEffect(() => { if (q?.type === "oral" && !etat.vues?.[q.id]) maj((e) => ({ vues: { ...(e.vues || {}), [q.id]: Date.now() } })); }, [q?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reponsesRef = useRef(reponses);
   reponsesRef.current = reponses;
   const envoyer = async (sortie = etat.sortie || null) => {
     if (envoye.current) return;
     envoye.current = true; setEnvoi(true); setErreur("");
+    // Réponses orales : on arrête l'enregistrement en cours et on attend les envois (25 s au plus)
+    try { if (arretRef.current) await Promise.race([arretRef.current(), new Promise((r) => setTimeout(r, 25000))]); } catch { /* envoi raté : gardé */ }
+    for (const [qid, d] of ORAUX_A_ENVOYER) if (!envoisRef.current.has(qid)) envoyerOral(qid, d).catch(() => {});
+    const enCours = [...envoisRef.current.values()];
+    if (enCours.length) await Promise.race([Promise.allSettled(enCours), new Promise((r) => setTimeout(r, 25000))]);
     try { await appeler("testCandidatEnvoyer", { passageId: etat.passageId, jeton: etat.jeton, reponses: reponsesRef.current, ...(sortie ? { sortie } : {}) }); window.__lsTestCandidatEnCours = false; onEnvoye(sortie); }
     catch (e) { envoye.current = false; setErreur(`${messageErreur(e)} Vos réponses sont gardées : touchez « Envoyer » de nouveau.`); }
     setEnvoi(false);
@@ -219,10 +261,11 @@ function Epreuve({ etat, maj, onEnvoye }) {
   useEffect(() => { maj({ idx }); }, [idx]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const repondre = (v) => maj({ reponses: { ...reponses, [q.id]: v } });
-  const repondues = questions.filter((x) => reponses[x.id] && (x.type === "ecrit" ? String(reponses[x.id].texte || "").trim() : Number.isInteger(reponses[x.id].choix))).length;
+  const estRepondue = (x) => (x.type === "oral" ? oraux[x.id] === "envoye" || oraux[x.id] === "a_envoyer"
+    : reponses[x.id] && (x.type === "ecrit" ? String(reponses[x.id].texte || "").trim() : Number.isInteger(reponses[x.id].choix)));
+  const repondues = questions.filter(estRepondue).length;
   const sec = Math.max(0, Math.floor(reste / 1000));
   const horloge = `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
-  const estRepondue = (x) => reponses[x.id] && (x.type === "ecrit" ? String(reponses[x.id].texte || "").trim() : Number.isInteger(reponses[x.id].choix));
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -250,7 +293,10 @@ function Epreuve({ etat, maj, onEnvoye }) {
             ? <button onClick={() => setZoom(q.image)} className="relative block w-full"><img src={q.image} alt="Image du test" className="w-full max-h-80 object-contain rounded-2xl bg-slate-50 border border-slate-200" />
               <span className="absolute bottom-2 right-2 rounded-full bg-white/90 p-1.5 shadow"><ZoomIn className="w-4 h-4 text-slate-700" /></span></button>
             : <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3">Image indisponible : prévenez la personne des ressources humaines.</p>)}
-          {q.type === "ecrit"
+          {q.type === "oral"
+            ? <QuestionOrale key={q.id} q={q} statut={oraux[q.id]} vueLe={etat.vues?.[q.id] || Date.now()} envoyerOral={envoyerOral} majOral={majOral}
+                arretRef={arretRef} setEnregistrement={setEnregistrement} />
+            : q.type === "ecrit"
             ? <textarea value={reponses[q.id]?.texte || ""} onChange={(e) => repondre({ texte: e.target.value })} rows={6} placeholder="Écrivez votre réponse ici…" className={`${champ} text-sm`} />
             : <div className="space-y-2">{q.choix.map((c, i) => {
                 const pris = reponses[q.id]?.choix === i;
@@ -262,10 +308,10 @@ function Epreuve({ etat, maj, onEnvoye }) {
                 );
               })}</div>}
           <div className="grid grid-cols-2 gap-2 pt-1">
-            <button disabled={idx === 0} onClick={() => setIdx(idx - 1)} className="py-3 rounded-2xl bg-white border border-slate-300 font-bold text-slate-700 flex items-center justify-center gap-1 disabled:opacity-40"><ChevronLeft className="w-5 h-5" />Précédente</button>
+            <button disabled={idx === 0 || enregistrement} onClick={() => setIdx(idx - 1)} className="py-3 rounded-2xl bg-white border border-slate-300 font-bold text-slate-700 flex items-center justify-center gap-1 disabled:opacity-40"><ChevronLeft className="w-5 h-5" />Précédente</button>
             {idx < questions.length - 1
-              ? <button onClick={() => setIdx(idx + 1)} className="py-3 rounded-2xl bg-gradient-to-r from-purple-700 to-purple-500 text-white font-black flex items-center justify-center gap-1">Suivante<ChevronRight className="w-5 h-5" /></button>
-              : <button onClick={() => setRevue(true)} className="py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black flex items-center justify-center gap-1">Terminer<ChevronRight className="w-5 h-5" /></button>}
+              ? <button disabled={enregistrement} onClick={() => setIdx(idx + 1)} className="disabled:opacity-40 py-3 rounded-2xl bg-gradient-to-r from-purple-700 to-purple-500 text-white font-black flex items-center justify-center gap-1">Suivante<ChevronRight className="w-5 h-5" /></button>
+              : <button disabled={enregistrement} onClick={() => setRevue(true)} className="disabled:opacity-40 py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black flex items-center justify-center gap-1">Terminer<ChevronRight className="w-5 h-5" /></button>}
           </div>
         </div>}
         {!etat.sortie && revue && <div className="rounded-3xl bg-white p-4 shadow space-y-3">
@@ -289,6 +335,100 @@ function Epreuve({ etat, maj, onEnvoye }) {
       {zoom && <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-3" onClick={() => setZoom(null)}>
         <img src={zoom} alt="Image agrandie" className="max-w-full max-h-full object-contain" />
         <button aria-label="Fermer" className="absolute top-3 right-3 rounded-full bg-white p-2"><X className="w-5 h-5" /></button>
+      </div>}
+    </div>
+  );
+}
+
+/** Essai du micro avant le test : le téléphone demande l'autorisation une fois, avant que le temps commence (v596) */
+function EssaiMicro({ ok, onOk }) {
+  const [etat, setEtat] = useState(ok ? "ok" : "");
+  const [niveau, setNiveau] = useState(0);
+  const [entendu, setEntendu] = useState(false);
+  if (!peutEnregistrer()) {
+    return <p className="rounded-2xl border-2 border-red-300 bg-red-50 p-3 text-sm text-red-800 flex gap-2"><Mic className="w-5 h-5 shrink-0" />Ce téléphone ne peut pas enregistrer la voix pour les questions orales. Prévenez la personne des ressources humaines : elle peut vous faire passer le test sur son téléphone.</p>;
+  }
+  const essayer = async () => {
+    setEtat("essai"); setEntendu(false);
+    try { const r = await essaiMicro(setNiveau); setEntendu(r.max >= 12); setEtat("ok"); onOk(true); }
+    catch { setEtat("refus"); onOk(false); }
+    setNiveau(0);
+  };
+  return (
+    <div className={`rounded-2xl border-2 p-3 space-y-2 ${etat === "ok" ? "border-emerald-300 bg-emerald-50" : etat === "refus" ? "border-red-300 bg-red-50" : "border-dashed border-purple-300 bg-purple-50"}`}>
+      <button onClick={essayer} disabled={etat === "essai"} className="w-full flex items-center gap-3 text-left">
+        {etat === "essai" ? <Loader2 className="w-6 h-6 animate-spin shrink-0 text-purple-700" /> : <Mic className={`w-6 h-6 shrink-0 ${etat === "ok" ? "text-emerald-700" : etat === "refus" ? "text-red-700" : "text-purple-700"}`} />}
+        <span className={`text-sm font-bold ${etat === "ok" ? "text-emerald-800" : etat === "refus" ? "text-red-800" : "text-purple-800"}`}>
+          {etat === "essai" ? "Dites votre nom à voix haute…" : etat === "ok" ? (entendu ? "Micro prêt : nous vous entendons" : "Micro autorisé · parlez plus fort pendant les questions orales") : etat === "refus" ? "Micro refusé : autorisez le micro pour ce site, puis touchez ici" : "Autoriser le micro et faire un essai (obligatoire)"}
+        </span>
+      </button>
+      {etat === "essai" && <div className="h-2 rounded-full bg-white overflow-hidden"><div className="h-full bg-purple-600 transition-all" style={{ width: `${niveau}%` }} /></div>}
+    </div>
+  );
+}
+
+/** Question orale : le candidat touche « Je suis prêt », parle, puis « J'ai fini » ; une seule fois (v596) */
+function QuestionOrale({ q, statut, vueLe, envoyerOral, majOral, arretRef, setEnregistrement }) {
+  const [phase, setPhase] = useState(statut === "envoye" ? "envoye" : statut === "a_envoyer" ? "erreur" : "attente");
+  const [niveau, setNiveau] = useState(0);
+  const [secs, setSecs] = useState(0);
+  const [msg, setMsg] = useState("");
+  const ctrl = useRef(null);
+  const reflexion = useRef(0);
+  const limite = q.dureeOral || 60;
+  useEffect(() => { if (statut === "envoye") setPhase("envoye"); }, [statut]);
+
+  const finir = async () => {
+    const c = ctrl.current;
+    if (!c) return;
+    ctrl.current = null; arretRef.current = null; setEnregistrement(false); setPhase("envoi");
+    try {
+      const { blob, mime, niveaux } = await c.arreter();
+      const d = { b64: await enBase64(blob), mime, niveaux, reflexion: reflexion.current, envoi: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` };
+      ORAUX_A_ENVOYER.set(q.id, d);
+      majOral(q.id, "a_envoyer");
+      await envoyerOral(q.id, d);
+      setPhase("envoye");
+    } catch (e) { setMsg(messageErreur(e)); setPhase("erreur"); }
+  };
+  const commencer = async () => {
+    setMsg("");
+    try {
+      reflexion.current = Math.max(0, Date.now() - vueLe);
+      ctrl.current = await demarrer((n, k) => { setNiveau(n); setSecs(Math.floor(k / 10)); });
+      arretRef.current = finir;
+      setSecs(0); setPhase("enregistre"); setEnregistrement(true);
+    } catch { setPhase("micro"); }
+  };
+  useEffect(() => { if (phase === "enregistre" && secs >= limite) finir(); }, [secs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const renvoyer = async () => {
+    const d = ORAUX_A_ENVOYER.get(q.id);
+    if (!d) { setMsg("L'enregistrement n'est plus sur ce téléphone. Continuez le test."); return; }
+    setPhase("envoi"); setMsg("");
+    try { await envoyerOral(q.id, d); setPhase("envoye"); } catch (e) { setMsg(messageErreur(e)); setPhase("erreur"); }
+  };
+  const reste = Math.max(0, limite - secs);
+  return (
+    <div className="space-y-2">
+      {phase === "attente" && <>
+        <p className="rounded-xl bg-purple-50 border border-purple-200 p-3 text-sm text-purple-900 flex gap-2"><Mic className="w-4 h-4 shrink-0 mt-0.5" />Répondez à voix haute. Vous avez {limite} secondes, <b>une seule fois</b>. Lisez bien la question, puis touchez le bouton quand vous êtes prêt.</p>
+        <button onClick={commencer} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-600 to-red-500 text-white font-black flex items-center justify-center gap-2 shadow"><Mic className="w-5 h-5" />Je suis prêt : enregistrer ma réponse</button>
+      </>}
+      {phase === "enregistre" && <div className="rounded-2xl border-2 border-red-300 bg-red-50 p-3 space-y-3">
+        <p className="flex items-center gap-2 font-black text-red-700"><span className="w-3 h-3 rounded-full bg-red-600 animate-pulse" />Enregistrement en cours · parlez maintenant</p>
+        <div className="h-3 rounded-full bg-white overflow-hidden"><div className="h-full bg-gradient-to-r from-emerald-500 to-red-500 transition-all" style={{ width: `${niveau}%` }} /></div>
+        <p className="text-center font-chiffres font-black text-3xl text-[#0B1E45]">{String(Math.floor(reste / 60)).padStart(2, "0")}:{String(reste % 60).padStart(2, "0")}</p>
+        <button disabled={secs < 2} onClick={finir} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#0B1E45] to-ls-blue-700 text-white font-black flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300"><Square className="w-5 h-5" />J'ai fini</button>
+      </div>}
+      {phase === "envoi" && <p className="rounded-2xl bg-sky-50 border border-sky-200 p-3 text-sm font-bold text-sky-800 flex items-center gap-2"><Loader2 className="w-5 h-5 animate-spin" />Envoi de votre réponse…</p>}
+      {phase === "envoye" && <p className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-sm font-bold text-emerald-800 flex items-center gap-2"><CheckCircle2 className="w-5 h-5" />Réponse orale enregistrée. Passez à la question suivante.</p>}
+      {phase === "erreur" && <div className="space-y-2">
+        <Erreur texte={`${msg || "Votre réponse n'est pas encore arrivée."} Elle est gardée sur ce téléphone.`} />
+        <button onClick={renvoyer} className="w-full py-3 rounded-2xl bg-white border-2 border-purple-200 text-purple-800 font-bold flex items-center justify-center gap-2"><RefreshCw className="w-4 h-4" />Réessayer l'envoi</button>
+      </div>}
+      {phase === "micro" && <div className="space-y-2">
+        <Erreur texte="Le micro ne répond pas. Vérifiez qu'il n'est pas utilisé par une autre application, puis réessayez." />
+        <button onClick={() => setPhase("attente")} className="w-full py-3 rounded-2xl bg-white border-2 border-purple-200 text-purple-800 font-bold flex items-center justify-center gap-2"><RefreshCw className="w-4 h-4" />Réessayer</button>
       </div>}
     </div>
   );

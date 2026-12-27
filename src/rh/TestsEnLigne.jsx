@@ -2,10 +2,11 @@
 // Recrutement > Tests en ligne (v594, Mme SOULAMA, 27/12/2026) : la RH prépare les tests (QCM, tests visuels avec image,
 // réponses écrites), ouvre une séance (code à 6 chiffres donné au candidat), voit les résultats avec la photo et la
 // position du candidat, note les réponses écrites. La note sur 100 va dans la fiche du candidat.
+// v596 : questions orales (le candidat répond à voix haute) : la RH écoute, voit les hésitations mesurées et note.
 // Commandes : functions/rh-tests-en-ligne.js.
 // =============================================================
 import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { Plus, KeyRound, ClipboardCheck, ListChecks, Image as ImageIcon, PenLine, Trash2, ArrowUp, ArrowDown, Check, X, MapPin, Clock, RefreshCw, Smartphone, AlertTriangle, Inbox, ChevronRight, Lock } from "lucide-react";
+import { Plus, KeyRound, ClipboardCheck, ListChecks, Image as ImageIcon, PenLine, Trash2, ArrowUp, ArrowDown, Check, X, MapPin, Clock, RefreshCw, Smartphone, AlertTriangle, Inbox, ChevronRight, Lock, Mic } from "lucide-react";
 import Select from "../Select";
 import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
 import { GrilleOnglets, ChoixBoutons } from "../hse/habillageHse";
@@ -14,7 +15,7 @@ import { confirmer } from "../Dialogues";
 import { appeler, messageErreur } from "../session";
 import { envoyerImageTest } from "./rh-service";
 import { cniMasquee } from "../../functions/shared/rh/recrutement.js";
-import { lienCarte, totalPoints } from "../../functions/shared/rh/tests-en-ligne.js";
+import { lienCarte, totalPoints, noteeParRh, FLUIDITE, texteFluidite, DUREE_ORAL_DEFAUT } from "../../functions/shared/rh/tests-en-ligne.js";
 
 const TestCandidat = lazy(() => import("../candidats/TestCandidat"));
 const LETTRES = "ABCDEF";
@@ -174,7 +175,7 @@ function FichePassage({ id, onRetour, onToast }) {
           <p className="text-xs text-white/80">{p.titre}{p.poste ? ` · ${p.poste}` : ""}</p>
           <p className="text-xs text-white/80">CNI {p.candidat?.cni} · Tél. {p.candidat?.telephone}</p>
           <span className={`inline-block rounded-full px-3 py-1 text-sm font-black ${p.statut === "en_cours" ? "bg-white/15" : couleurNote(p.note)}`}>
-            {p.statut === "en_cours" ? "Test en cours" : p.note != null ? `${fmt(p.note)}/100` : "Réponses écrites à noter"}</span>
+            {p.statut === "en_cours" ? "Test en cours" : p.note != null ? `${fmt(p.note)}/100` : "Réponses à noter"}</span>
         </div>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
@@ -191,12 +192,13 @@ function FichePassage({ id, onRetour, onToast }) {
             const rep = p.reponses?.[q.id];
             const juste = p.auto?.detail?.[q.id];
             return (
-              <div key={q.id} className={`rounded-2xl border p-3 space-y-2 ${q.type === "ecrit" ? "border-purple-200 bg-purple-50/40" : juste ? "border-emerald-200 bg-emerald-50/40" : "border-red-200 bg-red-50/40"}`}>
-                <p className="text-xs font-bold text-slate-500">Question {i + 1} · {q.points} pt{q.points > 1 ? "s" : ""}{q.type !== "ecrit" && p.statut !== "en_cours" ? (juste ? " · juste" : " · fausse") : ""}</p>
+              <div key={q.id} className={`rounded-2xl border p-3 space-y-2 ${noteeParRh(q) ? "border-purple-200 bg-purple-50/40" : juste ? "border-emerald-200 bg-emerald-50/40" : "border-red-200 bg-red-50/40"}`}>
+                <p className="text-xs font-bold text-slate-500">Question {i + 1} · {q.points} pt{q.points > 1 ? "s" : ""}{q.type === "oral" ? " · orale" : ""}{!noteeParRh(q) && p.statut !== "en_cours" ? (juste ? " · juste" : " · fausse") : ""}</p>
                 {q.texte && <p className="text-sm font-bold text-[#0B1E45] whitespace-pre-line">{q.texte}</p>}
                 {q.image && r.images?.[q.id] && <img src={r.images[q.id]} alt="" className="max-h-40 rounded-xl border border-slate-200" />}
-                {q.type === "ecrit" ? <>
-                  <p className="text-sm whitespace-pre-line rounded-xl bg-white border border-slate-200 p-2 min-h-[2.5rem]">{rep?.texte || <span className="text-slate-400">Pas de réponse</span>}</p>
+                {noteeParRh(q) ? <>
+                  {q.type === "oral" ? <ReponseOrale o={p.oraux?.[q.id]} url={r.audios?.[q.id]} />
+                    : <p className="text-sm whitespace-pre-line rounded-xl bg-white border border-slate-200 p-2 min-h-[2.5rem]">{rep?.texte || <span className="text-slate-400">Pas de réponse</span>}</p>}
                   {p.statut !== "en_cours" && <label className="flex items-center gap-2 text-sm"><span className="font-bold text-[#0B1E45]">Points :</span>
                     <input inputMode="decimal" value={notes[q.id] ?? ""} onChange={(e) => setNotes({ ...notes, [q.id]: e.target.value })} className={`${classeChamp} w-20 text-center`} placeholder="—" />
                     <span className="text-slate-500">sur {q.points}</span></label>}
@@ -219,8 +221,23 @@ function FichePassage({ id, onRetour, onToast }) {
       {p.statut !== "en_cours" && <Carte titre="Correction" Icone={PenLine}>
         <Champ label="Commentaire (facultatif)"><textarea value={commentaire} onChange={(e) => setCommentaire(e.target.value)} rows={2} className={classeChamp} /></Champ>
         <button disabled={occupe} onClick={enregistrer} className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-bold flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300"><Check className="w-4 h-4" />Enregistrer la correction</button>
-        <p className="text-xs text-slate-500">Quand toutes les réponses écrites sont notées, la note sur 100 est ajoutée à la fiche du candidat (onglet Candidats).</p>
+        <p className="text-xs text-slate-500">Quand toutes les réponses écrites et orales sont notées, la note sur 100 est ajoutée à la fiche du candidat (onglet Candidats).</p>
       </Carte>}
+    </div>
+  );
+}
+const COULEURS_FLUIDITE = { vert: "bg-emerald-100 text-emerald-800 border-emerald-200", orange: "bg-amber-100 text-amber-900 border-amber-200", rouge: "bg-red-100 text-red-800 border-red-200", gris: "bg-slate-100 text-slate-700 border-slate-200" };
+function ReponseOrale({ o, url }) {
+  if (!o) return <p className="text-sm rounded-xl bg-white border border-slate-200 p-2 text-slate-400">Pas de réponse orale</p>;
+  const f = FLUIDITE[o.mesures?.niveau] || FLUIDITE.rien;
+  return (
+    <div className="space-y-2">
+      {url ? <audio controls preload="metadata" src={url} className="w-full" /> : <p className="text-xs text-amber-800">Enregistrement indisponible pour l'instant : actualisez.</p>}
+      <div className={`rounded-xl border p-2 space-y-1 ${COULEURS_FLUIDITE[f.couleur]}`}>
+        <p className="text-sm font-black flex items-center gap-1.5"><Mic className="w-4 h-4" />{f.libelle}</p>
+        <p className="text-xs">{texteFluidite(o.mesures)}</p>
+        <p className="text-[11px] opacity-80">Mesuré d'après le volume du micro : c'est une indication. Écoutez avant de noter.{o.tardif ? " Arrivée juste après la fin du test." : ""}</p>
+      </div>
     </div>
   );
 }
@@ -229,7 +246,8 @@ const Info = ({ Icone, titre, valeur, alerte }) => (
 );
 
 // ---------------------------------------------------------------- Préparer un test
-const nouvelleQuestion = (type) => ({ id: `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, type, texte: "", choix: type === "ecrit" ? [] : ["", ""], bonne: null, image: null, points: type === "ecrit" ? 5 : 1 });
+const nouvelleQuestion = (type) => ({ id: `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, type, texte: "", choix: noteeParRh({ type }) ? [] : ["", ""], bonne: null, image: null,
+  points: noteeParRh({ type }) ? 5 : 1, ...(type === "oral" ? { dureeOral: DUREE_ORAL_DEFAUT } : {}) });
 
 function EditeurTest({ test, types, onRetour, onToast }) {
   const [t, setT] = useState(() => test ? JSON.parse(JSON.stringify(test)) : { titre: "", consignes: "Lisez bien chaque question. Une seule réponse par question à choix. Le test est minuté.", dureeMin: 30, questions: [nouvelleQuestion("qcm")] });
@@ -257,7 +275,7 @@ function EditeurTest({ test, types, onRetour, onToast }) {
     if (!(await confirmer(`Retirer le test « ${test.titre} » ? Les résultats déjà passés restent.`, { titre: "Retirer un test", ok: "Retirer", danger: true }))) return;
     try { await appeler("retirerTestEnLigne", { id: test.id }); onToast?.("Test retiré."); onRetour(); } catch (e) { onToast?.(messageErreur(e), "err"); }
   };
-  const ICONES = { qcm: ListChecks, image: ImageIcon, ecrit: PenLine };
+  const ICONES = { qcm: ListChecks, image: ImageIcon, ecrit: PenLine, oral: Mic };
   return (
     <div className="space-y-3">
       <BoutonRetour onClick={onRetour}>Tests en ligne</BoutonRetour>
@@ -265,7 +283,7 @@ function EditeurTest({ test, types, onRetour, onToast }) {
         <Champ label="Nom du test"><input value={t.titre} onChange={(e) => setT({ ...t, titre: e.target.value })} className={classeChamp} placeholder="Ex. Test chauffeur poids lourd" /></Champ>
         <Champ label="Consignes affichées au candidat"><textarea value={t.consignes} onChange={(e) => setT({ ...t, consignes: e.target.value })} rows={3} className={classeChamp} /></Champ>
         <Champ label="Durée (minutes)"><input inputMode="numeric" value={t.dureeMin} onChange={(e) => setT({ ...t, dureeMin: e.target.value.replace(/\D/g, "").slice(0, 3) })} className={`${classeChamp} w-28`} /></Champ>
-        <p className="text-xs text-slate-500">{t.questions.length} questions · {totalPoints(t.questions.map((q) => ({ points: Number(q.points) || 1 })))} points. Les QCM et les tests visuels sont corrigés tout seuls ; les réponses écrites sont notées par la RH.</p>
+        <p className="text-xs text-slate-500">{t.questions.length} questions · {totalPoints(t.questions.map((q) => ({ points: Number(q.points) || 1 })))} points. Les QCM et les tests visuels sont corrigés tout seuls ; les réponses écrites et orales sont notées par la RH.</p>
       </Carte>
       {t.questions.map((q, i) => {
         const I = ICONES[q.type];
@@ -278,9 +296,14 @@ function EditeurTest({ test, types, onRetour, onToast }) {
               <button disabled={i === t.questions.length - 1} onClick={() => deplacer(i, 1)} aria-label="Descendre" className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-30"><ArrowDown className="w-4 h-4" /></button>
               <button onClick={() => setT({ ...t, questions: t.questions.filter((_, k) => k !== i) })} aria-label="Supprimer" className="p-1.5 rounded-lg border border-red-200 text-red-600"><Trash2 className="w-4 h-4" /></button>
             </div>
-            <ChoixBoutons value={q.type} onChange={(v) => majQ(i, { type: v, choix: v === "ecrit" ? [] : q.choix.length ? q.choix : ["", ""], bonne: v === "ecrit" ? null : q.bonne })} colonnes={3}
-              options={[["qcm", "QCM", ListChecks], ["image", "Test visuel", ImageIcon], ["ecrit", "Réponse écrite", PenLine]]} />
-            <textarea value={q.texte} onChange={(e) => majQ(i, { texte: e.target.value })} rows={2} className={classeChamp} placeholder={q.type === "image" ? "Ex. Que signifie ce panneau ?" : "Écrivez la question…"} />
+            <ChoixBoutons value={q.type} onChange={(v) => majQ(i, { type: v, choix: noteeParRh({ type: v }) ? [] : q.choix.length ? q.choix : ["", ""], bonne: noteeParRh({ type: v }) ? null : q.bonne, ...(v === "oral" && !q.dureeOral ? { dureeOral: DUREE_ORAL_DEFAUT } : {}) })} colonnes={2}
+              options={[["qcm", "QCM", ListChecks], ["image", "Test visuel", ImageIcon], ["ecrit", "Réponse écrite", PenLine], ["oral", "Réponse orale", Mic]]} />
+            <textarea value={q.texte} onChange={(e) => majQ(i, { texte: e.target.value })} rows={2} className={classeChamp} placeholder={q.type === "image" ? "Ex. Que signifie ce panneau ?" : q.type === "oral" ? "Ex. Présentez-vous et dites ce que vous faites avant de démarrer un camion." : "Écrivez la question…"} />
+            {q.type === "oral" && <>
+              <p className="text-xs text-slate-600 rounded-xl bg-purple-50 border border-purple-200 p-2 flex gap-1.5"><Mic className="w-4 h-4 shrink-0 text-purple-700" />Le candidat répond à voix haute, une seule fois. L'application mesure ses hésitations (temps avant de parler, pauses) ; vous écoutez et notez.</p>
+              <p className="text-xs font-bold text-[#0B1E45]">Temps pour répondre</p>
+              <ChoixBoutons value={String(q.dureeOral || DUREE_ORAL_DEFAUT)} onChange={(v) => majQ(i, { dureeOral: Number(v) })} colonnes={4} options={[["30", "30 s"], ["60", "1 min"], ["90", "1 min 30"], ["120", "2 min"]]} />
+            </>}
             {q.type !== "ecrit" && <label className="block cursor-pointer">
               <input type="file" accept="image/*" data-galerie className="hidden" onChange={(e) => image(i, e)} />
               {q.image ? <span className="flex items-center gap-2 rounded-xl border border-slate-200 p-2">{apercus[q.image.path] ? <img src={apercus[q.image.path]} alt="" className="h-16 rounded-lg" /> : <ImageIcon className="w-6 h-6 text-slate-400" />}<span className="text-xs font-bold text-ls-blue-700">Changer l'image</span>
@@ -288,7 +311,7 @@ function EditeurTest({ test, types, onRetour, onToast }) {
                 : <span className={`flex items-center justify-center gap-2 rounded-xl border-2 border-dashed p-3 text-sm font-bold ${q.type === "image" ? "border-purple-300 text-purple-800 bg-purple-50" : "border-slate-200 text-slate-500"}`}>
                   <ImageIcon className="w-4 h-4" />{envoiImage === q.id ? "Envoi de l'image…" : q.type === "image" ? "Ajouter l'image (obligatoire)" : "Ajouter une image (facultatif)"}</span>}
             </label>}
-            {q.type !== "ecrit" && <div className="space-y-1.5">
+            {!noteeParRh(q) && <div className="space-y-1.5">
               <p className="text-xs font-bold text-[#0B1E45]">Réponses proposées (touchez la lettre de la bonne réponse)</p>
               {q.choix.map((c, k) => (
                 <div key={k} className="flex items-center gap-2">
@@ -304,8 +327,8 @@ function EditeurTest({ test, types, onRetour, onToast }) {
           </div>
         );
       })}
-      <div className="grid grid-cols-3 gap-2">
-        {[["qcm", "+ QCM", ListChecks], ["image", "+ Test visuel", ImageIcon], ["ecrit", "+ Écrit", PenLine]].map(([k, l, I]) => (
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {[["qcm", "+ QCM", ListChecks], ["image", "+ Test visuel", ImageIcon], ["ecrit", "+ Écrit", PenLine], ["oral", "+ Oral", Mic]].map(([k, l, I]) => (
           <button key={k} onClick={() => setT({ ...t, questions: [...t.questions, nouvelleQuestion(k)] })} className="py-2.5 rounded-2xl bg-white border-2 border-purple-200 text-purple-800 text-sm font-bold flex items-center justify-center gap-1"><I className="w-4 h-4" />{l}</button>
         ))}
       </div>

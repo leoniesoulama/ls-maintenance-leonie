@@ -3,7 +3,8 @@
 // Côté RH (compte RH, Direction) : listerTestsEnLigne, imagesTestEnLigne, enregistrerTestEnLigne, retirerTestEnLigne, ouvrirSeanceTest,
 // fermerSeanceTest, passageTestEnLigne, corrigerPassageTest.
 // Côté candidat, SANS connexion (règles Firestore et SANS_CONNEXION de comptes.js) : testCandidatOuvrir (code de la
-// séance, identité, photo, position), testCandidatEnvoyer (réponses). Le candidat ne reçoit jamais les bonnes réponses ni
+// séance, identité, photo, position), testCandidatEnvoyer (réponses). v596 : testCandidatInfo (le code est-il bon, le test a-t-il
+// des questions orales : le micro est essayé avant de commencer) et testCandidatOral (réponse orale, envoyée en morceaux). Le candidat ne reçoit jamais les bonnes réponses ni
 // sa note. Le test envoyé est rattaché à sa candidature (même n° de CNI) ou en crée une « à examiner ».
 // =============================================================
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
@@ -15,7 +16,8 @@ import { journaliser } from "./journal-notifications.js";
 import {
   nettoyerTest, controlerTest, questionsPourCandidat, nouveauCode, normaliserCode, finSeance, seanceOuverte, nettoyerCandidat,
   controlerCandidat, nettoyerGps, nettoyerReponses, corrigerAuto, nettoyerNotesEcrits, noteSur100Passage, aDesEcrits, enRetard,
-  totalPoints, nettoyerSortie, MESSAGE_TEST_ROUVERT, MESSAGE_CODE, MESSAGE_PHOTO, MESSAGE_GPS, MAX_PASSAGES_SEANCE, TYPES_QUESTION, STATUTS_PASSAGE,
+  totalPoints, nettoyerSortie, ecritsANoter, nbOraux, typeAudio, nettoyerNiveaux, analyserFluidite, TYPES_AUDIO, TAILLE_MORCEAU, MAX_MORCEAUX,
+  MAX_AUDIO_OCTETS, MIN_AUDIO_OCTETS, GRACE_MS, MESSAGE_TEST_ROUVERT, MESSAGE_CODE, MESSAGE_PHOTO, MESSAGE_GPS, MAX_PASSAGES_SEANCE, TYPES_QUESTION, STATUTS_PASSAGE,
 } from "./shared/rh/tests-en-ligne.js";
 
 const db = () => getFirestore();
@@ -65,7 +67,7 @@ async function listerTestsEnLigne(request) {
       .sort((a, b) => String(a.titre).localeCompare(String(b.titre), "fr")),
     seances: seances.map((s) => ({ ...s, active: seanceOuverte(s, now) })).sort((a, b) => b.at - a.at),
     passages: passages.map(({ questions, jeton, reponses, ...p }) => ({
-      ...p, nbQuestions: (questions || []).length, ecritsANoter: (questions || []).filter((q) => q.type === "ecrit" && typeof p.ecrits?.[q.id] !== "number").length,
+      ...p, oraux: undefined, nbQuestions: (questions || []).length, ecritsANoter: ecritsANoter({ questions, ecrits: p.ecrits }), nbOraux: nbOraux(questions),
     })).sort((a, b) => b.debut - a.debut),
     postes: postes.filter((p) => !["pourvu", "annule"].includes(p.etat)).map((p) => ({ id: p.id, intitule: p.intitule, site: p.site || p.service || "" })),
     types: Object.fromEntries(Object.entries(TYPES_QUESTION).map(([k, v]) => [k, v.libelle])),
@@ -158,7 +160,9 @@ async function passageTestEnLigne(request) {
   const photo = p.photo?.path ? await lien(p.photo.path, 10) : null;
   const images = {};
   for (const q of p.questions || []) if (q.image?.path) images[q.id] = await lien(q.image.path, 10);
-  return { ok: true, passage: { id: s.id, ...p }, photo, images };
+  const audios = {};
+  for (const [qid, o] of Object.entries(p.oraux || {})) if (o?.path) audios[qid] = await lien(o.path, 30);
+  return { ok: true, passage: { id: s.id, ...p }, photo, images, audios };
 }
 
 /** Notes des réponses écrites ; quand tout est noté, la note sur 100 va dans la candidature */
@@ -263,6 +267,77 @@ async function reponseOuverture(id, passage, test, jeton) {
   };
 }
 
+/** Avant de commencer (v596) : le code est-il bon, et le test a-t-il des questions orales (micro à essayer) ? */
+async function testCandidatInfo(request) {
+  const code = normaliserCode(request.data?.code);
+  if (code.length !== 6) refus("Le code a 6 chiffres. Demandez-le à la personne des ressources humaines.", "invalid-argument");
+  const now = Date.now();
+  const seance = (await liste(db().collection("rh_seances_test").where("code", "==", code))).find((s) => seanceOuverte(s, now));
+  if (!seance) refus(MESSAGE_CODE, "not-found");
+  const t = await db().doc(`rh_tests_en_ligne/${seance.testId}`).get();
+  if (!t.exists || t.data().retire) refus(MESSAGE_CODE, "not-found");
+  const qs = t.data().questions || [];
+  return { ok: true, titre: t.data().titre, dureeMin: t.data().dureeMin, nbQuestions: qs.length, oral: nbOraux(qs) };
+}
+
+/** Réponse orale (v596) : une seule fois par question, envoyée en morceaux ; le serveur mesure les hésitations */
+async function testCandidatOral(request) {
+  const d = request.data || {};
+  const pid = texte(d.passageId, 80);
+  const ref = db().doc(`rh_passages_test/${pid}`);
+  const now = Date.now();
+  const s = await ref.get();
+  if (!s.exists || !d.jeton || s.data().jeton !== String(d.jeton)) refus("Test introuvable. Prévenez la personne des ressources humaines.", "not-found");
+  const p = s.data();
+  const q = (p.questions || []).find((x) => x.id === texte(d.questionId, 60) && x.type === "oral");
+  if (!q) refus("Question introuvable.", "invalid-argument");
+  const envoi = texte(d.envoi, 40).replace(/[^A-Za-z0-9_-]/g, "");
+  if (!envoi) refus("Envoi incomplet : réessayez.", "invalid-argument");
+  const deja = p.oraux?.[q.id];
+  if (deja) { if (deja.envoi === envoi) return { ok: true, deja: true }; refus("Vous avez déjà répondu à cette question : une seule réponse orale."); }
+  // Le test doit être en cours (ou terminé il y a moins de 5 minutes : l'envoi était en route au moment de la fin)
+  const tardif = p.statut !== "en_cours";
+  if (tardif && !(p.fin && now - p.fin < 5 * 60000)) refus("Le test est terminé.");
+  if (!tardif && now > p.finPrevue + GRACE_MS) refus("Le temps du test est fini.");
+  const mime = typeAudio(d.mime);
+  if (!mime) refus("Format d'enregistrement non reconnu.", "invalid-argument");
+  const total = Math.round(Number(d.parties)), i = Math.round(Number(d.partie));
+  if (!(total >= 1 && total <= MAX_MORCEAUX && i >= 0 && i < total)) refus("Envoi incomplet : réessayez.", "invalid-argument");
+  const morceau = String(d.morceau || "");
+  if (!morceau || morceau.length > TAILLE_MORCEAU + 8 || !/^[A-Za-z0-9+/=]+$/.test(morceau)) refus("Enregistrement illisible : réessayez.", "invalid-argument");
+  const bucket = getStorage().bucket();
+  const dossier = `rh/candidats/oral/${pid}`;
+  const partie = (k) => bucket.file(`${dossier}/${q.id}-${envoi}.part${k}`);
+  await partie(i).save(Buffer.from(morceau, "utf8"), { contentType: "text/plain", resumable: false });
+  if (i < total - 1) return { ok: true, partie: i };
+
+  // Dernier morceau : on rassemble
+  let b64 = "";
+  for (let k = 0; k < total; k++) {
+    const [existe] = await partie(k).exists();
+    if (!existe) refus("Un morceau de l'enregistrement manque : réessayez l'envoi.");
+    const [contenu] = await partie(k).download();
+    b64 += contenu.toString("utf8");
+  }
+  const octets = Buffer.from(b64, "base64");
+  if (octets.length < MIN_AUDIO_OCTETS || octets.length > MAX_AUDIO_OCTETS) refus("Enregistrement vide ou trop lourd.", "invalid-argument");
+  const path = `${dossier}/${q.id}.${TYPES_AUDIO[mime]}`;
+  await bucket.file(path).save(octets, { contentType: mime, resumable: false });
+  for (let k = 0; k < total; k++) await partie(k).delete().catch(() => {});
+  const niveaux = nettoyerNiveaux(d.niveaux);
+  const mesures = analyserFluidite(niveaux, { reflexion: d.reflexion });
+  const oral = { path, mime, octets: octets.length, duree: mesures.duree, mesures, at: now, envoi, tardif };
+  const enregistre = await db().runTransaction(async (tx) => {
+    const ss = await tx.get(ref);
+    const o = ss.data()?.oraux || {};
+    if (o[q.id]) return o[q.id].envoi === envoi;
+    tx.update(ref, { oraux: { ...o, [q.id]: oral }, histo: FieldValue.arrayUnion({ at: now, action: `Réponse orale enregistrée (question ${(p.questions || []).indexOf(q) + 1})${tardif ? " après la fin du test" : ""}` }) });
+    return true;
+  });
+  if (!enregistre) refus("Vous avez déjà répondu à cette question : une seule réponse orale.");
+  return { ok: true };
+}
+
 async function testCandidatEnvoyer(request) {
   const d = request.data || {};
   const ref = db().doc(`rh_passages_test/${texte(d.passageId, 80)}`);
@@ -322,14 +397,14 @@ async function prevenirRh(p, note, sortie) {
   if (!uids.length) return;
   await journaliser(uids, {
     titre: "Test en ligne envoyé",
-    corps: `${p.candidat.nom} a terminé « ${p.titre} »${sortie ? " en quittant l'application" : ""}${note === null ? " : réponses écrites à noter." : "."}`,
+    corps: `${p.candidat.nom} a terminé « ${p.titre} »${sortie ? " en quittant l'application" : ""}${note === null ? ` : réponses ${nbOraux(p.questions) ? "écrites ou orales" : "écrites"} à noter.` : "."}`,
     url: "/?module=rh&vue=recrutement", tag: `test-${p.seanceId}`,
   }, "rh");
 }
 
 export const COMMANDES_TESTS_EN_LIGNE = {
   listerTestsEnLigne, imagesTestEnLigne, enregistrerTestEnLigne, retirerTestEnLigne, ouvrirSeanceTest, fermerSeanceTest, passageTestEnLigne, corrigerPassageTest,
-  testCandidatOuvrir, testCandidatEnvoyer,
+  testCandidatOuvrir, testCandidatEnvoyer, testCandidatInfo, testCandidatOral,
 };
 /** Commandes possibles sans connexion (à ajouter aux règles Firestore des commandes) */
-export const TESTS_SANS_CONNEXION = ["testCandidatOuvrir", "testCandidatEnvoyer"];
+export const TESTS_SANS_CONNEXION = ["testCandidatOuvrir", "testCandidatEnvoyer", "testCandidatInfo", "testCandidatOral"];

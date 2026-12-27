@@ -11,9 +11,13 @@
 //   rh_passages_test/{id}   { seanceId, testId, titre, posteId, poste, candidat { nom, cni, telephone }, photo { path }, gps,
 //                             questions (copie du test, bonnes réponses comprises), jeton, debut, finPrevue, fin, enRetard,
 //                             reponses { qid: { choix | texte } }, auto { points, max, detail }, ecrits { qid: points },
+//                             oraux { qid: { path, mime, octets, duree, mesures, reflexion, at, envoi, tardif } } (v596),
 //                             note (sur 100, quand tout est noté), statut en_cours | envoye | corrige, candidatureId, evaluationId }
 // Images des questions : Storage rh/tests-en-ligne/… (dépôt par la RH ; le candidat les voit par lien signé).
 // Photo du candidat : Storage rh/candidats/{passage}.jpg, écrite par le serveur.
+// v596 (Mme SOULAMA : « des tests où il pourra répondre par voie orale pour voir s'il titube ou pas ») : question « orale ».
+// Le candidat répond à voix haute, une seule fois ; l'enregistrement va dans Storage rh/candidats/oral/{passage}/… ;
+// l'application mesure les hésitations (temps avant de parler, pauses, silence : analyserFluidite) ; la RH écoute et note.
 // =============================================================
 import { normaliserCni, cniValide, MESSAGE_CNI } from "./recrutement.js";
 
@@ -21,7 +25,13 @@ export const TYPES_QUESTION = {
   qcm: { libelle: "Choix multiple (une seule bonne réponse)", auto: true },
   image: { libelle: "Test visuel (question avec une image)", auto: true },
   ecrit: { libelle: "Réponse écrite (notée par la RH)", auto: false },
+  oral: { libelle: "Réponse orale (enregistrée, notée par la RH)", auto: false },
 };
+/** Questions notées par la RH (pas de bonne réponse à cocher) */
+export const noteeParRh = (q) => q?.type === "ecrit" || q?.type === "oral";
+export const DUREE_ORAL_DEFAUT = 60;
+export const DUREE_ORAL_MIN = 15;
+export const DUREE_ORAL_MAX = 180;
 export const MAX_QUESTIONS = 60;
 export const MAX_CHOIX = 6;
 export const DUREE_DEFAUT_MIN = 30;
@@ -44,12 +54,13 @@ const entier = (v, min, max, defaut) => { const n = Math.round(Number(v)); retur
 // ---------------------------------------------------------------- Le test (préparé par la RH)
 export function nettoyerQuestion(q = {}, i = 0) {
   const type = TYPES_QUESTION[q.type] ? q.type : "qcm";
-  const choix = type === "ecrit" ? [] : (Array.isArray(q.choix) ? q.choix : []).map((c) => texte(c, 200)).filter(Boolean).slice(0, MAX_CHOIX);
-  const bonne = type === "ecrit" ? null : Number.isInteger(q.bonne) && q.bonne >= 0 && q.bonne < choix.length ? q.bonne : null;
+  const choix = noteeParRh({ type }) ? [] : (Array.isArray(q.choix) ? q.choix : []).map((c) => texte(c, 200)).filter(Boolean).slice(0, MAX_CHOIX);
+  const bonne = noteeParRh({ type }) ? null : Number.isInteger(q.bonne) && q.bonne >= 0 && q.bonne < choix.length ? q.bonne : null;
   const path = texte(q.image?.path, 300);
   return {
     id: texte(q.id, 40) || `q${i + 1}`, type, texte: texteLong(q.texte, 1000), choix, bonne,
     image: path ? { path } : null, points: entier(q.points, 1, POINTS_MAX, 1),
+    ...(type === "oral" ? { dureeOral: entier(q.dureeOral, DUREE_ORAL_MIN, DUREE_ORAL_MAX, DUREE_ORAL_DEFAUT) } : {}),
   };
 }
 export function nettoyerTest(v = {}) {
@@ -67,7 +78,7 @@ export function controlerTest(t) {
     if (q.texte.length < 3 && !(q.type === "image" && q.image)) return `${n} : écrivez la question.`;
     if (q.type === "image" && !q.image) return `${n} : ajoutez l'image du test visuel.`;
     if (q.image && (!q.image.path.startsWith(PREFIXE_IMAGES) || q.image.path.includes(".."))) return `${n} : image refusée.`;
-    if (q.type !== "ecrit") {
+    if (!noteeParRh(q)) {
       if (q.choix.length < 2) return `${n} : proposez au moins 2 réponses.`;
       if (q.bonne === null) return `${n} : indiquez la bonne réponse.`;
     }
@@ -75,11 +86,14 @@ export function controlerTest(t) {
   return null;
 }
 export const totalPoints = (questions = []) => questions.reduce((s, q) => s + (q.points || 1), 0);
-export const aDesEcrits = (questions = []) => questions.some((q) => q.type === "ecrit");
+/** Le test a des réponses à noter par la RH (écrites ou orales) */
+export const aDesEcrits = (questions = []) => questions.some(noteeParRh);
+export const nbOraux = (questions = []) => questions.filter((q) => q.type === "oral").length;
 
 /** Ce que voit le candidat : jamais la bonne réponse */
 export const questionsPourCandidat = (questions = [], liens = {}) => questions.map((q) => ({
   id: q.id, type: q.type, texte: q.texte, choix: q.choix, points: q.points, image: q.image ? (liens[q.id] || null) : null,
+  ...(q.type === "oral" ? { dureeOral: q.dureeOral || DUREE_ORAL_DEFAUT } : {}),
 }));
 
 // ---------------------------------------------------------------- La séance (code donné par la RH)
@@ -118,7 +132,7 @@ export function nettoyerReponses(questions = [], reponses = {}) {
   const r = {};
   for (const q of questions) {
     const x = reponses?.[q.id];
-    if (x == null) continue;
+    if (x == null || q.type === "oral") continue; // l'oral arrive par testCandidatOral
     if (q.type === "ecrit") { const t = texteLong(typeof x === "object" ? x.texte : x); if (t) r[q.id] = { texte: t }; }
     else { const c = Number(typeof x === "object" ? x.choix : x); if (Number.isInteger(c) && c >= 0 && c < q.choix.length) r[q.id] = { choix: c }; }
   }
@@ -129,7 +143,7 @@ export function corrigerAuto(questions = [], reponses = {}) {
   let points = 0, max = 0;
   const detail = {};
   for (const q of questions) {
-    if (q.type === "ecrit") continue;
+    if (noteeParRh(q)) continue;
     max += q.points;
     const juste = reponses[q.id]?.choix === q.bonne;
     if (juste) points += q.points;
@@ -140,7 +154,7 @@ export function corrigerAuto(questions = [], reponses = {}) {
 export function nettoyerNotesEcrits(questions = [], notes = {}) {
   const r = {};
   for (const q of questions) {
-    if (q.type !== "ecrit") continue;
+    if (!noteeParRh(q)) continue;
     const v = notes?.[q.id];
     if (v === "" || v == null) continue;
     const n = Number(String(v).replace(",", "."));
@@ -148,16 +162,16 @@ export function nettoyerNotesEcrits(questions = [], notes = {}) {
   }
   return r;
 }
-/** Note sur 100 quand toutes les réponses écrites sont notées (sinon null) */
+/** Note sur 100 quand toutes les réponses écrites et orales sont notées (sinon null) */
 export function noteSur100Passage(questions = [], auto = { points: 0 }, ecrits = {}) {
   const tot = totalPoints(questions);
   if (!tot) return null;
-  const qe = questions.filter((q) => q.type === "ecrit");
+  const qe = questions.filter(noteeParRh);
   if (qe.some((q) => typeof ecrits[q.id] !== "number")) return null;
   const pts = (auto.points || 0) + qe.reduce((s, q) => s + ecrits[q.id], 0);
   return Math.round((pts / tot) * 10000) / 100;
 }
-export const ecritsANoter = (p) => (p?.questions || []).filter((q) => q.type === "ecrit" && typeof p.ecrits?.[q.id] !== "number").length;
+export const ecritsANoter = (p) => (p?.questions || []).filter((q) => noteeParRh(q) && typeof p.ecrits?.[q.id] !== "number").length;
 
 /** Temps dépassé (avec 2 minutes de grâce pour un réseau lent) */
 export const enRetard = (p, maintenant) => !!p?.finPrevue && maintenant > p.finPrevue + GRACE_MS;
@@ -178,4 +192,75 @@ export function nettoyerSortie(s, maintenant) {
   const raison = RAISONS_SORTIE[s.raison] ? s.raison : "sortie";
   const at = Number(s.at);
   return { raison, libelle: RAISONS_SORTIE[raison], at: maintenant, atAppareil: Number.isFinite(at) ? at : null };
+}
+
+// ---------------------------------------------------------------- Réponses orales (v596)
+/** Le téléphone mesure le volume du micro toutes les 100 ms (0 à 100) pendant l'enregistrement */
+export const PAS_NIVEAUX_MS = 100;
+export const MAX_NIVEAUX = Math.ceil((DUREE_ORAL_MAX * 1000) / PAS_NIVEAUX_MS) + 50;
+/** Envoi en morceaux (une commande Firestore fait au plus 1 Mo) */
+export const TAILLE_MORCEAU = 600000; // caractères base64 (≈ 450 Ko)
+export const MAX_MORCEAUX = 10;
+export const MAX_AUDIO_OCTETS = 4 * 1024 * 1024;
+export const MIN_AUDIO_OCTETS = 1000;
+export const TYPES_AUDIO = { "audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/aac": "aac", "audio/mpeg": "mp3", "audio/x-m4a": "m4a" };
+export const typeAudio = (mime) => { const t = String(mime || "").split(";")[0].trim().toLowerCase(); return TYPES_AUDIO[t] ? t : null; };
+/** Pause comptée : au moins 1,5 seconde de silence entre deux moments de parole */
+export const PAUSE_MS = 1500;
+
+export function nettoyerNiveaux(a) {
+  return (Array.isArray(a) ? a : []).slice(0, MAX_NIVEAUX).map((v) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0; });
+}
+
+export const FLUIDITE = {
+  fluide: { libelle: "Parle sans hésiter", couleur: "vert" },
+  hesitations: { libelle: "Quelques hésitations", couleur: "orange" },
+  beaucoup: { libelle: "Beaucoup d'hésitations", couleur: "rouge" },
+  rien: { libelle: "Presque rien dit", couleur: "gris" },
+};
+
+/** Mesure des hésitations d'après le volume du micro (niveaux toutes les 100 ms).
+ *  Seuil de parole adapté au bruit de fond (le plus bas des niveaux). C'est une indication : la RH écoute et juge. */
+export function analyserFluidite(niveauxBruts, { pas = PAS_NIVEAUX_MS, reflexion = null } = {}) {
+  const n = nettoyerNiveaux(niveauxBruts);
+  const duree = n.length * pas;
+  const tries = [...n].sort((a, b) => a - b);
+  const rang = (x) => (tries.length ? tries[Math.min(tries.length - 1, Math.floor(tries.length * x))] : 0);
+  // Bruit de fond = les mesures les plus basses ; le seuil ne dépasse jamais la moitié des mesures les plus fortes
+  const seuil = Math.max(6, Math.min(Math.round(rang(0.05) * 2 + 3), Math.round(rang(0.9) / 2)));
+  const parle = n.map((v) => v >= seuil);
+  // Début de la parole : au moins 3 mesures de suite (0,3 s) au-dessus du seuil
+  let debut = -1;
+  for (let i = 0; i + 2 < parle.length; i++) if (parle[i] && parle[i + 1] && parle[i + 2]) { debut = i; break; }
+  let fin = -1;
+  for (let i = parle.length - 1; i >= 0; i--) if (parle[i]) { fin = i; break; }
+  const ref = Number(reflexion);
+  const base = { duree, seuil, reflexion: Number.isFinite(ref) && ref >= 0 ? Math.min(Math.round(ref), 3600000) : null };
+  if (debut < 0) return { ...base, delaiDebut: null, dureeParole: 0, pauses: 0, plusLonguePause: 0, partSilence: 1, niveau: "rien" };
+  let dureeParole = 0, pauses = 0, plusLonguePause = 0, silence = 0, courant = 0;
+  for (let i = debut; i <= fin; i++) {
+    if (parle[i]) {
+      dureeParole += pas;
+      if (courant) { if (courant >= PAUSE_MS) pauses++; plusLonguePause = Math.max(plusLonguePause, courant); silence += courant; courant = 0; }
+    } else courant += pas;
+  }
+  const etendue = (fin - debut + 1) * pas;
+  const partSilence = etendue ? Math.round((silence / etendue) * 100) / 100 : 0;
+  const delaiDebut = debut * pas;
+  let niveau = "fluide";
+  if (dureeParole < 1500) niveau = "rien";
+  else if (delaiDebut > 8000 || pauses >= 4 || plusLonguePause > 5000 || partSilence > 0.5) niveau = "beaucoup";
+  else if (delaiDebut > 4000 || pauses >= 2 || plusLonguePause > 3000 || partSilence > 0.35) niveau = "hesitations";
+  return { ...base, delaiDebut, dureeParole, pauses, plusLonguePause, partSilence, niveau };
+}
+
+const sec = (ms) => `${String(Math.round(ms / 100) / 10).replace(".", ",")} s`;
+/** Phrase lisible pour la RH */
+export function texteFluidite(m) {
+  if (!m) return "";
+  if (m.niveau === "rien") return "L'application n'a presque pas entendu de parole : écoutez l'enregistrement.";
+  const p = [`A commencé à parler après ${sec(m.delaiDebut)}`, `a parlé ${sec(m.dureeParole)}`,
+    m.pauses ? `${m.pauses} pause${m.pauses > 1 ? "s" : ""} de plus de 1,5 s (la plus longue : ${sec(m.plusLonguePause)})` : "aucune longue pause"];
+  if (m.reflexion != null) p.push(`temps de lecture avant d'enregistrer : ${sec(m.reflexion)}`);
+  return `${p.join(", ")}.`;
 }
