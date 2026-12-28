@@ -8,7 +8,7 @@
 // Demande du SAF du 14/10/2026 (v2) : ration = nom, poste (Superviseur, Maintenancier, Chauffeur, Autre à préciser ;
 // liste complétée par l'administrateur : `config.postesRation`), immatriculation, montant — tous obligatoires.
 import { estDemandeFinance, nettoyerLigneFinance, controlerLignesFinance } from "./finance.js";
-import { formatDate, norm } from "./outils.js";
+import { formatDate, norm, aujourdhui } from "./outils.js";
 import { waveValide } from "./groupe.js";
 import { estVehiculeSuperviseur, estEncadrementVehicule } from "../maintenance/vehicules-service.js";
 
@@ -95,6 +95,12 @@ export const enginsParLigne = (v) => ["ration", "route", "pieces", "maintenance"
 export const enginDeLigne = (l) => String(l?.engin || l?.piece?.engin || "").trim();
 
 const texte = (s, max = 120) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+// Date la plus tardive d'une ligne du personnel administratif (28/12/2026 : une ligne « 28/12 » au lieu du 28/11, payée le
+// 02/12, bloquait la vraie ration du 28/12) : une ration jamais pour un jour à venir, un transport au plus pour demain
+export function dateMaxAdmin(nature, d = new Date()) {
+  if (nature === "Ration") return aujourdhui(d);
+  return aujourdhui(new Date(d.getTime() + 86400000));
+}
 const dateIso = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) ? String(s) : "");
 
 /** Ligne nettoyée (et libellé recalculé) selon la forme ; les lignes de pièces passent par lignePiece */
@@ -184,6 +190,8 @@ export function controlerLignes(v, autres, { ok, ko, warn }) {
     lignes.forEach((l, i) => {
       if (!dateIso(l.date) || !texte(l.benef) || !NATURES_ADMIN.includes(l.nature) || !(l.mt > 0)) {
         ko(`Ligne ${i + 1} : date, bénéficiaire, nature (transport ou ration) et montant obligatoires`);
+      } else if (dateIso(l.date) > dateMaxAdmin(l.nature)) {
+        ko(`Ligne ${i + 1} : ${l.nature === "Ration" ? "une ration ne peut pas être demandée pour un jour à venir" : "un transport se demande au plus la veille du départ"} (${formatDate(l.date)}). Vérifiez la date.`);
       }
     });
     return;

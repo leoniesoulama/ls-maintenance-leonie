@@ -68,3 +68,26 @@ describe("une personne, une demande (25/12/2026)", () => {
     expect(memeDemande({ type: "transport", cle: "A", date: "d", sens: "", sous: "", service: "jour" }, { type: "transport", cle: "A", date: "d", sens: "repos", sous: "", service: "jour" })).toBe(true);
   });
 });
+
+describe("date impossible dans une ancienne demande (28/12/2026)", () => {
+  // Demande du 01/12 avec une ligne « 28/12 » tapée au lieu du 28/11, payée le 02/12
+  const ancienne = {
+    id: "a", num: "LS-2612-002", type: "transport_admin", date: "2026-12-01", createdAt: Date.parse("2026-12-01T08:59:00Z"),
+    statut: "valide", paiement: { at: Date.parse("2026-12-02T17:14:00Z") },
+    lignes: [
+      { date: "2026-12-28", benef: "ALEXANDRA DJIROBO", nature: "Ration", mt: 10000 },
+      { date: "2026-11-30", benef: "ALEXANDRA DJIROBO", nature: "Ration", mt: 10000 },
+    ],
+  };
+  const nouvelle = (date) => ({ type: "transport_admin", date, lignes: [{ date, benef: "DJIROBO ALEXANDRA", nature: "Ration", mt: 10000 }] });
+  it("la ligne datée après la demande ne bloque pas la vraie ration de ce jour-là", () => {
+    expect(doublonsPersonnes(nouvelle("2026-12-28"), [ancienne])).toEqual([]);
+  });
+  it("une vraie date de l'ancienne demande bloque toujours", () => {
+    expect(doublonsPersonnes(nouvelle("2026-11-30"), [ancienne])).toHaveLength(1);
+  });
+  it("sans date de création, la date de la demande sert de repère", () => {
+    const { createdAt, ...sans } = ancienne;
+    expect(doublonsPersonnes(nouvelle("2026-12-28"), [sans])).toEqual([]);
+  });
+});

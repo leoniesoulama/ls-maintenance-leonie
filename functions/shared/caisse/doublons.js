@@ -37,6 +37,20 @@ export function occurrences(d) {
   })).filter((o) => o.cle);
 }
 
+/**
+ * Occurrences d'une demande déjà faite, sans les dates impossibles (28/12/2026) : une ligne datée plus d'un jour après le
+ * jour où la demande a été faite est une faute de frappe (ex. « 28/12 » au lieu du 28/11, demande du 01/12) ; elle ne doit
+ * pas bloquer la vraie demande de ce jour-là. Les rotations préparées (à l'avance) gardent toutes leurs dates.
+ */
+export function occurrencesPlausibles(d) {
+  const occ = occurrences(d);
+  if (!d || d.preparee || TYPES_UNE_EN_COURS.includes(d.type)) return occ;
+  const cree = jour(d.createdAt) || (/^\d{4}-\d{2}-\d{2}$/.test(String(d.date || "")) ? d.date : "");
+  if (!cree) return occ;
+  const limite = new Date(Date.parse(`${cree}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  return occ.filter((o) => !o.date || o.date <= limite);
+}
+
 /** Deux occurrences sont-elles « la même demande » ? */
 export function memeDemande(a, b) {
   if (!a || !b || a.type !== b.type || !a.cle || a.cle !== b.cle) return false;
@@ -95,7 +109,7 @@ export function doublonsPersonnes(v, autres = [], { id = "", num = "", nommer = 
   });
   for (const d of autres || []) {
     if (!compte(d) || (id && d.id === id) || (num && d.num === num)) continue;
-    const leurs = occurrences(d);
+    const leurs = occurrencesPlausibles(d);
     for (const o of occ) {
       if (leurs.some((x) => memeDemande(o, x))) ajouter(o, { nom: o.nom, type: o.type, date: o.date, sens: o.sens, service: o.service, num: d.num || (d.preparee ? "rotation préparée" : "une autre demande"), ou: ouEnEst(d, nommer) });
     }

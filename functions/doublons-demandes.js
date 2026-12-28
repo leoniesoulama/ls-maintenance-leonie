@@ -8,7 +8,7 @@ import { nommeurEtapes } from "./shared/caisse/delais.js";
 import { estDemandeEntrainement } from "./shared/caisse/entrainement.js";
 
 const db = () => getFirestore();
-const CHAMPS = ["type", "statut", "num", "date", "lignes", "groupe", "circuit", "etape", "entrainement", "paiement", "acomptes", "etat"];
+const CHAMPS = ["type", "statut", "num", "date", "lignes", "groupe", "circuit", "etape", "entrainement", "paiement", "acomptes", "etat", "createdAt"];
 const lire = async (q) => (await (typeof q.select === "function" ? q.select(...CHAMPS) : q).get()).docs.map((x) => ({ ...x.data(), id: x.id }));
 
 /** Doublons des personnes de `v`, avec le nom de la personne chez qui la première demande attend */

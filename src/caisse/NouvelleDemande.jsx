@@ -21,7 +21,7 @@ import {
   peutEtreGroupe, groupeParTrajet, waveValide, nettoyerGroupe, lignesDuGroupe, libelleGroupe, lireSaisieRapide, estMobileMoney, modesPermis, modeImpose,
   listeCamions, nettoyerCamions, listeSites, nettoyerSites,
   estDemandeMaintenance, alerteAchatMaintenance, TEXTE_ALERTE_MAINTENANCE, COULEUR_ALERTE_MAINTENANCE,
-  sorteLignes, enginsParLigne, nettoyerLigne, derniersWaves, wavesAvecTelephones, cleWave, estChauffeurRoute, nonChauffeursRoute, texteNonChauffeursRoute, camionsDesLignes, chauffeursDesLignes, NATURES_ADMIN, postesRation, correspondRecherche,
+  sorteLignes, enginsParLigne, nettoyerLigne, derniersWaves, wavesAvecTelephones, cleWave, estChauffeurRoute, nonChauffeursRoute, texteNonChauffeursRoute, camionsDesLignes, chauffeursDesLignes, NATURES_ADMIN, dateMaxAdmin, postesRation, correspondRecherche,
   achatsRepetes, texteRepetition,
   personnesTransport, SENS_TRAJET, sensDe, typeTransport, nomAvecFonction, chauffeurExige, chauffeurPropose, estServiceHse, postesHse, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
   justificatifsEnRetard, texteRetardJustificatif,
@@ -1206,7 +1206,7 @@ function LignePersonne({ n, l, sorte, personnes, config, waves, onChange, onReti
       complet={!!(l.date && l.benef && l.nature && Number(l.mt) > 0)} onRetirer={onRetirer} />
     <div className="grid grid-cols-2 sm:grid-cols-[9rem_1fr_11rem_7rem] gap-2 items-end">
       <Champ label="Date" requis icone={CalendarDays} teinte="ciel">
-        <input type="date" value={l.date || ""} onChange={(e) => onChange({ date: e.target.value })} className={`${classeSaisie} w-full ${manque(l.date)}`} />
+        <input type="date" max={dateMaxAdmin(l.nature)} value={l.date || ""} onChange={(e) => onChange({ date: e.target.value })} className={`${classeSaisie} w-full ${manque(l.date)}`} />
       </Champ>
       <Champ label={ration ? "Chauffeur" : "Bénéficiaire"} requis className="col-span-2 sm:col-span-1 order-first sm:order-none" icone={UserRound} teinte="indigo">
         <SelectPersonne valeur={l.benef || ""} personnes={personnes} vide={ration ? "Choisir le chauffeur" : "Choisir le bénéficiaire"}
