@@ -121,7 +121,8 @@ export function calculerRations(jours, { site, du, au, posteDe = () => "", engag
     const d = corrige === undefined ? brut : { ...brut, montant: corrige, raison: `${brut.raison} (montant corrigé)`, corrige: true };
     const l = { id: j.id, date: j.date, cle: j.cle, nom: j.nom, poste: j.fonction || poste, engin: enginDe(j), situation: j.situation || "", ...d,
       exceptionPossible: chauffeur && j.situation === "sans_camion" && j.etat === "validee", exception: j.exception || null };
-    if (d.sorte === "droit" && engages.has(`${j.date}_${j.cle}`)) r.dejaEngages.push(l);
+    // Une journée déjà engagée (lot actif, ou payée en dehors de l'application : v605) ne repart jamais, même « à confirmer »
+    if ((d.sorte === "droit" || d.sorte === "a_confirmer") && engages.has(`${j.date}_${j.cle}`)) r.dejaEngages.push(l);
     else if (d.sorte === "droit") { r.droits.push(l); r.total += d.montant; }
     else if (d.sorte === "a_confirmer") r.aConfirmer.push(l);
     else r.sansDroit.push(l);

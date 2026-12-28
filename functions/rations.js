@@ -37,6 +37,7 @@ import { lireSanctions } from "./sanctions-blocage.js";
 import { doublonsDe } from "./doublons-demandes.js";
 import { clePersonne as cleDoublon, texteDoublons } from "./shared/caisse/doublons.js";
 import { sanctionLe } from "./shared/rh/sanctions.js";
+import { droitEngage, peutMarquerHorsApp, peutAnnulerHorsApp, controlerPeriodeHors, lignesHorsApp, controlerMarquageHors, totalHors, droitHors, messageHorsApp, MAX_JUSTIFICATIFS_HORS } from "./shared/rations/hors-application.js";
 
 const db = () => getFirestore();
 class ErreurRation extends Error {
@@ -78,15 +79,15 @@ async function etatDroits(du, au) {
   const corriges = new Map();
   for (const d of snap.docs) {
     if (typeof d.data().montantCorrige === "number") corriges.set(d.id, d.data().montantCorrige);
-    const dem = (await db().doc(`demandes/${d.data().demande}`).get()).data();
-    if (dem && !d.data().libere && !["refuse", "annule"].includes(dem.statut)) engages.add(d.id);
+    const dem = d.data().demande ? (await db().doc(`demandes/${d.data().demande}`).get()).data() : null;
+    if (droitEngage(d.data(), dem)) engages.add(d.id);
   }
   return { engages, corriges };
 }
 
 const refBaremes = () => db().doc("pointage_config/baremes");
 
-async function calcul(v) {
+export async function calcul(v) {
   const site = String(v.site || "").slice(0, 80);
   const du = dateIso(v.du); const au = dateIso(v.au);
   if (!site || au < du) refus("Choisissez un site et une période.", "invalid-argument");
@@ -216,6 +217,7 @@ async function soumettreLotRations(request) {
     for (const ref of refsDroits) {
       const x = await tx.get(ref);
       if (!x.exists || x.data().libere) continue;
+      if (x.data().horsApplication) refus("Une journée est déjà payée en dehors de l'application : relancez le calcul.");
       const dem = (await tx.get(db().doc(`demandes/${x.data().demande}`))).data();
       if (dem && !["refuse", "annule"].includes(dem.statut)) refus("Une journée vient d'être engagée dans un autre lot : relancez le calcul.");
     }
@@ -248,6 +250,7 @@ async function ajouterAuLot(u, { site, r, exclus, config, id, auto = false }) {
     for (const ref of refsDroits) {
       const x = await tx.get(ref);
       if (!x.exists || x.data().libere) continue;
+      if (x.data().horsApplication) refus("Une journée est déjà payée en dehors de l'application : relancez le calcul.");
       const dem = (await tx.get(db().doc(`demandes/${x.data().demande}`))).data();
       if (dem && !["refuse", "annule"].includes(dem.statut)) refus("Une journée vient d'être engagée dans un autre lot : relancez le calcul.");
     }
@@ -644,4 +647,102 @@ async function traiterCorrectionRation(request) {
   return refus("Action inconnue.", "invalid-argument");
 }
 
-export const COMMANDES_RATIONS = { proposerCorrectionRation, traiterCorrectionRation, apercuRations, exceptionRation, soumettreLotRations, lireBaremesRations, modifierBaremeRations, listeRemises, ficheRemise, recevoirFondsRations, emargerRation, joindreFeuilleEmargement, declarerRetourRations, confirmerRetourRations, cloturerRemiseRations };
+
+// ---------------------------------------------------------------- Rations payées en dehors de l'application (v605)
+// Finance et Direction : les journées marquées sont engagées pour toujours (rations_droits.horsApplication), justificatif obligatoire.
+const PREFIXE_JUSTIF = "photos/caisse/";
+function justificatifPropre(p, now) {
+  if (!p || typeof p.path !== "string" || !p.path.startsWith(PREFIXE_JUSTIF)) return null;
+  const url = String(p.url || "");
+  if (!url.startsWith("https://firebasestorage.googleapis.com/")) return null;
+  return { path: p.path, url, nom: String(p.nom || "Justificatif").slice(0, 120), pdf: p.pdf === true || /\.pdf$/i.test(p.path), at: Number(p.at) || now };
+}
+function exigerHorsApp(u) {
+  if (!peutMarquerHorsApp(u)) refus("Réservé à la RAF, à la caisse, à la Direction et au support.", "permission-denied");
+}
+async function calculHors(v) {
+  const err = controlerPeriodeHors(v || {}, horloge(Date.now()).date);
+  if (err) refus(err, "invalid-argument");
+  return calcul(v);
+}
+
+/** Journées du site et de la période qu'on peut marquer (droits et journées à confirmer), et celles déjà engagées */
+async function apercuRationsHorsApp(request) {
+  const u = utilisateur(request);
+  exigerHorsApp(u);
+  const { site, du, au, r } = await calculHors(request.data || {});
+  // Où sont les journées déjà engagées (n° de la demande, ou « hors application »)
+  const deja = [];
+  for (const l of r.dejaEngages.slice(0, 600)) {
+    const x = (await db().doc(`rations_droits/${l.date}_${l.cle}`).get()).data() || {};
+    const dem = x.demande ? (await db().doc(`demandes/${x.demande}`).get()).data() : null;
+    deja.push({ id: l.id, date: l.date, nom: l.nom, poste: l.poste || "", montant: l.montant ?? null, ou: x.horsApplication ? "Déjà payée en dehors de l'application" : dem ? `Dans la demande ${dem.num || x.demande}` : "Déjà engagée" });
+  }
+  return { site, du, au, lignes: lignesHorsApp(r), deja, sansDroit: r.sansDroit.length };
+}
+
+/** Marque les journées cochées « payées en dehors de l'application », avec justificatif(s) et motif */
+async function marquerRationsHorsApp(request) {
+  const u = utilisateur(request);
+  exigerHorsApp(u);
+  const v = request.data || {};
+  const now = Date.now();
+  const { site, du, au, r } = await calculHors(v);
+  const lignes = lignesHorsApp(r, v.exclus);
+  const justificatifs = (Array.isArray(v.justificatifs) ? v.justificatifs : []).slice(0, MAX_JUSTIFICATIFS_HORS).map((p) => justificatifPropre(p, now)).filter(Boolean);
+  const motif = String(v.motif || "").trim().slice(0, 500);
+  const reference = String(v.reference || "").trim().slice(0, 120);
+  const err = controlerMarquageHors({ motif, justificatifs, lignes });
+  if (err) refus(err, "invalid-argument");
+  const ref = db().collection("rations_hors_app").doc();
+  const par = { uid: u.uid, nom: u.nom };
+  const res = await db().runTransaction(async (tx) => {
+    const refsDroits = lignes.map((l) => db().doc(`rations_droits/${l.date}_${l.cle}`));
+    const lus = await Promise.all(refsDroits.map((x) => tx.get(x)));
+    const gardees = []; const ignorees = [];
+    for (let i = 0; i < lignes.length; i++) {
+      const x = lus[i].exists ? lus[i].data() : null;
+      const dem = x && !x.libere && !x.horsApplication && x.demande ? (await tx.get(db().doc(`demandes/${x.demande}`))).data() : null;
+      if (droitEngage(x, dem)) ignorees.push(lignes[i]); else gardees.push({ l: lignes[i], ref: refsDroits[i], ancien: x });
+    }
+    if (!gardees.length) refus("Ces journées sont déjà engagées : relancez la recherche.");
+    const m = { id: ref.id, site, du, au, motif, reference, justificatifs, lignes: gardees.map((g) => g.l), total: totalHors(gardees.map((g) => g.l)), par, at: now, annule: null };
+    tx.set(ref, m);
+    gardees.forEach((g) => tx.set(g.ref, droitHors(g.l, { id: ref.id, now, ancien: g.ancien })));
+    return { m, ignorees: ignorees.length };
+  });
+  try { const { prevenirRoles } = await import("./financier.js"); await prevenirRoles(["DG"], { ...messageHorsApp(res.m), url: "/?module=caisse&vue=hors_app" }); }
+  catch (e) { console.warn("Notification rations hors application", e?.message); }
+  return { ok: true, id: ref.id, journees: res.m.lignes.length, total: res.m.total, ignorees: res.ignorees };
+}
+
+/** Marquages faits (les 60 derniers) */
+async function listerRationsHorsApp(request) {
+  const u = utilisateur(request);
+  exigerHorsApp(u);
+  const snap = await db().collection("rations_hors_app").orderBy("at", "desc").limit(60).get();
+  return { marquages: snap.docs.map((d) => ({ id: d.id, ...d.data() })), peutAnnuler: peutAnnulerHorsApp(u) };
+}
+
+/** Annule un marquage fait par erreur : les journées reviennent au calcul (RAF, Direction, support ; motif obligatoire) */
+async function annulerRationsHorsApp(request) {
+  const u = utilisateur(request);
+  if (!peutAnnulerHorsApp(u)) refus("Réservé à la RAF, à la Direction et au support.", "permission-denied");
+  const { id } = request.data || {};
+  const motif = String(request.data?.motif || "").trim().slice(0, 300);
+  if (motif.length < 4) refus("Indiquez le motif de l'annulation (4 caractères au moins).", "invalid-argument");
+  const ref = db().doc(`rations_hors_app/${String(id || "x").slice(0, 80)}`);
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) refus("Marquage introuvable.", "not-found");
+    const m = s.data();
+    if (m.annule) refus("Ce marquage est déjà annulé.");
+    const refs = (m.lignes || []).map((l) => db().doc(`rations_droits/${l.date}_${l.cle}`));
+    const lus = await Promise.all(refs.map((x) => tx.get(x)));
+    tx.update(ref, { annule: { at: Date.now(), par: { uid: u.uid, nom: u.nom }, motif } });
+    lus.forEach((x, i) => { if (x.exists && x.data().hors === m.id && !x.data().libere) tx.update(refs[i], { libere: true, horsAnnule: true }); });
+  });
+  return { ok: true };
+}
+
+export const COMMANDES_RATIONS = { apercuRationsHorsApp, marquerRationsHorsApp, listerRationsHorsApp, annulerRationsHorsApp, proposerCorrectionRation, traiterCorrectionRation, apercuRations, exceptionRation, soumettreLotRations, lireBaremesRations, modifierBaremeRations, listeRemises, ficheRemise, recevoirFondsRations, emargerRation, joindreFeuilleEmargement, declarerRetourRations, confirmerRetourRations, cloturerRemiseRations };

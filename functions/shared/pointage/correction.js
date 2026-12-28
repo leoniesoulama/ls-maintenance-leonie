@@ -140,6 +140,7 @@ export function correctionPointage(j, v = {}, sites = []) {
 export function bloqueParRations(droit, champs = null) {
   if (!droit || droit.libere) return "";
   if (champs && !champs.some((c) => ["Situation", "Site"].includes(c.libelle))) return "";
+  if (droit.horsApplication) return "Ration de cette journée payée en dehors de l'application (marquée par la Finance) : la RAF ou la Direction doit d'abord annuler ce marquage dans la Caisse.";
   return `Journée déjà comprise dans un lot de rations${droit.lot ? ` (${droit.lot})` : ""} : rejeter ou annuler la demande de rations d'abord, ou clôturer la remise.`;
 }
 

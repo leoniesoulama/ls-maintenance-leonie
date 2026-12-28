@@ -524,6 +524,17 @@ export const QUESTIONS = [
       { t: "Dans les Paramètres > Personnel, la fiche d'une personne a deux numéros : son téléphone, et son numéro Wave. C'est le numéro Wave qui est proposé pour la payer ; le téléphone ne sert qu'à défaut.",
         img: { e: "PARAMÈTRES", t: "Modifier KONE YAYA", b: [["champ", "Numéro de téléphone", "07 07 00 00 01"], ["champ", "Numéro Wave (paiements)", "05 05 05 05 05"]], f: 1 } },
     ] },
+  { id: "rations-hors-application", module: "caisse", q: "Des rations ont été payées en dehors de l'application : comment éviter de les payer deux fois ?", mots: ["hors application", "en dehors de l'application", "paye par wave", "deja paye", "double paiement", "ration", "justificatif", "lot annule"],
+    etapes: [
+      { t: "Caisse › « Rations payées hors application » › « Marquer des rations payées » : choisissez le site et les jours, puis touchez « Chercher les journées pointées ».",
+        img: { e: "CAISSE", t: "Marquer des rations payées", b: [["champ", "Site", "Tongon"], ["champ", "Du", "14/12/2026"], ["champ", "Au", "20/12/2026"], ["bouton", "Chercher les journées pointées", "bleu"]], f: 3 } },
+      { t: "Décochez les personnes qui n'ont pas été payées. Les journées déjà dans une demande en cours ne sont pas proposées.",
+        img: { e: "CAISSE", t: "Personnes payées", b: [["case", "KONE ALI · 5 000 F", true], ["case", "KONE AWA · 2 500 F", true], ["case", "BAMBA ISSA · 5 000 F", false]], f: 2 } },
+      { t: "Joignez le justificatif du paiement (fichier ou photo, obligatoire) et écrivez comment et quand ces rations ont été payées.",
+        img: { e: "CAISSE", t: "Justificatif et motif", b: [["photo", "Joindre un fichier ou prendre une photo"], ["champ", "Motif", "payées par Wave le 18/12"]], f: 0 } },
+      { t: "Touchez « Marquer comme payées ». Ces journées ne peuvent plus être envoyées en Caisse, ni par un superviseur, ni par l'application. En cas d'erreur, la RAF ou la Direction annule le marquage avec un motif.",
+        img: { e: "CAISSE", t: "Rations payées hors application", b: [["carte", "Tongon · 14/12 au 20/12", "461 journées · Reçu Wave"], ["bouton", "Annuler (erreur)"]], f: 0 } },
+    ] },
   { id: "rotations-a-l-avance", module: "caisse", q: "Comment préparer une rotation (transport) à l'avance ?", mots: ["rotation", "a l'avance", "avance", "transport", "depart sur site", "depart en repos", "preparer", "deux semaines", "validation detaillee", "validation globale"],
     etapes: [
       { t: "Caisse › « Rotations à l'avance » › « Préparer une rotation » : type (départ sur site, départ en repos), site, date du départ (de demain à 14 jours), puis une ligne par personne : nom, trajet, numéro Wave, montant.",
@@ -1565,6 +1576,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-28", version: 605, titre: "Rations payées en dehors de l'application", texte: "La caisse, la RAF ou la Direction marque des rations déjà payées en dehors de l'application (par exemple par Wave direct), avec un justificatif obligatoire (fichier ou photo) et un motif. Ces journées ne peuvent plus repartir en Caisse : pas de double paiement, même si leur demande a été annulée.", question: "rations-hors-application" },
   { date: "2026-12-28", version: 603, titre: "Argent déjà parti sur le numéro de la demande", texte: "Quand la caisse a déjà envoyé l'argent sur le numéro écrit dans la demande, mais que la personne a confirmé ensuite un autre numéro, le paiement était bloqué. Dans « Marquer payé », la case « L'argent est déjà parti sur le numéro de la demande » (avec quelques mots d'explication) enregistre le paiement une seule fois ; la demande garde la trace et la Direction est prévenue.", question: "numero-wave" },
   { date: "2026-12-28", version: 601, titre: "Intervenants externes : spécialités et nouveaux prestataires", texte: "Garage Diarra et Garage Koné Korhogo (tôlerie) rejoignent la liste, et chaque prestataire affiche sa spécialité. « Autre : nouveau prestataire externe » enregistre un prestataire qui n'y est pas : nom, spécialité et région obligatoires. Il est ensuite proposé à tous ; sans enregistrement, la panne ne peut pas être validée avec lui.", question: "intervenant-externe" },
   { date: "2026-12-28", version: 600, titre: "Intervenants externes sur les pannes", texte: "Garage Ely, Atelier Africauto, Soudeur Silo et Soudeur Korhogo sont proposés à la fin de la liste des maintenanciers (attribuer une panne, qui a réparé, intervenants d'une réparation). Pour eux, le temps du bon d'intervention commence tout de suite, sans « Avoir reçu ».", question: "intervenant-externe" },

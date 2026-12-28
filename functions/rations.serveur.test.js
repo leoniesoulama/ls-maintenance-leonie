@@ -488,3 +488,37 @@ describe("confirmation du numéro Wave par la personne (v582)", () => {
   });
 });
 
+
+describe("rations payées en dehors de l'application (v605)", () => {
+  const justif = [{ path: "photos/caisse/recu.jpg", url: "https://firebasestorage.googleapis.com/x", nom: "Reçu Wave" }];
+  it("la Finance marque les journées avec justificatif : elles ne repartent plus, même après l'annulation de leur lot", async () => {
+    const r = await C.soumettreLotRations(req("sup", "SUP", periode));
+    base.set(`demandes/${r.id}`, { ...base.get(`demandes/${r.id}`), statut: "annule" });
+    await expect(C.apercuRationsHorsApp(req("sup", "SUP", periode))).rejects.toThrow(/RAF/);
+    const a = await C.apercuRationsHorsApp(req("raf", "RAF", periode));
+    expect(a.lignes.map((l) => l.sorte).sort()).toEqual(["a_confirmer", "droit", "droit"]);
+    await expect(C.marquerRationsHorsApp(req("raf", "RAF", { ...periode, motif: "Payé par Wave le 18/12" }))).rejects.toThrow(/justificatif/);
+    const m = await C.marquerRationsHorsApp(req("raf", "RAF", { ...periode, motif: "Payé par Wave le 18/12", justificatifs: justif }));
+    expect(m).toMatchObject({ journees: 3, total: 7500, ignorees: 0 });
+    expect(base.get("rations_droits/2026-11-03_a")).toMatchObject({ horsApplication: true, hors: m.id });
+    // Ni nouveau lot, ni journée « à confirmer » qui repartirait une fois confirmée
+    const b = await C.apercuRations(req("sup", "SUP", periode));
+    expect(b.droits).toHaveLength(0);
+    expect(b.dejaEngages).toHaveLength(3);
+    base.set("pointage_jours/3", jour("c"));
+    expect((await C.apercuRations(req("sup", "SUP", periode))).droits).toHaveLength(0);
+    expect(await ajouterRationApresConfirmation({ uid: "sup", nom: "SUP" }, "3")).toBeNull();
+    // Annulation par erreur (RAF, motif) : les journées reviennent au calcul
+    await expect(C.annulerRationsHorsApp(req("cai", "CAISSE", { id: m.id, motif: "Erreur de site" }))).rejects.toThrow(/RAF/);
+    await C.annulerRationsHorsApp(req("raf", "RAF", { id: m.id, motif: "Erreur de site" }));
+    expect((await C.apercuRations(req("sup", "SUP", periode))).droits).toHaveLength(3);
+  });
+  it("une journée déjà dans une demande en cours n'est pas marquée", async () => {
+    await C.soumettreLotRations(req("sup", "SUP", { ...periode, exclus: [] }));
+    const a = await C.apercuRationsHorsApp(req("cai", "CAISSE", periode));
+    expect(a.deja).toHaveLength(2);
+    expect(a.deja[0].ou).toMatch(/Dans la demande/);
+    const m = await C.marquerRationsHorsApp(req("cai", "CAISSE", { ...periode, motif: "Payé par Wave", justificatifs: justif }));
+    expect(m.journees).toBe(1);
+  });
+});

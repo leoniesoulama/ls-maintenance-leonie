@@ -756,6 +756,8 @@ async function presencesDuPointage(dates) {
   for (let i = 0; i < confirmes.length; i++) {
     const x = droits[i];
     if (!x.exists || x.data().libere) continue;
+    // Payée en dehors de l'application (v605) : déjà engagée
+    if (x.data().horsApplication) { engages.push(clePresence(confirmes[i].nom, confirmes[i].date)); continue; }
     const id = x.data().demande;
     if (!demandesLues.has(id)) demandesLues.set(id, id ? (await db().doc(`demandes/${id}`).get()).data() : null);
     const dem = demandesLues.get(id);

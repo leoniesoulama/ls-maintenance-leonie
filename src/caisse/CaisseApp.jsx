@@ -2,7 +2,7 @@
 // Module Caisse : demandes de dépenses, circuit de validation, paiement, reçu.
 // Règles métier : functions/shared/caisse/ (mêmes fonctions que le serveur).
 // =============================================================
-import { Search } from "lucide-react";
+import { Search, CircleCheck } from "lucide-react";
 import { useVuePersistante } from "../vuePersistante";
 import { consommerLien } from "../lienEntrant";
 import Select from "../Select";
@@ -46,6 +46,7 @@ import Historique from "./Historique";
 import BlocPaiement from "./BlocPaiement";
 import DelaisValidation from "./DelaisValidation";
 import NumerosWave from "./NumerosWave";
+import RationsHorsApp from "./RationsHorsApp";
 import RotationsPreparees from "./RotationsPreparees";
 import IconeWave from "../IconeWave";
 import { aPayer } from "../../functions/shared/caisse/bloc-paiement.js";
@@ -79,7 +80,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
     const demande = consommerLien("demande") || ouvrir;
     // Alerte des retards de validation (21/12/2026) : ouvre l'écran des délais
     const vueLien = consommerLien("vue");
-    return demande ? { vue: "detail", id: demande } : nouvelle ? { vue: "nouvelle", id: null } : vueLien === "delais" ? { vue: "delais", id: null } : vueLien === "waves" ? { vue: "waves", id: null } : vueLien === "rotations" ? { vue: "rotations", id: null } : { vue: null, id: null };
+    return demande ? { vue: "detail", id: demande } : nouvelle ? { vue: "nouvelle", id: null } : vueLien === "delais" ? { vue: "delais", id: null } : vueLien === "waves" ? { vue: "waves", id: null } : vueLien === "hors_app" ? { vue: "hors_app", id: null } : vueLien === "rotations" ? { vue: "rotations", id: null } : { vue: null, id: null };
   });
   const [vue, setVue] = useVuePersistante("caisse", "liste", { exclure: ["detail", "nouvelle"], impose: arrivee.vue });
   const [detailId, setDetailId] = useState(arrivee.id);
@@ -314,6 +315,20 @@ export default function CaisseApp({ session, onMenu, onToast }) {
             </span>
           </button>
         )}
+        {/* v605 : rations payées en dehors de l'application (Wave direct) : justificatif obligatoire, plus jamais renvoyées */}
+        {vue === "liste" && voitWaves && (
+          <button onClick={() => aller("hors_app")}
+            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm bg-white text-ls-blue-700 hover:border-ls-blue-300">
+            <span className="w-10 h-10 shrink-0 rounded-xl bg-emerald-50 text-emerald-700 grid place-items-center"><CircleCheck className="w-5 h-5" /></span>
+            <span className="min-w-0 text-left leading-tight">
+              <span className="block font-bold text-sm mot-entier">Rations payées hors application</span>
+              <span className="block text-xs text-slate-500 mot-entier">Avec justificatif · elles ne repartent plus en Caisse</span>
+            </span>
+          </button>
+        )}
+        {vue === "hors_app" && voitWaves && config && (
+          <RationsHorsApp sites={config.sites} onToast={onToast} onRetour={() => aller("liste")} />
+        )}
         {vue === "waves" && voitWaves && (
           <NumerosWave onToast={onToast} peutDebloquer={utilisateur.support || utilisateur.roles.some((r) => ["RAF", "DG"].includes(r))} onOuvrir={(id) => { setRetourVue("waves"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} />
         )}
@@ -373,7 +388,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
       </main>
 
       <BarreBas items={[
-        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || (vue === "detail" && retourVue !== "superviseur") || vue === "historique" || vue === "bloc" || vue === "delais" || vue === "waves" || vue === "rotations", onClick: () => aller("liste") },
+        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || (vue === "detail" && retourVue !== "superviseur") || vue === "historique" || vue === "bloc" || vue === "delais" || vue === "waves" || vue === "hors_app" || vue === "rotations", onClick: () => aller("liste") },
         { id: "nouvelle", Icone: Plus, libelle: "Nouvelle", actif: vue === "nouvelle", central: true, onClick: () => { setModif(null); aller("nouvelle"); } },
         ...(ongletSuperviseur ? [{ id: "superviseur", Icone: Hourglass, libelle: "En attente", actif: vue === "superviseur" || (vue === "detail" && retourVue === "superviseur"), onClick: () => aller("superviseur") }] : []),
         ...(voitOperations ? [{ id: "operations", Icone: CalendarDays, libelle: "Opérations", actif: vue === "operations" || vue === "solde", onClick: () => aller("operations") }] : []),
