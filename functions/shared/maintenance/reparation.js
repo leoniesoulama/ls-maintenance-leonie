@@ -235,6 +235,22 @@ export const ETATS_BLOQUANTS = ["panne", "attente_piece", "arret"];
 export const MOTIF_PANNE_ANNONCE = "Panne";
 export const messageCamionEnPanne = (immat, { motif = "", depuis = "", par = "" } = {}) =>
   `Le camion ${immat} est déclaré en panne${par ? ` par ${par}` : ""}${depuis ? ` depuis le ${depuis}` : ""}${motif ? ` (${motif})` : ""}. Vous ne pouvez pas pointer « En fonction avec camion » dessus : pointez « Sur site sans camion », motif « Camion en panne ». S'il est réparé, la Maintenance doit d'abord toucher « Réparé ».`;
+// Pointer et travailler sur un camion en panne (Mme SOULAMA, 28/12/2026 : « mettre la possibilité de pointer et de travailler
+// sur un véhicule ou un engin en panne, malgré le fait qu'il soit en panne, mais ça envoie un message à la maintenance, à la
+// direction, disant que normalement il ne peut pas conduire ») : la panne et l'attente de pièce (et la panne annoncée le matin)
+// ne bloquent plus ; l'arrêt complet bloque toujours.
+export const ETATS_PANNE_TOLERES = ["panne", "attente_piece"];
+export const MESSAGE_PANNE_CONDUITE = "C'est enregistré, mais la Maintenance et la Direction sont prévenues : normalement, il ne peut pas être conduit.";
+export const messagePanneConduite = (immat, { motif = "", depuis = "", par = "" } = {}) =>
+  `Le camion ${immat} est déclaré en panne${par ? ` par ${par}` : ""}${depuis ? ` depuis le ${depuis}` : ""}${motif ? ` (${motif})` : ""}. ${MESSAGE_PANNE_CONDUITE}`;
+/** Message à la Maintenance et à la Direction quand quelqu'un pointe ou travaille sur un camion en panne */
+export function alertePanneConduite({ immat, personne = "", site = "", motif = "", contexte = "pointage" } = {}) {
+  const verbe = contexte === "convoi" ? "est parti(e) en convoi avec" : contexte === "production" ? "travaille en production avec" : "a pointé sur";
+  return {
+    titre: `⚠️ ${immat} est en panne`,
+    corps: `${personne || "Un chauffeur"} ${verbe} ${immat}${site ? ` à ${site}` : ""}, alors que ce camion est déclaré en panne dans la Maintenance${motif ? ` (${motif})` : ""}. Normalement, il ne peut pas le conduire.`,
+  };
+}
 /** Panne annoncée le matin par le superviseur pour ce camion ce jour-là (annonces du jour, tous sites) */
 export function panneAnnoncee(annonces = [], immat) {
   const k = cleMateriel(immat);

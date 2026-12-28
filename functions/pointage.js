@@ -379,9 +379,13 @@ async function declarerSituation(request) {
   const securite = await controlerSecuritePointage({ cle, date, situation: texte(v.situation, 40), site: texte(v.site, 80), passe, second, depuisFile: !!v.depuisFile, reponses: v.securite });
   // Camion déclaré en panne (Maintenance, ou annoncé en panne ce matin par le superviseur) : pas de pointage « avec camion »
   // dessus (16/12/2026) ; un camion dont la réparation est confirmée oui au même pointage n'est plus en panne
+  // Depuis le 28/12/2026 (Mme SOULAMA) : la panne et l'attente de pièce n'empêchent plus de pointer, la Maintenance et la
+  // Direction sont prévenues ; l'arrêt complet bloque toujours
+  let panneConduite = null;
   if (repar && s.vehicule) {
-    const enPanne = await repar.camionEnPanne(texte(v.vehicule, 40), date);
-    if (enPanne) refus(enPanne);
+    const enPanne = await repar.situationPanne(texte(v.vehicule, 40), date);
+    if (enPanne?.bloque) refus(enPanne.message);
+    panneConduite = enPanne;
   }
   // Annonce du matin (Mme SOULAMA, 16/12/2026) : le superviseur (ou le responsable des opérations) dit d'abord, pour chaque
   // camion de son site, s'il travaille aujourd'hui. Pas pour une déclaration gardée hors connexion (réseau absent).
@@ -532,7 +536,11 @@ async function declarerSituation(request) {
   const reparations = repar && reparationsRepondues.length
     ? await repar.enregistrerReparationsPointage(reparationsRepondues, v.reparations, { uid: assiste ? u.uid : membre.uid || u.uid, nom: assiste ? `${membre.nom} (pointé par ${u.nom})` : membre.nom }).catch(() => [])
     : [];
-  return { ok: true, date, ...(controleAuto ? { confirmee: !!controleAuto.auto, raison: controleAuto.raison } : confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}), ...(reparations.length ? { reparations } : {}), ...(epiEnregistre ? { epi: epiEnregistre } : {}), ...(securiteEnregistree ? { securite: securiteEnregistree } : {}) };
+  if (panneConduite) {
+    await repar.alerterCamionEnPanne({ immat: panneConduite.immat, personne: membre.nom, site: texte(v.site, 80), motif: panneConduite.motif, contexte: "pointage", date });
+    await refJour.set({ vehiculeEnPanne: { immat: panneConduite.immat, motif: panneConduite.motif, at: Date.now() } }, { merge: true }).catch(() => null);
+  }
+  return { ok: true, date, ...(panneConduite ? { vehiculeEnPanne: true, message: panneConduite.message } : {}), ...(controleAuto ? { confirmee: !!controleAuto.auto, raison: controleAuto.raison } : confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}), ...(reparations.length ? { reparations } : {}), ...(epiEnregistre ? { epi: epiEnregistre } : {}), ...(securiteEnregistree ? { securite: securiteEnregistree } : {}) };
 }
 
 /** Second service d'un porte-char : contrôles, compteur, écriture dans `second` (transaction en cours) */

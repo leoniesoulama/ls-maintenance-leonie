@@ -16,7 +16,7 @@ import { peutFaireEntree, estCoordinateur, estRh } from "../../functions/shared/
 import Select from "../Select";
 import BoutonsPhoto from "./BoutonsPhoto";
 import { montrerMessagePointage } from "./MessagePointage";
-import { confirmer } from "../Dialogues";
+import { confirmer, avertir } from "../Dialogues";
 import { estAutonome, MOTIF_CAMION_PARTAGE, MESSAGE_SEUL } from "../../functions/shared/pointage/autonome.js";
 import { suivreConfigRH } from "../rh/rh-service";
 import React, { useEffect, useMemo, useState } from "react";
@@ -907,7 +907,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
         ...(avecEpi && Object.keys(secuRep.reponses || {}).length ? { securite: secuRep } : {}),
       };
       setEnvoi("Enregistrement…");
-      const { enAttente } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, photoImmat: autonome && s?.vehicule ? immat : null, photoAgent: avecPhotoAgent ? agent : null, assiste, nomPersonne });
+      const { enAttente, resultat } = await pointer({ uid, type: "declarerSituation", data: declaration, photo, photoImmat: autonome && s?.vehicule ? immat : null, photoAgent: avecPhotoAgent ? agent : null, assiste, nomPersonne });
       if (enAttente) { if (assiste || second || corriger) onToast(assiste ? `📴 Situation de ${nomPersonne} gardée sur ce téléphone` : "📴 Situation gardée sur ce téléphone : envoi au retour du réseau"); }
       else if (corriger) onToast(assiste ? `✅ Pointage de ${nomPersonne} corrigé` : "✅ Pointage corrigé.");
       else if (second || assiste) onToast(second ? "✅ Second service enregistré" : `Situation de ${nomPersonne} enregistrée${datePassee ? ` (${dateFr(datePassee)})` : ""}`);
@@ -916,6 +916,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
         montrerMessagePointage({ sorte: "matin", horsLigne: !!enAttente, ...(maintenance ? { rappel: <>Ration du jour : entrez <b>vous-même vos travaux</b> dans l'application pendant la journée, puis pointez votre <b>fin de journée</b> ce soir. Sans saisie ou sans fin de journée, pas de ration.</> } : {}), lignes: [["Site", v.site === "Hors site" && v.precisionSite ? `Hors site (${v.precisionSite})` : v.site],
           ["Situation", situationDe(v.situation)?.libelle], ["Camion", v.vehicule || ""], ...(v.service === "nuit" ? [["Service", "Travail de nuit"]] : [])] });
       }
+      if (resultat?.vehiculeEnPanne) await avertir(resultat.message, { titre: "Véhicule en panne" });
       onFini?.({ site: v.site, date: datePassee || horloge().date, nuit: v.service === "nuit" });
     } catch (e) {
       onToast("❌ " + messageErreur(e), "err");

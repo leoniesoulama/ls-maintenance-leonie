@@ -188,12 +188,16 @@ describe("« Réparé » (serveur, 16/12/2026)", () => {
     expect(base.get("entries/p1").data).toMatchObject({ statut: "termine" });
     expect(base.get("entries/p1").data.regularisation.note).toContain("BAMBA ISSA");
   });
-  it("pointage : un camion en panne (Maintenance ou annonce du superviseur) ne se pointe pas « avec camion »", async () => {
-    const { camionEnPanne, suitesAnnonce } = await import("./reparations.js");
-    expect(await camionEnPanne("AA-1")).toMatch(/AA-1 est déclaré en panne/);
-    expect(await camionEnPanne("ZZ-9")).toBeNull();
+  it("pointage : un camion en panne se pointe avec une alerte (28/12/2026) ; l'arrêt complet bloque toujours", async () => {
+    const { camionEnPanne, situationPanne, suitesAnnonce } = await import("./reparations.js");
+    expect(await camionEnPanne("AA-1")).toBeNull(); // panne : plus bloquant
+    expect(await situationPanne("AA-1")).toMatchObject({ bloque: false, immat: "AA-1" });
+    expect((await situationPanne("AA-1")).message).toMatch(/AA-1 est déclaré en panne.*normalement, il ne peut pas être conduit/);
+    expect(await situationPanne("ZZ-9")).toBeNull();
     ecrire(`pointage_annonces/${aujourd}_tongon`, { date: aujourd, site: "Tongon", par: { nom: "OUATTARA IBRAHIMA" }, vehicules: [{ plaque: "ZZ-9", travail: false, motif: "Panne" }] });
-    expect(await camionEnPanne("ZZ-9", aujourd)).toMatch(/superviseur OUATTARA IBRAHIMA/);
+    expect((await situationPanne("ZZ-9", aujourd)).message).toMatch(/superviseur OUATTARA IBRAHIMA/);
+    ecrire("mnt_parc/AR1", { immat: "AR-1", etat: "arret", motif: "Moteur cassé" });
+    expect(await camionEnPanne("AR-1")).toMatch(/Vous ne pouvez pas pointer/);
     // Annonce : panne annoncée → ticket ; camion en panne annoncé au travail → remis en service
     const r = await suitesAnnonce({ site: "Tongon", par: { uid: "sup", nom: "OUATTARA IBRAHIMA" }, lignes: [
       { plaque: "ZZ-9", travail: false, motif: "Panne", chauffeurs: ["KONE ALI"] }, { plaque: "AA-1", travail: true }] });

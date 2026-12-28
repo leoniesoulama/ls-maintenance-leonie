@@ -282,17 +282,17 @@ describe("Opérations O2 — convois, états des camions, équipes", () => {
     await C.declarerEtatCamion(req("supT", { immat: "1791LR01", contexte: "Tongon", etat: "service", debut: H(9), fin: H(10) }));
   });
 
-  it("T45 / T48 / T25 : une panne ouverte dans la Maintenance bloque le départ jusqu'à sa clôture", async () => {
+  it("T45 / T48 / T25 : une panne ouverte n'empêche plus le départ (alerte, 28/12/2026) ; un entretien en cours bloque", async () => {
     await equipes();
-    creneauMaintenance("1745KE01", "maintenance", H(2), H(4));
+    creneauMaintenance("1745KE01", "maintenance", H(6), H(10));
     ecrire("entries/p1", { type: "panne", camion: "1791LR01", statut: "en_cours", description: "Fuite circuit de freinage", ts: H(5) });
     creneauMaintenance("1791LR01", "panne", H(5), null, { entreeMaintenance: "p1" });
     const id = await convoi([LIGNE("1791LR01", "KOUASSI JEAN")]);
-    await expect(C.departConvoi(req("supT", { id, at: H(8) }))).rejects.toThrow(/panne/);
-    // Clôture dans la Maintenance (et créneau miroir fermé)
-    ecrire("entries/p1", { statut: "termine", closed_at: H(7) }, true);
-    ecrire(`ops_etats_camions/m_1791LR01_${H(5)}`, { fin: Date.parse(H(7)) }, true);
-    await C.departConvoi(req("supT", { id, at: H(8) }));
+    const r = await C.departConvoi(req("supT", { id, at: H(8) }));
+    expect(r).toMatchObject({ ok: true, vehiculesEnPanne: ["1791LR01"] });
+    expect(r.message).toMatch(/normalement, il ne peut pas être conduit/);
+    const id2 = await convoi([LIGNE("1745KE01", "KONE ALI")]);
+    await expect(C.departConvoi(req("supT", { id: id2, at: H(8) }))).rejects.toThrow(/maintenance/i);
   });
 
   it("équipe : un membre doit être affecté au site (AFF-001) ; heures obligatoires pour un présent", async () => {
@@ -497,7 +497,8 @@ describe("Formation du 19/10/2026 — lot F2 : convoi à Tongon, Camion journali
     expect(j.vehicules.map((l) => [l.immat, l.facturation, l.duree, l.tonnage])).toEqual([["1791LR01", "heure", 9, null], ["1745KE01", "tonnage", null, 32]]);
     await expect(C.enregistrerJourneeProduction(req("supC", { contexte: "Nassian", date: jour(5), vehicules: [ligne("1791LR01", "KOUASSI JEAN")] }))).rejects.toThrow(/48 h/);
     ecrire("entries/pz", { type: "panne", camion: "443WWCI01", statut: "en_cours" });
-    await expect(C.enregistrerJourneeProduction(req("supC", { contexte: "Nassian", date: jour(0), vehicules: [ligne("443WWCI01", "KOUASSI JEAN")] }))).rejects.toThrow(/panne ouverte/);
+    // Camion en panne (28/12/2026) : accepté, avec une alerte à la Maintenance et à la Direction
+    expect(await C.enregistrerJourneeProduction(req("supC", { contexte: "Nassian", date: jour(0), vehicules: [ligne("443WWCI01", "KOUASSI JEAN")] }))).toMatchObject({ ok: true, vehiculesEnPanne: ["443WWCI01"] });
   });
 
   it("production (tonnage) saisie après coup, avec ou sans BL ; dispatcheur : convois de son site seulement", async () => {

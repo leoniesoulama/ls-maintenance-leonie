@@ -12,13 +12,13 @@ import { classeChamp } from "../caisse/ui";
 const jj = (ms) => (ms ? new Date(ms).toLocaleDateString("fr-FR") : "");
 
 export default function ConfirmationReparation({ vehicule = "", nom = "", situation = "", valeur = {}, onChange, onEtat }) {
-  const [liste, setListe] = useState({ obligatoires: [], facultatives: [], enPanne: null });
+  const [liste, setListe] = useState({ obligatoires: [], facultatives: [], enPanne: null, panneSignalee: null });
   useEffect(() => {
     let vivant = true;
-    if (!vehicule && !nom) { setListe({ obligatoires: [], facultatives: [], enPanne: null }); return undefined; }
+    if (!vehicule && !nom) { setListe({ obligatoires: [], facultatives: [], enPanne: null, panneSignalee: null }); return undefined; }
     const t = setTimeout(() => {
-      appeler("reparationsPourPointage", { vehicule, nom }).then((r) => vivant && setListe({ obligatoires: r.obligatoires || [], facultatives: r.facultatives || [], enPanne: r.enPanne || null }))
-        .catch(() => vivant && setListe({ obligatoires: [], facultatives: [], enPanne: null }));
+      appeler("reparationsPourPointage", { vehicule, nom }).then((r) => vivant && setListe({ obligatoires: r.obligatoires || [], facultatives: r.facultatives || [], enPanne: r.enPanne || null, panneSignalee: r.panneSignalee || null }))
+        .catch(() => vivant && setListe({ obligatoires: [], facultatives: [], enPanne: null, panneSignalee: null }));
     }, 400);
     return () => { vivant = false; clearTimeout(t); };
   }, [vehicule, nom]);
@@ -29,7 +29,8 @@ export default function ConfirmationReparation({ vehicule = "", nom = "", situat
     if (x?.reponse === "non" && String(x.motif || "").trim().length < 3) return true;
     return r.oblig && x?.reponse === "non" && situation === "en_fonction_camion";
   });
-  // Camion déclaré en panne (16/12/2026) : pas de pointage « avec camion » dessus
+  // Camion à l'arrêt complet : pas de pointage « avec camion » dessus. Camion en panne (28/12/2026) : accepté, avec un
+  // avertissement ; la Maintenance et la Direction sont prévenues à l'enregistrement
   const bloque = !!liste.enPanne && !!vehicule;
   useEffect(() => { onEtat?.(!manque && !bloque); }, [manque, bloque]); // eslint-disable-line react-hooks/exhaustive-deps
   if (bloque) return (
@@ -38,7 +39,13 @@ export default function ConfirmationReparation({ vehicule = "", nom = "", situat
       <span className="font-semibold">{liste.enPanne}</span>
     </div>
   );
-  if (!tous.length) return null;
+  const avertissement = !!liste.panneSignalee && !!vehicule && (
+    <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 flex items-start gap-2.5 text-sm text-amber-950">
+      <span className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0"><Wrench className="w-5 h-5" /></span>
+      <span className="font-semibold">{liste.panneSignalee}</span>
+    </div>
+  );
+  if (!tous.length) return avertissement || null;
   const poser = (id, champ, val) => onChange({ ...valeur, [id]: { ...(valeur[id] || {}), [champ]: val } });
   const Bouton = ({ id, rep, Icone, libelle, classe }) => {
     const pris = valeur[id]?.reponse === rep;
@@ -51,6 +58,7 @@ export default function ConfirmationReparation({ vehicule = "", nom = "", situat
   };
   return (
     <div className="space-y-2">
+      {avertissement}
       {tous.map((r) => (
         <div key={r.id} className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2">
           <div className="flex items-start gap-2.5">

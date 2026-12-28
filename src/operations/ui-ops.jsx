@@ -2,6 +2,7 @@
 import Select from "../Select";
 import React, { useState } from "react";
 import { messageErreur } from "../session";
+import { avertir } from "../Dialogues";
 import { Carte, Fenetre, classeChamp } from "../caisse/ui";
 import { commandeOps } from "./operations-service";
 import { Champ } from "../hse/habillageHse";
@@ -19,7 +20,13 @@ export const fmt = (t) => (t ? new Date(t).toLocaleString("fr-FR", { day: "2-dig
 
 /** Exécute une commande serveur et affiche le résultat ; un refus s'affiche en rouge */
 export async function lancer(onToast, type, data, message) {
-  try { await commandeOps(type, data); onToast("✅ " + message); return true; }
+  try {
+    const r = await commandeOps(type, data);
+    onToast("✅ " + message);
+    // Camion en panne (28/12/2026) : enregistré, la Maintenance et la Direction sont prévenues
+    if (r?.vehiculesEnPanne?.length) await avertir(r.message, { titre: "Véhicule en panne" });
+    return true;
+  }
   catch (e) { onToast("❌ " + messageErreur(e), "err"); return false; }
 }
 

@@ -349,7 +349,7 @@ async function destinatairesProduction(cfg) {
  * « Camion journalier » (formation du 19/10/2026, points 5 et 11) : sur un site sans convoi, la journée de travail est
  * enregistrée en une fois : une ligne par camion en production (chauffeur, production au tonnage / à la journée / à la
  * demi-journée / à l'heure, BL). Même document que les convois (`ops_convois`, mode « journee », réalisé), donc mêmes
- * chiffres de l'accueil, même suivi des BL et des alertes. Un camion en panne ouverte dans la Maintenance est refusé.
+ * chiffres de l'accueil, même suivi des BL et des alertes. Un camion en panne ouverte dans la Maintenance est accepté, avec une alerte (28/12/2026).
  */
 async function enregistrerJourneeProduction(request) {
   const u = utilisateur(request);
@@ -370,8 +370,10 @@ async function enregistrerJourneeProduction(request) {
     if (!l.immat) refus("Immatriculation obligatoire pour chaque camion.");
     if (vus.has(l.cleVehicule)) refus(`${l.immat} figure deux fois.`);
     vus.add(l.cleVehicule);
-    if (await panneOuverte(l.immat)) refus(`${l.immat} : panne ouverte dans la Maintenance, pas en production.`);
   }
+  // Camion en panne (28/12/2026) : accepté, la Maintenance et la Direction sont prévenues (normalement, il ne peut pas être conduit)
+  const enPanneProd = [];
+  for (const l of vehicules) if (await panneOuverte(l.immat)) enPanneProd.push(l);
   const refCompteur = db().doc(`ops_compteurs/JR_${cleVehiculeOps(contexte)}_${date}`);
   const now = Date.now();
   const id = await db().runTransaction(async (tx) => {
@@ -387,7 +389,8 @@ async function enregistrerJourneeProduction(request) {
     journal(tx, u, "Camion journalier enregistré", { convoi: ident, contexte });
     return ident;
   });
-  return { ok: true, id };
+  await alerterLignesEnPanne(enPanneProd, contexte, "production", date);
+  return { ok: true, id, ...(enPanneProd.length ? { vehiculesEnPanne: enPanneProd.map((l) => l.immat), message: `${enPanneProd.map((l) => l.immat).join(", ")} : déclaré(s) en panne dans la Maintenance. C'est enregistré, mais la Maintenance et la Direction sont prévenues : normalement, il ne peut pas être conduit.` } : {}) };
 }
 
 async function confirmerArrivee(request) {
@@ -529,6 +532,16 @@ async function panneOuverte(immat) {
   // Panne roulante (16/12/2026) : le camion travaille encore, il n'est pas bloqué
   return snap.docs.map((d) => ({ id: d.id, ...d.data() })).find((e) => e.type === "panne" && e.statut !== "termine" && e.roule !== true) || null;
 }
+/** Alerte « camion en panne conduit » pour chaque ligne (convoi ou journée de production) ; ne lève jamais d'erreur */
+async function alerterLignesEnPanne(lignes, site, contexte, date) {
+  if (!lignes.length) return;
+  const { alerterCamionEnPanne } = await import("./reparations.js");
+  for (const l of lignes) {
+    const p = await panneOuverte(l.immat).catch(() => null);
+    await alerterCamionEnPanne({ immat: l.immat, personne: conducteurDe(l).nom, site, motif: p?.description ? String(p.description).slice(0, 80) : "", contexte, date });
+  }
+}
+
 /**
  * Créneaux d'un camion ; la fin d'une PANNE est celle de la Maintenance (fermeture de la tâche) : tant qu'elle
  * n'est pas clôturée là-bas, la panne reste ouverte.
@@ -641,15 +654,16 @@ async function departConvoi(request) {
     return x ? { ...l, kmDepart: x.kmDepart ?? l.kmDepart, tonnage: x.tonnage ?? l.tonnage, duree: x.duree ?? l.duree, bl: x.bl || l.bl, blPhoto: x.blPhoto || l.blPhoto || null, etatDepart: x.etatDepart || l.etatDepart, controleHse: x.controleHse || l.controleHse } : l;
   });
   const problemes = [];
+  const enPanneDep = []; // 28/12/2026 : un camion en panne peut partir, la Maintenance et la Direction sont prévenues
   for (const l of lignes) {
     const cond = conducteurDe(l);
     const a = (await db().doc(`ops_affectations/${cond.cle}`).get()).data();
     if (!a || a.statut !== "actif" || a.transit || a.contexte !== convoi.contexte) {
       problemes.push(`${cond.nom} n'est pas arrivé(e) et affecté(e) à ${convoi.contexte}${a?.statut === "actif" ? ` (actuellement : ${a.contexte}${a.transit ? ", en transit" : ""})` : ""}.`);
     }
-    const panne = await panneOuverte(l.immat);
-    if (panne) problemes.push(`${l.immat} : panne ouverte dans la Maintenance — remise en service à faire dans la Maintenance.`);
-    const indispo = indisponibiliteA(await lireEtats(l.cleVehicule), t);
+    if (await panneOuverte(l.immat)) enPanneDep.push(l);
+    // Une panne n'empêche plus le départ (28/12/2026) ; entretien, lavage et arrêt complet bloquent toujours
+    const indispo = indisponibiliteA((await lireEtats(l.cleVehicule)).filter((e) => e.etat !== "panne"), t);
     if (indispo) problemes.push(`${l.immat} : ${ETATS_CAMION[indispo.etat].toLowerCase()} en cours (${quand(indispo.debut)} → ${indispo.fin ? quand(indispo.fin) : "…"}).`);
   }
   // Convois déjà arrivés qui chevauchent un départ antidaté
@@ -684,7 +698,8 @@ async function departConvoi(request) {
       histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `Parti le ${quand(at)}` }) });
     journal(tx, u, "Départ du convoi", { convoi: convoi.id, contexte: convoi.contexte });
   });
-  return { ok: true };
+  await alerterLignesEnPanne(enPanneDep, convoi.contexte, "convoi", jourLocal(t));
+  return { ok: true, ...(enPanneDep.length ? { vehiculesEnPanne: enPanneDep.map((l) => l.immat), message: `${enPanneDep.map((l) => l.immat).join(", ")} : déclaré(s) en panne dans la Maintenance. Le départ est enregistré, mais la Maintenance et la Direction sont prévenues : normalement, il ne peut pas être conduit.` } : {}) };
 }
 
 /** Arrivée réelle : durée calculée, kilométrages, verrous levés */

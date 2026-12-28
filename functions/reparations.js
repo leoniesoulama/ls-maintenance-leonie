@@ -19,7 +19,7 @@ import {
   peutDeclarerRepare, MESSAGE_REPARE_RESERVE, controlerRepare, chauffeursDeLaPanne, estOuverte, messageRepare,
   peutAffecterPanne, MESSAGE_AFFECTER_RESERVE, controlerFermeture, nettoyerReparateurs, dateReparation, texteReparation,
   reparationsPourPointage, controlerReponsesChauffeur, appliquerReponseReparation,
-  ETATS_BLOQUANTS, messageCamionEnPanne, panneAnnoncee, MOTIF_PANNE_ANNONCE,
+  ETATS_BLOQUANTS, messageCamionEnPanne, panneAnnoncee, MOTIF_PANNE_ANNONCE, ETATS_PANNE_TOLERES, messagePanneConduite, alertePanneConduite,
 } from "./shared/maintenance/reparation.js";
 import { peutEcrireSur, HORS_SITE } from "./shared/operations/index.js";
 import { siteActuel } from "./shared/sites.js";
@@ -593,22 +593,62 @@ async function reparationsPourPointageCmd(request) {
   const vehicule = texte(request.data?.vehicule, 40);
   const { obligatoires, facultatives } = await reparationsAConfirmer({ vehicule, nom: texte(request.data?.nom, 120) });
   const slim = (r) => ({ id: r.id, immat: r.immat, site: r.site, numero: r.numero, panne: r.panne, note: r.note, par: r.par?.nom || "", at: r.at });
-  return { obligatoires: obligatoires.map(slim), facultatives: facultatives.map(slim), enPanne: vehicule ? await camionEnPanne(vehicule) : null };
+  const panne = vehicule ? await situationPanne(vehicule) : null;
+  return { obligatoires: obligatoires.map(slim), facultatives: facultatives.map(slim), enPanne: panne?.bloque ? panne.message : null, panneSignalee: panne && !panne.bloque ? panne.message : null };
 }
 
 // ---------------------------------------------------------------- Camions en panne au pointage (16/12/2026)
-/** Le camion est-il déclaré en panne (Maintenance, ou annoncé en panne ce matin par le superviseur) ? → message, sinon null */
-export async function camionEnPanne(vehicule, date = horloge().date) {
+/**
+ * Le camion est-il en panne (Maintenance, ou annoncé en panne ce matin par le superviseur) ?
+ * → { bloque, message, immat, motif } ou null. Depuis le 28/12/2026, seul l'arrêt complet bloque le pointage « avec camion » ;
+ * la panne et l'attente de pièce sont acceptées avec une alerte à la Maintenance et à la Direction.
+ */
+export async function situationPanne(vehicule, date = horloge().date) {
   const cle = cleMateriel(vehicule);
   if (!cle) return null;
   const m = (await db().doc(`mnt_parc/${cle}`).get()).data();
   if (m && ETATS_BLOQUANTS.includes(m.etat)) {
     const debut = m.episode?.debut || m.depuis;
-    return messageCamionEnPanne(m.immat || vehicule.toUpperCase(), { motif: m.motif || "", depuis: debut ? jourDe(debut).split("-").reverse().join("/") : "" });
+    const info = { immat: m.immat || vehicule.toUpperCase(), motif: m.motif || "", depuis: debut ? jourDe(debut).split("-").reverse().join("/") : "" };
+    return ETATS_PANNE_TOLERES.includes(m.etat)
+      ? { bloque: false, message: messagePanneConduite(info.immat, info), immat: info.immat, motif: info.motif }
+      : { bloque: true, message: messageCamionEnPanne(info.immat, info), immat: info.immat, motif: info.motif };
   }
   const annonces = (await db().collection("pointage_annonces").where("date", "==", date).get()).docs.map((d) => d.data());
   const a = panneAnnoncee(annonces, vehicule);
-  return a ? messageCamionEnPanne(vehicule.toUpperCase(), { par: a.par ? `le superviseur ${a.par}` : "le superviseur", motif: "annoncé ce matin" }) : null;
+  if (!a) return null;
+  const par = a.par ? `le superviseur ${a.par}` : "le superviseur";
+  return { bloque: false, message: messagePanneConduite(vehicule.toUpperCase(), { par, motif: "annoncé ce matin" }), immat: vehicule.toUpperCase(), motif: "annoncé en panne ce matin" };
+}
+/** Message bloquant seulement (arrêt complet), sinon null */
+export async function camionEnPanne(vehicule, date = horloge().date) {
+  const r = await situationPanne(vehicule, date);
+  return r?.bloque ? r.message : null;
+}
+/**
+ * Alerte « travaille sur un camion en panne » : une seule fois par camion, personne, jour et contexte
+ * (alertes_vehicule_panne, écrit par les fonctions), à la Direction, M. Boris (TECH) et aux responsables de la Maintenance.
+ * Ne lève jamais d'erreur.
+ */
+export async function alerterCamionEnPanne({ immat, personne = "", site = "", motif = "", contexte = "pointage", date = horloge().date }) {
+  try {
+    const cle = cleMateriel(immat);
+    if (!cle) return false;
+    const ref = db().doc(`alertes_vehicule_panne/${cle}_${date}_${cleSansOrdre(personne || "inconnu").replace(/[^a-z0-9]+/gi, "-").slice(0, 60)}_${contexte}`);
+    const nouveau = await db().runTransaction(async (tx) => {
+      if ((await tx.get(ref)).exists) return false;
+      tx.set(ref, { immat, personne, site, motif, contexte, date, at: Date.now() });
+      return true;
+    });
+    if (!nouveau) return false;
+    const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+    const msg = alertePanneConduite({ immat, personne, site, motif, contexte });
+    await prevenir(await uidsDirectionEtMaintenance(cfg), { ...msg, tag: `panne-conduite-${cle}-${date}` }, "/?vue=dispo");
+    return true;
+  } catch (e) {
+    console.error("Alerte camion en panne :", e.message);
+    return false;
+  }
 }
 
 /** Pannes ouvertes d'un camion (ticket actif, et saisies « panne » ouvertes de la même immatriculation) */
