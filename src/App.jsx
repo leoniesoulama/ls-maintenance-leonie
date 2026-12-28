@@ -1,5 +1,7 @@
 import GardeErreur from "./GardeErreur.jsx";
-import { INTERVENANTS_EXTERNES, GROUPE_EXTERNES } from "../functions/shared/maintenance/intervenants-externes.js";
+import { nomsExternesCourants, GROUPE_EXTERNES } from "../functions/shared/maintenance/intervenants-externes.js";
+import { suivreIntervenantsExternes, surChangementExternes } from "./data/externes";
+import BoutonNouveauPrestataire from "./maintenance/NouveauPrestataire";
 import { definirContexteAide } from "./aide/store";
 import { noterPas, enregistrerSetter } from "./navigation";
 import { DELAI_ROULANTE_JOURS, estRoulante, libelleRoulante, delaiDepasse } from "../functions/shared/maintenance/panne-roulante.js";
@@ -279,7 +281,8 @@ const groupesSansEncadrement = (garder = []) => [...MAINTENANCIERS_GROUPES
   .map((g) => ({ ...g, membres: g.membres.filter((m) => !estEncadre(m) || garder.includes(m)) }))
   .filter((g) => g.membres.length),
   // Prestataires extérieurs (garage, atelier, soudeurs hors de la mine), demande de Loïc du 28/12/2026
-  { categorie: GROUPE_EXTERNES, membres: INTERVENANTS_EXTERNES }];
+  // v601 : avec ceux enregistrés dans l'application (rubrique « Autre »)
+  { categorie: GROUPE_EXTERNES, membres: nomsExternesCourants() }];
 
 /** Avec les comptes : le personnel proposé dans les listes vient de l'annuaire (par catégorie) */
 let personnelSignature = "";
@@ -902,6 +905,9 @@ export default function App() {
   // v374 : listes de camions déjà affichées mises à jour quand le registre change
   const [, setVersionParc] = useState(0);
   useEffect(() => surChangementParc(() => setVersionParc((v) => v + 1)), []);
+  // Intervenants externes enregistrés (v601) : listes des maintenanciers tenues à jour
+  useEffect(() => (uidSession ? suivreIntervenantsExternes() : undefined), [uidSession]);
+  useEffect(() => surChangementExternes(() => setVersionParc((v) => v + 1)), []);
 
   // Compte les photos en attente d'envoi
   const refreshPending = async () => {
@@ -1468,7 +1474,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 600 — 28/12/2026`;
+  const VERSION = `VERSION 601 — 28/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -3796,6 +3802,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
                     <option value="">—</option>
                     {groupesSansEncadrement().map((g) => <optgroup key={g.categorie} label={g.categorie}>{g.membres.map((m) => <option key={m} value={m}>{m.split(" (")[0]}</option>)}</optgroup>)}
                   </Select>
+                  <BoutonNouveauPrestataire className="mt-1.5" onAjoute={(nom) => setIntervenantPneu(nom)} />
                 </div>
               </div>
               <p className="text-xs text-rose-900 italic">Décrivez les circonstances (rubrique Description, obligatoire) et joignez une photo du pneu. L'incident figure dans le dossier RH du chauffeur ; le nombre d'incidents n'établit jamais une faute.</p>
@@ -4643,6 +4650,8 @@ function IntervenantsPicker({ value, onChange }) {
             </div>
           </div>
         ))}
+        {/* Rubrique « Autre » (v601) : un prestataire extérieur absent de la liste s'enregistre d'abord */}
+        <BoutonNouveauPrestataire onAjoute={(nom) => { if (!value.includes(nom)) onChange([...value, nom]); }} />
       </div>
     </details>
   );
@@ -5852,6 +5861,7 @@ function PneuSheet({ sheet, pneus, entries, journalPneus, me, chauffeurs = [], e
           </optgroup>
         ))}
       </Select>
+      {k === "pneumaticien" && <BoutonNouveauPrestataire className="mt-1.5" onAjoute={(nom) => set(k, nom)} />}
     </div>
   );
   const TireFields = ({ withSerial }) => (

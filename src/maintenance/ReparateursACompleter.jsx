@@ -8,13 +8,14 @@ import React, { useEffect, useState } from "react";
 import { Wrench, Truck, CheckCircle2, Plus, X, RefreshCw, Loader2, Inbox } from "lucide-react";
 import { EnTeteModule, EnTetePage, ChargementZone, BoutonRetour } from "../habillage";
 import { classeChamp } from "../caisse/ui";
+import BoutonNouveauPrestataire from "./NouveauPrestataire";
 import Select from "../Select";
 import { appeler, messageErreur } from "../session";
 
 const dateFr = (v) => { const d = new Date(v); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("fr-FR", { timeZone: "UTC" }); };
 const enPhrase = (s) => (s ? s.charAt(0) + s.slice(1).toLowerCase() : "");
 
-function CartePanne({ p, maintenanciers, onFait, onToast, tout }) {
+function CartePanne({ p, maintenanciers, onFait, onToast, tout, onNouveau }) {
   const [choix, setChoix] = useState([""]);
   const [envoi, setEnvoi] = useState(false);
   const pris = choix.filter(Boolean);
@@ -56,6 +57,14 @@ function CartePanne({ p, maintenanciers, onFait, onToast, tout }) {
         {choix.length < 4 && pris.length === choix.length && (
           <button type="button" onClick={() => setChoix([...choix, ""])} className="text-[12.5px] font-bold text-ls-blue-700 inline-flex items-center gap-1"><Plus className="w-4 h-4" />Un autre maintenancier a aussi réparé</button>
         )}
+        {/* Rubrique « Autre » (28/12/2026) : un prestataire extérieur absent de la liste s'enregistre d'abord */}
+        {choix.length < 4 && (
+          <BoutonNouveauPrestataire onAjoute={(nom) => {
+            onNouveau?.({ nom, poste: "Intervenant externe (nouveau)", site: "" });
+            const vide = choix.findIndex((x) => !x);
+            setChoix(vide >= 0 ? choix.map((x, j) => (j === vide ? nom : x)) : [...choix, nom]);
+          }} />
+        )}
       </div>
       <button type="button" onClick={enregistrer} disabled={envoi || !pris.length}
         className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-black text-sm shadow-md inline-flex items-center justify-center gap-1.5">
@@ -92,7 +101,8 @@ export default function ReparateursACompleter({ session, onMenu, onToast, onReto
               <p className="text-[12.5px] font-bold text-slate-600">{pannes.length} panne{pannes.length > 1 ? "s" : ""} à compléter{donnees.tout ? " (toutes les personnes)" : ""}</p>
               {!donnees.maintenanciers?.length && <p className="rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm p-3">La liste des maintenanciers n'est pas lisible : prévenez la Maintenance.</p>}
               <ul className="space-y-3">
-                {pannes.map((p) => <CartePanne key={p.id} p={p} maintenanciers={donnees.maintenanciers || []} tout={donnees.tout} onToast={onToast} onFait={(id) => setFaits((f) => [...f, id])} />)}
+                {pannes.map((p) => <CartePanne key={p.id} p={p} maintenanciers={donnees.maintenanciers || []} tout={donnees.tout} onToast={onToast} onFait={(id) => setFaits((f) => [...f, id])}
+                  onNouveau={(m) => setDonnees((d) => ({ ...d, maintenanciers: (d.maintenanciers || []).some((x) => x.nom === m.nom) ? d.maintenanciers : [...(d.maintenanciers || []), m] }))} />)}
               </ul>
             </>
           )}

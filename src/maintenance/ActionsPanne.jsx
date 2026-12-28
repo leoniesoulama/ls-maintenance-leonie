@@ -17,7 +17,9 @@ import { appeler, messageErreur } from "../session";
 import { EVT_ACTION_PANNE, ouvrirActionPanne } from "../ouvrirPanne";
 import { peutAffecterPanne, controlerFermeture, nettoyerReparateurs, TYPES_REPARABLES } from "../../functions/shared/maintenance/reparation.js";
 import { DUREES_PROPOSEES, dureeLisible } from "../../functions/shared/maintenance/bons-intervention.js";
-import { INTERVENANTS_EXTERNES, tousExternes } from "../../functions/shared/maintenance/intervenants-externes.js";
+import { externesCourants, libellePrestataire, tousExternes } from "../../functions/shared/maintenance/intervenants-externes.js";
+import BoutonNouveauPrestataire from "./NouveauPrestataire";
+import { surChangementExternes } from "../data/externes";
 import { QUESTION_PIECES, DEVENIR_NOUVELLE, DEVENIR_ANCIENNE, controlerPiecesFermeture } from "../../functions/shared/maintenance/pieces-fermeture.js";
 
 const nomSeul = (s) => String(s || "").split(" (")[0].trim();
@@ -52,17 +54,21 @@ function optionsMaintenanciers(groupes = [], deja = [], { maintenanciers = [], e
     out.push({ valeur: n, libelle: `${n} (${role || g.categorie})` });
   }
   const pris = new Set(out.map((o) => o.valeur));
-  // Prestataires extérieurs (28/12/2026) : garage, atelier, soudeurs hors de la mine
-  for (const n of INTERVENANTS_EXTERNES) if (!pris.has(n)) { pris.add(n); out.push({ valeur: n, libelle: `${n} (intervenant externe)` }); }
+  // Prestataires extérieurs (28/12/2026) : garage, atelier, soudeurs, tôliers hors de la mine, avec leur spécialité
+  for (const x of externesCourants()) if (!pris.has(x.nom)) { pris.add(x.nom); out.push({ valeur: x.nom, libelle: `${libellePrestataire(x)} · externe` }); }
   for (const n of deja) if (n && !pris.has(n) && !exclusNoms.has(nomSeul(n))) { pris.add(n); out.push({ valeur: n, libelle: n }); }
   return out;
 }
 
 function ChoixMaintenanciers({ groupes, valeurs, onChange, deja = [], personnes }) {
-  const options = useMemo(() => optionsMaintenanciers(groupes, deja, personnes), [groupes, deja, personnes]);
+  const [versionExt, setVersionExt] = useState(0);
+  useEffect(() => surChangementExternes(() => setVersionExt((v) => v + 1)), []);
+  const options = useMemo(() => optionsMaintenanciers(groupes, deja, personnes), [groupes, deja, personnes, versionExt]);
   return (
     <>
       <ListeCoches options={options} valeurs={valeurs} onChange={onChange} vide="Choisir les maintenanciers ou un intervenant externe" unite="maintenancier(s) choisi(s)" titre="Maintenanciers" />
+      {/* Rubrique « Autre » (28/12/2026) : un prestataire absent de la liste s'enregistre d'abord (nom, spécialité, région) */}
+      <BoutonNouveauPrestataire className="mt-2" onAjoute={(nom) => { setVersionExt((v) => v + 1); if (!valeurs.includes(nom)) onChange([...valeurs, nom]); }} />
       {valeurs.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mt-2">
           {valeurs.map((n) => (

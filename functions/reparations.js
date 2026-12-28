@@ -7,7 +7,8 @@
 //   redevient opérationnel, les Opérations du site et la Direction sont prévenues, et le chauffeur aussi : il peut
 //   reprendre le travail. Logique : shared/maintenance/reparation.js.
 // =============================================================
-import { INTERVENANTS_EXTERNES } from "./shared/maintenance/intervenants-externes.js";
+import { lireExternes, nomsNonEnregistres, noterPrestationsExternes, enregistrerIntervenantExterne } from "./intervenants-externes.js";
+import { SPECIALITE_AUTRE } from "./shared/maintenance/intervenants-externes.js";
 import { nettoyerCategoriePanne, manquesCategoriePanne, messageCategoriePanne } from "./shared/maintenance/categories-pannes.js";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { indicateursAccueilOps } from "./shared/operations/indicateurs-accueil.js";
@@ -116,6 +117,9 @@ async function affecterPanne(request) {
   if (!s.exists) refus("Panne introuvable.", "not-found");
   const e = s.data();
   if (!estOuverte({ id: s.id, ...e }) && !(e.type === "panne" && e.statut !== "termine")) refus("Cette panne est déjà fermée.");
+  // Intervenant externe (28/12/2026) : un nom inconnu doit d'abord être enregistré (nom, spécialité, région)
+  { const r = await nomsNonEnregistres(intervenants, { deja: Array.isArray(e.ot_intervenants) ? e.ot_intervenants : [] }); if (r) refus(r); }
+  const ctxPrest = { panne: s.id, camion: e.camion || "", site: e.site || "" };
   // Bon d'intervention (22/12/2026) : le temps prévu (minutes) est donné avec le maintenancier ; une ancienne version de
   // l'application qui ne l'envoie pas garde l'attribution d'avant, sauf si la panne a déjà son bon (temps alors exigé)
   const dureeMin = Number(v.dureeMin);
@@ -124,9 +128,11 @@ async function affecterPanne(request) {
     const { attribuerBon } = await import("./bons-intervention.js");
     const b = await attribuerBon(s.id, { id: s.id, ...e }, { par: u.nom, parUid: u.uid, maintenanciers: intervenants, dureeMin });
     await ref.update({ ot_intervenants: [...new Set(intervenants)], affecte_par: u.nom, affecte_le: Date.now(), maj_par: u.nom });
+    await noterPrestationsExternes(intervenants, ctxPrest);
     return { ok: true, intervenants: b.attribution.maintenanciers, dureeMin: b.attribution.dureeMin, statut: b.statut, bon: b.num };
   }
   await ref.update({ ot_intervenants: [...new Set(intervenants)], affecte_par: u.nom, affecte_le: Date.now(), maj_par: u.nom });
+  await noterPrestationsExternes(intervenants, ctxPrest);
   return { ok: true, intervenants: [...new Set(intervenants)].map((n) => n.split(" (")[0]) };
 }
 
@@ -149,6 +155,12 @@ async function declarerRepare(request) {
   // Un superviseur ne se déclare jamais maintenancier (26/12/2026) : ni comme réparateur choisi, ni par défaut
   if (!v.reparateurs && (await estEncadrement(u.nom))) refus(MESSAGE_FERMETURE_SANS_REPARATEUR);
   { const r = await encadrementRefuse(reparateurs); if (r) refus(r); }
+  // Intervenant externe (28/12/2026) : un nom inconnu doit d'abord être enregistré
+  if (v.reparateurs) {
+    const eDeja = v.entreeId ? (await db().doc(`entries/${texte(v.entreeId, 80)}`).get().catch(() => null))?.data?.() : null;
+    const r = await nomsNonEnregistres(reparateurs, { deja: eDeja ? intervenantsDe(eDeja) : [] });
+    if (r) refus(r);
+  }
   const complete = v.complete === false ? false : true;
   const reste = texte(v.reste, 250);
   const roule = v.roule === true;
@@ -221,6 +233,7 @@ async function declarerRepare(request) {
       ...(ajouts.length ? { ot_intervenants: [...(Array.isArray(entree.ot_intervenants) ? entree.ot_intervenants : []), ...ajouts] } : {}),
       cycle: FieldValue.arrayUnion(etapeCycle("reparation", { at, par, note: `${texteReparation(fiche)} : ${note}${piecesFiche ? `. Pièces : ${textePiecesFermeture(piecesFiche)}` : ""}` }), ...(autrePanne ? [] : [etapeCycle("cloture", { at: at + 1000, par, note: "Remis en service : déclaré réparé" })])),
     });
+    await noterPrestationsExternes(reparateurs, { panne: entree.id, camion: entree.camion || immat, site: entree.site || "" });
   }
   await db().collection("mnt_activite").doc(`repare_${cleMateriel(immat)}_${at}`).set({ site: m?.site || entree?.site || "Non affecté", nature: "mise_a_jour", materiel: cleMateriel(immat), at, cle: `repare_${cleMateriel(immat)}_${at}`, par });
   // Confirmation demandée (16/12/2026) : au superviseur du site et au responsable des opérations, et au chauffeur (au pointage)
@@ -347,6 +360,7 @@ async function corrigerReparateurs(request) {
   const s = await ref.get();
   if (!s.exists) refus("Panne introuvable.", "not-found");
   const e = s.data();
+  { const r = await nomsNonEnregistres(reparateurs, { deja: intervenantsDe(e) }); if (r) refus(r); }
   // La personne qui a fermé la panne (souvent le superviseur) indique elle-même le réparateur (21/12/2026)
   const auteurFermeture = !!u.nom && cleSansOrdre(String(e.closed_by || "").split(" (")[0]) === cleSansOrdre(u.nom);
   if (!peutAffecterPanne(u, cfg) && !auteurFermeture) refus("Le réparateur se corrige par la personne qui a fermé la panne, la Maintenance, Loïc ou la Direction.", "permission-denied");
@@ -362,6 +376,7 @@ async function corrigerReparateurs(request) {
   await ref.update({ reparateurs, repare, maj_par: u.nom,
     ...(ajouts.length ? { ot_intervenants: [...(Array.isArray(e.ot_intervenants) ? e.ot_intervenants : []), ...ajouts] } : {}),
     corrections_reparateurs: FieldValue.arrayUnion({ at, par: { uid: u.uid, nom: u.nom }, avant, apres: reparateurs, motif }) });
+  await noterPrestationsExternes(reparateurs, { panne: s.id, camion: e.camion || "", site: e.site || "" });
   return { ok: true, reparateurs };
 }
 
@@ -386,7 +401,8 @@ async function maintenanciersListe() {
   const p = (await db().doc("caisse_config/personnel").get()).data();
   return personnesOps(p?.personnel || [], []).filter((x) => /MAINT/i.test(x.categorie) && !estEncadrementVehicule(x))
     .map((x) => ({ nom: x.nom, poste: x.poste || "", site: "" })).sort((a, b) => a.nom.localeCompare(b.nom))
-    .concat(INTERVENANTS_EXTERNES.map((nom) => ({ nom, poste: "Intervenant externe", site: "" })));
+    .concat((await lireExternes()).map((x) => ({ nom: x.nom, poste: `Intervenant externe · ${x.specialite === SPECIALITE_AUTRE ? x.precision || "autre" : x.specialite}`,
+      site: x.localisation || x.region || "" })));
 }
 /** Les pannes à compléter de la personne (celles qu'elle a fermées) ; toutes pour la Maintenance, Loïc et la Direction */
 async function pannesSansReparateur(request) {
@@ -705,4 +721,4 @@ export async function enregistrerReparationsPointage(liste, reponses, par) {
   return res;
 }
 
-export const COMMANDES_REPARATIONS = { vehiculesSurSites, declarerRepare, piecesDeLaPanne, corrigerReparateurs, pannesSansReparateur, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };
+export const COMMANDES_REPARATIONS = { enregistrerIntervenantExterne, vehiculesSurSites, declarerRepare, piecesDeLaPanne, corrigerReparateurs, pannesSansReparateur, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };

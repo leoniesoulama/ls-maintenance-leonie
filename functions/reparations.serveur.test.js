@@ -343,7 +343,8 @@ describe("Les superviseurs indiquent le réparateur des pannes qu'ils ont fermé
   it("le superviseur voit ses pannes à compléter et la liste des maintenanciers (sans superviseur)", async () => {
     const r = await C.pannesSansReparateur(req("sup", { c: "SUP", nom: "OUATTARA IBRAHIMA" }));
     expect(r.pannes.map((p) => p.id)).toEqual(["p9"]);
-    expect(r.maintenanciers.map((m) => m.nom)).toEqual(["SAMBLE MOHAMED", "Garage Ely", "Atelier Africauto", "Soudeur Silo", "Soudeur Korhogo"]);
+    expect(r.maintenanciers.map((m) => m.nom)).toEqual(["SAMBLE MOHAMED", "Atelier Africauto", "Garage Diarra", "Garage Ely", "Garage Koné Korhogo", "Soudeur Korhogo", "Soudeur Silo"]);
+    expect(r.maintenanciers.find((m) => m.nom === "Garage Diarra").poste).toBe("Intervenant externe · Tôlerie");
     expect((await C.pannesSansReparateur(req("chauffeur", {}, {}))).pannes).toEqual([]);
   });
   it("il corrige lui-même, sans motif à écrire ; un autre ne peut pas", async () => {
@@ -358,5 +359,26 @@ describe("Les superviseurs indiquent le réparateur des pannes qu'ils ont fermé
     expect(r.envoyes).toBe(1);
     expect(destinataires()).toEqual(["sup"]);
     expect((await tournerReparateursACompleter(huit.getTime() + 3600000)).envoyes).toBe(0);
+  });
+});
+
+describe("Intervenants externes : rubrique « Autre » (28/12/2026)", () => {
+  const loic = (data) => req("loic", { nom: "BOUANDZI ISAAC LOIC KEVANE" }, data);
+  it("un prestataire inconnu est refusé tant qu'il n'est pas enregistré (nom, spécialité, région)", async () => {
+    await expect(C.affecterPanne(loic({ entreeId: "p1", intervenants: ["Garage du Rail"], dureeMin: 60 }))).rejects.toThrow(/enregistrez-le/);
+    await expect(C.enregistrerIntervenantExterne(loic({ nom: "Garage du Rail", specialite: "Tôlerie" }))).rejects.toThrow(/région/);
+    await expect(C.enregistrerIntervenantExterne(req("chauffeur", {}, { nom: "Garage du Rail", specialite: "Tôlerie", region: "Gbêkê" }))).rejects.toMatchObject({ code: "permission-denied" });
+    const r = await C.enregistrerIntervenantExterne(loic({ nom: "Garage du Rail", specialite: "Tôlerie", region: "Gbêkê", localisation: "Bouaké, gare routière" }));
+    expect(r.prestataire).toMatchObject({ nom: "Garage du Rail", region: "Gbêkê", creePar: { nom: "BOUANDZI ISAAC LOIC KEVANE" }, utilisations: 0 });
+    await expect(C.enregistrerIntervenantExterne(loic({ nom: "rail garage du", specialite: "Soudure", region: "Poro" }))).rejects.toThrow(/déjà/);
+    // Une fois enregistré : attribution possible, le temps commence tout de suite, la prestation est comptée
+    const a = await C.affecterPanne(loic({ entreeId: "p1", intervenants: ["Garage du Rail"], dureeMin: 60 }));
+    expect(a.statut).toBe("en_cours");
+    const liste = base.get("mnt_config/intervenants_externes").data.liste;
+    expect(liste[0]).toMatchObject({ nom: "Garage du Rail", utilisations: 1, dernierePrestation: { panne: "p1" } });
+  });
+  it("un prestataire de départ s'attribue sans enregistrement", async () => {
+    const a = await C.affecterPanne(loic({ entreeId: "p1", intervenants: ["Garage Diarra"], dureeMin: 120 }));
+    expect(a.statut).toBe("en_cours");
   });
 });
