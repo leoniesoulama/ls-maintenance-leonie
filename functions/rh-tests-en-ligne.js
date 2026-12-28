@@ -11,6 +11,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { contexteCommande } from "./code-personnel.js";
 import { MODELES_TESTS, resumeModeles } from "./modeles-tests/index.js";
 import { fusionnerConfigRH } from "./shared/rh/index.js";
 import { accesRhAujourdhui } from "./shared/rh/aujourdhui.js";
@@ -55,7 +56,9 @@ async function lien(path, minutes) {
 
 // ================================================================ Côté RH
 async function listerTestsEnLigne(request) {
-  await autorise(request);
+  const { u } = await autorise(request);
+  // v607 : les modèles prêts à l'emploi s'installent tout seuls à la première ouverture (jamais réinstallés après un retrait par la RH)
+  await installerModelesManquants(u);
   const depuis = Date.now() - 62 * 86400000;
   const [tests, seances, passages, postes] = await Promise.all([
     liste(db().collection("rh_tests_en_ligne")),
@@ -88,6 +91,27 @@ async function installerModeleTestRH(request) {
   if (!m) refus("Modèle inconnu.", "not-found");
   const deja = (await liste(db().collection("rh_tests_en_ligne").where("modele", "==", id))).find((t) => !t.retire);
   if (deja && request.data?.encore !== true) return { ok: true, id: deja.id, deja: true };
+  return { ok: true, id: await installerModele(u, id, db().collection("rh_tests_en_ligne").doc()) };
+}
+
+/** v607 : modèles jamais installés (aucun test, même retiré, qui en vient) : installés sous un identifiant fixe
+ *  (« modele-… », create : deux ouvertures en même temps n'en font qu'un). Pas en « voir comme » (lecture seule). */
+async function installerModelesManquants(u) {
+  if (contexteCommande.getStore()?.voirComme) return;
+  for (const id of Object.keys(MODELES_TESTS)) {
+    try {
+      const ref = db().doc(`rh_tests_en_ligne/modele-${id}`);
+      if ((await ref.get()).exists) continue;
+      if ((await liste(db().collection("rh_tests_en_ligne").where("modele", "==", id))).length) continue;
+      await installerModele(u, id, ref, true);
+    } catch (e) {
+      if (!/already exists|ALREADY_EXISTS/i.test(String(e?.message || e?.code))) console.error("Installation automatique du modèle", id, e.message);
+    }
+  }
+}
+
+async function installerModele(u, id, ref, auto = false) {
+  const m = MODELES_TESTS[id];
   const bucket = getStorage().bucket();
   const chemins = {};
   for (const fichier of [...new Set(m.questions.map((x) => x.image?.fichier).filter(Boolean))]) {
@@ -100,10 +124,10 @@ async function installerModeleTestRH(request) {
   const err = controlerTest(t);
   if (err) refus(`Modèle incomplet : ${err}`);
   const now = Date.now();
-  const ref = db().collection("rh_tests_en_ligne").doc();
-  await ref.set({ ...t, modele: id, retire: false, at: now, par: signature(u),
-    histo: [{ at: now, par: signature(u), action: `Test installé depuis le modèle « ${m.titre} » (${t.questions.length} questions)` }] });
-  return { ok: true, id: ref.id };
+  const action = `Test installé ${auto ? "automatiquement " : ""}depuis le modèle « ${m.titre} » (${t.questions.length} questions)`;
+  const doc = { ...t, modele: id, retire: false, at: now, par: signature(u), histo: [{ at: now, par: signature(u), action }] };
+  if (auto) await ref.create(doc); else await ref.set(doc);
+  return ref.id;
 }
 
 async function enregistrerTestEnLigne(request) {

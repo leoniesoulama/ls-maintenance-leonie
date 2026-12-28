@@ -83,7 +83,7 @@ export default function TestsEnLigne({ onToast }) {
       {vue === "seances" && (d.seances.length ? <div className="space-y-2">{d.seances.map((s) => <LigneSeance key={s.id} s={s} />)}</div> : vide("Aucune séance : « Ouvrir une séance »."))}
 
       {vue === "tests" && <>
-        {d.modeles?.length > 0 && <Modeles modeles={d.modeles} onOuvrir={(id) => setOuvert({ sorte: "test", id })} onFait={charger} onToast={onToast} />}
+        {d.modeles?.length > 0 && <Modeles modeles={d.modeles} onOuvrir={(id) => setOuvert({ sorte: "test", id })} onSeance={(id) => setFenetre({ sorte: "seance", testId: id })} onFait={charger} onToast={onToast} />}
         <button onClick={() => setOuvert({ sorte: "test", id: null })} className="w-full py-3 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-bold flex items-center justify-center gap-2 shadow"><Plus className="w-4 h-4" /> Créer un test</button>
         {d.tests.length ? <div className="space-y-2">{d.tests.map((t) => (
           <button key={t.id} onClick={() => setOuvert({ sorte: "test", id: t.id })} className="w-full text-left rounded-2xl bg-white border border-slate-200 shadow-sm p-3 flex items-center gap-3 hover:border-purple-300">
@@ -94,13 +94,13 @@ export default function TestsEnLigne({ onToast }) {
           </button>
         ))}</div> : vide("Aucun test : « Créer un test » (QCM, test visuel avec image, réponse écrite).")}
       </>}
-      {fenetre?.sorte === "seance" && <FenetreSeance tests={d.tests} postes={d.postes} onClose={() => setFenetre(null)} onFait={charger} onToast={onToast} />}
+      {fenetre?.sorte === "seance" && <FenetreSeance tests={d.tests} postes={d.postes} testDepart={fenetre.testId} onClose={() => setFenetre(null)} onFait={charger} onToast={onToast} />}
     </div>
   );
 }
 
 /** v606 : modèles de tests prêts à l'emploi (questions, images et corrigés préparés ; la RH installe puis peut modifier) */
-function Modeles({ modeles, onOuvrir, onFait, onToast }) {
+function Modeles({ modeles, onOuvrir, onSeance, onFait, onToast }) {
   const [occupe, setOccupe] = useState("");
   const installer = async (m) => {
     setOccupe(m.id);
@@ -120,9 +120,15 @@ function Modeles({ modeles, onOuvrir, onFait, onToast }) {
             <p className="text-xs text-slate-600">{m.description}</p>
             <p className="text-xs font-bold text-purple-800">{m.nbQuestions} questions · {m.total} points · {m.dureeMin} min</p>
             {m.installe
-              ? <button onClick={() => onOuvrir(m.installe)} className="w-full py-2.5 rounded-xl bg-white border-2 border-purple-200 text-purple-800 text-sm font-bold flex items-center justify-center gap-2"><Check className="w-4 h-4" />Installé : voir ou modifier le test</button>
+              ? <>
+                <p className="text-xs font-bold text-emerald-700 flex items-center gap-1"><Check className="w-3.5 h-3.5" />Prêt : déjà dans vos tests, rien à installer.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button onClick={() => onSeance(m.installe)} className="py-2.5 rounded-xl bg-gradient-to-r from-purple-700 to-purple-500 text-white text-sm font-bold flex items-center justify-center gap-2"><KeyRound className="w-4 h-4" />Ouvrir une séance avec ce test</button>
+                  <button onClick={() => onOuvrir(m.installe)} className="py-2.5 rounded-xl bg-white border-2 border-purple-200 text-purple-800 text-sm font-bold flex items-center justify-center gap-2"><PenLine className="w-4 h-4" />Voir ou modifier le test</button>
+                </div>
+              </>
               : <button disabled={!!occupe} onClick={() => installer(m)} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-purple-700 to-purple-500 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300">
-                <Download className="w-4 h-4" />{occupe === m.id ? "Installation…" : "Installer ce test"}</button>}
+                <Download className="w-4 h-4" />{occupe === m.id ? "Installation…" : "Remettre ce test (il avait été retiré)"}</button>}
           </div>
         ))}
       </div>
@@ -143,8 +149,8 @@ function LigneSeance({ s, onFermer }) {
   );
 }
 
-function FenetreSeance({ tests, postes, onClose, onFait, onToast }) {
-  const [testId, setTestId] = useState(tests[0]?.id || "");
+function FenetreSeance({ tests, postes, testDepart, onClose, onFait, onToast }) {
+  const [testId, setTestId] = useState(tests.find((t) => t.id === testDepart)?.id || tests[0]?.id || "");
   const [posteId, setPosteId] = useState("");
   const [duree, setDuree] = useState("soir");
   const [code, setCode] = useState(null);

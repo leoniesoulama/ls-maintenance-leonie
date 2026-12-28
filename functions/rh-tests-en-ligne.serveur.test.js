@@ -17,6 +17,7 @@ const docRef = (chemin) => ({
   path: chemin, id: chemin.split("/").pop(),
   get: async () => ({ exists: base.has(chemin), data: () => base.get(chemin), id: chemin.split("/").pop(), ref: docRef(chemin) }),
   set: async (d, o) => { base.set(chemin, o?.merge ? fusion(base.get(chemin), d) : fusion({}, d)); },
+  create: async (d) => { if (base.has(chemin)) throw new Error("ALREADY_EXISTS"); base.set(chemin, fusion({}, d)); },
   update: async (d) => { base.set(chemin, fusion(base.get(chemin), d)); },
   delete: async () => { base.delete(chemin); },
 });
@@ -213,5 +214,21 @@ describe("Tests en ligne (serveur)", () => {
     expect(p.auto.max).toBe(65);
     const f = await C.passageTestEnLigne(yte({ id: o.passageId }));
     expect(f.guideRh).toMatch(/70\/100/);
+  });
+  it("v607 : le modèle s'installe tout seul à la première ouverture, une seule fois, jamais après un retrait", async () => {
+    const l1 = await C.listerTestsEnLigne(yte({}));
+    expect(l1.tests).toHaveLength(1);
+    expect(l1.tests[0]).toMatchObject({ id: "modele-superviseur_maintenance", modele: "superviseur_maintenance", total: 100 });
+    expect(l1.modeles[0].installe).toBe("modele-superviseur_maintenance");
+    expect(base.get("rh_tests_en_ligne/modele-superviseur_maintenance").histo[0].action).toMatch(/automatiquement/);
+    expect((await C.listerTestsEnLigne(yte({}))).tests).toHaveLength(1);
+    await C.retirerTestEnLigne(yte({ id: "modele-superviseur_maintenance" }));
+    const l3 = await C.listerTestsEnLigne(yte({}));
+    expect(l3.tests).toHaveLength(0);
+    expect(l3.modeles[0].installe).toBe(null);
+    // Prêt à servir : une séance s'ouvre tout de suite
+    const r = await C.installerModeleTestRH(yte({ modele: "superviseur_maintenance" }));
+    const { code } = await C.ouvrirSeanceTest(yte({ testId: r.id }));
+    expect(code).toMatch(/^\d{6}$/);
   });
 });
