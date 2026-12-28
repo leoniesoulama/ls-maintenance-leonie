@@ -7,6 +7,7 @@
 //   redevient opérationnel, les Opérations du site et la Direction sont prévenues, et le chauffeur aussi : il peut
 //   reprendre le travail. Logique : shared/maintenance/reparation.js.
 // =============================================================
+import { INTERVENANTS_EXTERNES } from "./shared/maintenance/intervenants-externes.js";
 import { nettoyerCategoriePanne, manquesCategoriePanne, messageCategoriePanne } from "./shared/maintenance/categories-pannes.js";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { indicateursAccueilOps } from "./shared/operations/indicateurs-accueil.js";
@@ -384,7 +385,8 @@ const leger = (e) => ({ id: e.id, camion: e.camion || "", site: e.site || "", de
 async function maintenanciersListe() {
   const p = (await db().doc("caisse_config/personnel").get()).data();
   return personnesOps(p?.personnel || [], []).filter((x) => /MAINT/i.test(x.categorie) && !estEncadrementVehicule(x))
-    .map((x) => ({ nom: x.nom, poste: x.poste || "", site: "" })).sort((a, b) => a.nom.localeCompare(b.nom));
+    .map((x) => ({ nom: x.nom, poste: x.poste || "", site: "" })).sort((a, b) => a.nom.localeCompare(b.nom))
+    .concat(INTERVENANTS_EXTERNES.map((nom) => ({ nom, poste: "Intervenant externe", site: "" })));
 }
 /** Les pannes à compléter de la personne (celles qu'elle a fermées) ; toutes pour la Maintenance, Loïc et la Direction */
 async function pannesSansReparateur(request) {

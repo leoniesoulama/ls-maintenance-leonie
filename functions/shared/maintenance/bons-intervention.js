@@ -8,6 +8,7 @@
 // Logique pure : états, contrôles, escalade, messages. Le serveur : functions/bons-intervention.js.
 // =============================================================
 
+import { tousExternes } from "./intervenants-externes.js";
 export const DELAI_ESCALADE_MS = 2 * 3600000; // 2 heures par niveau
 export const DELAI_RAPPEL_RECU_MS = 3600000; // attribué, « Avoir reçu » pas coché depuis 1 heure : rappel
 export const DUREE_MIN = 15;
@@ -60,6 +61,7 @@ export function nouveauBon(id, e, at = Date.now()) {
   };
 }
 
+
 export function nettoyerMaintenanciers(liste) {
   const vus = new Set(); const out = [];
   for (const n of Array.isArray(liste) ? liste : []) {
@@ -88,6 +90,13 @@ export function appliquerAttribution(b, { par, parUid = null, maintenanciers, du
   const memes = b.attribution && noms.length === b.attribution.maintenanciers.length && noms.every((n) => b.attribution.maintenanciers.some((m) => memeNom(m, n)));
   const garderRecu = b.statut === "en_cours" && memes;
   const attribution = { par: nomSeul(par), parUid, at, maintenanciers: noms, dureeMin: d };
+  // Prestataires extérieurs seulement (28/12/2026) : personne ne peut toucher « Avoir reçu », le temps commence tout de suite
+  if (!garderRecu && tousExternes(noms)) {
+    return {
+      ...b, attribution, statut: "en_cours", recu: { par: nomSeul(par), uid: parUid, at, externe: true }, finPrevue: at + d * 60000,
+      rappels: {}, histo: [...(b.histo || []), { at, par: nomSeul(par), texte: `Attribué à ${noms.join(", ")} (intervenant externe) · temps prévu ${dureeLisible(d)}, il commence tout de suite` }],
+    };
+  }
   const texte = b.attribution
     ? (garderRecu ? `Temps prévu changé : ${dureeLisible(b.attribution.dureeMin)} → ${dureeLisible(d)}` : `Nouvelle attribution : ${noms.join(", ")} · ${dureeLisible(d)}`)
     : `Attribué à ${noms.join(", ")} · temps prévu ${dureeLisible(d)}`;

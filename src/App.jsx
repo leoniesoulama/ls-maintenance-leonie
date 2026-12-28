@@ -1,4 +1,5 @@
 import GardeErreur from "./GardeErreur.jsx";
+import { INTERVENANTS_EXTERNES, GROUPE_EXTERNES } from "../functions/shared/maintenance/intervenants-externes.js";
 import { definirContexteAide } from "./aide/store";
 import { noterPas, enregistrerSetter } from "./navigation";
 import { DELAI_ROULANTE_JOURS, estRoulante, libelleRoulante, delaiDepasse } from "../functions/shared/maintenance/panne-roulante.js";
@@ -274,9 +275,11 @@ let ENCADREMENT_REP = new Map();
 function definirEncadrementRep(index) { ENCADREMENT_REP = index; }
 const estEncadre = (m) => estEncadrementNom(m, ENCADREMENT_REP);
 /** Groupes du personnel sans l'encadrement (on garde les noms déjà choisis pour pouvoir les retirer) */
-const groupesSansEncadrement = (garder = []) => MAINTENANCIERS_GROUPES
+const groupesSansEncadrement = (garder = []) => [...MAINTENANCIERS_GROUPES
   .map((g) => ({ ...g, membres: g.membres.filter((m) => !estEncadre(m) || garder.includes(m)) }))
-  .filter((g) => g.membres.length);
+  .filter((g) => g.membres.length),
+  // Prestataires extérieurs (garage, atelier, soudeurs hors de la mine), demande de Loïc du 28/12/2026
+  { categorie: GROUPE_EXTERNES, membres: INTERVENANTS_EXTERNES }];
 
 /** Avec les comptes : le personnel proposé dans les listes vient de l'annuaire (par catégorie) */
 let personnelSignature = "";
@@ -1465,7 +1468,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 599 — 27/12/2026`;
+  const VERSION = `VERSION 600 — 28/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);

@@ -17,6 +17,7 @@ import { appeler, messageErreur } from "../session";
 import { EVT_ACTION_PANNE, ouvrirActionPanne } from "../ouvrirPanne";
 import { peutAffecterPanne, controlerFermeture, nettoyerReparateurs, TYPES_REPARABLES } from "../../functions/shared/maintenance/reparation.js";
 import { DUREES_PROPOSEES, dureeLisible } from "../../functions/shared/maintenance/bons-intervention.js";
+import { INTERVENANTS_EXTERNES, tousExternes } from "../../functions/shared/maintenance/intervenants-externes.js";
 import { QUESTION_PIECES, DEVENIR_NOUVELLE, DEVENIR_ANCIENNE, controlerPiecesFermeture } from "../../functions/shared/maintenance/pieces-fermeture.js";
 
 const nomSeul = (s) => String(s || "").split(" (")[0].trim();
@@ -51,6 +52,8 @@ function optionsMaintenanciers(groupes = [], deja = [], { maintenanciers = [], e
     out.push({ valeur: n, libelle: `${n} (${role || g.categorie})` });
   }
   const pris = new Set(out.map((o) => o.valeur));
+  // Prestataires extérieurs (28/12/2026) : garage, atelier, soudeurs hors de la mine
+  for (const n of INTERVENANTS_EXTERNES) if (!pris.has(n)) { pris.add(n); out.push({ valeur: n, libelle: `${n} (intervenant externe)` }); }
   for (const n of deja) if (n && !pris.has(n) && !exclusNoms.has(nomSeul(n))) { pris.add(n); out.push({ valeur: n, libelle: n }); }
   return out;
 }
@@ -59,7 +62,7 @@ function ChoixMaintenanciers({ groupes, valeurs, onChange, deja = [], personnes 
   const options = useMemo(() => optionsMaintenanciers(groupes, deja, personnes), [groupes, deja, personnes]);
   return (
     <>
-      <ListeCoches options={options} valeurs={valeurs} onChange={onChange} vide="Choisir les maintenanciers" unite="maintenancier(s) choisi(s)" titre="Maintenanciers" />
+      <ListeCoches options={options} valeurs={valeurs} onChange={onChange} vide="Choisir les maintenanciers ou un intervenant externe" unite="maintenancier(s) choisi(s)" titre="Maintenanciers" />
       {valeurs.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mt-2">
           {valeurs.map((n) => (
@@ -98,7 +101,9 @@ function FenetreAffecter({ e, groupes, personnes, onToast, onClose, onFait }) {
     setEnvoi(true);
     try {
       const r = await appeler("affecterPanne", { entreeId: e.id, intervenants: choix, dureeMin: Number(duree) });
-      onToast(r.statut === "en_cours"
+      onToast(tousExternes(r.intervenants)
+        ? `✅ Panne confiée à ${r.intervenants.join(", ")} (intervenant externe) : ${dureeLisible(r.dureeMin)} prévus, le temps commence maintenant.`
+        : r.statut === "en_cours"
         ? `✅ Temps prévu changé : ${dureeLisible(r.dureeMin)}.`
         : `✅ Bon attribué à ${r.intervenants.join(", ")} (${dureeLisible(r.dureeMin)} prévus) : il doit toucher « Avoir reçu ».`);
       onFait?.();

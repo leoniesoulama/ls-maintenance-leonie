@@ -343,7 +343,7 @@ describe("Les superviseurs indiquent le réparateur des pannes qu'ils ont fermé
   it("le superviseur voit ses pannes à compléter et la liste des maintenanciers (sans superviseur)", async () => {
     const r = await C.pannesSansReparateur(req("sup", { c: "SUP", nom: "OUATTARA IBRAHIMA" }));
     expect(r.pannes.map((p) => p.id)).toEqual(["p9"]);
-    expect(r.maintenanciers.map((m) => m.nom)).toEqual(["SAMBLE MOHAMED"]);
+    expect(r.maintenanciers.map((m) => m.nom)).toEqual(["SAMBLE MOHAMED", "Garage Ely", "Atelier Africauto", "Soudeur Silo", "Soudeur Korhogo"]);
     expect((await C.pannesSansReparateur(req("chauffeur", {}, {}))).pannes).toEqual([]);
   });
   it("il corrige lui-même, sans motif à écrire ; un autre ne peut pas", async () => {
