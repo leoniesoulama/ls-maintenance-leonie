@@ -316,7 +316,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
           })}
           <Etape n={(d.circuit || []).length + 1} etat={d.paiement ? "fait" : d.statut === "valide" ? "encours" : ""} titre="Paiement"
             qui={[d.executantNom, d.mode].filter(Boolean).join(" · ")}
-            detail={d.paiement ? `Payé par ${d.paiement.by?.nom || "—"} · le ${dateHeure(d.paiement.at)}${d.paiement.ref ? ` · réf. ${d.paiement.ref}` : ""}${d.paiement.bloc ? ` · bloc ${d.paiement.bloc}` : ""}` : ""}
+            detail={d.paiement ? `Payé par ${d.paiement.by?.nom || "—"} · le ${dateHeure(d.paiement.at)}${d.paiement.ref ? ` · réf. ${d.paiement.ref}` : ""}${d.paiement.bloc ? ` · bloc ${d.paiement.bloc}` : ""}${d.paiement.horsConfirme ? ` · ⚠ envoyé sur le numéro de la demande, pas le numéro confirmé (${d.paiement.horsConfirme.lignes.map((l) => l.nom).join(", ")}) : ${d.paiement.horsConfirme.motif}` : ""}` : ""}
             delai={delais.paiement ? { texte: delais.paiement.enCours ? `En attente de paiement depuis ${dureeLisible(delais.paiement.ms)}` : `Payé ${dureeLisible(delais.paiement.ms)} après la dernière validation`, retard: delais.paiement.retard, enCours: delais.paiement.enCours } : null} />
           <Etape n={(d.circuit || []).length + 2} etat={aRecuPaiement(d) ? "fait" : d.paiement && d.statut === "valide" ? "encours" : ""}
             titre="Reçu de paiement (caisse)" qui={aRecuPaiement(d) ? "" : "reçu, ou preuve de transfert Wave / bancaire"}
@@ -531,6 +531,9 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
   // Rations (16/12/2026) : la caisse coche « J'ai envoyé l'argent », sans justificatif ni reçu
   const ration = sansJustificatif(d);
   const [envoye, setEnvoye] = useState(false);
+  // v603 : argent déjà parti sur le numéro écrit dans la demande (pas le numéro confirmé ensuite par la personne)
+  const [dejaEnvoye, setDejaEnvoye] = useState(false);
+  const [motifDeja, setMotifDeja] = useState("");
   const articles = action === "justificatif" && exigePhotoArticles(d);
   const estDocument = action === "recuPaiement" || action === "justificatif";
   const [erreurAction, setErreurAction] = useState("");
@@ -551,6 +554,7 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
     if (motifAnnulation && note.trim().length < 4) { onToast("Indiquez le motif de l’annulation", "err"); return; }
     if ((action === "payer" || action === "acompte") && !codeCaisseValide(code)) { onToast("Saisissez votre code de caisse", "err"); return; }
     if (action === "payer" && ration && !envoye) { onToast("Cochez « J'ai envoyé l'argent » pour confirmer l'envoi", "err"); return; }
+    if (action === "payer" && dejaEnvoye && motifDeja.trim().length < 4) { onToast("Expliquez en quelques mots sur quel numéro l'argent est parti", "err"); return; }
     if (action === "acompte") { const m = controlerAcompte(d, montantSaisi(montantAcompte)); if (m) { onToast(m, "err"); return; } }
     if (action === "recuPaiement" && !fichiersRecus.length) { onToast("Choisissez au moins un reçu (photo ou PDF)", "err"); return; }
     const sansRecuOk = action === "justificatif" && sansRecu;
@@ -581,7 +585,7 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
       if (action === "validerPdr") await commandeCaisse("deciderDemandePieces", { id: d.origine.pdr, decision: "valider", note });
       if (action === "refuser") await commandeCaisse("refuserDemande", { id: d.id, motif: note });
       if (action === "refusPaiement") await commandeCaisse("refuserPaiementDemande", { id: d.id, motif: note });
-      if (action === "payer") await commandeCaisse("payerDemande", { id: d.id, mode, ref, photo: refPhoto, code, envoye: ration ? envoye : undefined });
+      if (action === "payer") await commandeCaisse("payerDemande", { id: d.id, mode, ref, photo: refPhoto, code, envoye: ration ? envoye : undefined, ...(dejaEnvoye ? { dejaEnvoye: true, motifDejaEnvoye: motifDeja } : {}) });
       if (action === "acompte") {
         const recu = fichiersRecus[0] ? await envoyerProforma(fichiersRecus[0]) : null;
         await commandeCaisse("payerAcompteDemande", { id: d.id, montant: montantSaisi(montantAcompte), date: dateAcompte, mode, ref, photo: recu ? { ...recu, label: "Reçu de paiement" } : null, code });
@@ -648,6 +652,20 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
           <Champ label="Référence / n° de transaction"><input value={ref} onChange={(ev) => setRef(ev.target.value)} placeholder="ex. Wave TXN… ou n° chèque" className={classeChamp} /></Champ>
           {fichierPhoto("Reçu de paiement ou preuve de transfert (Wave, banque) — sinon à joindre plus tard", false)}
           </>}
+          {(dejaEnvoye || /numéro confirmé/i.test(erreurAction)) && (
+            <div className={`rounded-xl border-2 p-3 text-sm space-y-2 ${dejaEnvoye ? "border-amber-500 bg-amber-50" : "border-slate-200 bg-white"}`}>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" checked={dejaEnvoye} onChange={(ev) => setDejaEnvoye(ev.target.checked)} className="mt-0.5 w-5 h-5" />
+                <span><b className="text-[#0B1E45]">L'argent est déjà parti sur le numéro de la demande</b>
+                  <span className="block text-xs text-slate-600 mt-0.5">À cocher seulement si l'envoi est déjà fait. Le paiement est enregistré une seule fois, la demande garde la trace et la Direction est prévenue. Si rien n'est encore envoyé, fermez et corrigez plutôt le numéro (bouton « Corriger »).</span></span>
+              </label>
+              {dejaEnvoye && (
+                <Champ label="Ce qui s'est passé" requis>
+                  <textarea value={motifDeja} onChange={(ev) => setMotifDeja(ev.target.value)} rows={2} placeholder="ex. envoyé le 27/12 sur le numéro de la demande, avant la confirmation du numéro" className={classeChamp} />
+                </Champ>
+              )}
+            </div>
+          )}
           {utilisateur?.codeCaisse
             ? <ChampCode label="Mon code de caisse" valeur={code} onChange={setCode} />
             : <p className="text-sm font-bold text-red-700">Choisissez d’abord votre code de caisse : Paramètres → Mon code de caisse.</p>}

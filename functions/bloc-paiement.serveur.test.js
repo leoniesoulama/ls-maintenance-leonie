@@ -27,6 +27,9 @@ vi.mock("./code-personnel.js", () => ({
   definirCodePersonnel: async () => ({}),
 }));
 
+const avis = [];
+vi.mock("./financier.js", () => ({ prevenirRoles: async (roles, m) => { avis.push({ roles, m }); return 1; } }));
+
 const { COMMANDES_CAISSE } = await import("./caisse.js");
 const req = (data) => ({ auth: { uid: "caisse", nom: "ZIGRE", token: { actif: true, c: "CAISSE" } }, data });
 const W = "Mobile money (Wave)";
@@ -61,5 +64,35 @@ describe("paiement d'un bloc", () => {
     base.set("utilisateurs/caisse", { payeur: false, roleCaisse: "CAISSE" });
     await expect(COMMANDES_CAISSE.payerBlocDemandes(req({ ids: ["a"], type: "wave", code: "1234" }))).rejects.toMatchObject({ code: "permission-denied" });
     expect(base.get("demandes/a").paiement).toBeUndefined();
+  });
+});
+
+// v603 (Mme KONE, 28/12/2026) : argent déjà parti sur le numéro de la demande, autre que le numéro confirmé
+describe("paiement déjà envoyé sur le numéro de la demande", () => {
+  const ration = () => demande("009", { type: "ration", typeNom: "Ration", service: "Opération", benef: "Chaque personne", wave: "",
+    lignes: [{ date: "2026-12-26", benef: "KONE AMADOU", wave: "0505050505", montant: 5000 }], montant: 5000, frais: 50, total: 5050 });
+  beforeEach(() => {
+    avis.length = 0;
+    base.set("caisse_config/personnel", { personnel: [{ nom: "KONE AMADOU", categorie: "CONDUITE POIDS LOURDS", wave: "0707070707", waveConfirme: { at: 1, par: {} } }] });
+    base.set("demandes/r", ration());
+  });
+  it("sans la case : refusé ; avec la case et un motif : payé une fois, trace gardée, Direction prévenue", async () => {
+    await expect(COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true }))).rejects.toThrow(/déjà parti sur le numéro de la demande/);
+    await expect(COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true, dejaEnvoye: true, motifDejaEnvoye: "x" }))).rejects.toThrow(/4 caractères/);
+    expect(base.get("demandes/r").paiement).toBeUndefined();
+    const r = await COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true, dejaEnvoye: true, motifDejaEnvoye: "envoyé avant la confirmation" }));
+    expect(r).not.toHaveProperty("horsConfirme");
+    const d = base.get("demandes/r");
+    expect(d.paiement.horsConfirme).toMatchObject({ motif: "envoyé avant la confirmation", lignes: [{ nom: "KONE AMADOU", wave: "0505050505", confirme: "0707070707" }] });
+    expect(d.lignes[0].wave).toBe("0505050505");
+    expect(base.get("caisse_solde/actuel").montant).toBe(100000 - 5050);
+    expect(avis).toEqual([expect.objectContaining({ roles: ["DG"] })]);
+    await expect(COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true, dejaEnvoye: true, motifDejaEnvoye: "deuxième fois" }))).rejects.toThrow();
+    expect(base.get("caisse_solde/actuel").montant).toBe(100000 - 5050);
+  });
+  it("jamais dans un bloc", async () => {
+    const r = await COMMANDES_CAISSE.payerBlocDemandes(req({ ids: ["r"], type: "wave", code: "1234", dejaEnvoye: true, motifDejaEnvoye: "envoyé avant" }));
+    expect(r.payees).toEqual([]);
+    expect(base.get("demandes/r").paiement).toBeUndefined();
   });
 });

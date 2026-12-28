@@ -16,7 +16,7 @@
 import { regleMaintenancePour } from "./rations-maintenance.js";
 import { blocageMaintenance } from "./shared/rations/maintenance.js";
 import { lireConfirmes } from "./waves-caisse.js";
-import { ecartsWavesConfirmes, texteEcartsWave } from "./shared/caisse/waves.js";
+import { ecartsWavesConfirmes, texteEcartsWave, paiementDejaEnvoye } from "./shared/caisse/waves.js";
 import { propagerNom, propagerTelephone, propagerPoste } from "./parametres.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import personnelInitial from "./shared/personnel-initial.json" with { type: "json" };
@@ -367,10 +367,17 @@ async function payerApresCode(request, u, { bloc = "" } = {}) {
   return db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new ErreurCaisse("not-found", "Demande introuvable.");
-    // v582 : jamais d'argent sur un autre numéro que celui confirmé par la personne
+    // v582 : jamais d'argent sur un autre numéro que celui confirmé par la personne ; v603 : sauf argent déjà
+    // parti sur le numéro de la demande, déclaré par la caisse (motif), jamais dans un bloc
     const ecartsWave = ecartsWavesConfirmes(snap.data(), confirmes);
-    if (ecartsWave.length) throw new ErreurCaisse("failed-precondition", texteEcartsWave(ecartsWave, { paiement: true }));
     const now = Date.now();
+    let horsConfirme = null;
+    if (ecartsWave.length) {
+      if (bloc) throw new ErreurCaisse("failed-precondition", texteEcartsWave(ecartsWave, { paiement: true }));
+      try {
+        horsConfirme = paiementDejaEnvoye(ecartsWave, { dejaEnvoye: request.data?.dejaEnvoye === true, motif: request.data?.motifDejaEnvoye, par: signature(u), now });
+      } catch (e) { throw new ErreurCaisse("failed-precondition", e.message); }
+    }
     const mode = config.modes.includes(request.data?.mode) ? request.data.mode : snap.data().mode;
     const compte = compteDuMode(mode);
     const solde = await tx.get(refSolde(compte));
@@ -383,6 +390,10 @@ async function payerApresCode(request, u, { bloc = "" } = {}) {
     const d = avecEtat(metier(() => payer(snap.data(), u, config, {
       now, mode, ref: texte(request.data?.ref, 120), photo: photoPropre(request.data?.photo, now), envoye: bloc ? true : request.data?.envoye === true,
     })));
+    if (horsConfirme) {
+      d.paiement = { ...d.paiement, horsConfirme };
+      d.histo.push({ at: now, by: signature(u), action: `Argent déjà envoyé sur le numéro de la demande (autre que le numéro confirmé) : ${horsConfirme.lignes.map((l) => l.nom).join(", ")}`, note: horsConfirme.motif });
+    }
     if (bloc) {
       d.paiement = { ...d.paiement, bloc };
       d.histo[d.histo.length - 1] = { ...d.histo.at(-1), note: [d.histo.at(-1).note, `Bloc de paiement ${bloc}`].filter(Boolean).join(" · ") };
@@ -391,7 +402,20 @@ async function payerApresCode(request, u, { bloc = "" } = {}) {
     tx.set(refSolde(compte), { montant: FieldValue.increment(-total), majLe: FieldValue.serverTimestamp() }, { merge: true });
     const notes = [acomptesDe(snap.data()).length ? "Paiement du reste (après acomptes)" : "", bloc ? `Bloc ${bloc}` : ""].filter(Boolean).join(" · ");
     ecrireMouvement(tx, { type: "paiement", compte, montant: -total, at: now, par: signature(u), demande: resumeDemande(id, d), ...(bloc ? { bloc } : {}), ...(notes ? { note: notes } : {}) });
-    return { id, num: d.num, statut: d.statut, total };
+    return { id, num: d.num, statut: d.statut, total, horsConfirme };
+  }).then(async (r) => {
+    if (r.horsConfirme) {
+      try {
+        const { prevenirRoles } = await import("./financier.js");
+        await prevenirRoles(["DG"], {
+          titre: `Paiement sur un numéro non confirmé — ${r.num}`,
+          corps: `${u.nom} a enregistré le paiement de ${r.num} : argent déjà envoyé sur le numéro de la demande, pas sur le numéro confirmé (${r.horsConfirme.lignes.map((l) => l.nom).join(", ")}). Motif : ${r.horsConfirme.motif}`,
+          url: `/?module=caisse&demande=${r.id}`, tag: `caisse-hors-confirme-${r.id}`,
+        });
+      } catch (e) { console.error("Avis Direction (paiement hors numéro confirmé)", e); }
+    }
+    const { horsConfirme: _h, ...reste } = r;
+    return reste;
   });
 }
 

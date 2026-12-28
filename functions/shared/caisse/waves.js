@@ -214,6 +214,21 @@ export function ecartsWavesConfirmes(d, confirmes) {
 export const texteEcartsWave = (ecarts, { paiement = false } = {}) => {
   const noms = [...new Set(ecarts.map((e) => e.nom))].join(", ");
   return paiement
-    ? `Numéro Wave différent du numéro confirmé par la personne pour : ${noms}. Corrigez la demande (bouton « Corriger » près du numéro) avant de payer.`
+    ? `Numéro Wave différent du numéro confirmé par la personne pour : ${noms}. Corrigez la demande (bouton « Corriger » près du numéro) avant de payer. Si l'argent est déjà parti sur le numéro écrit dans la demande, cochez « L'argent est déjà parti sur le numéro de la demande » dans la fenêtre de paiement : le paiement sera enregistré et la Direction prévenue.`
     : `Numéro Wave différent du numéro confirmé par la personne pour : ${noms}. Ces personnes ont confirmé elles-mêmes leur numéro : il ne peut pas être changé dans une demande.`;
 };
+
+/**
+ * v603 (Mme KONE, 28/12/2026) : argent déjà envoyé sur le numéro écrit dans la demande, qui n'est pas le numéro confirmé
+ * ensuite par la personne. La caisse habilitée enregistre le paiement en le déclarant, avec un motif ; la demande garde
+ * la trace (`paiement.horsConfirme`) et la Direction est prévenue. Jamais dans un bloc de paiement.
+ * @returns {null | { lignes, motif, par, at }} null s'il n'y a pas d'écart ; lève une erreur si la déclaration manque
+ */
+export const MESSAGE_MOTIF_DEJA_ENVOYE = "Indiquez ce qui s'est passé (ex. « envoyé sur le numéro de la demande, avant la confirmation ») : 4 caractères au moins.";
+export function paiementDejaEnvoye(ecarts, { dejaEnvoye = false, motif = "", par = null, now = Date.now() } = {}) {
+  if (!ecarts?.length) return null;
+  if (dejaEnvoye !== true) throw new Error(texteEcartsWave(ecarts, { paiement: true }));
+  const m = String(motif || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  if (m.length < 4) throw new Error(MESSAGE_MOTIF_DEJA_ENVOYE);
+  return { lignes: ecarts.map(({ nom, wave, confirme }) => ({ nom, wave, confirme })), motif: m, par, at: now };
+}
