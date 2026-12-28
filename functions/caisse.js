@@ -369,6 +369,7 @@ async function payerApresCode(request, u, { bloc = "" } = {}) {
     if (!snap.exists) throw new ErreurCaisse("not-found", "Demande introuvable.");
     // v582 : jamais d'argent sur un autre numéro que celui confirmé par la personne ; v603 : sauf argent déjà
     // parti sur le numéro de la demande, déclaré par la caisse (motif), jamais dans un bloc
+    // v604 : commentaire changé pour forcer le redéploiement des fonctions (v603 restée « Skipped (No changes detected) »)
     const ecartsWave = ecartsWavesConfirmes(snap.data(), confirmes);
     const now = Date.now();
     let horsConfirme = null;
