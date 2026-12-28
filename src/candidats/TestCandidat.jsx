@@ -287,9 +287,10 @@ function Epreuve({ etat, maj, onEnvoye }) {
             {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />} Envoyer mes réponses</button>
         </div>}
         {!etat.sortie && !revue && q && <div className="rounded-3xl bg-white p-4 shadow space-y-3">
+          {q.partie && <p className="text-xs font-black text-[#0B1E45] bg-purple-50 rounded-lg px-2 py-1 inline-block">{q.partie}</p>}
           <p className="text-xs font-bold text-purple-700">Question {idx + 1} sur {questions.length} · {q.points} point{q.points > 1 ? "s" : ""}</p>
           {q.texte && <p className="text-base font-bold text-[#0B1E45] whitespace-pre-line">{q.texte}</p>}
-          {q.type === "image" && (q.image
+          {(q.type === "image" || q.image) && (q.image
             ? <button onClick={() => setZoom(q.image)} className="relative block w-full"><img src={q.image} alt="Image du test" className="w-full max-h-80 object-contain rounded-2xl bg-slate-50 border border-slate-200" />
               <span className="absolute bottom-2 right-2 rounded-full bg-white/90 p-1.5 shadow"><ZoomIn className="w-4 h-4 text-slate-700" /></span></button>
             : <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3">Image indisponible : prévenez la personne des ressources humaines.</p>)}

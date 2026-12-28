@@ -32,7 +32,7 @@ export const noteeParRh = (q) => q?.type === "ecrit" || q?.type === "oral";
 export const DUREE_ORAL_DEFAUT = 60;
 export const DUREE_ORAL_MIN = 15;
 export const DUREE_ORAL_MAX = 180;
-export const MAX_QUESTIONS = 60;
+export const MAX_QUESTIONS = 80;
 export const MAX_CHOIX = 6;
 export const DUREE_DEFAUT_MIN = 30;
 export const DUREE_MIN = 5;
@@ -61,6 +61,8 @@ export function nettoyerQuestion(q = {}, i = 0) {
     id: texte(q.id, 40) || `q${i + 1}`, type, texte: texteLong(q.texte, 1000), choix, bonne,
     image: path ? { path } : null, points: entier(q.points, 1, POINTS_MAX, 1),
     ...(type === "oral" ? { dureeOral: entier(q.dureeOral, DUREE_ORAL_MIN, DUREE_ORAL_MAX, DUREE_ORAL_DEFAUT) } : {}),
+    // v606 : partie du test (affichée au candidat), corrigé pour la RH (jamais envoyé au candidat), question éliminatoire
+    partie: texte(q.partie, 80), corrige: texteLong(q.corrige, 2000), eliminatoire: !noteeParRh({ type }) && q.eliminatoire === true,
   };
 }
 export function nettoyerTest(v = {}) {
@@ -68,7 +70,8 @@ export function nettoyerTest(v = {}) {
   // identifiants uniques
   const vus = new Set();
   questions.forEach((q, i) => { if (vus.has(q.id)) q.id = `q${i + 1}_${Math.random().toString(36).slice(2, 6)}`; vus.add(q.id); });
-  return { titre: texte(v.titre, 120), consignes: texteLong(v.consignes, 1500), dureeMin: entier(v.dureeMin, DUREE_MIN, DUREE_MAX, DUREE_DEFAUT_MIN), questions };
+  return { titre: texte(v.titre, 120), consignes: texteLong(v.consignes, 1500), dureeMin: entier(v.dureeMin, DUREE_MIN, DUREE_MAX, DUREE_DEFAUT_MIN), questions,
+    melanger: v.melanger === true, guideRh: texteLong(v.guideRh, 2000) };
 }
 export function controlerTest(t) {
   if (t.titre.length < 3) return "Indiquez le nom du test.";
@@ -92,9 +95,37 @@ export const nbOraux = (questions = []) => questions.filter((q) => q.type === "o
 
 /** Ce que voit le candidat : jamais la bonne réponse */
 export const questionsPourCandidat = (questions = [], liens = {}) => questions.map((q) => ({
-  id: q.id, type: q.type, texte: q.texte, choix: q.choix, points: q.points, image: q.image ? (liens[q.id] || null) : null,
+  id: q.id, type: q.type, texte: q.texte, choix: q.choix, points: q.points, image: q.image ? (liens[q.id] || null) : null, partie: q.partie || "",
   ...(q.type === "oral" ? { dureeOral: q.dureeOral || DUREE_ORAL_DEFAUT } : {}),
 }));
+
+/** v606 : l'ordre des réponses est mélangé pour chaque candidat (deux voisins n'ont pas la même lettre pour la bonne
+ *  réponse). La copie du test gardée dans le passage porte le nouvel ordre : la correction reste juste. */
+export function melangerChoix(questions = [], aleatoire = Math.random) {
+  return questions.map((q) => {
+    if (noteeParRh(q) || !Array.isArray(q.choix) || q.choix.length < 2) return q;
+    const ordre = q.choix.map((_, i) => i);
+    for (let i = ordre.length - 1; i > 0; i--) { const j = Math.floor(aleatoire() * (i + 1)); [ordre[i], ordre[j]] = [ordre[j], ordre[i]]; }
+    return { ...q, choix: ordre.map((i) => q.choix[i]), bonne: q.bonne === null || q.bonne === undefined ? null : ordre.indexOf(q.bonne) };
+  });
+}
+
+/** v606 : résultat par partie (A, B…) ; les réponses écrites et orales comptent quand la RH les a notées */
+export function resultatsParPartie(questions = [], auto = null, ecrits = {}) {
+  const parties = [];
+  const index = new Map();
+  for (const q of questions) {
+    const nom = q.partie || "Sans partie";
+    if (!index.has(nom)) { index.set(nom, { partie: nom, points: 0, max: 0, aNoter: 0 }); parties.push(index.get(nom)); }
+    const r = index.get(nom);
+    r.max += q.points || 1;
+    if (noteeParRh(q)) { if (typeof ecrits?.[q.id] === "number") r.points += ecrits[q.id]; else r.aNoter += 1; }
+    else if (auto?.detail?.[q.id]) r.points += q.points || 1;
+  }
+  return parties.map((r) => ({ ...r, pourcent: r.max ? Math.round((r.points / r.max) * 100) : 0 }));
+}
+/** v606 : questions éliminatoires fausses (ou sans réponse) */
+export const eliminatoiresFausses = (questions = [], auto = null) => (auto ? questions.filter((q) => q.eliminatoire && !auto.detail?.[q.id]) : []);
 
 // ---------------------------------------------------------------- La séance (code donné par la RH)
 export function nouveauCode(aleatoire = Math.random) {

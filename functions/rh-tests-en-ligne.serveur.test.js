@@ -185,4 +185,33 @@ describe("Tests en ligne (serveur)", () => {
     base.set(`rh_passages_test/${o.passageId}`, { ...base.get(`rh_passages_test/${o.passageId}`), oraux: {} });
     await expect(C.testCandidatOral(sans({ ...base0, envoi: "e3", parties: 1, partie: 0, morceau: b64 }))).rejects.toThrow(/terminé/);
   });
+
+  it("v606 : la RH installe le modèle « superviseur de maintenance » ; réponses mélangées pour le candidat, correction juste", async () => {
+    await expect(C.installerModeleTestRH(req("x", { modele: "superviseur_maintenance" }, "SUP", "KONE BOB"))).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(C.installerModeleTestRH(yte({ modele: "inconnu" }))).rejects.toThrow(/inconnu/);
+    const r = await C.installerModeleTestRH(yte({ modele: "superviseur_maintenance" }));
+    const t = base.get(`rh_tests_en_ligne/${r.id}`);
+    expect(t).toMatchObject({ modele: "superviseur_maintenance", melanger: true, dureeMin: 90 });
+    expect(t.questions).toHaveLength(61);
+    expect(fichiers.has("rh/tests-en-ligne/modeles/superviseur_maintenance/pneus.jpg")).toBe(true);
+    expect(t.questions.find((q) => q.id === "b01").image.path).toBe("rh/tests-en-ligne/modeles/superviseur_maintenance/pneus.jpg");
+    // Déjà installé : le même test revient
+    expect(await C.installerModeleTestRH(yte({ modele: "superviseur_maintenance" }))).toMatchObject({ id: r.id, deja: true });
+    const lst = await C.listerTestsEnLigne(yte({}));
+    expect(lst.modeles[0]).toMatchObject({ id: "superviseur_maintenance", installe: r.id, nbQuestions: 61, total: 100 });
+    // Le candidat : ni bonne réponse ni corrigé ; ses réponses justes donnent tous les points des QCM
+    const { code } = await C.ouvrirSeanceTest(yte({ testId: r.id }));
+    const o = await C.testCandidatOuvrir(sans({ code, nom: "Yao Marc", cni: "CI11223344", telephone: "0505050505", photo: PHOTO, gps: GPS }));
+    expect(o.questions.every((q) => !("bonne" in q) && !("corrige" in q))).toBe(true);
+    expect(o.questions.find((q) => q.id === "b30")).toMatchObject({ type: "ecrit", partie: "Partie B – Lecture d'images" });
+    expect(o.questions.find((q) => q.id === "b30").image).toMatch(/^https:\/\/lien\//);
+    const p0 = base.get(`rh_passages_test/${o.passageId}`);
+    const justes = Object.fromEntries(p0.questions.filter((q) => q.choix.length).map((q) => [q.id, { choix: q.bonne }]));
+    await C.testCandidatEnvoyer(sans({ passageId: o.passageId, jeton: o.jeton, reponses: justes }));
+    const p = base.get(`rh_passages_test/${o.passageId}`);
+    expect(p.auto.points).toBe(p.auto.max);
+    expect(p.auto.max).toBe(65);
+    const f = await C.passageTestEnLigne(yte({ id: o.passageId }));
+    expect(f.guideRh).toMatch(/70\/100/);
+  });
 });

@@ -10,6 +10,8 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { MODELES_TESTS, resumeModeles } from "./modeles-tests/index.js";
 import { fusionnerConfigRH } from "./shared/rh/index.js";
 import { accesRhAujourdhui } from "./shared/rh/aujourdhui.js";
 import { journaliser } from "./journal-notifications.js";
@@ -17,7 +19,7 @@ import {
   nettoyerTest, controlerTest, questionsPourCandidat, nouveauCode, normaliserCode, finSeance, seanceOuverte, nettoyerCandidat,
   controlerCandidat, nettoyerGps, nettoyerReponses, corrigerAuto, nettoyerNotesEcrits, noteSur100Passage, aDesEcrits, enRetard,
   totalPoints, nettoyerSortie, ecritsANoter, nbOraux, typeAudio, nettoyerNiveaux, analyserFluidite, TYPES_AUDIO, TAILLE_MORCEAU, MAX_MORCEAUX,
-  MAX_AUDIO_OCTETS, MIN_AUDIO_OCTETS, GRACE_MS, MESSAGE_TEST_ROUVERT, MESSAGE_CODE, MESSAGE_PHOTO, MESSAGE_GPS, MAX_PASSAGES_SEANCE, TYPES_QUESTION, STATUTS_PASSAGE,
+  MAX_AUDIO_OCTETS, MIN_AUDIO_OCTETS, GRACE_MS, melangerChoix, PREFIXE_IMAGES, MESSAGE_TEST_ROUVERT, MESSAGE_CODE, MESSAGE_PHOTO, MESSAGE_GPS, MAX_PASSAGES_SEANCE, TYPES_QUESTION, STATUTS_PASSAGE,
 } from "./shared/rh/tests-en-ligne.js";
 
 const db = () => getFirestore();
@@ -72,7 +74,36 @@ async function listerTestsEnLigne(request) {
     postes: postes.filter((p) => !["pourvu", "annule"].includes(p.etat)).map((p) => ({ id: p.id, intitule: p.intitule, site: p.site || p.service || "" })),
     types: Object.fromEntries(Object.entries(TYPES_QUESTION).map(([k, v]) => [k, v.libelle])),
     statuts: STATUTS_PASSAGE,
+    // v606 : modèles prêts à l'emploi (titre et chiffres seulement) et, pour chacun, le test déjà installé
+    modeles: resumeModeles().map((m) => ({ ...m, installe: tests.find((t) => t.modele === m.id && !t.retire)?.id || null })),
   };
+}
+
+/** v606 : installer un modèle de test (images copiées dans Storage, test créé ; la RH peut ensuite le modifier).
+ *  Déjà installé : renvoie le test existant, sauf « encore » (deuxième copie, par exemple pour une version modifiée). */
+async function installerModeleTestRH(request) {
+  const { u } = await autorise(request);
+  const id = texte(request.data?.modele, 60);
+  const m = Object.prototype.hasOwnProperty.call(MODELES_TESTS, id) ? MODELES_TESTS[id] : null;
+  if (!m) refus("Modèle inconnu.", "not-found");
+  const deja = (await liste(db().collection("rh_tests_en_ligne").where("modele", "==", id))).find((t) => !t.retire);
+  if (deja && request.data?.encore !== true) return { ok: true, id: deja.id, deja: true };
+  const bucket = getStorage().bucket();
+  const chemins = {};
+  for (const fichier of [...new Set(m.questions.map((x) => x.image?.fichier).filter(Boolean))]) {
+    const path = `${PREFIXE_IMAGES}modeles/${id}/${fichier}`;
+    const contenu = readFileSync(new URL(`./modeles-tests/${m.dossier}/${fichier}`, import.meta.url));
+    await bucket.file(path).save(contenu, { contentType: fichier.endsWith(".png") ? "image/png" : "image/jpeg", resumable: false });
+    chemins[fichier] = path;
+  }
+  const t = nettoyerTest({ ...m, questions: m.questions.map(({ image, ...x }) => ({ ...x, image: image?.fichier ? { path: chemins[image.fichier] } : null })) });
+  const err = controlerTest(t);
+  if (err) refus(`Modèle incomplet : ${err}`);
+  const now = Date.now();
+  const ref = db().collection("rh_tests_en_ligne").doc();
+  await ref.set({ ...t, modele: id, retire: false, at: now, par: signature(u),
+    histo: [{ at: now, par: signature(u), action: `Test installé depuis le modèle « ${m.titre} » (${t.questions.length} questions)` }] });
+  return { ok: true, id: ref.id };
 }
 
 async function enregistrerTestEnLigne(request) {
@@ -162,7 +193,8 @@ async function passageTestEnLigne(request) {
   for (const q of p.questions || []) if (q.image?.path) images[q.id] = await lien(q.image.path, 10);
   const audios = {};
   for (const [qid, o] of Object.entries(p.oraux || {})) if (o?.path) audios[qid] = await lien(o.path, 30);
-  return { ok: true, passage: { id: s.id, ...p }, photo, images, audios };
+  const test = p.testId ? (await db().doc(`rh_tests_en_ligne/${p.testId}`).get()).data() : null;
+  return { ok: true, passage: { id: s.id, ...p }, photo, images, audios, guideRh: test?.guideRh || "" };
 }
 
 /** Notes des réponses écrites ; quand tout est noté, la note sur 100 va dans la candidature */
@@ -243,7 +275,7 @@ async function testCandidatOuvrir(request) {
   const jeton = randomBytes(18).toString("hex");
   const passage = {
     seanceId: seance.id, testId: t.id, titre: test.titre, posteId: seance.posteId || null, poste: seance.poste || "", site: seance.site || "",
-    candidat: c, photo: { path }, gps, questions: test.questions, consignes: test.consignes || "", dureeMin: test.dureeMin,
+    candidat: c, photo: { path }, gps, questions: test.melanger ? melangerChoix(test.questions) : test.questions, consignes: test.consignes || "", dureeMin: test.dureeMin,
     jeton, debut: now, finPrevue: now + test.dureeMin * 60000, fin: null, enRetard: false, reponses: {}, auto: null, ecrits: {}, note: null,
     statut: "en_cours", candidatureId: null, evaluationId: null, histo: [{ at: now, action: "Test commencé" }],
   };
@@ -403,7 +435,7 @@ async function prevenirRh(p, note, sortie) {
 }
 
 export const COMMANDES_TESTS_EN_LIGNE = {
-  listerTestsEnLigne, imagesTestEnLigne, enregistrerTestEnLigne, retirerTestEnLigne, ouvrirSeanceTest, fermerSeanceTest, passageTestEnLigne, corrigerPassageTest,
+  listerTestsEnLigne, imagesTestEnLigne, enregistrerTestEnLigne, retirerTestEnLigne, installerModeleTestRH, ouvrirSeanceTest, fermerSeanceTest, passageTestEnLigne, corrigerPassageTest,
   testCandidatOuvrir, testCandidatEnvoyer, testCandidatInfo, testCandidatOral,
 };
 /** Commandes possibles sans connexion (à ajouter aux règles Firestore des commandes) */

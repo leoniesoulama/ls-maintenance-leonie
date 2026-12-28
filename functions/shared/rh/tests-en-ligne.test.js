@@ -86,3 +86,33 @@ describe("tests en ligne", () => {
     expect(typeAudio("video/mp4")).toBeNull();
   });
 });
+
+describe("v606 : mélange, parties, éliminatoires", async () => {
+  const { melangerChoix, resultatsParPartie, eliminatoiresFausses, nettoyerTest } = await import("./tests-en-ligne.js");
+  const qs = nettoyerTest({ titre: "Test", melanger: true, guideRh: "Seuil 70", questions: [
+    { id: "a", type: "qcm", texte: "Q1", choix: ["x", "y", "z"], bonne: 2, partie: "Partie A", eliminatoire: true, points: 2 },
+    { id: "b", type: "qcm", texte: "Q2", choix: ["x", "y"], bonne: 0, partie: "Partie A" },
+    { id: "c", type: "ecrit", texte: "Q3", points: 4, partie: "Partie B", corrige: "Attendu", eliminatoire: true },
+  ] });
+  it("nettoyerTest garde partie, corrigé, mélange et guide ; pas d'éliminatoire sur un écrit", () => {
+    expect(qs).toMatchObject({ melanger: true, guideRh: "Seuil 70" });
+    expect(qs.questions[0]).toMatchObject({ partie: "Partie A", eliminatoire: true });
+    expect(qs.questions[2]).toMatchObject({ corrige: "Attendu", eliminatoire: false });
+  });
+  it("melangerChoix change l'ordre mais garde la bonne réponse", () => {
+    const m = melangerChoix(qs.questions, () => 0);
+    expect(m[0].choix).not.toEqual(qs.questions[0].choix);
+    expect(m[0].choix[m[0].bonne]).toBe("z");
+    expect(m[2]).toBe(qs.questions[2]);
+  });
+  it("résultat par partie et éliminatoires fausses", () => {
+    const auto = { points: 1, max: 3, detail: { a: false, b: true } };
+    expect(resultatsParPartie(qs.questions, auto, {})).toEqual([
+      { partie: "Partie A", points: 1, max: 3, aNoter: 0, pourcent: 33 },
+      { partie: "Partie B", points: 0, max: 4, aNoter: 1, pourcent: 0 },
+    ]);
+    expect(resultatsParPartie(qs.questions, auto, { c: 3 })[1]).toMatchObject({ points: 3, aNoter: 0, pourcent: 75 });
+    expect(eliminatoiresFausses(qs.questions, auto).map((q) => q.id)).toEqual(["a"]);
+    expect(eliminatoiresFausses(qs.questions, null)).toEqual([]);
+  });
+});
