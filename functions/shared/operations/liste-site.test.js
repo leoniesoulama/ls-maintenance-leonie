@@ -76,3 +76,28 @@ describe("programme depuis l'arrivée", () => {
     expect(p[4]).toMatchObject({ rang: 1, distance: 280, ration: { montant: 5000 } });
   });
 });
+
+import { auDechargement } from "./liste-site.js";
+import { MOTIF_BENNAGE } from "../pointage/index.js";
+describe("v611 chauffeurs au déchargement", () => {
+  it("un chauffeur pointé sans camion au bennage va dans « Chauffeurs au déchargement »", () => {
+    const ind = { surplace: { lignes: [
+      { cle: "ALI KONE", nom: "KONE ALI", fonction: "CHAUFFEUR", site: "Tongon", etat: "confirme" },
+      { cle: "BAMBA ISSA", nom: "BAMBA ISSA", fonction: "CHAUFFEUR", site: "Tongon", etat: "confirme", vehicule: "AA-111-AA01", travail: true },
+      { cle: "MOUSSA TRAORE", nom: "TRAORE MOUSSA", fonction: "CHAUFFEUR", site: "Tongon", etat: "attente" },
+    ] }, vehicules: { lignes: [] } };
+    const jours = [
+      { nom: "KONE ALI", situation: "sans_camion", etat: "validee", details: { motif: MOTIF_BENNAGE } },
+      { nom: "TRAORE MOUSSA", situation: "sans_camion", etat: "declaree", details: { motif: "Repos à la villa" } },
+    ];
+    const r = listeSiteOps({ ind, jours, site: "Tongon" });
+    const g = Object.fromEntries(r.groupes.map((x) => [x.k, x.lignes.map((l) => l.nom)]));
+    expect(g.dechargement).toEqual(["KONE ALI"]);
+    expect(g.chauffeurs).toEqual(["BAMBA ISSA", "TRAORE MOUSSA"]);
+    expect(r.groupes.map((x) => x.k).indexOf("dechargement")).toBe(1);
+  });
+  it("jamais avec un camion ni une journée retournée", () => {
+    expect(auDechargement({ situation: "sans_camion", etat: "validee", details: { motif: MOTIF_BENNAGE } }, "AA-1")).toBe(false);
+    expect(auDechargement({ situation: "sans_camion", etat: "retournee", details: { motif: MOTIF_BENNAGE } })).toBe(false);
+  });
+});

@@ -1046,7 +1046,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
       {s?.motif && !siege && !sup && !nonCh && (
         <Champ label="Sans votre camion aujourd'hui, vous êtes :" requis>
           {/* Chauffeur sur site sans son camion (16/12/2026) : agent de bennage, commissionné par un superviseur, repos à la villa */}
-          <ChoixBoutons options={[[MOTIF_BENNAGE, "Agent de bennage", Truck], [MOTIF_COMMISSION, "Commissionné par un superviseur", IconeEnvoi], [MOTIF_BACHAGE, "Bâcheur / Débâcheur", Layers], [MOTIF_TRAVAIL, "Travail sur le site sans camion", Wrench], [MOTIF_VILLA, "Repos à la villa", Moon], [MOTIF_PANNE, "Mon camion est en panne", AlertTriangle], ...(autonome ? [[MOTIF_CAMION_PARTAGE, "Deuxième chauffeur sur un camion", Truck]] : [])]}
+          <ChoixBoutons options={[[MOTIF_BENNAGE, "Au déchargement (agent de bennage)", Truck], [MOTIF_COMMISSION, "Commissionné par un superviseur", IconeEnvoi], [MOTIF_BACHAGE, "Bâcheur / Débâcheur", Layers], [MOTIF_TRAVAIL, "Travail sur le site sans camion", Wrench], [MOTIF_VILLA, "Repos à la villa", Moon], [MOTIF_PANNE, "Mon camion est en panne", AlertTriangle], ...(autonome ? [[MOTIF_CAMION_PARTAGE, "Deuxième chauffeur sur un camion", Truck]] : [])]}
             value={MOTIFS_CHOIX_SANS_CAMION.includes(v.motif) ? v.motif : ""} onChange={(x) => set("motif", x)} colonnes={2} couleur="bleu" />
           <p className="mt-1.5 text-[11.5px] font-bold text-slate-500">Choisissez obligatoirement une de ces situations. Aide, attente, entretien ou formation sur le site = « Travail sur le site sans camion ».</p>
         </Champ>

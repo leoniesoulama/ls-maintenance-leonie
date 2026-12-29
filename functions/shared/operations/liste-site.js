@@ -6,12 +6,14 @@
 // Aucune dépendance Firebase.
 // =============================================================
 import { cleMateriel, estIndisponible } from "../maintenance/etats.js";
-import { cleMotsPointage } from "../pointage/index.js";
+import { cleMotsPointage, MOTIF_BENNAGE } from "../pointage/index.js";
 import { siteActuel } from "../sites.js";
 
 /** Groupes de postes, dans l'ordre de la page */
 export const GROUPES_POSTE = [
   { k: "chauffeurs", titre: "Chauffeurs", teinte: "bleu" },
+  // Mme SOULAMA (29/12/2026) : « ajouter dans les sections chauffeur au déchargement, ils n'ont pas de camions »
+  { k: "dechargement", titre: "Chauffeurs au déchargement", teinte: "indigo", sous: "Sans camion : au déchargement (bennage)" },
   { k: "sansChauffeur", titre: "Camions sans chauffeur", teinte: "gris" },
   { k: "operateurs", titre: "Opérateurs", teinte: "orange" },
   { k: "maintenance", titre: "Maintenanciers", teinte: "violet" },
@@ -40,6 +42,11 @@ export function groupeDePoste(fonction = "", categorie = "") {
   return "autres";
 }
 
+/** Chauffeur au déchargement : pointé sans camion, « Agent de bennage » (au déchargement) */
+export function auDechargement(j, plaque = "") {
+  return !plaque && !!j && j.etat !== "retournee" && j.situation === "sans_camion" && j.details?.motif === MOTIF_BENNAGE;
+}
+
 /** État du camion pour la case « Camion effectif » : travail, panne, arret (disponible sans travail) */
 const ETAT_CASE = { travail: "travail", immobilise: "panne", disponible: "arret" };
 
@@ -66,8 +73,9 @@ export function listeSiteOps({ ind, jours = [], personnes = [], actives = [], pa
     const j = journees.get(x.cle) || null;
     const p = parNom.get(x.cle) || null;
     const fonction = x.fonction || p?.poste || "";
-    const g = groupeDePoste(fonction, p?.categorie || "");
     const plaque = x.vehicule || "";
+    let g = groupeDePoste(fonction, p?.categorie || "");
+    if (g === "chauffeurs" && auDechargement(j, plaque)) g = "dechargement";
     const kv = plaque ? cleMateriel(plaque) : "";
     const v = kv ? vehicules.get(kv) : null;
     if (kv) utilises.add(kv);
