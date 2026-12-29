@@ -44,6 +44,7 @@ import Recrutement from "./Recrutement";
 import TestsEnLigne from "./TestsEnLigne";
 import { accesRhAujourdhui } from "../../functions/shared/rh/aujourdhui.js";
 import EntreesSite from "../planning/EntreesSite";
+import ArriveesTransport from "../operations/ArriveesTransport";
 import { sitePrefere } from "../sitePrefere";
 import { personnesOps } from "../../functions/shared/operations/index.js";
 
@@ -183,7 +184,7 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
         {vueAffichee === "tests" && <TestsEnLigne onToast={onToast} />}
         {vue === "tableau" && <TableauDeBord {...ctx} />}
         <EcransDossiers vue={vue} ctx={ctx} ouvert={dossierOuvert} setOuvert={setDossierOuvert} />
-        {vueAffichee === "rotation" && <div className="space-y-3"><ProlongationsRotation onToast={onToast} personnes={(personnel?.personnel || []).map((p) => p.nom)} /><RotationRH onToast={onToast} /></div>}
+        {vueAffichee === "rotation" && <div className="space-y-3"><ArriveesTransport onToast={onToast} titre="Chauffeurs arrivés, rotation à faire (transport payé)" /><ProlongationsRotation onToast={onToast} personnes={(personnel?.personnel || []).map((p) => p.nom)} /><RotationRH onToast={onToast} /></div>}
         {vueAffichee === "chauffeurs" && <GestionChauffeurs onToast={onToast} ongletInitial={ongletGestion} />}
         {vue === "jours" && <JoursPeriodeRH onToast={onToast} />}
         {vue === "pointage" && <Pointage {...ctx} />}

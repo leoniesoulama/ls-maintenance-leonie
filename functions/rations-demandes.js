@@ -9,7 +9,8 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { controlerDemandeRation, debutSejour, programmeSejour } from "./shared/operations/liste-site.js";
 import { fusionnerConfigOps, accesOps, clePersonneOps } from "./shared/operations/index.js";
-import { fusionnerConfigPointage, horloge } from "./shared/pointage/index.js";
+import { fusionnerConfigPointage, horloge, estResponsableNomme } from "./shared/pointage/index.js";
+import { debutAvecTransport } from "./shared/operations/arrivees-transport.js";
 import { validateursDuSite, suppleantsDuSite, mobilesDuSite } from "./shared/pointage/validateurs.js";
 import { cleSansOrdre } from "./shared/planning/index.js";
 import { siteActuel } from "./shared/sites.js";
@@ -81,7 +82,12 @@ async function programmeSurSite(request) {
   if (!nom || !site) refus("Personne ou site manquant.", "invalid-argument");
   const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
   const soiMeme = cleSansOrdre(nom) === cleSansOrdre(u.nom);
-  if (!soiMeme && !accesOps(u, cfg)) refus("Réservé aux Opérations, à la Direction et à la finance.", "permission-denied");
+  if (!soiMeme && !accesOps(u, cfg)) {
+    // La RH (Mme Soro, habilités RH) consulte aussi le programme depuis le module RH (29/12/2026)
+    const [pt, rh] = await Promise.all([db().doc("pointage_config/config").get(), db().doc("rh_config/config").get()]);
+    const rhUids = [...(pt.data()?.rhUids || []), ...(rh.data()?.habiliteUids || [])];
+    if (!estResponsableNomme(u.nom) && !rhUids.includes(u.uid)) refus("Réservé aux Opérations, à la RH, à la Direction et à la finance.", "permission-denied");
+  }
   const aujourdhui = horloge(Date.now()).date;
   const depuis = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
   const champs = ["date", "nom", "cle", "site", "etat", "situation", "service", "details", "soir", "photoAgent", "photo"];
@@ -95,7 +101,16 @@ async function programmeSurSite(request) {
   for (const d of [...parCle.docs, ...parNom.docs]) vus.set(d.id, d.data());
   const journees = [...vus.values()].filter((j) => cleSansOrdre(j.nom) === cleSansOrdre(nom));
   const s = sejours.docs.map((d) => d.data()).find((x) => (siteActuel(x.site || "") || x.site) === (siteActuel(site) || site));
-  const arrivee = s?.arriveeAt ? new Date(Number(s.arriveeAt)).toISOString().slice(0, 10) : "";
+  const arriveeOps = s?.arriveeAt ? new Date(Number(s.arriveeAt)).toISOString().slice(0, 10) : "";
+  // Transport « Départ sur site » payé vers ce site (29/12/2026) : il est là depuis ce jour, même si l'affectation est plus ancienne
+  let transport = "";
+  try {
+    const { lireTrajets } = await import("./rotations.js");
+    const { cleMotsTries } = await import("./shared/caisse/personnel.js");
+    const t = (await lireTrajets()).filter((x) => x.cle === cleMotsTries(nom) && x.date <= aujourdhui).sort((a, b) => b.at - a.at)[0];
+    if (t?.sens === "remontee" && (siteActuel(String(t.site || "").split(",")[0].trim()) || t.site) === (siteActuel(site) || site)) transport = t.date;
+  } catch { /* trajets illisibles : on garde l'affectation */ }
+  const arrivee = debutAvecTransport(arriveeOps, transport);
   const debut = debutSejour(journees, site, aujourdhui, arrivee);
   // Rations engagées sur ces jours (lot du Pointage)
   const rations = new Map();
@@ -105,7 +120,7 @@ async function programmeSurSite(request) {
   const jours = programmeSejour(journees, debut, aujourdhui, rations);
   const pointes = jours.filter((x) => !x.aucun);
   return {
-    nom, site, debut, arrivee: arrivee || "", source: arrivee ? "Affectation des Opérations" : "Pointages sur le site", jours,
+    nom, site, debut, arrivee: arrivee || "", transport, source: transport && arrivee === transport ? "Transport « Départ sur site » payé" : arrivee ? "Affectation des Opérations" : "Pointages sur le site", jours,
     totaux: {
       jours: jours.length, pointes: pointes.length, travail: pointes.filter((x) => ["en_fonction_camion", "sans_camion", "demi_journee", "mixte"].includes(x.situation)).length,
       repos: pointes.filter((x) => x.situation === "repos").length, malade: pointes.filter((x) => x.situation === "malade").length,

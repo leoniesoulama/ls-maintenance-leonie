@@ -817,6 +817,15 @@ export const QUESTIONS = [
       { t: "Tout le reste est dans des onglets repliés sous la liste : Camions immobilisés, Chiffre d'affaires, Rapport d'exploitation, Convois et bons, Alertes, À faire, Toutes les sections. Touchez un onglet pour l'ouvrir.",
         img: { e: "Opérations", t: "Onglets", b: [["carte", "Camions immobilisés", "2"], ["carte", "Chiffre d'affaires", "8,7 M F"], ["carte", "Rapport d'exploitation", "PDF · Excel"]], f: 0 } },
     ] },
+  { id: "arrivees-transport", module: "operations", q: "Pourquoi un chauffeur dont le transport est payé apparaît-il dans la liste du site, et comment faire sa rotation ?", mots: ["transport", "paye", "arrivee", "arrive", "rotation", "soro", "rh", "depuis", "jours", "liste", "site", "depart sur site", "remontee"], cible: { module: "operations", vue: "sites" },
+    etapes: [
+      { t: "Dès que le transport « Départ sur site » d'un chauffeur est payé, il apparaît en haut de la liste de ce site (accueil des Opérations et Rotation), dans « En attente de rotation (transport payé) », avec la date du paiement et depuis combien de jours.",
+        img: { e: "Opérations", t: "Liste du site", b: [["carte", "En attente de rotation (transport payé)", "Chauffeur A · transport payé le 27/12 · depuis 3 jours"]], f: 0 } },
+      { t: "Touchez son nom ou ses initiales : ses jours sur le site s'ouvrent (depuis quand il est là, pointages, kilomètres, rations).",
+        img: { e: "Chauffeur A", t: "Sur le site depuis le 27/12", b: [["tuiles", ["Jours sur site : 3", "Pointés : 2", "Rations : 10 000 F"], 0]], f: 0 } },
+      { t: "La RH (Mme Soro) ou la Direction touche « Faire la rotation » : le chauffeur entre sur le site (Opérations et planning suivent) et sort de cette liste. Elle peut le faire depuis les Opérations ou depuis RH › Rotation.",
+        img: { e: "RH", t: "Rotation", b: [["carte", "Chauffeur A", "Depuis 3 jours"], ["bouton", "Faire la rotation", "violet"]], f: 1 } },
+    ] },
   { id: "gestion-chauffeurs", module: "operations", q: "Comment retirer un chauffeur en urgence, échanger deux chauffeurs ou rappeler un chauffeur en repos ?", mots: ["retrait", "urgence", "retirer", "echanger", "echange", "permuter", "rotation", "repos", "rappeler", "rappel", "chauffeur", "transport", "jour", "nuit", "22 jours", "sans camion", "hors site"], cible: { module: "operations", vue: "gestion_chauffeurs" },
     etapes: [
       { t: "Opérations › porte « Sites et personnel » › « Gestion des chauffeurs » (aussi dans RH › Chauffeurs). Quatre onglets : Retrait d'urgence, Échanger, Rotation (repos), Suivi RH.",
@@ -1649,6 +1658,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-29", version: 614, titre: "Chauffeurs au transport payé : dans la liste jusqu'à la rotation", texte: "Un chauffeur dont le transport « Départ sur site » est payé apparaît dans la liste du site jusqu'à ce que la RH fasse sa rotation (depuis les Opérations ou RH › Rotation). Toucher son nom montre ses jours et depuis quand il est là.", question: "arrivees-transport" },
   { date: "2026-12-29", version: 613, titre: "Gestion des chauffeurs : retrait d'urgence, échange, rotation, alertes RH", texte: "Retirer un chauffeur en urgence (son transport part en Caisse), échanger les camions, les sites ou jour et nuit de deux chauffeurs, rappeler un chauffeur en repos. La RH est prévenue des chauffeurs hors site depuis plus de 7 jours et sans camion 2 jours de suite ; chaque lundi, la liste des chauffeurs sous 22 jours sur site.", question: "gestion-chauffeurs" },
   { date: "2026-12-29", version: 612, titre: "Opérations : colonne « Suivi convoi »", texte: "Dans la liste du site, une nouvelle colonne pour l'agent de suivi des convois : il coche chaque camion et dit s'il a travaillé à 100 % ou s'il est tombé en panne. Une panne prévient la Maintenance et les Opérations du site.", question: "suivi-camion-confirmer" },
   { date: "2026-12-29", version: 611, titre: "Opérations : groupe « Chauffeurs au déchargement »", texte: "Dans la liste du site, les chauffeurs qui travaillent au déchargement sans camion ont leur propre groupe, sous les chauffeurs. Au pointage, le choix s'appelle « Au déchargement (agent de bennage) ».", question: "liste-site-operations" },

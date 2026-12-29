@@ -44,6 +44,7 @@ import { TableauDispo } from "../maintenance/ParcMaintenance";
 import SuiviConvois from "./SuiviConvois";
 import GestionChauffeurs from "./GestionChauffeurs";
 import { consommerLien } from "../lienEntrant";
+import ArriveesTransport from "./ArriveesTransport";
 import { FenetrePanne } from "../maintenance/DeclarerPanne";
 import { PERIODES_ACCUEIL, bornesAccueil, synthesePointageJour, etatPointe } from "../../functions/shared/operations/accueil.js";
 
@@ -557,6 +558,7 @@ function Affectations({ u, cfg, contextes, personnes, actives, ecriture, onToast
           <button onClick={() => setAction({ sorte: "affecter", type: "vehicule", st: true })} className="col-span-2 py-3.5 rounded-2xl bg-gradient-to-br from-ls-orange-600 to-ls-orange-400 text-white font-black text-sm flex items-center justify-center gap-1.5 shadow-md"><Plus className="w-4 h-4" /> Ajouter un camion sous-traitant (ST)</button>
         </div>
       )}
+      <ArriveesTransport site={contexte} onToast={onToast} />
       <Carte titre={`Personnel affecté à ${contexte} (${personnelVu.length})`} Icone={Users} teinte="rose">
         <p className="text-[11px] text-slate-500 -mt-1">Affecté ne veut pas dire présent : la pastille de pointage de chacun dit s'il est sur le site aujourd'hui.</p>
         {horsSite.length > 0 && (
