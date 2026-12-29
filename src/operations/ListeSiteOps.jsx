@@ -67,9 +67,9 @@ function CaseSuivi({ ligne, conf, onCocher }) {
   const titre = conf ? `${conf.statut === "panne" ? "Tombé en panne" : "A travaillé à 100 %"}${conf.par?.nom ? ` · confirmé par ${conf.par.nom}` : ""}` : (onCocher ? "Confirmer : 100 % ou panne" : "Pas encore confirmé par le suivi des convois");
   const corps = conf?.statut === "complet" ? <span className="w-11 h-11 rounded-xl bg-sky-600 text-white flex flex-col items-center justify-center leading-none"><Check className="w-5 h-5" strokeWidth={3} /><span className="text-[9px] font-black">100 %</span></span>
     : conf?.statut === "panne" ? <span className="w-11 h-11 rounded-xl bg-red-600 text-white flex flex-col items-center justify-center leading-none"><X className="w-5 h-5" strokeWidth={3} /><span className="text-[9px] font-black">Panne</span></span>
-    : <span className={`w-11 h-11 rounded-xl border-2 ${onCocher ? "border-sky-400 bg-white" : "border-dashed border-slate-300 bg-white"}`} />;
-  if (!onCocher) return <span role="img" aria-label={titre} title={titre}>{corps}</span>;
-  return <button type="button" onClick={onCocher} aria-label={`${titre} : ${ligne.camion}`} title={titre}>{corps}</button>;
+    : <span className={`block w-11 h-11 rounded-xl border-2 ${onCocher ? "border-sky-400 bg-white" : "border-dashed border-slate-300 bg-white"}`} />;
+  if (!onCocher) return <span role="img" aria-label={titre} title={titre} className="shrink-0">{corps}</span>;
+  return <button type="button" onClick={onCocher} aria-label={`${titre} : ${ligne.camion}`} title={titre} className="shrink-0">{corps}</button>;
 }
 
 export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
