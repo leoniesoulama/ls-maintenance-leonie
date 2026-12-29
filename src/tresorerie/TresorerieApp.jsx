@@ -8,7 +8,7 @@ import React, { useEffect, useState } from "react";
 import {
   Landmark, Wallet, Banknote, ListChecks, Layers, CalendarDays, Hourglass, History, Building2, Receipt, Users, FileCheck2,
   ClipboardCheck, BookUser, CalendarClock, Truck, PieChart, Store, ShieldCheck, Scale, CalendarCheck, Coins, LineChart,
-  Percent, AlertTriangle, ChevronRight, RefreshCw, HandCoins, ArrowDownRight, ArrowUpRight,
+  Percent, AlertTriangle, ChevronRight, RefreshCw, HandCoins, ArrowDownRight, ArrowUpRight, LayoutDashboard,
 } from "lucide-react";
 import { EnTeteModule, EnTetePage, Bandeau, ChiffreBandeau, Chargement, ValeurAjustee } from "../habillage";
 import { IllustrationFinancier } from "../IllustrationsModules";
@@ -17,6 +17,9 @@ import { Tuile } from "../hse/habillageHse";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import VerrouModule from "../VerrouModule";
 import DepensesCategories from "./DepensesCategories";
+import RatiosTresorerie from "./RatiosTresorerie";
+import OngletRepliable from "../OngletRepliable";
+import { useVuePersistante } from "../vuePersistante";
 import { appeler, messageErreur } from "../session";
 import { formatF } from "../../functions/shared/caisse/outils.js";
 import { ongletsTresorerie, ongletTresorerie } from "../../functions/shared/financier/tresorerie-hub.js";
@@ -46,6 +49,9 @@ export default function TresorerieApp({ session, payeur = false, modules = [], o
   useEffect(() => { if (ouvert) lire(); }, [ouvert]); // eslint-disable-line react-hooks/exhaustive-deps
   const ouvrir = (k) => { const o = ongletTresorerie(droits, k); if (o) onOuvrir({ module: o.module, vue: o.vue }); };
   const peut = (k) => !!ongletTresorerie(droits, k);
+  // 29/12/2026 (Mme SOULAMA) : seules les têtes d'onglets sont visibles ; un toucher ouvre l'onglet
+  const [onglet, setOnglet] = useVuePersistante("treso-onglet", "");
+  const basculer = (k) => setOnglet(onglet === k ? "" : k);
   const lien = (k) => (peut(k) ? () => ouvrir(k) : undefined);
 
   return (
@@ -56,25 +62,38 @@ export default function TresorerieApp({ session, payeur = false, modules = [], o
           sousTitre="Caisse, factures et recouvrement, dépenses, banques, paie : tout le service financier" />
         {!ouvert && <VerrouModule session={session} module="financier" titre="Comptabilité et trésorerie" onOuvert={() => setOuvert(true)} onToast={onToast} />}
         {ouvert && (<>
-          {!s && !erreur && <Chargement />}
           {erreur && (
             <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" /> <span className="flex-1">{erreur}</span>
               <button onClick={lire} className="px-3 py-1.5 rounded-xl bg-white border border-red-200 font-bold text-xs">Réessayer</button>
             </div>
           )}
-          {s && <TableauBord s={s} lien={lien} charge={charge} relire={lire} />}
-          {s && <DepensesCategories onToast={onToast} onOuvrirDemande={(id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } window.dispatchEvent(new CustomEvent("ls-ouvrir-module", { detail: "caisse" })); }} />}
-        </>)}
-        <section className="space-y-3">
-          <h2 className="text-[20px] font-black text-ls-blue-900 flex items-center gap-2">Tous les onglets du service financier</h2>
-          <div className="grid lg:grid-cols-2 gap-3">
+          <p className="px-1 text-[12px] font-bold text-slate-500">Touchez un onglet pour l'ouvrir.</p>
+          <div className="space-y-2.5">
+            <OngletRepliable titre="Ratios" sous="Rentabilité, charges, salaires, délai des clients" Icone={Percent} classe={TEINTE.vert}
+              ouvert={onglet === "ratios"} onBasculer={() => basculer("ratios")}>
+              <RatiosTresorerie treso={s} auteur={session.nom} onToast={onToast} />
+            </OngletRepliable>
+            <OngletRepliable titre="Tableau de bord" sous="Trésorerie disponible, clients, dépenses à payer, alertes" Icone={LayoutDashboard} classe={TEINTE.bleu}
+              valeur={s ? formatF(s.position.tresorerie) : null} ouvert={onglet === "tableau"} onBasculer={() => basculer("tableau")}>
+              {!s && !erreur && <Chargement />}
+              {s && <TableauBord s={s} lien={lien} charge={charge} relire={lire} />}
+            </OngletRepliable>
+            {s?.alertes?.length > 0 && onglet !== "tableau" && (
+              <button onClick={() => basculer("tableau")} className="w-full rounded-2xl border border-red-200 bg-red-50 px-3 py-2.5 text-left text-sm font-bold text-red-800 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" /><span className="flex-1">{s.alertes.length} point(s) à voir tout de suite</span><ChevronRight className="w-4 h-4" />
+              </button>
+            )}
+            <OngletRepliable titre="Dépenses par catégorie" sous="Ce qui a été payé, rangé par nature, service et site" Icone={PieChart} classe={TEINTE.rose}
+              ouvert={onglet === "categories"} onBasculer={() => basculer("categories")}>
+              <DepensesCategories onToast={onToast} onOuvrirDemande={(id) => { try { sessionStorage.setItem("ls-caisse-ouvrir", id); } catch { /* rien */ } window.dispatchEvent(new CustomEvent("ls-ouvrir-module", { detail: "caisse" })); }} />
+            </OngletRepliable>
             {rubriques.map((r) => {
               const Ic = ICONES_RUBRIQUE[r.k] || Wallet;
               const t = TEINTES_RUBRIQUE[r.k] || "bleu";
               return (
-                <Carte key={r.k} titre={r.titre} Icone={Ic} classe={TEINTE[t]}>
-                  <div className="text-xs text-slate-500 -mt-1 mb-2">{r.sous}</div>
+                <OngletRepliable key={r.k} titre={r.titre} sous={r.sous} Icone={Ic} classe={TEINTE[t]} valeur={`${r.onglets.length} écran${r.onglets.length > 1 ? "s" : ""}`}
+                  ouvert={onglet === r.k} onBasculer={() => basculer(r.k)}>
                   <div className="grid sm:grid-cols-2 gap-2">
                     {r.onglets.map((o) => {
                       const Io = ICONES[o.k] || ChevronRight;
@@ -91,11 +110,11 @@ export default function TresorerieApp({ session, payeur = false, modules = [], o
                       );
                     })}
                   </div>
-                </Carte>
+                </OngletRepliable>
               );
             })}
           </div>
-        </section>
+        </>)}
       </main>
     </div>
   );

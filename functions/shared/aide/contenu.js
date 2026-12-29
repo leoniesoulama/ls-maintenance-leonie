@@ -800,6 +800,33 @@ export const QUESTIONS = [
       { t: "Question « Réponse orale » : le candidat répond à voix haute, une seule fois, dans le temps choisi (30 s à 2 min). Dans les résultats, écoutez l'enregistrement. L'application indique s'il a hésité : temps avant de commencer à parler, pauses de plus de 1,5 s, la plus longue pause. C'est une indication : écoutez, puis donnez les points.",
         img: { e: "RH", t: "Question 5 · orale", b: [["etat", "Quelques hésitations"], ["alerte", "A commencé à parler après 5 s, 2 pauses", "orange"], ["champ", "Points", "3 sur 5"]], f: 0 } },
     ] },
+  { id: "liste-site-operations", module: "operations", q: "Comment voir qui est sur le site, confirmer les pointages et valider les rations depuis les Opérations ?", mots: ["liste", "site", "chauffeurs", "photo", "pointage confirme", "camion effectif", "ration", "demande de ration", "valider", "programme"],
+    etapes: [
+      { t: "Accueil des Opérations : choisissez le site et le jour. Chaque personne pointée est rangée par poste (chauffeurs, opérateurs, maintenanciers…) avec sa photo, son poste et son camion. Les camions sans chauffeur ont leur groupe.",
+        img: { e: "Opérations", t: "Tongon · 28 décembre", b: [["carte", "Chauffeurs · 8", "CHAUFFEUR EXEMPLE · 1745KE01"], ["carte", "Camions sans chauffeur · 3", "5494KV01 : en panne"]], f: 0 } },
+      { t: "À droite, deux cases : « Pointage confirmé » (verte = confirmé ; blanche = à confirmer, le valideur du site la touche) et « Camion effectif » (vert = au travail, croix rouge = en panne, « Arrêt » = pas de travail).",
+        img: { e: "Opérations", t: "Chauffeurs", b: [["case", "Pointage confirmé", true], ["etat", "Camion effectif : en panne"]], f: 0 } },
+      { t: "Touchez la photo ou le nom : son programme depuis son arrivée sur le site s'ouvre, jour par jour (situation, camion, kilomètres, ration).",
+        img: { e: "Opérations", t: "CHAUFFEUR EXEMPLE", b: [["carte", "Sur le site depuis le 20/12", "9 jours · 7 au travail"], ["carte", "28/12 · jour 9", "En fonction · 285 km"]], f: 0 } },
+      { t: "Une personne qui a demandé sa ration est surlignée en jaune. Cochez-en une ou plusieurs (ou « Tout cocher »), puis « Valider les rations ». Vérifiez les montants et les numéros Wave, cochez « Je confirme les montants » : la demande part en Caisse.",
+        img: { e: "Opérations", t: "Valider les rations", b: [["alerte", "3 demandes de ration à valider", "orange"], ["case", "Je confirme les montants", true], ["bouton", "Envoyer en Caisse", "vert"]], f: 2 } },
+      { t: "Tout le reste est dans des onglets repliés sous la liste : Camions immobilisés, Chiffre d'affaires, Rapport d'exploitation, Convois et bons, Alertes, À faire, Toutes les sections. Touchez un onglet pour l'ouvrir.",
+        img: { e: "Opérations", t: "Onglets", b: [["carte", "Camions immobilisés", "2"], ["carte", "Chiffre d'affaires", "8,7 M F"], ["carte", "Rapport d'exploitation", "PDF · Excel"]], f: 0 } },
+    ] },
+  { id: "demander-ma-ration", module: "pointage", q: "Comment demander ma ration du jour ?", mots: ["ration", "demander", "demande de ration", "chauffeur", "repas"],
+    etapes: [
+      { t: "Pointez d'abord votre arrivée sur le site. Sous « Ma situation du jour », touchez « Demander ma ration du jour ».",
+        img: { e: "Pointage", t: "Ma journée", b: [["carte", "Ma situation du 29/12", "En fonction avec camion"], ["bouton", "Demander ma ration du jour", "orange"]], f: 1 } },
+      { t: "Votre superviseur est prévenu et votre ligne est surlignée chez lui. Quand il valide, le message « Votre ration est envoyée à la Caisse » s'affiche avec le numéro de la demande.",
+        img: { e: "Pointage", t: "Ma journée", b: [["alerte", "Ration demandée : votre superviseur va la valider", "orange"]], f: 0 } },
+    ] },
+  { id: "ratios-tresorerie", module: "financier", q: "Où voir les ratios du mois (marge, maintenance, salaires, délai des clients) ?", mots: ["ratios", "ratio", "marge", "coefficient", "tresorerie", "comptabilite", "maintenance", "salaires", "delai clients"],
+    etapes: [
+      { t: "Comptabilité et trésorerie : seules les têtes d'onglets sont visibles. Touchez « Ratios ».",
+        img: { e: "Trésorerie", t: "Comptabilité et trésorerie", b: [["carte", "Ratios", "Rentabilité, charges, salaires"], ["carte", "Tableau de bord", ""], ["carte", "Caisse", "7 écrans"]], f: 0 } },
+      { t: "Choisissez le mois. Chaque ratio a sa norme : point vert = bon, jaune = à surveiller, rouge = alerte. Une maintenance très basse n'est jamais félicitée : vérifiez que l'entretien est fait. Téléchargez en PDF ou Excel.",
+        img: { e: "Trésorerie", t: "Ratios", b: [["tuiles", ["Marge directe 45 %", "Maintenance 10 %", "Délai clients 70 j"], 0], ["bouton", "Télécharger en PDF", "rouge"]], f: 0 } },
+    ] },
   { id: "generer-code-test", module: "rh", q: "Comment générer un code de test en ligne pour un candidat (superviseur opérationnel, superviseur de maintenance…) ?", mots: ["code", "generer", "generateur", "test en ligne", "candidat", "superviseur operationnel", "superviseur de maintenance", "whatsapp", "seance", "recrutement"], cible: { module: "rh", vue: "tests" },
     etapes: [
       { t: "Module RH, onglet « Tests en ligne » (aussi depuis « RH aujourd'hui », carte Recrutement). En haut, le « Générateur de code » : touchez le test à faire passer. Le test du superviseur opérationnel et celui du superviseur de maintenance sont déjà prêts.",
@@ -1594,6 +1621,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-29", version: 610, titre: "Opérations : la liste du site par poste, les rations validées d'ici", texte: "L'accueil des Opérations montre chaque personne du site avec sa photo, son poste et son camion, rangée par poste, avec les cases « Pointage confirmé » et « Camion effectif » ; tous les camions, même sans chauffeur. Toucher la photo ou le nom ouvre son programme depuis son arrivée. Le chauffeur demande sa ration depuis son pointage ; le superviseur coche les lignes surlignées et valide. Le reste est dans des onglets repliés. Comptabilité et trésorerie : nouvel onglet Ratios, onglets repliés.", question: "liste-site-operations" },
   { date: "2026-12-29", version: 609, titre: "Test en ligne du superviseur opérationnel et générateur de code", texte: "Nouveau test prêt à l'emploi pour recruter un superviseur opérationnel : 65 questions, 100 points, 90 minutes (exploitation sur site, lecture d'un bon de livraison et d'un planning, sécurité, calculs de rendement, encadrement et honnêteté, trois réponses orales). Le module RH a un onglet « Tests en ligne » avec, en haut, le générateur de code : choisir le test, générer le code, l'envoyer au candidat par WhatsApp.", question: "generer-code-test" },
   { date: "2026-12-28", version: 607, titre: "Test du superviseur de maintenance prêt tout de suite", texte: "Plus besoin de l'installer : le test du superviseur de maintenance est déjà dans les tests en ligne de la RH. Elle touche « Ouvrir une séance avec ce test » et donne le code au candidat.", question: "test-pret-a-emploi" },
   { date: "2026-12-28", version: 606, titre: "Test en ligne prêt à l'emploi : superviseur de maintenance", texte: "Le test écrit du superviseur de maintenance est repris en test en ligne et complété : 61 questions, 100 points, 90 minutes, avec les images, des questions sur l'encadrement et l'honnêteté, et trois réponses orales. La RH l'installe en un geste. L'ordre des réponses est mélangé pour chaque candidat ; les résultats montrent la note par partie, les questions éliminatoires fausses et un corrigé pour noter les réponses écrites.", question: "test-pret-a-emploi" },

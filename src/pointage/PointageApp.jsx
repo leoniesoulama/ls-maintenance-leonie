@@ -2,6 +2,7 @@
 // Module Pointage (étape 1, sans argent) : situation du jour de chaque salarié, pointage assisté par
 // le responsable, équipe du jour, réglages de la Direction. Règles : functions/shared/pointage/.
 // =============================================================
+import { controlerDemandeRation } from "../../functions/shared/operations/liste-site.js";
 import { estServiceMaintenance } from "../../functions/shared/rations/maintenance.js";
 import { ouvrirPanne } from "../ouvrirPanne";
 import { useVuePersistante } from "../vuePersistante";
@@ -25,7 +26,7 @@ import {
   User, Loader2, Camera, MapPin, Check, X, Users, Settings, CalendarCheck, Bell, Undo2, UserCheck, AlertTriangle, ClipboardList, Coins, Search,
   Truck, HardHat, Clock, Shuffle, Gauge, MessageSquare, ArrowRightLeft, CalendarDays, ChevronLeft, ChevronRight, ChevronDown,
   Pencil, Trash2, CheckCircle2, AlertCircle, SlidersHorizontal, Headphones, ClipboardCheck, Coffee, Thermometer, Palmtree, Plane, HelpCircle, Sun, Moon, Power, ShieldCheck, UserPlus, Save, Inbox } from "lucide-react";
-import { Plus, Wrench } from "lucide-react";
+import { Plus, Wrench, Utensils } from "lucide-react";
 import { peutValiderSite, sitesValidesPar, SITE_MOBILE, LIBELLE_SITE_MOBILE, suppleancesActives, estValideurTitulaire } from "../../functions/shared/pointage/validateurs.js";
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
 import { Filter, Satellite, Image as ImageIcon, CircleGauge, Info, Building2, DoorOpen, FileCheck2, Briefcase, Send as IconeEnvoi, Layers } from "lucide-react";
@@ -425,6 +426,7 @@ export function MaJournee({ session, config, sites, administratif = false, super
         {etat === "declaree" && jour?.confirmationAuto && !jour.confirmationAuto.auto && <p className="text-xs font-bold text-amber-800">Superviseur : {jour.confirmationAuto.raison}. La journée sera confirmée par le valideur du site.</p>}
         {(jour?.tentatives || []).map((t) => <p key={t.id} className="text-xs font-bold text-amber-800">⚠ Pointage hors connexion non retenu : {t.motif}</p>)}
       </Carte>
+      {jour && <DemandeRation jour={jour} onToast={onToast} />}
       {(etat === "attendu" || etat === "non_renseignee" || etat === "retournee") ? (
         <FormSituation uid={session.uid} onToast={onToast} onFini={() => setModifier(false)} donnees={{ cle }} sites={sites} administratif={administratif} superviseur={superviseur} nonChauffeur={nonChauffeur} maintenance={maintenance} nomPlanning={session.nom}
           siteParDefaut={jour?.site || (rappro && !rappro.transit ? rappro.siteAffecte : "") || dernierSite(jours)} siteAffecte={rappro && !rappro.transit ? rappro.siteAffecte : ""}
@@ -2381,5 +2383,26 @@ function AlertesSansRepos({ alertes }) {
       )}
       </>}
     </section>
+  );
+}
+
+// Demande de ration par la personne (Mme SOULAMA, 29/12/2026) : sa ligne est surlignée dans la liste du site des Opérations,
+// le superviseur la valide (avec d'autres) et la demande part en Caisse.
+function DemandeRation({ jour, onToast }) {
+  const [enCours, setEnCours] = useState(false);
+  const d = jour.demandeRation;
+  if (d?.statut === "envoyee") return <p className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm font-bold text-emerald-800 flex items-center gap-2"><Utensils className="w-4 h-4 shrink-0" />Votre ration est envoyée à la Caisse{d.num ? ` (${d.num})` : ""}.</p>;
+  if (d) return <p className="rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-bold text-amber-900 flex items-center gap-2"><Utensils className="w-4 h-4 shrink-0" />Ration demandée : votre superviseur va la valider.</p>;
+  if (controlerDemandeRation(jour)) return null;
+  const demander = async () => {
+    setEnCours(true);
+    try { await appeler("demanderMaRation", {}); onToast("Votre demande de ration est envoyée à votre superviseur."); }
+    catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnCours(false); }
+  };
+  return (
+    <button type="button" disabled={enCours} onClick={demander}
+      className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-400 text-white font-black text-[15px] shadow disabled:from-slate-300 disabled:to-slate-300 flex items-center justify-center gap-2">
+      <Utensils className="w-5 h-5" />{enCours ? "Envoi…" : "Demander ma ration du jour"}
+    </button>
   );
 }

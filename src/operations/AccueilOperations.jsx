@@ -225,7 +225,7 @@ function TableDetail({ colonnes: cols, lignes, vide, onLigne }) {
 }
 
 /** Détail de l'indicateur choisi, juste sous les cartes */
-function Detail({ k, x, tousSites, onLigne, pied, actionBon, exporter }) {
+export function Detail({ k, x, tousSites, onLigne, pied, actionBon, exporter }) {
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [k, x?.nombre]);
   const def = INDICATEURS_OPS[k];
@@ -277,7 +277,7 @@ function Detail({ k, x, tousSites, onLigne, pied, actionBon, exporter }) {
  * ind = résultat de indicateursAccueilOps ; choix / onChoix = indicateur ouvert ; onLigne(k, ligne) ; cliquable(k) ;
  * piedDetail(k) = actions sous le détail ; demo = aperçu de la maquette (mention « Données de démonstration »).
  */
-export default function AccueilOperations({ site, sites, onSite, date, aujourdhui, onDate, ind, choix, onChoix, onLigne, cliquable = () => false, piedDetail, actionBon = null, demo = false, apresCartes = null, exporter = null, children }) {
+export default function AccueilOperations({ site, sites, onSite, date, aujourdhui, onDate, ind, choix, onChoix, onLigne, cliquable = () => false, piedDetail, actionBon = null, demo = false, apresCartes = null, exporter = null, sansCartes = false, children }) {
   const refDetail = useRef(null);
   const choisir = (k) => {
     onChoix(k);
@@ -288,12 +288,12 @@ export default function AccueilOperations({ site, sites, onSite, date, aujourdhu
     <div className="space-y-4">
       <Bandeau />
       <Filtres site={site} sites={sites} onSite={onSite} date={date} aujourdhui={aujourdhui} onDate={onDate} />
-      <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
+      {!sansCartes && <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
         {CARTES_OPS.map((c) => <CarteIndicateurs key={c.id} carte={c} ind={ind} choix={choix} onChoix={choisir} />)}
-      </div>
+      </div>}
       {apresCartes}
       <div ref={refDetail} className="scroll-mt-4">
-        {choix && INDICATEURS_OPS[choix] && (
+        {!sansCartes && choix && INDICATEURS_OPS[choix] && (
           <Detail k={choix} x={ind?.[choix]} tousSites={!site} onLigne={cliquable(choix) ? (l) => onLigne(choix, l) : undefined} pied={piedDetail ? piedDetail(choix) : null} actionBon={actionBon}
             exporter={exporter ? { ...exporter, donnees: () => ({ ind, site: site || "", date }) } : null} />
         )}

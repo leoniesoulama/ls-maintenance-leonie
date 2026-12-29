@@ -23,7 +23,9 @@ import { Tuile } from "../hse/habillageHse";
 import Tableau from "../Tableau";
 import { nonLues } from "./ControleOps";
 import { ouvrirModule } from "./AccueilOps";
-import AccueilOperations from "./AccueilOperations";
+import AccueilOperations, { Detail } from "./AccueilOperations";
+import ListeSiteOps from "./ListeSiteOps";
+import OngletRepliable from "../OngletRepliable";
 import { indicateursAccueilOps } from "../../functions/shared/operations/indicateurs-accueil.js";
 import { estimerCA, caPrevuJour } from "../../functions/shared/operations/grille-ca.js";
 import { lignesExploitation } from "../../functions/shared/operations/export-exploitation.js";
@@ -152,7 +154,9 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
   const c = useCompteursOps(ctx, filtre, donnees);
   const aujourdhui = new Date().toISOString().slice(0, 10);
   const date = ctx.datePointage || aujourdhui;
-  const [choix, setChoix] = useVuePersistante("ops-indicateur", "immobilises");
+  // 29/12/2026 (Mme SOULAMA) : la liste du site d'abord ; le reste dans des onglets repliés, ouverts d'un toucher
+  const [onglet, setOnglet] = useVuePersistante("ops-onglet", "");
+  const basculer = (k) => setOnglet(onglet === k ? "" : k);
   // Camions immobilisés (15/12/2026) : Maintenance + pointage des chauffeurs (liste du serveur), « à vérifier » à part
   const [immo, setImmo] = useState(undefined);
   const [aVerifier, setAVerifier] = useState([]);
@@ -299,51 +303,75 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
     c.alertes > 0 && ["alertes", "Alertes non lues", Bell, () => onVue("alertes"), c.alertes, "red"],
   ].filter(Boolean);
   const nombres = { convois: c.convoisOuverts + c.blManquants, personnel: c.arrivees + c.departs, camions: c.immobilises, rapports: c.alertes };
+  const exporter = { auteur: ctx.u?.nom, onToast: ctx.onToast, donnees: () => ({ ind, site: filtre.site || "", date }) };
+  const detail = (k, extra = {}) => <Detail k={k} x={ind?.[k]} tousSites={!filtre.site} onLigne={(l) => onLigne(k, l)} pied={piedDetail(k)} exporter={exporter} {...extra} />;
+  const nbAlertes = ind?.alertes?.nombre || 0;
   return (
     <>
       <AccueilOperations site={filtre.site} sites={ctx.contextes || []} onSite={(s) => onFiltre({ site: s })}
         date={date} aujourdhui={aujourdhui} onDate={(d) => onFiltre(d === aujourdhui ? { periode: "jour", date: "" } : { periode: "date", date: d })}
-        ind={ind} choix={choix} onChoix={setChoix} onLigne={onLigne} cliquable={(k) => !["surplace", "autravail", "pasautravail"].includes(k)} piedDetail={piedDetail} actionBon={actionBon}
-        apresCartes={carteCa} exporter={{ auteur: ctx.u?.nom, onToast: ctx.onToast }}>
+        ind={ind} choix="" onChoix={() => {}} onLigne={onLigne} sansCartes exporter={exporter}>
         {dtCa.fenetre}
         {remiseBon && <FenetreRemise bon={remiseBon} onClose={() => setRemiseBon(null)} onFait={() => { setRemiseBon(null); setTourBons((n) => n + 1); }} onToast={ctx.onToast} />}
-        {/* 21/12/2026 : CA par jour, par mois et pour le mois en cours ; rapport d'exploitation en PDF ou Excel */}
-        {voitCa && <CaPeriodes site={filtre.site || ""} auteur={ctx.u?.nom} onToast={ctx.onToast} />}
-        <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3 space-y-2">
-          <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><FileText className="w-5 h-5 text-ls-blue-600" />Rapport d'exploitation du {jj(date)}{filtre.site ? ` · ${filtre.site}` : ""}</h2>
-          <p className="text-[11.5px] text-slate-500">Les chiffres et les listes de cet écran{voitCa ? ", avec le chiffre d'affaires estimé" : ""}.</p>
-          <BoutonsExport compact nom={`Rapport_exploitation_${filtre.site || "tous_sites"}_${date}`} auteur={ctx.u?.nom} rubrique="OPÉRATIONS · EXPLOITATION" onToast={ctx.onToast}
-            lignes={() => lignesExploitation({ ind, site: filtre.site || "", date, ca })} />
-        </section>
-        {!aFaire.length ? (
-          <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
-        ) : (
-          <section className="rounded-3xl bg-white border border-slate-200 shadow-sm px-3 py-3">
-            <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45]"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />À faire pour vous</h2>
-            <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-              {aFaire.map(([k, libelle, I, action, nombre, couleur]) => (
-                <button key={k} onClick={action} className={`w-full rounded-xl border px-2.5 py-2 flex items-center gap-2.5 text-left text-sm font-bold ${COULEURS_AFAIRE[couleur]}`}>
-                  <span className="ic w-8 h-8 rounded-lg text-white flex items-center justify-center shrink-0"><I className="w-4 h-4" /></span>
-                  <span className="flex-1 min-w-0 mot-entier leading-tight">{libelle}</span>
-                  {nombre > 0 && <span className="text-base font-black font-chiffres">{nombre}</span>}
-                  <span className="text-lg font-black opacity-60">›</span>
+        <ListeSiteOps ctx={ctx} ind={ind} site={filtre.site || ""} date={date} parc={donnees.parc || []} onToast={ctx.onToast} />
+        <p className="px-1 pt-1 text-[12px] font-bold text-slate-500">Touchez un onglet pour l'ouvrir.</p>
+        <div className="space-y-2.5">
+          <OngletRepliable titre="Camions immobilisés" sous="En panne, depuis quand, la cause et le maintenancier" Icone={Wrench} classe="bg-red-50 text-red-700"
+            valeur={ind?.immobilises?.nombre ?? null} alerte={(ind?.immobilises?.nombre || 0) > 0} ouvert={onglet === "immobilises"} onBasculer={() => basculer("immobilises")}>
+            {detail("immobilises")}
+          </OngletRepliable>
+          {voitCa && (
+            <OngletRepliable titre="Chiffre d'affaires" sous="Du jour, par jour, par mois et le mois en cours" Icone={IconeCa} classe="bg-orange-50 text-orange-800"
+              valeur={ca ? F(ca.total) : null} ouvert={onglet === "ca"} onBasculer={() => basculer("ca")}>
+              {carteCa}
+              <CaPeriodes site={filtre.site || ""} auteur={ctx.u?.nom} onToast={ctx.onToast} />
+            </OngletRepliable>
+          )}
+          <OngletRepliable titre="Rapport d'exploitation" sous={`Les chiffres et les listes du ${jj(date)}${filtre.site ? ` · ${filtre.site}` : ""}`} Icone={FileText} classe="bg-ls-blue-50 text-ls-blue-700"
+            valeur="PDF · Excel" ouvert={onglet === "rapport"} onBasculer={() => basculer("rapport")}>
+            <p className="text-[11.5px] text-slate-500">Les chiffres et les listes de cet écran{voitCa ? ", avec le chiffre d'affaires estimé" : ""}.</p>
+            <BoutonsExport compact nom={`Rapport_exploitation_${filtre.site || "tous_sites"}_${date}`} auteur={ctx.u?.nom} rubrique="OPÉRATIONS · EXPLOITATION" onToast={ctx.onToast}
+              lignes={() => lignesExploitation({ ind, site: filtre.site || "", date, ca })} />
+          </OngletRepliable>
+          <OngletRepliable titre="Convois et bons" sous="Convois réalisés et bons de livraison du jour" Icone={Route} classe="bg-emerald-50 text-emerald-700"
+            valeur={`${ind?.convois?.nombre || 0} convoi(s) · ${ind?.bons?.nombre || 0} bon(s)`} ouvert={onglet === "convois"} onBasculer={() => basculer("convois")}>
+            {detail("convois")}
+            {detail("bons", { actionBon })}
+          </OngletRepliable>
+          <OngletRepliable titre="Alertes" sous="Alertes d'exploitation en cours" Icone={Bell} classe="bg-amber-50 text-amber-800"
+            valeur={nbAlertes} alerte={nbAlertes > 0} ouvert={onglet === "alertes"} onBasculer={() => basculer("alertes")}>
+            {detail("alertes")}
+          </OngletRepliable>
+          <OngletRepliable titre="À faire pour vous" sous="Arrivées, convois, BL, alertes non lues" Icone={ClipboardList} classe="bg-purple-50 text-purple-700"
+            valeur={aFaire.length || null} alerte={aFaire.length > 0} ouvert={onglet === "afaire"} onBasculer={() => basculer("afaire")}>
+            {!aFaire.length ? (
+              <div className="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-2"><Check className="w-4 h-4" />Rien en attente de votre part.</div>
+            ) : (
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {aFaire.map(([k, libelle, I, action, nombre, couleur]) => (
+                  <button key={k} onClick={action} className={`w-full rounded-xl border px-2.5 py-2 flex items-center gap-2.5 text-left text-sm font-bold ${COULEURS_AFAIRE[couleur]}`}>
+                    <span className="ic w-8 h-8 rounded-lg text-white flex items-center justify-center shrink-0"><I className="w-4 h-4" /></span>
+                    <span className="flex-1 min-w-0 mot-entier leading-tight">{libelle}</span>
+                    {nombre > 0 && <span className="text-base font-black font-chiffres">{nombre}</span>}
+                    <span className="text-lg font-black opacity-60">›</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </OngletRepliable>
+          <OngletRepliable titre="Toutes les sections" sous="Convois et bons, sites et personnel, camions et engins, rapports" Icone={LayoutDashboard} classe="bg-slate-100 text-slate-700"
+            ouvert={onglet === "sections"} onBasculer={() => basculer("sections")}>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 auto-rows-fr">
+              {Object.entries(PORTES_OPS).map(([k, p]) => (
+                <button key={k} onClick={() => onPorte(k)} className={`relative rounded-3xl bg-gradient-to-br ${p.degrade} text-white p-3 min-h-[100px] flex flex-col items-center justify-center text-center gap-1.5 shadow-md active:scale-[0.98]`}>
+                  {nombres[k] > 0 && <span className="absolute top-2 right-2 min-w-[22px] h-[22px] px-1.5 rounded-full bg-white text-ls-orange-600 text-xs font-black flex items-center justify-center font-chiffres">{nombres[k]}</span>}
+                  <span className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center"><p.Icone className="w-5 h-5" /></span>
+                  <span className="text-[14px] font-black leading-tight">{p.titre}</span>
+                  <span className="text-[10.5px] text-white/85 leading-tight">{p.sous}</span>
                 </button>
               ))}
             </div>
-          </section>
-        )}
-        <div>
-          <h2 className="px-1 mb-2 text-[15px] font-black text-[#0B1E45]">Toutes les sections</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 auto-rows-fr">
-            {Object.entries(PORTES_OPS).map(([k, p]) => (
-              <button key={k} onClick={() => onPorte(k)} className={`relative rounded-3xl bg-gradient-to-br ${p.degrade} text-white p-3 min-h-[100px] flex flex-col items-center justify-center text-center gap-1.5 shadow-md active:scale-[0.98]`}>
-                {nombres[k] > 0 && <span className="absolute top-2 right-2 min-w-[22px] h-[22px] px-1.5 rounded-full bg-white text-ls-orange-600 text-xs font-black flex items-center justify-center font-chiffres">{nombres[k]}</span>}
-                <span className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center"><p.Icone className="w-5 h-5" /></span>
-                <span className="text-[14px] font-black leading-tight">{p.titre}</span>
-                <span className="text-[10.5px] text-white/85 leading-tight">{p.sous}</span>
-              </button>
-            ))}
-          </div>
+          </OngletRepliable>
         </div>
         {filtre.site === HORS_SITE && <p className="text-[11px] text-slate-500 text-center">Hors site : camions et personnes en transit ou en mission.</p>}
       </AccueilOperations>

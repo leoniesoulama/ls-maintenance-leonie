@@ -14,6 +14,7 @@
 // ration qui suit son circuit (N1, RAF, validation finale) ; rien n'est payé ici. Une journée non remise est libérée à la clôture du lot.
 // =============================================================
 import { lireIndexRotations } from "./rotations.js";
+import { marquerDemandesEnvoyees } from "./rations-demandes.js";
 import { regleMaintenancePour } from "./rations-maintenance.js";
 import { auDelaDeLaRotation, clePersonne as clePersonneRotation } from "./shared/pointage/rotation.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
@@ -201,7 +202,9 @@ async function soumettreLotRations(request) {
   // v580 : un numéro corrigé par le superviseur est retenu pour la personne (il ne sera plus remplacé par son téléphone)
   const saisis = r.droits.filter((l) => v.waves && typeof v.waves === "object" && v.waves[cleSansOrdre(l.nom)]).map((l) => ({ nom: l.nom, wave: l.wave }));
   const retenir = (x) => (saisis.length ? retenirWaves(u, saisis, `Numéro saisi par le superviseur (rations ${site})`).then(() => x) : x);
-  if (v.ajouterA) return retenir(await ajouterAuLot(u, { site, r, exclus, config, id: String(v.ajouterA).slice(0, 120) }));
+  // 29/12/2026 : les demandes de ration des personnes envoyées passent « envoyée » (liste du site des Opérations)
+  const marquer = (x) => marquerDemandesEnvoyees(r.droits, x?.num).catch(() => null).then(() => x);
+  if (v.ajouterA) return Promise.resolve(retenir(await ajouterAuLot(u, { site, r, exclus, config, id: String(v.ajouterA).slice(0, 120) }))).then(marquer);
   const mode = String(v.mode || "");
   if (!config.modes.includes(mode)) refus("Choisissez le mode de paiement.", "invalid-argument");
   if (!modesPermis("ration", config.modes).includes(mode)) refus(MESSAGE_RATION_WAVE, "invalid-argument");
@@ -230,7 +233,7 @@ async function soumettreLotRations(request) {
     tx.set(refDemande, avecEtat(demandeDuLot(lot, { config, now, demandeur: { uid: u.uid, nom: u.nom }, mode, wave })));
     refsDroits.forEach((ref, i) => tx.set(ref, { date: lignes[i].date, cle: lignes[i].cle, lot: refLot.id, demande: refDemande.id, montant: lignes[i].montant, at: now, ...(lignes[i].corrige ? { montantCorrige: lignes[i].montant } : {}) }));
     return { id: refDemande.id, num, total: r.total, lignes: lignes.length };
-  }).then(retenir);
+  }).then(retenir).then(marquer);
 }
 
 /** Ajoute les rations calculées à une demande de ration du Pointage du même site qui n'a encore reçu aucune validation */
