@@ -12,11 +12,13 @@ import TableauCommun from "../Tableau";
 import {
   User, Loader2, LayoutDashboard, CalendarX, CalendarDays, Users, Settings, AlertTriangle, Paperclip, Trash2, Check, X, ChevronLeft, FileText, FolderOpen, Flag, Wallet, DoorOpen,
   ChevronRight, Plus, HeartPulse, Stethoscope, ClipboardCheck,
-  Filter, ListChecks, Hourglass, CheckCircle2, BellRing, ShieldCheck, Clock, Tag, Inbox, RefreshCw, CalendarCheck, Sun, UserPlus, CalendarRange, KeyRound } from "lucide-react";
+  Filter, ListChecks, Hourglass, CheckCircle2, BellRing, ShieldCheck, Clock, Tag, Inbox, RefreshCw, CalendarCheck, Sun, UserPlus, CalendarRange, KeyRound, UserCog } from "lucide-react";
 import { Champ as ChampI, Bloc, ChoixBoutons, Tuile, Recherche } from "../hse/habillageHse";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import Logo from "../Logo";
 import RotationRH from "./RotationRH";
+import GestionChauffeurs from "../operations/GestionChauffeurs";
+import { consommerLien } from "../lienEntrant";
 import ProlongationsRotation from "./ProlongationsRotation";
 import JoursPeriodeRH from "./JoursPeriodeRH";
 import { EnTeteModule, BarreBas, EnTetePage, Chargement, BoutonRetour } from "../habillage";
@@ -78,6 +80,7 @@ const PAGES = {
   signalements: [Flag, "Signalements", "Signalements reçus et demandes d’explication"],
   paiements: [Wallet, "Paiements", "Demandes de paiement de la RH"],
   tests: [KeyRound, "Tests en ligne", "Générer un code pour un candidat, suivre les séances, corriger les résultats, gérer les tests"],
+  chauffeurs: [UserCog, "Gestion des chauffeurs", "Retrait d'urgence, échange de postes, chauffeurs en repos à rappeler, alertes RH"],
   arrivees: [DoorOpen, "Arrivées sur site", "Entrées sur site à faire ou à valider ; le pointage reste aux superviseurs et à la personne"],
   param: [Settings, "Paramètres RH", "Alerte d’absences et personnes habilitées"],
 };
@@ -124,10 +127,13 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
   // Rôle de la RH (Mme SOULAMA, 13/12/2026) : absences, congés et arrivées sur site ; le reste par les superviseurs et le pointage
   // « RH aujourd'hui » et recrutement (16/12/2026) ; Mme YTE et Mme KOUMA y ont accès même sans habilitation RH
   const vues = [...(auj ? ["aujourdhui"] : []),
-    ...(complet ? ["tableau"] : []), ...(complet || auj ? ["rotation"] : []), ...(complet ? ["jours", "pointage", "conges"] : []), "arrivees",
+    ...(complet ? ["tableau"] : []), ...(complet || auj ? ["rotation", "chauffeurs"] : []), ...(complet ? ["jours", "pointage", "conges"] : []), "arrivees",
     ...(auj ? ["recrutement", "tests"] : []),
     ...(complet ? ["agents", "dossiers", "signalements"] : []), ...(session.roleCaisse && complet ? ["paiements"] : [])];
   const [vue, setVue] = useVuePersistante("rh", "aujourdhui");
+  // Alertes chauffeurs de la RH (v613) : « /?module=rh&gestion=suivi »
+  const [ongletGestion, setOngletGestion] = useState("");
+  useEffect(() => { const g = consommerLien("gestion"); if (g) { setVue("chauffeurs"); if (g !== "1") setOngletGestion(g); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [recrut, setRecrut] = useState({});
   const [dossierOuvert, setDossierOuvert] = useState(null);
   const [ficheAgent, setFicheAgent] = useState(null);
@@ -139,7 +145,7 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
   const ctx = { u, config, agents, absences, conges, lignes, utilisateurs, onToast, ouvrirAgent, aller: setVue,
     ouvrirDossier: (m) => { setDossierOuvert(m); setVue("dossiers"); }, ouvrirParametres: peutParametrerRH(u) ? () => setVue("param") : null };
   const vueAffichee = vues.includes(vue) || vue === "param" ? vue : vues[0];
-  const ICONES_VUES = { aujourdhui: [Sun, "Aujourd’hui"], recrutement: [UserPlus, "Recrutement"], tests: [KeyRound, "Tests en ligne"], tableau: [LayoutDashboard, "Tableau"], rotation: [RefreshCw, "Rotation"], jours: [CalendarCheck, "Jours"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] };
+  const ICONES_VUES = { aujourdhui: [Sun, "Aujourd’hui"], recrutement: [UserPlus, "Recrutement"], tests: [KeyRound, "Tests en ligne"], tableau: [LayoutDashboard, "Tableau"], rotation: [RefreshCw, "Rotation"], chauffeurs: [UserCog, "Chauffeurs"], jours: [CalendarCheck, "Jours"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] };
   const allerVue = (v) => { setVue(v); if (v === "agents") setFicheAgent(null); if (v === "dossiers") setDossierOuvert(null); if (v === "recrutement") setRecrut({}); window.scrollTo(0, 0); };
   const barre = ouvert && <BarreBas items={vues.map((v) => {
     const [I, l] = ICONES_VUES[v];
@@ -178,6 +184,7 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
         {vue === "tableau" && <TableauDeBord {...ctx} />}
         <EcransDossiers vue={vue} ctx={ctx} ouvert={dossierOuvert} setOuvert={setDossierOuvert} />
         {vueAffichee === "rotation" && <div className="space-y-3"><ProlongationsRotation onToast={onToast} personnes={(personnel?.personnel || []).map((p) => p.nom)} /><RotationRH onToast={onToast} /></div>}
+        {vueAffichee === "chauffeurs" && <GestionChauffeurs onToast={onToast} ongletInitial={ongletGestion} />}
         {vue === "jours" && <JoursPeriodeRH onToast={onToast} />}
         {vue === "pointage" && <Pointage {...ctx} />}
         {vue === "conges" && <Conges {...ctx} />}

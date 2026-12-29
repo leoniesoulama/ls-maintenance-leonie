@@ -86,6 +86,7 @@ export const CARTES_GENERAL = [
   { k: "operations", titre: "Opérations", sous: "Tableau de bord des sites", direct: "operations", rubriques: [
     { k: "ops", titre: "Tableau de bord des sites", module: "operations", acces: a("operations") },
     { k: "suivi_convois", titre: "Suivi des convois", sous: "Où est chaque véhicule, alertes, relève, rapports de mission", module: "operations", vue: "suivi_convois", acces: a("operations") },
+    { k: "gestion_chauffeurs", titre: "Gestion des chauffeurs", sous: "Retrait d'urgence, échange de postes, chauffeurs en repos à rappeler, suivi RH", module: "operations", vue: "gestion_chauffeurs", acces: a("operations") },
   ] },
   { k: "flotte", titre: "Flotte et engins", sous: "Tableau de la flotte, dossier de chaque engin", direct: true, rubriques: [
     { k: "flotte", titre: "Dossier de chaque engin", sous: "Papiers, conducteurs, pannes, entretien", module: "flotte", vue: "liste", acces: a("flotte") },
@@ -118,6 +119,7 @@ export const CARTES_GENERAL = [
   { k: "rh", titre: "Ressources humaines", sous: "RH aujourd'hui : présences, relèves, dossiers", direct: true, rubriques: [
     { k: "aujourdhui", titre: "RH aujourd'hui", sous: "Présences, relèves, dossiers, recrutement", module: "rh", vue: "aujourdhui", acces: a("rh") },
     { k: "rh", titre: "Module RH", sous: "Dossiers, absences, congés", module: "rh", vue: "tableau", acces: a("rh") },
+    { k: "chauffeurs_rh", titre: "Gestion des chauffeurs", sous: "Alertes RH, chauffeurs en repos, retrait d'urgence, échanges", module: "rh", vue: "chauffeurs", acces: a("rh") },
     { k: "pointage", titre: "Pointage", sous: "Ma journée, équipe du jour", module: "pointage", acces: a("pointage") },
     { k: "planning", titre: "Planning", sous: "Planning par site, Mon planning", module: "planning", acces: a("planning") },
     { k: "dossier", titre: "Mon dossier RH", sous: "Mes pièces et leurs échéances", module: "dossier", acces: a("dossier") },

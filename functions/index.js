@@ -205,6 +205,7 @@ export { purgeEntrainement } from "./entrainement.js";
 // Liste du personnel complétée automatiquement par les comptes de l'application (v378)
 export { onCompteVersPersonnel, comptesPersonnelHoraire } from "./personnel-comptes.js";
 export { onPersonnelComptesTerrain, comptesTerrainHoraire } from "./terrain.js";
+export { alertesChauffeursRH } from "./gestion-chauffeurs.js";
 // Arrivée d'une nouvelle personne : rappels ÉPI au HSE, ordinateur / téléphone aux RH (12/12/2026)
 export { onArriveePersonnel } from "./arrivees.js";
 // Courses de LS des coursiers communs recopiées dans l'appli de l'Abidjanaise (14/12/2026)

@@ -10,7 +10,7 @@ import {
   Route, ListChecks, FileText, LineChart, Fuel, Wallet, Users, Send, Flag, ArrowRightLeft, ShieldCheck, MapPinned, Truck, AlertTriangle,
   Wrench, ShoppingCart, Boxes, LayoutDashboard, BarChart3, Bell, Settings, ClipboardList, Check, FolderOpen, CalendarDays, DoorOpen,
   HardHat, Bed, Thermometer, Plane, HelpCircle, UserX, CircleCheck, MapPin,
-  Cctv, ChevronRight, Banknote as IconeCa,
+  Cctv, ChevronRight, Banknote as IconeCa, UserCog,
 } from "lucide-react";
 import { BoutonRetour } from "../habillage";
 import { HORS_SITE } from "../../functions/shared/operations/index.js";
@@ -74,6 +74,7 @@ function entreesPorte(porte, { onVue, onPanne, peutRH, peutRegler, compteurs }) 
     personnel: [
       ["entrees", "Entrées sur site", DoorOpen, "entrees", "Superviseur, puis coordinateur et RH : qui entre sur quel site", 0],
       ["sites", "Rotation par site", ArrowRightLeft, "sites", "Qui est sur chaque site : personnel, camions, engins", 0],
+      ["gestion_chauffeurs", "Gestion des chauffeurs", UserCog, "gestion_chauffeurs", "Retrait d'urgence, échange de postes, chauffeurs en repos à rappeler, suivi RH", 0],
       ["departs", "Départs", Send, "chauffeurs", "Pré-enregistrer et faire partir un chauffeur", c.departs],
       ["arrivees", "Arrivées", Flag, "arrivees", "Confirmer l'arrivée sur le site d'accueil", c.arrivees],
       ["equipes", "Équipes du jour", ClipboardList, "equipes", "Maintenance et HSE présents sur chaque site", 0],

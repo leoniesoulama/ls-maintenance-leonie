@@ -108,7 +108,7 @@ export async function calcul(v) {
 }
 
 /** Numéros Wave déjà connus dans l'application (lignes de ration, paiements groupés des 400 derniers jours) */
-async function lireAnnuaireWaves() {
+export async function lireAnnuaireWaves() {
   const depuis = Date.now() - 400 * 864e5;
   const [snap, pers] = await Promise.all([
     db().collection("demandes").where("createdAt", ">=", depuis).select("lignes", "groupe", "createdAt", "statut", "entrainement").get(),

@@ -11,7 +11,7 @@ import Select from "../Select";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   User, Loader2, LayoutDashboard, Send, Users, Settings, AlertTriangle, Truck, LogOut, ArrowRightLeft, Check, X, Plus, FileCheck2, Bell, BarChart3,
-  Home, MapPin, Route, Wrench, Boxes, Wallet, Ellipsis, CalendarDays, ChevronLeft, ShieldCheck, FileText, Fuel, LineChart, MapPinned, Flag, Inbox, Cctv } from "lucide-react";
+  Home, MapPin, Route, Wrench, Boxes, Wallet, Ellipsis, CalendarDays, ChevronLeft, ShieldCheck, FileText, Fuel, LineChart, MapPinned, Flag, Inbox, Cctv, UserCog } from "lucide-react";
 import Logo from "../Logo";
 import { suivreUtilisateurs, suivreSitesAjoutes } from "../session";
 import { suivrePersonnel } from "../caisse/caisse-service";
@@ -42,6 +42,7 @@ import RepriseWhatsApp from "./RepriseWhatsApp";
 import { AccueilOps, SuiviCamions, BLDocuments, MaintenanceOps, HseOps, StockOps, DepensesCaisse, ProductionOps } from "./AccueilOps";
 import { TableauDispo } from "../maintenance/ParcMaintenance";
 import SuiviConvois from "./SuiviConvois";
+import GestionChauffeurs from "./GestionChauffeurs";
 import { consommerLien } from "../lienEntrant";
 import { FenetrePanne } from "../maintenance/DeclarerPanne";
 import { PERIODES_ACCUEIL, bornesAccueil, synthesePointageJour, etatPointe } from "../../functions/shared/operations/accueil.js";
@@ -57,9 +58,10 @@ const ENTETES_OPS = {
   rapports: [BarChart3, "Rapports journaliers", "Rapports des sites et attestations de lecture"],
   alertes: [Bell, "Alertes", "Alertes d'exploitation et incidents des conducteurs"],
   reglages: [Settings, "Paramètres", "Rôles, sites à convoi, unités et tarifs"],
+  gestion_chauffeurs: [UserCog, "Gestion des chauffeurs", "Retrait d'urgence, échange de postes, rotation et suivi RH"],
 };
 const TUILES_PLUS = {
-  suivi_convois: "indigo", alertes: "rose", tableau: "bleu", production: "vert", suivi: "ciel", bl: "indigo", hse: "sarcelle", equipes: "violet", camions: "orange", carburant: "ambre", rh: "rose", reglages: "ardoise",
+  suivi_convois: "indigo", gestion_chauffeurs: "violet", alertes: "rose", tableau: "bleu", production: "vert", suivi: "ciel", bl: "indigo", hse: "sarcelle", equipes: "violet", camions: "orange", carburant: "ambre", rh: "rose", reglages: "ardoise",
 };
 
 const COULEUR_SEJOUR = { ok: "bg-slate-100 text-slate-700", orange: "bg-orange-100 text-orange-800", rouge: "bg-red-600 text-white", a_documenter: "bg-amber-100 text-amber-900" };
@@ -127,11 +129,15 @@ export default function OperationsApp({ session, onMenu, onToast }) {
   const [porte, setPorte] = useVuePersistante("ops-porte", "");
   // Suivi des convois (v509) : lien d'une notification (« /?module=operations&suivi=… ») ou première page de l'agent de suivi
   const [missionSuivi, setMissionSuivi] = useState(null);
+  const [ongletGestion, setOngletGestion] = useState("");
   useEffect(() => {
     const lien = consommerLien("suivi");
     let arrivee = null;
     try { arrivee = JSON.parse(sessionStorage.getItem("ls-vue-operations") || "null"); sessionStorage.removeItem("ls-vue-operations"); } catch { /* stockage indisponible */ }
-    if (lien !== null && lien !== undefined) { setVue("suivi_convois"); if (lien) setMissionSuivi(lien); } else if (arrivee === "suivi_convois") setVue("suivi_convois");
+    if (lien !== null && lien !== undefined) { setVue("suivi_convois"); if (lien) setMissionSuivi(lien); } else if (arrivee === "suivi_convois" || arrivee === "gestion_chauffeurs") setVue(arrivee);
+    // Gestion des chauffeurs (v613) : « /?module=operations&gestion=suivi » (alertes RH)
+    const gestion = consommerLien("gestion");
+    if (gestion) { setVue("gestion_chauffeurs"); if (gestion !== "1") setOngletGestion(gestion); }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!cfg) return <Chargement />;
   const ecriture = contextesEcriture(u, cfg, contextes);
@@ -214,6 +220,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
           <TableauBord {...ctx} />
         </>)}
         {sitePresents && <PresentsDuSite site={sitePresents} date={datePointage} jours={joursPointage} onClose={() => setSitePresents(null)} />}
+        {vue === "gestion_chauffeurs" && <GestionChauffeurs onToast={onToast} ongletInitial={ongletGestion} />}
         {vue === "suivi_convois" && <SuiviConvois session={u} onToast={onToast} onRetour={retour} missionInitiale={missionSuivi} />}
         {vue === "suivi" && <SuiviCamions ctx={ctx} filtre={filtre} donnees={donnees} onRetour={retour} />}
         {vue === "bl" && <BLDocuments ctx={ctx} filtre={filtre} onRetour={retour} />}
@@ -229,7 +236,7 @@ export default function OperationsApp({ session, onMenu, onToast }) {
         {vue === "production" && <ProductionOps ctx={ctx} filtre={filtre} donnees={donnees} onRetour={retour} onExports={() => aller("tableau")} />}
         {vue === "plus" && (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {[["suivi_convois", Cctv, "Suivi des convois"], ["alertes", Bell, "Alertes"], ["tableau", LayoutDashboard, "Tableau de bord"], ["production", LineChart, "Production & rentabilité"], ["suivi", MapPinned, "Suivi des camions"],
+            {[["suivi_convois", Cctv, "Suivi des convois"], ["gestion_chauffeurs", UserCog, "Gestion des chauffeurs"], ["alertes", Bell, "Alertes"], ["tableau", LayoutDashboard, "Tableau de bord"], ["production", LineChart, "Production & rentabilité"], ["suivi", MapPinned, "Suivi des camions"],
               ["bl", FileText, "BL & documents"], ["hse", ShieldCheck, "HSE & incidents"], ["equipes", Users, "Équipes du jour"], ["camions", Truck, "États des camions"],
               ["carburant", Fuel, "Carburant"], ...(peutSignalerRH(u, cfg) ? [["rh", Flag, "Signaler aux RH (maladie, explication…)"]] : []), ...(peutParametrerOps(u) ? [["reglages", Settings, "Paramètres"]] : [])].map(([v, I, l]) => (
               <button key={v} onClick={() => aller(v)} className="relative rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md hover:border-ls-blue-200 transition-shadow p-3 min-h-[104px] flex flex-col items-center justify-center gap-2 text-center active:scale-[0.98]">

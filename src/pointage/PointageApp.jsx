@@ -826,6 +826,18 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
   const s = situationDe(v.situation);
   const unite = getEngin(v.vehicule)?.compteur === "h" ? "h" : "km";
   useEffect(() => { positionPonctuelle().then(setGps); }, []);
+  // Poste attribué par un échange entre deux chauffeurs (v613) : camion et service proposés
+  const [poste, setPoste] = useState(null);
+  useEffect(() => {
+    const nom = nomPersonne || nomPlanning;
+    if (second || datePassee || corriger || superviseur || administratif || !nom) return;
+    appeler("monPosteChauffeur", { nom, cle: donnees?.cle || "" }).then((r) => {
+      const a = r?.attribue;
+      if (!a) return;
+      setPoste(a);
+      setV((y) => ({ ...y, vehicule: y.vehicule || a.camion || "", service: y.service || (serviceImpose ? "" : a.service || "") }));
+    }).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => apercu && URL.revokeObjectURL(apercu), [apercu]);
   // Écart avec le planning de la RH (09/11/2026) : localisation obligatoire
   const casesPlanning = useCasesPlanning();
@@ -1022,6 +1034,12 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
       )}
       {s && <div className="flex items-center gap-2 pt-1"><span className="w-6 h-6 rounded-full bg-ls-blue-700 text-white text-[11px] font-black flex items-center justify-center">3</span><span className="text-sm font-black text-slate-800">Détails</span></div>}
 
+      {poste && (
+        <div className="rounded-xl border border-purple-200 bg-purple-50 p-2.5 text-xs text-purple-900 flex items-start gap-2">
+          <ArrowRightLeft className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>Échange de postes{poste.avec ? ` avec ${poste.avec}` : ""} depuis le {String(poste.depuis || "").split("-").reverse().join("/")} : {[poste.camion && `camion ${poste.camion}`, poste.service && `travail de ${poste.service}`].filter(Boolean).join(", ")}.</span>
+        </div>
+      )}
       {s?.vehicule && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Champ label={sup ? "Véhicule de service" : "Camion / engin"} requis>
