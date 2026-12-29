@@ -109,7 +109,7 @@ export const QUESTIONS = [
   { id: "refus", module: "general", q: "Une fenêtre rouge dit que mon action est refusée, que faire ?", mots: ["refus", "refuse", "erreur", "bloque", "impossible", "pourquoi"],
     etapes: [
       { t: "Lisez « Pourquoi » puis « Que faire » : la fenêtre explique la raison et la marche à suivre. Touchez « J'ai compris ».",
-        img: { e: "AVIS", t: "Action refusée", b: [["carte", "Pourquoi", "Le camion est en panne à la Maintenance"], ["carte", "Que faire", "Pointez « sans camion »"], ["bouton", "J'ai compris", "bleu"]], f: 2 } },
+        img: { e: "AVIS", t: "Action refusée", b: [["carte", "Pourquoi", "Le camion est en arrêt complet"], ["carte", "Que faire", "Pointez « sans camion »"], ["bouton", "J'ai compris", "bleu"]], f: 2 } },
     ] },
 
   // ============================================================ Pointage
@@ -247,12 +247,14 @@ export const QUESTIONS = [
       { t: "L'entrée compte tout de suite : la personne peut pointer sur son nouveau site.",
         img: { e: "POINTAGE", t: "Entrées", b: [["etat", "Entrée faite : Tongon", "vert"]] } },
     ] },
-  { id: "pointage-camion-panne", module: "pointage", q: "Je ne peux pas pointer avec mon camion : il est « en panne ».", mots: ["camion en panne", "pointer camion", "bloque", "panne", "repare"],
+  { id: "pointage-camion-panne", module: "pointage", q: "Mon camion est « en panne » : puis-je quand même pointer avec lui ?", mots: ["camion en panne", "pointer camion", "bloque", "panne", "repare", "arret complet", "vehicule en panne"],
     etapes: [
-      { t: "Un camion en panne à la Maintenance (ou annoncé en panne ce matin) ne peut pas être pointé « au travail ».",
-        img: { e: "POINTAGE", t: "Situation", b: [["alerte", "AA-000-XX01 est en panne", "rouge"]] } },
-      { t: "Pointez « Sans camion » avec le motif « Camion en panne ». Quand la Maintenance touche « Réparé », vous reprenez le camion.",
-        img: { e: "POINTAGE", t: "Situation", b: [["tuiles", ["Avec camion", "Sans camion", "Repos"], 1], ["champ", "Motif", "Camion en panne"]], f: 0 } },
+      { t: "Oui, si le camion est en panne ou en attente de pièce : vous pouvez pointer « Avec camion » et travailler (convoi, camion journalier). Un avertissement orange le rappelle.",
+        img: { e: "POINTAGE", t: "Situation", b: [["tuiles", ["Avec camion", "Sans camion", "Repos"], 0], ["alerte", "AA-000-XX01 est déclaré en panne", "orange"]], f: 0 } },
+      { t: "Après l'enregistrement, la fenêtre « Véhicule en panne » s'ouvre : la Maintenance et la Direction sont prévenues que normalement il ne peut pas être conduit. Touchez « J'ai compris ».",
+        img: { e: "AVIS", t: "Véhicule en panne", b: [["carte", "AA-000-XX01", "Maintenance et Direction prévenues"], ["bouton", "J'ai compris", "bleu"]], f: 1 } },
+      { t: "Un camion en « arrêt complet » reste bloqué : pointez « Sans camion » avec le motif « Camion en panne ».",
+        img: { e: "POINTAGE", t: "Situation", b: [["alerte", "AA-000-XX01 : arrêt complet", "rouge"], ["tuiles", ["Avec camion", "Sans camion", "Repos"], 1], ["champ", "Motif", "Camion en panne"]], f: 1 } },
       { t: "Après une réparation, confirmez à votre pointage si le camion est bien réparé.",
         img: { e: "POINTAGE", t: "Réparation", b: [["carte", "AA-000-XX01 déclaré réparé", "Est-il bien réparé ?"], ["choix", ["Oui", "Non"], 0]], f: 1 } },
     ] },
@@ -1638,6 +1640,7 @@ export const NOUVEAUTES = [
   { date: "2026-12-29", version: 611, titre: "Opérations : groupe « Chauffeurs au déchargement »", texte: "Dans la liste du site, les chauffeurs qui travaillent au déchargement sans camion ont leur propre groupe, sous les chauffeurs. Au pointage, le choix s'appelle « Au déchargement (agent de bennage) ».", question: "liste-site-operations" },
   { date: "2026-12-29", version: 610, titre: "Opérations : la liste du site par poste, les rations validées d'ici", texte: "L'accueil des Opérations montre chaque personne du site avec sa photo, son poste et son camion, rangée par poste, avec les cases « Pointage confirmé » et « Camion effectif » ; tous les camions, même sans chauffeur. Toucher la photo ou le nom ouvre son programme depuis son arrivée. Le chauffeur demande sa ration depuis son pointage ; le superviseur coche les lignes surlignées et valide. Le reste est dans des onglets repliés. Comptabilité et trésorerie : nouvel onglet Ratios, onglets repliés.", question: "liste-site-operations" },
   { date: "2026-12-29", version: 609, titre: "Test en ligne du superviseur opérationnel et générateur de code", texte: "Nouveau test prêt à l'emploi pour recruter un superviseur opérationnel : 65 questions, 100 points, 90 minutes (exploitation sur site, lecture d'un bon de livraison et d'un planning, sécurité, calculs de rendement, encadrement et honnêteté, trois réponses orales). Le module RH a un onglet « Tests en ligne » avec, en haut, le générateur de code : choisir le test, générer le code, l'envoyer au candidat par WhatsApp.", question: "generer-code-test" },
+  { date: "2026-12-28", version: 608, titre: "Pointer avec un camion en panne", texte: "Un camion en panne ou en attente de pièce peut maintenant être pointé et utilisé (convoi, camion journalier) ; la Maintenance et la Direction sont prévenues qu'il ne devrait pas rouler. Seul l'arrêt complet bloque encore.", question: "pointage-camion-panne" },
   { date: "2026-12-28", version: 607, titre: "Test du superviseur de maintenance prêt tout de suite", texte: "Plus besoin de l'installer : le test du superviseur de maintenance est déjà dans les tests en ligne de la RH. Elle touche « Ouvrir une séance avec ce test » et donne le code au candidat.", question: "test-pret-a-emploi" },
   { date: "2026-12-28", version: 606, titre: "Test en ligne prêt à l'emploi : superviseur de maintenance", texte: "Le test écrit du superviseur de maintenance est repris en test en ligne et complété : 61 questions, 100 points, 90 minutes, avec les images, des questions sur l'encadrement et l'honnêteté, et trois réponses orales. La RH l'installe en un geste. L'ordre des réponses est mélangé pour chaque candidat ; les résultats montrent la note par partie, les questions éliminatoires fausses et un corrigé pour noter les réponses écrites.", question: "test-pret-a-emploi" },
   { date: "2026-12-28", version: 605, titre: "Rations payées en dehors de l'application", texte: "La caisse, la RAF ou la Direction marque des rations déjà payées en dehors de l'application (par exemple par Wave direct), avec un justificatif obligatoire (fichier ou photo) et un motif. Ces journées ne peuvent plus repartir en Caisse : pas de double paiement, même si leur demande a été annulée.", question: "rations-hors-application" },
