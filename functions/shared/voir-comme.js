@@ -9,6 +9,7 @@
  *  au nom du collaborateur (ce qu'il verrait), sans rien enregistrer. Toute autre commande est refusée. */
 export const LECTURES_VOIR_COMME = new Set([
   "programmeSurSite",
+  "confirmationsSuiviCamions",
   "accesPilotage", "numerosWaveAVerifier", "monNumeroWave", "recouvrementFin", "syntheseTresorerie", "depensesFinanceParCategorie", "aidesActivites", "apercuAnnonce", "apercuCloture", "apercuRations", "bonsDuJour",
   "caPeriodes", "candidatsRemontee", "candidatsRemplacement", "chiffreAffairesSalarie", "comparatifControleSites",
   "comportementSalarieRH", "congesDuJourPointage", "controleSites", "controlesAvantDepart", "demandeSuperviseur",

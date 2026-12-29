@@ -6,7 +6,9 @@
 // et valide : la demande part en Caisse (même envoi que Pointage › Rations, avec le numéro Wave de chacun).
 // =============================================================
 import React, { useMemo, useState } from "react";
-import { Check, X, Minus, Loader2, Utensils, CalendarDays, Truck, AlertTriangle, MapPin, Gauge, Wallet } from "lucide-react";
+import { Check, X, Minus, Loader2, Utensils, CalendarDays, Truck, AlertTriangle, MapPin, Gauge, Wallet, Radar } from "lucide-react";
+import { indexSuiviCamions, QUESTION_SUIVI_CAMION, MOMENTS_PANNE } from "../../functions/shared/operations/suivi-camions.js";
+import { cleMateriel } from "../../functions/shared/maintenance/etats.js";
 import { listeSiteOps } from "../../functions/shared/operations/liste-site.js";
 import { situationDe } from "../../functions/shared/pointage/index.js";
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
@@ -57,6 +59,17 @@ function CaseCamion({ ligne }) {
   return <span className="w-11 flex justify-center text-slate-300"><Minus className="w-5 h-5" /></span>;
 }
 
+/** Case « Suivi » : confirmation de l'agent de suivi des convois (100 % en vert, panne en rouge, à cocher sinon) */
+function CaseSuivi({ ligne, conf, onCocher }) {
+  if (!ligne.camion) return <span className="w-11 flex justify-center text-slate-300"><Minus className="w-5 h-5" /></span>;
+  const titre = conf ? `${conf.statut === "panne" ? "Tombé en panne" : "A travaillé à 100 %"}${conf.par?.nom ? ` · confirmé par ${conf.par.nom}` : ""}` : (onCocher ? "Confirmer : 100 % ou panne" : "Pas encore confirmé par le suivi des convois");
+  const corps = conf?.statut === "complet" ? <span className="w-11 h-11 rounded-xl bg-sky-600 text-white flex flex-col items-center justify-center leading-none"><Check className="w-5 h-5" strokeWidth={3} /><span className="text-[9px] font-black">100 %</span></span>
+    : conf?.statut === "panne" ? <span className="w-11 h-11 rounded-xl bg-red-600 text-white flex flex-col items-center justify-center leading-none"><X className="w-5 h-5" strokeWidth={3} /><span className="text-[9px] font-black">Panne</span></span>
+    : <span className={`w-11 h-11 rounded-xl border-2 ${onCocher ? "border-sky-400 bg-white" : "border-dashed border-slate-300 bg-white"}`} />;
+  if (!onCocher) return <span role="img" aria-label={titre} title={titre}>{corps}</span>;
+  return <button type="button" onClick={onCocher} aria-label={`${titre} : ${ligne.camion}`} title={titre}>{corps}</button>;
+}
+
 export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
   const r = useMemo(() => listeSiteOps({ ind, jours: ctx.joursPointage || [], personnes: ctx.personnes || [], actives: ctx.actives || [], parc: parc || [], site }),
     [ind, ctx.joursPointage, ctx.personnes, ctx.actives, parc, site]);
@@ -65,6 +78,15 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
   const [valider, setValider] = useState(null);
   const [enCours, setEnCours] = useState("");
   const [verrou, setVerrou] = useState(null); // action à relancer après le code personnel
+  // Confirmations de l'agent de suivi des convois (relues toutes les 2 minutes et après chaque coche)
+  const [suivi, setSuivi] = useState({ index: new Map(), peut: false });
+  const [suiviOuvert, setSuiviOuvert] = useState(null);
+  const lireSuivi = React.useCallback(() => {
+    if (!date) return;
+    appeler("confirmationsSuiviCamions", { date }).then((x) => setSuivi({ index: indexSuiviCamions(x.confirmations || []), peut: !!x.peut })).catch(() => {});
+  }, [date]);
+  React.useEffect(() => { lireSuivi(); const t = setInterval(lireSuivi, 120000); return () => clearInterval(t); }, [lireSuivi]);
+  const confDe = (l) => (l.camion ? suivi.index.get(cleMateriel(l.camion)) : null);
   const peutAgir = (l) => !!ctx.u && (ctx.u.roleCaisse === "DG" || ctx.u.support || (ctx.ecriture || []).includes(l.site));
   const basculerChoix = (id) => setChoix((x) => { const y = new Set(x); if (y.has(id)) y.delete(id); else y.add(id); return y; });
   const avecCode = async (action) => {
@@ -92,6 +114,11 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
       <div className="px-1 text-[13.5px] text-slate-600 mot-entier">
         <b className="text-[#0B1E45]">{t.personnes}</b> personne{t.personnes > 1 ? "s" : ""} · <b className="text-emerald-700">{t.confirmes}</b> pointage{t.confirmes > 1 ? "s" : ""} confirmé{t.confirmes > 1 ? "s" : ""} ·{" "}
         <b className="text-[#0B1E45]">{t.camions}</b> camion{t.camions > 1 ? "s" : ""} et engin{t.camions > 1 ? "s" : ""}, dont <b className="text-emerald-700">{t.travail}</b> au travail et <b className="text-red-600">{t.panne}</b> en panne
+        {(() => {
+          const cams = [...new Set(r.groupes.flatMap((g) => g.lignes).filter((l) => l.camion).map((l) => cleMateriel(l.camion)))];
+          const vus = cams.map((k) => suivi.index.get(k)).filter(Boolean);
+          return cams.length ? <> · Suivi convoi : <b className="text-sky-700">{vus.filter((c) => c.statut === "complet").length}</b> à 100 %, <b className="text-red-600">{vus.filter((c) => c.statut === "panne").length}</b> en panne, <b className="text-slate-700">{cams.length - vus.length}</b> à confirmer</> : null;
+        })()}
       </div>
       {demandes.length > 0 && (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2.5 flex flex-wrap items-center gap-2">
@@ -112,6 +139,7 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
             <span className="flex-1" />
             <span className="w-11 text-center text-[10px] font-black leading-tight text-slate-600">Pointage confirmé</span>
             <span className="w-11 text-center text-[10px] font-black leading-tight text-slate-600">Camion effectif</span>
+            <span className="w-11 text-center text-[10px] font-black leading-tight text-sky-800">Suivi convoi</span>
           </div>
           {g.lignes.map((l) => {
             const demande = l.demande?.statut === "attente";
@@ -134,12 +162,14 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
                     {l.camion ? <> · <button type="button" onClick={() => ouvrirCamion(l)} className="font-mono font-bold text-slate-800 hover:underline">{l.camion}</button></> : !l.vehicule ? (l.groupe === "dechargement" ? " · Au déchargement (pas de camion)" : " · Sans camion") : ""}
                     {!site && l.site ? <> · <MapPin className="inline w-3 h-3 -mt-0.5" />{l.site}</> : null}
                   </span>
+                  {confDe(l)?.statut === "panne" && <span className="block text-[11.5px] text-red-700 mot-entier">Suivi : tombé en panne{confDe(l).moment ? ` (${confDe(l).moment.toLowerCase()})` : ""} · {confDe(l).motif}</span>}
                   {l.etatCamion === "panne" && l.panne?.cause && <span className="block text-[11.5px] text-red-700 mot-entier">En panne : {l.panne.cause}{l.panne.jours ? ` · ${l.panne.jours} j` : ""}</span>}
                   {demande && <span className="inline-flex mt-0.5 items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[11px] font-black"><Utensils className="w-3 h-3" />Ration demandée</span>}
                   {l.demande?.statut === "envoyee" && <span className="inline-flex mt-0.5 items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black"><Check className="w-3 h-3" />Ration envoyée{l.demande.num ? ` · ${l.demande.num}` : ""}</span>}
                 </div>
                 <CasePointage ligne={l} enCours={enCours === l.id} onConfirmer={l.id && peutAgir(l) && l.pointage === "attente" ? () => confirmer(l) : undefined} />
                 <CaseCamion ligne={l} />
+                <CaseSuivi ligne={l} conf={confDe(l)} onCocher={suivi.peut && l.camion ? () => setSuiviOuvert(l) : undefined} />
               </div>
             );
           })}
@@ -155,6 +185,8 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
           </button>
         </div>
       )}
+      {suiviOuvert && <FenetreSuivi ligne={suiviOuvert} date={date} conf={confDe(suiviOuvert)} onClose={() => setSuiviOuvert(null)}
+        onFait={(msg) => { setSuiviOuvert(null); lireSuivi(); onToast(msg); }} onToast={onToast} />}
       {programme && <ProgrammeSite ligne={programme} onClose={() => setProgramme(null)} />}
       {valider && <ValiderRations {...valider} avecCode={avecCode} onClose={() => setValider(null)} onFait={() => { setValider(null); setChoix(new Set()); }} onToast={onToast} />}
       {verrou && (
@@ -164,6 +196,60 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
         </Fenetre>
       )}
     </section>
+  );
+}
+
+// ---------------------------------------------------------------- Confirmation par l'agent de suivi des convois
+function FenetreSuivi({ ligne, date, conf, onClose, onFait, onToast }) {
+  const [statut, setStatut] = useState(conf?.statut || "");
+  const [motif, setMotif] = useState(conf?.motif || "");
+  const [moment, setMoment] = useState(conf?.moment || "");
+  const [envoi, setEnvoi] = useState(false);
+  const pret = statut === "complet" || (statut === "panne" && motif.trim().length >= 3);
+  const envoyer = async () => {
+    setEnvoi(true);
+    try {
+      await appeler("confirmerSuiviCamion", { date, immat: ligne.camion, site: ligne.site, statut, motif, moment });
+      onFait(statut === "panne" ? `Panne de ${ligne.camion} enregistrée : la Maintenance et les Opérations sont prévenues.` : `${ligne.camion} : travail à 100 % confirmé.`);
+    } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnvoi(false); }
+  };
+  return (
+    <Fenetre titre={`Suivi : ${ligne.camion}`} sous={`${ligne.site || ""} · ${jj(date)}${ligne.nom ? ` · ${ligne.nom}` : ""}`} Icone={Radar} onClose={onClose}>
+      {conf && <p className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[12.5px] text-slate-600">Déjà confirmé : <b>{conf.statut === "panne" ? "tombé en panne" : "100 %"}</b>{conf.par?.nom ? ` par ${conf.par.nom}` : ""}. Vous pouvez changer : l'ancienne réponse reste dans l'historique.</p>}
+      <p className="text-[15px] font-black text-[#0B1E45]">{QUESTION_SUIVI_CAMION}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={() => setStatut("complet")} className={`rounded-2xl border-2 px-3 py-4 flex flex-col items-center gap-1 font-black text-[14px] ${statut === "complet" ? "border-sky-600 bg-sky-600 text-white" : "border-slate-200 bg-white text-slate-800"}`}>
+          <Check className="w-7 h-7" strokeWidth={3} />A travaillé à 100 %
+        </button>
+        <button type="button" onClick={() => setStatut("panne")} className={`rounded-2xl border-2 px-3 py-4 flex flex-col items-center gap-1 font-black text-[14px] ${statut === "panne" ? "border-red-600 bg-red-600 text-white" : "border-slate-200 bg-white text-slate-800"}`}>
+          <AlertTriangle className="w-7 h-7" />Tombé en panne
+        </button>
+      </div>
+      {statut === "panne" && (
+        <div className="space-y-2">
+          <label className="block text-[13px] font-black text-[#0B1E45]">Ce qui est tombé en panne (obligatoire)
+            <textarea value={motif} onChange={(e) => setMotif(e.target.value)} rows={2} maxLength={300} placeholder="Ex. : crevaison pneu arrière, fuite d'huile…"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal focus:outline-none focus:ring-2 focus:ring-ls-blue-500" />
+          </label>
+          <div>
+            <span className="block text-[13px] font-black text-[#0B1E45] mb-1">À quel moment ? (facultatif)</span>
+            <div className="flex flex-wrap gap-1.5">
+              {MOMENTS_PANNE.map((m) => (
+                <button key={m} type="button" onClick={() => setMoment(moment === m ? "" : m)} className={`px-3 py-1.5 rounded-full text-[12px] font-bold border ${moment === m ? "bg-red-600 border-red-600 text-white" : "bg-white border-slate-300 text-slate-700"}`}>{m}</button>
+              ))}
+            </div>
+          </div>
+          <p className="text-[12px] text-slate-500">La Maintenance, les responsables et les superviseurs du site seront prévenus.</p>
+        </div>
+      )}
+      <div className="flex gap-2 pt-1">
+        <button type="button" onClick={onClose} className="flex-1 px-3 py-3 rounded-xl border border-slate-300 bg-white font-bold text-sm">Annuler</button>
+        <button type="button" disabled={!pret || envoi} onClick={envoyer}
+          className="flex-[2] px-3 py-3 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black text-sm disabled:from-slate-300 disabled:to-slate-300">
+          {envoi ? "Enregistrement…" : "Je confirme"}
+        </button>
+      </div>
+    </Fenetre>
   );
 }
 

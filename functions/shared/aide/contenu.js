@@ -815,6 +815,17 @@ export const QUESTIONS = [
       { t: "Tout le reste est dans des onglets repliés sous la liste : Camions immobilisés, Chiffre d'affaires, Rapport d'exploitation, Convois et bons, Alertes, À faire, Toutes les sections. Touchez un onglet pour l'ouvrir.",
         img: { e: "Opérations", t: "Onglets", b: [["carte", "Camions immobilisés", "2"], ["carte", "Chiffre d'affaires", "8,7 M F"], ["carte", "Rapport d'exploitation", "PDF · Excel"]], f: 0 } },
     ] },
+  { id: "suivi-camion-confirmer", module: "operations", q: "Agent de suivi des convois : comment confirmer qu'un camion a travaillé à 100 % ou qu'il est tombé en panne ?", mots: ["suivi", "convoi", "agent de suivi", "confirmer", "100 %", "panne", "camion", "colonne suivi"],
+    etapes: [
+      { t: "Accueil des Opérations : dans la liste du site, la dernière colonne s'appelle « Suivi convoi ». Elle est pour l'agent de suivi des convois. Sur chaque camion, la case est vide tant qu'il n'a pas confirmé.",
+        img: { e: "Opérations", t: "Chauffeurs", b: [["case", "Pointage confirmé", true], ["etat", "Camion effectif : au travail"], ["case", "Suivi convoi", false]], f: 2 } },
+      { t: "Touchez la case du camion. L'application demande : « Le camion a-t-il travaillé à 100 % ou est-il tombé en panne ? ». Touchez la bonne réponse.",
+        img: { e: "Suivi : 1745KE01", t: "Tongon · 29/12/2026", b: [["choix", ["A travaillé à 100 %", "Tombé en panne"], 0]], f: 0 } },
+      { t: "S'il est tombé en panne, écrivez ce qui est tombé en panne (obligatoire) et, si vous le savez, à quel moment. La Maintenance, les responsables et les superviseurs du site sont prévenus.",
+        img: { e: "Suivi : 1745KE01", t: "Tombé en panne", b: [["champ", "Ce qui est tombé en panne", "Crevaison pneu arrière"], ["choix", ["Pendant le travail", "En fin de journée"], 0], ["bouton", "Je confirme", "bleu"]], f: 2 } },
+      { t: "La case devient bleue « 100 % » ou rouge « Panne ». Vous pouvez changer votre réponse en touchant la case à nouveau : l'ancienne réponse reste dans l'historique. Pour que la case soit touchable, votre nom doit être dans Opérations › Paramètres › Agents de suivi des convois.",
+        img: { e: "Opérations", t: "Chauffeurs", b: [["etat", "Suivi convoi : 100 %"], ["etat", "Suivi convoi : panne"]], f: 0 } },
+    ] },
   { id: "demander-ma-ration", module: "pointage", q: "Comment demander ma ration du jour ?", mots: ["ration", "demander", "demande de ration", "chauffeur", "repas"],
     etapes: [
       { t: "Pointez d'abord votre arrivée sur le site. Sous « Ma situation du jour », touchez « Demander ma ration du jour ».",
@@ -1623,6 +1634,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-29", version: 612, titre: "Opérations : colonne « Suivi convoi »", texte: "Dans la liste du site, une nouvelle colonne pour l'agent de suivi des convois : il coche chaque camion et dit s'il a travaillé à 100 % ou s'il est tombé en panne. Une panne prévient la Maintenance et les Opérations du site.", question: "suivi-camion-confirmer" },
   { date: "2026-12-29", version: 611, titre: "Opérations : groupe « Chauffeurs au déchargement »", texte: "Dans la liste du site, les chauffeurs qui travaillent au déchargement sans camion ont leur propre groupe, sous les chauffeurs. Au pointage, le choix s'appelle « Au déchargement (agent de bennage) ».", question: "liste-site-operations" },
   { date: "2026-12-29", version: 610, titre: "Opérations : la liste du site par poste, les rations validées d'ici", texte: "L'accueil des Opérations montre chaque personne du site avec sa photo, son poste et son camion, rangée par poste, avec les cases « Pointage confirmé » et « Camion effectif » ; tous les camions, même sans chauffeur. Toucher la photo ou le nom ouvre son programme depuis son arrivée. Le chauffeur demande sa ration depuis son pointage ; le superviseur coche les lignes surlignées et valide. Le reste est dans des onglets repliés. Comptabilité et trésorerie : nouvel onglet Ratios, onglets repliés.", question: "liste-site-operations" },
   { date: "2026-12-29", version: 609, titre: "Test en ligne du superviseur opérationnel et générateur de code", texte: "Nouveau test prêt à l'emploi pour recruter un superviseur opérationnel : 65 questions, 100 points, 90 minutes (exploitation sur site, lecture d'un bon de livraison et d'un planning, sécurité, calculs de rendement, encadrement et honnêteté, trois réponses orales). Le module RH a un onglet « Tests en ligne » avec, en haut, le générateur de code : choisir le test, générer le code, l'envoyer au candidat par WhatsApp.", question: "generer-code-test" },
