@@ -101,6 +101,7 @@ export const ECRANS_MODULES = {
     ["signalements", "Signalés", "signalements, courriers, sanctions"],
     ["arrivees", "Arrivées", "entrées sur site"],
     ["recrutement", "Recrutement", "postes, candidats (nom, CNI), notes des tests, entretiens, tests vierges"],
+    ["tests", "Tests en ligne", "générer un code pour un candidat, séances, résultats, tests prêts à l'emploi"],
     ["paiements", "Paiements", "demandes de paiement de la RH"],
   ],
   operations: [

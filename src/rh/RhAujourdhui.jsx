@@ -210,6 +210,11 @@ export default function RhAujourdhui({ session, onMenu, onCloche, onAller, ouvri
                 Ouvrir les dossiers de recrutement <ChevronRight className="w-4 h-4" />
               </button>
             )}
+            {onAller && (
+              <button onClick={() => onAller("tests")} className="w-full text-left px-4 py-2 bg-black/25 hover:bg-black/35 text-[13px] font-bold flex items-center gap-1.5 border-t border-white/10">
+                Tests en ligne : générer un code pour un candidat <ChevronRight className="w-4 h-4" />
+              </button>
+            )}
           </section>
 
           {/* Détail de l'indicateur choisi */}

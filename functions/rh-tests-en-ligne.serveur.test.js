@@ -215,20 +215,24 @@ describe("Tests en ligne (serveur)", () => {
     const f = await C.passageTestEnLigne(yte({ id: o.passageId }));
     expect(f.guideRh).toMatch(/70\/100/);
   });
-  it("v607 : le modèle s'installe tout seul à la première ouverture, une seule fois, jamais après un retrait", async () => {
+  it("v607 / v609 : les modèles s'installent tout seuls à la première ouverture, une seule fois, jamais après un retrait", async () => {
     const l1 = await C.listerTestsEnLigne(yte({}));
-    expect(l1.tests).toHaveLength(1);
-    expect(l1.tests[0]).toMatchObject({ id: "modele-superviseur_maintenance", modele: "superviseur_maintenance", total: 100 });
-    expect(l1.modeles[0].installe).toBe("modele-superviseur_maintenance");
+    expect(l1.tests.map((t) => t.id).sort()).toEqual(["modele-superviseur_maintenance", "modele-superviseur_operationnel"]);
+    expect(l1.tests.find((t) => t.id === "modele-superviseur_maintenance")).toMatchObject({ modele: "superviseur_maintenance", total: 100 });
+    expect(l1.tests.find((t) => t.id === "modele-superviseur_operationnel")).toMatchObject({ modele: "superviseur_operationnel", total: 100 });
+    expect(l1.modeles.find((m) => m.id === "superviseur_maintenance").installe).toBe("modele-superviseur_maintenance");
     expect(base.get("rh_tests_en_ligne/modele-superviseur_maintenance").histo[0].action).toMatch(/automatiquement/);
-    expect((await C.listerTestsEnLigne(yte({}))).tests).toHaveLength(1);
+    expect((await C.listerTestsEnLigne(yte({}))).tests).toHaveLength(2);
     await C.retirerTestEnLigne(yte({ id: "modele-superviseur_maintenance" }));
     const l3 = await C.listerTestsEnLigne(yte({}));
-    expect(l3.tests).toHaveLength(0);
-    expect(l3.modeles[0].installe).toBe(null);
-    // Prêt à servir : une séance s'ouvre tout de suite
+    expect(l3.tests.map((t) => t.id)).toEqual(["modele-superviseur_operationnel"]);
+    expect(l3.modeles.find((m) => m.id === "superviseur_maintenance").installe).toBe(null);
+    // Prêt à servir : une séance s'ouvre tout de suite, avec chacun des deux tests
     const r = await C.installerModeleTestRH(yte({ modele: "superviseur_maintenance" }));
     const { code } = await C.ouvrirSeanceTest(yte({ testId: r.id }));
     expect(code).toMatch(/^\d{6}$/);
+    const s2 = await C.ouvrirSeanceTest(yte({ testId: "modele-superviseur_operationnel" }));
+    expect(s2.code).toMatch(/^\d{6}$/);
+    expect(s2.code).not.toBe(code);
   });
 });

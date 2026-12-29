@@ -35,6 +35,7 @@ describe("Modèles de tests en ligne", () => {
   it("le résumé pour la RH ne contient ni questions ni réponses", () => {
     const r = resumeModeles();
     expect(r[0]).toMatchObject({ id: "superviseur_maintenance", nbQuestions: 61, total: 100, dureeMin: 90 });
+    expect(r[1]).toMatchObject({ id: "superviseur_operationnel", nbQuestions: 65, total: 100, dureeMin: 90 });
     expect(JSON.stringify(r)).not.toMatch(/bonne|corrige|choix/);
   });
 });

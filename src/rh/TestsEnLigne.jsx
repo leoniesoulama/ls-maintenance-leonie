@@ -6,7 +6,7 @@
 // Commandes : functions/rh-tests-en-ligne.js.
 // =============================================================
 import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { Plus, KeyRound, ClipboardCheck, ListChecks, Image as ImageIcon, PenLine, Trash2, ArrowUp, ArrowDown, Check, X, MapPin, Clock, RefreshCw, Smartphone, AlertTriangle, Inbox, ChevronRight, Lock, Mic, Sparkles, Download, Shuffle, BookOpen, ShieldAlert, BarChart3 } from "lucide-react";
+import { Plus, KeyRound, ClipboardCheck, ListChecks, Image as ImageIcon, PenLine, Trash2, ArrowUp, ArrowDown, Check, X, MapPin, Clock, RefreshCw, Smartphone, AlertTriangle, Inbox, ChevronRight, Lock, Mic, Sparkles, Download, Shuffle, BookOpen, ShieldAlert, BarChart3, Copy, MessageCircle } from "lucide-react";
 import Select from "../Select";
 import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
 import { GrilleOnglets, ChoixBoutons } from "../hse/habillageHse";
@@ -46,14 +46,10 @@ export default function TestsEnLigne({ onToast }) {
   const aCorriger = d.passages.filter((p) => p.statut === "envoye");
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <button disabled={!d.tests.length} onClick={() => setFenetre({ sorte: "seance" })} className="py-3 rounded-2xl bg-gradient-to-r from-purple-700 to-purple-500 text-white font-bold flex items-center justify-center gap-2 shadow disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
-          <KeyRound className="w-4 h-4" /> Ouvrir une séance (donner un code)
-        </button>
-        <button onClick={() => setSurTelephone(true)} className="py-3 rounded-2xl bg-white border-2 border-purple-200 text-purple-800 font-bold flex items-center justify-center gap-2">
-          <Smartphone className="w-4 h-4" /> Faire passer le test sur ce téléphone
-        </button>
-      </div>
+      <GenerateurCode tests={d.tests} postes={d.postes} onFait={charger} onToast={onToast} />
+      <button onClick={() => setSurTelephone(true)} className="w-full py-3 rounded-2xl bg-white border-2 border-purple-200 text-purple-800 font-bold flex items-center justify-center gap-2">
+        <Smartphone className="w-4 h-4" /> Faire passer le test sur ce téléphone
+      </button>
       {actives.length > 0 && <div className="rounded-2xl bg-purple-50 border border-purple-200 p-3 space-y-2">
         <p className="text-xs font-bold text-purple-800">Séances ouvertes : le candidat touche « Je suis candidat » à l'entrée de l'application et tape le code.</p>
         {actives.map((s) => <LigneSeance key={s.id} s={s} onFermer={async () => { await appeler("fermerSeanceTest", { id: s.id }).then(() => onToast?.("Séance fermée.")).catch((e) => onToast?.(messageErreur(e), "err")); charger(); }} />)}
@@ -136,6 +132,83 @@ function Modeles({ modeles, onOuvrir, onSeance, onFait, onToast }) {
   );
 }
 
+const DUREES_CODE = [["soir", "Jusqu'à ce soir"], ["2", "2 heures"], ["24", "24 heures"], ["72", "3 jours"]];
+const ADRESSE_APPLI = "https://ls-maintenance-firebase.vercel.app";
+/** v609 : message prêt à envoyer au candidat (WhatsApp, SMS, e-mail) */
+export function messageCode(code, titre) {
+  const fin = code.expire ? new Date(code.expire) : null;
+  const valable = fin ? `Code valable jusqu'au ${fin.toLocaleDateString("fr-FR", { timeZone: "UTC", day: "2-digit", month: "2-digit" })} à ${heure(code.expire)}.` : "";
+  return [
+    "Bonjour,",
+    `Voici votre code pour le test en ligne de LS Logistic & Transport${titre ? ` (${titre})` : ""} : ${code.code}`,
+    `1. Ouvrez ${ADRESSE_APPLI} sur votre téléphone.`,
+    "2. Touchez « Je suis candidat (je viens postuler) » et tapez le code.",
+    "3. Mettez le téléphone en silencieux : sortir de l'application termine le test.",
+    valable,
+  ].filter(Boolean).join("\n");
+}
+function PartageCode({ code, titre, onToast }) {
+  const texte = messageCode(code, titre || code.titre);
+  const copier = async () => {
+    try { await navigator.clipboard.writeText(texte); onToast?.("Message copié : collez-le dans WhatsApp ou un SMS."); }
+    catch { onToast?.("Copie impossible sur ce téléphone : recopiez le code à la main.", "err"); }
+  };
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <button onClick={copier} className="py-2.5 rounded-xl bg-white border-2 border-purple-200 text-purple-800 text-sm font-bold flex items-center justify-center gap-2"><Copy className="w-4 h-4" />Copier le message</button>
+      <a href={`https://wa.me/?text=${encodeURIComponent(texte)}`} target="_blank" rel="noreferrer" className="py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-sm font-bold flex items-center justify-center gap-2"><MessageCircle className="w-4 h-4" />Envoyer par WhatsApp</a>
+    </div>
+  );
+}
+
+/** v609 (Mme SOULAMA, 29/12/2026 : « prévoir dans le module RH le générateur de code ») : en tête de l'onglet, choisir le test,
+ *  la durée, générer le code, le partager. Même commande que la fenêtre « Ouvrir une séance ». */
+function GenerateurCode({ tests, postes, onFait, onToast }) {
+  const [testId, setTestId] = useState("");
+  const [posteId, setPosteId] = useState("");
+  const [duree, setDuree] = useState("soir");
+  const [code, setCode] = useState(null);
+  const [occupe, setOccupe] = useState(false);
+  const choisi = tests.find((t) => t.id === testId) || null;
+  const generer = async () => {
+    setOccupe(true);
+    try { const r = await appeler("ouvrirSeanceTest", { testId, posteId, heures: duree === "soir" ? null : Number(duree) }); setCode({ ...r, titre: choisi?.titre }); onFait?.(); }
+    catch (e) { onToast?.(messageErreur(e), "err"); }
+    setOccupe(false);
+  };
+  return (
+    <Carte titre="Générateur de code" Icone={KeyRound}>
+      {code ? <div className="space-y-3">
+        <div className="rounded-2xl bg-gradient-to-br from-purple-700 to-purple-500 text-white p-4 text-center">
+          <p className="text-xs font-bold opacity-90 mot-entier">{code.titre}</p>
+          <p className="font-chiffres font-black text-5xl tracking-[0.25em] py-2">{code.code}</p>
+          <p className="text-xs opacity-90">Valable jusqu'à {heure(code.expire)}{new Date(code.expire).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10) ? ` le ${quand(code.expire).slice(0, 5)}` : ""}</p>
+        </div>
+        <p className="text-xs text-slate-600">Donnez ce code au candidat : il ouvre l'application, touche « Je suis candidat (je viens postuler) » et le tape. Un même code sert à plusieurs candidats.</p>
+        <PartageCode code={code} onToast={onToast} />
+        <button onClick={() => { setCode(null); setTestId(""); }} className="w-full py-2.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-sm font-bold flex items-center justify-center gap-2"><Plus className="w-4 h-4" />Générer un autre code</button>
+      </div> : <div className="space-y-3">
+        <p className="text-xs font-bold text-[#0B1E45]">1. Choisissez le test</p>
+        {tests.length ? <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {tests.map((t) => (
+            <button key={t.id} onClick={() => setTestId(t.id)} className={`text-left rounded-2xl border-2 p-3 flex items-start gap-2 ${testId === t.id ? "border-purple-600 bg-purple-50" : "border-slate-200 bg-white hover:border-purple-300"}`}>
+              <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${testId === t.id ? "bg-purple-600 text-white" : "bg-purple-100 text-purple-700"}`}>{testId === t.id ? <Check className="w-4 h-4" /> : <ListChecks className="w-4 h-4" />}</span>
+              <span className="min-w-0"><span className="block text-sm font-bold text-[#0B1E45] mot-entier">{t.titre}</span>
+                <span className="block text-[11px] text-slate-500">{t.questions.length} questions · {t.total} pts · {t.dureeMin} min</span></span>
+            </button>
+          ))}
+        </div> : vide("Aucun test pour l'instant : onglet « Tests » ci-dessous.")}
+        <p className="text-xs font-bold text-[#0B1E45]">2. Le code reste valable</p>
+        <ChoixBoutons value={duree} onChange={setDuree} couleur="bleu" colonnes={2} options={DUREES_CODE} />
+        {postes?.length > 0 && <Champ label="Poste visé (facultatif)"><Select value={posteId} onChange={(e) => setPosteId(e.target.value)} recherche>
+          <option value="">— Aucun poste précis —</option>{postes.map((p) => <option key={p.id} value={p.id}>{`${p.intitule}${p.site ? ` — ${p.site}` : ""}`}</option>)}</Select></Champ>}
+        <button disabled={!testId || occupe} onClick={generer} className="w-full py-3 rounded-2xl bg-gradient-to-r from-purple-700 to-purple-500 text-white font-bold flex items-center justify-center gap-2 shadow disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
+          <KeyRound className="w-4 h-4" />{occupe ? "Création du code…" : "3. Générer le code"}</button>
+      </div>}
+    </Carte>
+  );
+}
+
 function LigneSeance({ s, onFermer }) {
   return (
     <div className="rounded-2xl bg-white border border-slate-200 p-3 flex items-center gap-3">
@@ -166,6 +239,7 @@ function FenetreSeance({ tests, postes, testDepart, onClose, onFait, onToast }) 
       <Fenetre titre="Code à donner au candidat" Icone={KeyRound} onClose={onClose}>
         <p className="text-center font-chiffres font-black text-5xl tracking-[0.25em] text-purple-800 py-3">{code.code}</p>
         <p className="text-sm text-slate-600 text-center">Valable jusqu'à {heure(code.expire)}{duree !== "soir" && Number(duree) >= 24 ? ` le ${quand(code.expire).slice(0, 5)}` : ""}. Le candidat ouvre l'application, touche « Je suis candidat (je viens postuler) » et tape ce code.</p>
+        <PartageCode code={code} titre={tests.find((t) => t.id === testId)?.titre} onToast={onToast} />
         <button onClick={onClose} className="w-full py-3 rounded-2xl bg-gradient-to-r from-purple-700 to-purple-500 text-white font-bold">Compris</button>
       </Fenetre>
     );
@@ -176,7 +250,7 @@ function FenetreSeance({ tests, postes, testDepart, onClose, onFait, onToast }) 
       <Champ label="Poste visé (facultatif)"><Select value={posteId} onChange={(e) => setPosteId(e.target.value)} recherche>
         <option value="">— Aucun poste précis —</option>{postes.map((p) => <option key={p.id} value={p.id}>{`${p.intitule}${p.site ? ` — ${p.site}` : ""}`}</option>)}</Select></Champ>
       <p className="text-xs font-bold text-[#0B1E45]">Le code reste valable</p>
-      <ChoixBoutons value={duree} onChange={setDuree} couleur="bleu" colonnes={2} options={[["soir", "Jusqu'à ce soir"], ["2", "2 heures"], ["24", "24 heures"], ["72", "3 jours"]]} />
+      <ChoixBoutons value={duree} onChange={setDuree} couleur="bleu" colonnes={2} options={DUREES_CODE} />
       <button disabled={!testId || occupe} onClick={ouvrir} className="w-full py-3 rounded-2xl bg-gradient-to-r from-purple-700 to-purple-500 text-white font-bold flex items-center justify-center gap-2 disabled:from-slate-300 disabled:to-slate-300"><KeyRound className="w-4 h-4" />Créer le code</button>
     </Fenetre>
   );

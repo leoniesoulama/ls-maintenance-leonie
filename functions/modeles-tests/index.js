@@ -8,6 +8,8 @@
 // rh/tests-en-ligne/modeles/{modèle}/…, le test est créé dans rh_tests_en_ligne ; elle peut ensuite le modifier.
 // =============================================================
 
+import { SUPERVISEUR_OPERATIONNEL } from "./superviseur-operationnel.js";
+
 const PARTIES = {
   A: "Partie A – Connaissances techniques",
   B: "Partie B – Lecture d'images",
@@ -271,6 +273,7 @@ const SUPERVISEUR_MAINTENANCE = {
 
 export const MODELES_TESTS = {
   superviseur_maintenance: { ...SUPERVISEUR_MAINTENANCE, dossier: "superviseur-maintenance" },
+  superviseur_operationnel: { ...SUPERVISEUR_OPERATIONNEL, dossier: "superviseur-operationnel" },
 };
 
 /** Liste courte pour l'écran de la RH (jamais les questions ni les réponses) */
