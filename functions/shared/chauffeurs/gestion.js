@@ -266,6 +266,78 @@ export function sansCamionConsecutif(parPersonne = new Map(), chauffeurs = [], a
   return r.sort((a, b) => b.jours - a.jours || a.nom.localeCompare(b.nom));
 }
 
+// ---------------------------------------------------------------- Chauffeurs en repos et jours sans camion (29/12/2026)
+// Mme SOULAMA : « voir les chauffeurs plutôt en repos, tout site confondu, en mentionnant le dernier site sur lequel il
+// était » ; « pour les chauffeurs sans camion, mentionner depuis combien de jours ils sont sans camion ».
+const TRAVAIL_AUJ = ["en_fonction_camion", "demi_journee", "mixte", "mission"];
+const SANS_CAMION_REPOS = "Repos à la villa";
+const estReposPointage = (j) => !!j && ETATS.includes(j.etat) && (j.situation === "repos" || (j.situation === "sans_camion" && j.details?.motif === SANS_CAMION_REPOS));
+
+/**
+ * Chauffeurs en repos au jour `aujourdhui`, tous sites :
+ * - transport « Départ en repos » payé (rotation) ;
+ * - sinon pointé « Repos sur site » ou « Repos à la villa » aujourd'hui (à défaut hier) ;
+ * - sinon case R (repos) du planning aujourd'hui.
+ * Un chauffeur pointé au travail aujourd'hui n'est jamais en repos.
+ * `repos(cle)` → { enRepos, depuis, jours, num } (rotation) ; `cases` : Map clé → { "AAAA-MM-JJ": case } du planning.
+ * → [{ nom, cle, poste, source: transport | pointage | planning, libelle, depuis, jours, dernierSite, derniereDate, num, siteRepos }]
+ */
+export function chauffeursEnRepos({ chauffeurs = [], parPersonne = new Map(), repos = () => null, cases = new Map(), affectations = new Map(), aujourdhui }) {
+  const hier = plus(aujourdhui, -1);
+  const r = [];
+  for (const p of chauffeurs) {
+    const k = clePersonneC(p.nom);
+    const l = (parPersonne.get(k) || []).filter((j) => ETATS.includes(j.etat) && j.date <= aujourdhui);
+    const jt = l.find((j) => j.date === aujourdhui) || null;
+    if (jt && (TRAVAIL_AUJ.includes(jt.situation) || (jt.situation === "sans_camion" && !estReposPointage(jt)))) continue;
+    const pres = l.filter(presenceSurSiteC);
+    const cs = cases.get(k) || {};
+    const dates = Object.keys(cs).filter((d) => d <= aujourdhui).sort();
+    let item = null;
+    const t = repos(k);
+    if (t?.enRepos) item = { source: "transport", libelle: "Transport « Départ en repos » payé", depuis: t.depuis, jours: t.jours, num: t.num || "" };
+    if (!item) {
+      const jr = estReposPointage(jt) ? jt : !jt && estReposPointage(l.find((j) => j.date === hier)) ? l.find((j) => j.date === hier) : null;
+      if (jr) {
+        const set = new Set(l.filter(estReposPointage).map((j) => j.date));
+        let d = jr.date; while (set.has(plus(d, -1))) d = plus(d, -1);
+        item = { source: "pointage", libelle: jr.situation === "repos" ? "Pointé « Repos sur site »" : "Pointé « Repos à la villa »", depuis: d, jours: ecart(d, aujourdhui) + 1, siteRepos: jr.site || "" };
+      }
+    }
+    if (!item && !jt && cs[aujourdhui]?.c === "R") {
+      let d = aujourdhui; while (cs[plus(d, -1)]?.c === "R") d = plus(d, -1);
+      item = { source: "planning", libelle: "Repos au planning", depuis: d, jours: ecart(d, aujourdhui) + 1 };
+    }
+    if (!item) continue;
+    // Dernier site : dernière présence sur un site (pointage), sinon dernière case du planning avec un site, sinon l'affectation
+    const der = pres[pres.length - 1];
+    const derCase = [...dates].reverse().find((d) => cs[d]?.s && !HORS.includes(String(cs[d].s).trim()));
+    let dernierSite = der?.site || "", derniereDate = der?.date || "";
+    if (derCase && (!derniereDate || derCase > derniereDate)) { dernierSite = cs[derCase].s; derniereDate = derCase; }
+    if (!dernierSite) dernierSite = item.siteRepos || affectations.get(k) || p.site || "";
+    r.push({ nom: p.nom, cle: k, poste: p.poste || "", ...item, dernierSite, derniereDate });
+  }
+  return r.sort((a, b) => b.jours - a.jours || a.nom.localeCompare(b.nom));
+}
+
+/**
+ * Jours de suite « sans camion » qui finissent au jour `date` (ou à la dernière journée pointée, si elle est d'hier) :
+ * → Map clé → { jours, depuis, motifs }
+ */
+export function joursSansCamion(parPersonne = new Map(), date) {
+  const m = new Map();
+  for (const [k, l0] of parPersonne) {
+    const l = l0.filter((j) => j.date <= date && j.etat !== "retournee");
+    const sc = new Map(l.filter((j) => j.situation === "sans_camion").map((j) => [j.date, j]));
+    if (!sc.has(date)) continue;
+    let d = date; const motifs = new Set();
+    while (sc.has(plus(d, -1))) d = plus(d, -1);
+    for (let x = d; x <= date; x = plus(x, 1)) { const mt = sc.get(x)?.details?.motif; if (mt) motifs.add(mt); }
+    m.set(k, { jours: ecart(d, date) + 1, depuis: d, motifs: [...motifs] });
+  }
+  return m;
+}
+
 const finDeMois = (mois) => { const [a, m] = mois.split("-").map(Number); return jourIso(Date.UTC(a, m, 0, 12)); };
 export const joursDuMois = (mois) => Number(finDeMois(mois).slice(8));
 /**

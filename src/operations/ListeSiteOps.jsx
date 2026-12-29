@@ -12,6 +12,7 @@ import { cleMateriel } from "../../functions/shared/maintenance/etats.js";
 import { listeSiteOps } from "../../functions/shared/operations/liste-site.js";
 import { situationDe } from "../../functions/shared/pointage/index.js";
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
+import { cleMotsTries } from "../../functions/shared/caisse/personnel.js";
 import { appeler, messageErreur } from "../session";
 import { Fenetre } from "../caisse/ui";
 import Select from "../Select";
@@ -72,7 +73,7 @@ function CaseSuivi({ ligne, conf, onCocher }) {
   return <button type="button" onClick={onCocher} aria-label={`${titre} : ${ligne.camion}`} title={titre} className="shrink-0">{corps}</button>;
 }
 
-export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
+export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast, sansCamion = {}, sansArrivees = false }) {
   const r = useMemo(() => listeSiteOps({ ind, jours: ctx.joursPointage || [], personnes: ctx.personnes || [], actives: ctx.actives || [], parc: parc || [], site }),
     [ind, ctx.joursPointage, ctx.personnes, ctx.actives, parc, site]);
   const [choix, setChoix] = useState(() => new Set());
@@ -129,7 +130,7 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
           <button type="button" onClick={() => setChoix(new Set(demandes.map((l) => l.id)))} className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-xs font-black text-amber-900">Tout cocher</button>
         </div>
       )}
-      <ArriveesTransport site={site} onToast={onToast} />
+      {!sansArrivees && <ArriveesTransport site={site} onToast={onToast} />}
       {ind?.surplace?.chargement && <p className="text-center text-xs text-slate-500 py-2 flex items-center justify-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Lecture du pointage…</p>}
       {!r.groupes.length && !ind?.surplace?.chargement && (
         <div className="rounded-2xl border-2 border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Personne n'a pointé et aucun camion n'est sur ce site à cette date.</div>
@@ -165,6 +166,14 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast }) {
                     {l.camion ? <> · <button type="button" onClick={() => ouvrirCamion(l)} className="font-mono font-bold text-slate-800 hover:underline">{l.camion}</button></> : !l.vehicule ? (l.groupe === "dechargement" ? " · Au déchargement (pas de camion)" : " · Sans camion") : ""}
                     {!site && l.site ? <> · <MapPin className="inline w-3 h-3 -mt-0.5" />{l.site}</> : null}
                   </span>
+                  {(() => {
+                    const sc = !l.vehicule && !l.camion ? sansCamion[cleMotsTries(l.nom)] : null;
+                    return sc ? (
+                      <span className={`inline-flex mt-0.5 mr-1 items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-black ${sc.jours >= 2 ? "bg-red-100 text-red-800" : "bg-slate-100 text-slate-700"}`}>
+                        <CalendarDays className="w-3 h-3" />Sans camion depuis {sc.jours} jour{sc.jours > 1 ? "s" : ""}{sc.jours > 1 ? ` (${jj(sc.depuis)})` : ""}
+                      </span>
+                    ) : null;
+                  })()}
                   {confDe(l)?.statut === "panne" && <span className="block text-[11.5px] text-red-700 mot-entier">Suivi : tombé en panne{confDe(l).moment ? ` (${confDe(l).moment.toLowerCase()})` : ""} · {confDe(l).motif}</span>}
                   {l.etatCamion === "panne" && l.panne?.cause && <span className="block text-[11.5px] text-red-700 mot-entier">En panne : {l.panne.cause}{l.panne.jours ? ` · ${l.panne.jours} j` : ""}</span>}
                   {demande && <span className="inline-flex mt-0.5 items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[11px] font-black"><Utensils className="w-3 h-3" />Ration demandée</span>}

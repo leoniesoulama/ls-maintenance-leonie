@@ -826,6 +826,17 @@ export const QUESTIONS = [
       { t: "La RH (Mme Soro) ou la Direction touche « Faire la rotation » : le chauffeur entre sur le site (Opérations et planning suivent) et sort de cette liste. Elle peut le faire depuis les Opérations ou depuis RH › Rotation.",
         img: { e: "RH", t: "Rotation", b: [["carte", "Chauffeur A", "Depuis 3 jours"], ["bouton", "Faire la rotation", "violet"]], f: 1 } },
     ] },
+  { id: "chauffeurs-en-repos", module: "operations", q: "Où voir les chauffeurs en repos de tous les sites, leur dernier site, et depuis combien de jours un chauffeur est sans camion ?", mots: ["repos", "chauffeur", "chauffeurs", "tous les sites", "dernier site", "depuis", "jours", "sans camion", "villa", "planning", "onglet", "rotation", "attente"], cible: { module: "operations", vue: "accueil" },
+    etapes: [
+      { t: "Accueil des Opérations : sous la liste du site, touchez l'onglet « Chauffeurs en repos (tous sites) ». Il reste fermé tant qu'on ne le touche pas ; le chiffre à droite donne le nombre de chauffeurs en repos.",
+        img: { e: "Opérations", t: "Accueil", b: [["carte", "Chauffeurs en repos (tous sites)", "Depuis quand, et le dernier site de chacun · 12"], ["carte", "En attente de rotation (transport payé)", "Rotation à faire par la RH · 3"]], f: 0 } },
+      { t: "Chaque chauffeur en repos s'affiche avec son dernier site (et la date), depuis combien de jours il est en repos, et pourquoi : transport « Départ en repos » payé, pointé « Repos », ou repos au planning de la RH. Touchez son nom pour voir ses jours sur ce site.",
+        img: { e: "Chauffeurs en repos", t: "Tous les sites", b: [["carte", "Chauffeur A", "Dernier site : Tongon (le 20/12) · En repos depuis 9 jours"], ["carte", "Chauffeur B", "Dernier site : PFO Soubré · Repos au planning, depuis 2 jours"]], f: 0 } },
+      { t: "Dans la liste du site, un chauffeur sans camion affiche « Sans camion depuis N jours » (en rouge à partir de 2 jours de suite).",
+        img: { e: "Opérations", t: "Liste du site", b: [["carte", "Chauffeur C", "Chauffeur · Sans camion · Sans camion depuis 3 jours (27/12)"]], f: 0 } },
+      { t: "L'onglet « En attente de rotation (transport payé) » est lui aussi fermé : touchez-le pour voir les chauffeurs montés sur le site et faire leur rotation.",
+        img: { e: "Opérations", t: "En attente de rotation", b: [["carte", "Chauffeur D", "Transport payé le 24/12 · depuis 6 jours"], ["bouton", "Faire la rotation", "violet"]], f: 1 } },
+    ] },
   { id: "gestion-chauffeurs", module: "operations", q: "Comment retirer un chauffeur en urgence, échanger deux chauffeurs ou rappeler un chauffeur en repos ?", mots: ["retrait", "urgence", "retirer", "echanger", "echange", "permuter", "rotation", "repos", "rappeler", "rappel", "chauffeur", "transport", "jour", "nuit", "22 jours", "sans camion", "hors site"], cible: { module: "operations", vue: "gestion_chauffeurs" },
     etapes: [
       { t: "Opérations › porte « Sites et personnel » › « Gestion des chauffeurs » (aussi dans RH › Chauffeurs). Quatre onglets : Retrait d'urgence, Échanger, Rotation (repos), Suivi RH.",
@@ -1658,6 +1669,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-29", version: 616, titre: "Opérations : chauffeurs en repos de tous les sites, jours sans camion", texte: "Sur l'accueil des Opérations, l'onglet « Chauffeurs en repos (tous sites) » montre chaque chauffeur en repos, depuis quand et son dernier site. L'attente de rotation passe aussi dans un onglet fermé. Dans la liste du site, chaque chauffeur sans camion dit depuis combien de jours.", question: "chauffeurs-en-repos" },
   { date: "2026-12-29", version: 614, titre: "Chauffeurs au transport payé : dans la liste jusqu'à la rotation", texte: "Un chauffeur dont le transport « Départ sur site » est payé apparaît dans la liste du site jusqu'à ce que la RH fasse sa rotation (depuis les Opérations ou RH › Rotation). Toucher son nom montre ses jours et depuis quand il est là.", question: "arrivees-transport" },
   { date: "2026-12-29", version: 613, titre: "Gestion des chauffeurs : retrait d'urgence, échange, rotation, alertes RH", texte: "Retirer un chauffeur en urgence (son transport part en Caisse), échanger les camions, les sites ou jour et nuit de deux chauffeurs, rappeler un chauffeur en repos. La RH est prévenue des chauffeurs hors site depuis plus de 7 jours et sans camion 2 jours de suite ; chaque lundi, la liste des chauffeurs sous 22 jours sur site.", question: "gestion-chauffeurs" },
   { date: "2026-12-29", version: 612, titre: "Opérations : colonne « Suivi convoi »", texte: "Dans la liste du site, une nouvelle colonne pour l'agent de suivi des convois : il coche chaque camion et dit s'il a travaillé à 100 % ou s'il est tombé en panne. Une panne prévient la Maintenance et les Opérations du site.", question: "suivi-camion-confirmer" },

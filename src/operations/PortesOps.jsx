@@ -10,7 +10,7 @@ import {
   Route, ListChecks, FileText, LineChart, Fuel, Wallet, Users, Send, Flag, ArrowRightLeft, ShieldCheck, MapPinned, Truck, AlertTriangle,
   Wrench, ShoppingCart, Boxes, LayoutDashboard, BarChart3, Bell, Settings, ClipboardList, Check, FolderOpen, CalendarDays, DoorOpen,
   HardHat, Bed, Thermometer, Plane, HelpCircle, UserX, CircleCheck, MapPin,
-  Cctv, ChevronRight, Banknote as IconeCa, UserCog,
+  Cctv, ChevronRight, Banknote as IconeCa, UserCog, Bus, BedDouble,
 } from "lucide-react";
 import { BoutonRetour } from "../habillage";
 import { HORS_SITE } from "../../functions/shared/operations/index.js";
@@ -26,6 +26,9 @@ import { ouvrirModule } from "./AccueilOps";
 import AccueilOperations, { Detail } from "./AccueilOperations";
 import ListeSiteOps from "./ListeSiteOps";
 import OngletRepliable from "../OngletRepliable";
+import ChauffeursRepos, { useChauffeursRepos } from "./ChauffeursRepos";
+import { ListeArrivees } from "./ArriveesTransport";
+import { useArriveesTransport } from "./arriveesTransport";
 import { indicateursAccueilOps } from "../../functions/shared/operations/indicateurs-accueil.js";
 import { estimerCA, caPrevuJour } from "../../functions/shared/operations/grille-ca.js";
 import { lignesExploitation } from "../../functions/shared/operations/export-exploitation.js";
@@ -158,6 +161,10 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
   // 29/12/2026 (Mme SOULAMA) : la liste du site d'abord ; le reste dans des onglets repliés, ouverts d'un toucher
   const [onglet, setOnglet] = useVuePersistante("ops-onglet", "");
   const basculer = (k) => setOnglet(onglet === k ? "" : k);
+  // 29/12/2026 (Mme SOULAMA) : chauffeurs en repos tous sites (dernier site) et en attente de rotation, dans des onglets
+  // repliés ; jours de suite « sans camion » pour la liste du site
+  const repos = useChauffeursRepos(date);
+  const arrivees = useArriveesTransport(filtre.site || "");
   // Camions immobilisés (15/12/2026) : Maintenance + pointage des chauffeurs (liste du serveur), « à vérifier » à part
   const [immo, setImmo] = useState(undefined);
   const [aVerifier, setAVerifier] = useState([]);
@@ -314,9 +321,17 @@ export function AccueilPortesOps({ ctx, filtre, donnees, onVue, onPorte, onFiltr
         ind={ind} choix="" onChoix={() => {}} onLigne={onLigne} sansCartes exporter={exporter}>
         {dtCa.fenetre}
         {remiseBon && <FenetreRemise bon={remiseBon} onClose={() => setRemiseBon(null)} onFait={() => { setRemiseBon(null); setTourBons((n) => n + 1); }} onToast={ctx.onToast} />}
-        <ListeSiteOps ctx={ctx} ind={ind} site={filtre.site || ""} date={date} parc={donnees.parc || []} onToast={ctx.onToast} />
+        <ListeSiteOps ctx={ctx} ind={ind} site={filtre.site || ""} date={date} parc={donnees.parc || []} onToast={ctx.onToast} sansCamion={repos.sansCamion} sansArrivees />
         <p className="px-1 pt-1 text-[12px] font-bold text-slate-500">Touchez un onglet pour l'ouvrir.</p>
         <div className="space-y-2.5">
+          <OngletRepliable titre="Chauffeurs en repos (tous sites)" sous="Depuis quand, et le dernier site de chacun" Icone={BedDouble} classe="bg-emerald-50 text-emerald-700"
+            valeur={repos.lu ? repos.repos.length : null} ouvert={onglet === "repos"} onBasculer={() => basculer("repos")}>
+            <ChauffeursRepos etat={repos} onGestion={() => onVue("gestion_chauffeurs")} />
+          </OngletRepliable>
+          <OngletRepliable titre="En attente de rotation (transport payé)" sous={`Chauffeurs montés sur ${filtre.site || "un site"}, rotation à faire par la RH (Mme Soro)`} Icone={Bus} classe="bg-violet-50 text-violet-700"
+            valeur={arrivees.lu ? arrivees.liste.length : null} ouvert={onglet === "arrivees"} onBasculer={() => basculer("arrivees")}>
+            <ListeArrivees site={filtre.site || ""} etat={arrivees} onToast={ctx.onToast} sansEnTete />
+          </OngletRepliable>
           <OngletRepliable titre="Camions immobilisés" sous="En panne, depuis quand, la cause et le maintenancier" Icone={Wrench} classe="bg-red-50 text-red-700"
             valeur={ind?.immobilises?.nombre ?? null} alerte={(ind?.immobilises?.nombre || 0) > 0} ouvert={onglet === "immobilises"} onBasculer={() => basculer("immobilises")}>
             {detail("immobilises")}

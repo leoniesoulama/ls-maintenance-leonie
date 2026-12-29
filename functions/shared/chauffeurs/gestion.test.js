@@ -125,3 +125,32 @@ describe("Droits et personnes", () => {
     expect(estChauffeurPersonnel({ poste: "MECANICIEN" })).toBe(false);
   });
 });
+
+import { chauffeursEnRepos, joursSansCamion, journeesParPersonne as jpp } from "./gestion.js";
+describe("Chauffeurs en repos et jours sans camion (29/12/2026)", () => {
+  const J = (nom, date, situation, site = "Tongon", extra = {}) => ({ nom, date, situation, site, etat: "validee", ...extra });
+  const chauffeurs = [{ nom: "KONE ALI", poste: "CHAUFFEUR" }, { nom: "TRAORE MOUSSA", poste: "CHAUFFEUR" }, { nom: "BAMBA YAO", poste: "CHAUFFEUR" }, { nom: "DIALLO SEKOU", poste: "CHAUFFEUR" }];
+  const journees = [
+    J("KONE ALI", "2026-12-20", "en_fonction_camion", "PFO Soubré"),
+    J("TRAORE MOUSSA", "2026-12-27", "repos"), J("TRAORE MOUSSA", "2026-12-28", "repos"), J("TRAORE MOUSSA", "2026-12-29", "repos"),
+    J("BAMBA YAO", "2026-12-29", "en_fonction_camion"),
+    J("DIALLO SEKOU", "2026-12-25", "sans_camion", "Tongon", { details: { motif: "Travail sur le site sans camion" } }),
+  ];
+  const parPersonne = jpp(journees);
+  it("transport de repos, pointage repos et planning R ; le dernier site est indiqué ; au travail = pas en repos", () => {
+    const repos = (k) => (k === "ALI KONE" ? { enRepos: true, depuis: "2026-12-22", jours: 8, num: "LS-2612-900" } : k === "BAMBA YAO" ? { enRepos: true, depuis: "2026-12-28", jours: 2 } : null);
+    const cases = new Map([["DIALLO SEKOU", { "2026-12-28": { c: "R", s: "" }, "2026-12-29": { c: "R", s: "" } }]]);
+    const l = chauffeursEnRepos({ chauffeurs, parPersonne, repos, cases, aujourdhui: "2026-12-29" });
+    expect(l.map((x) => x.nom)).toEqual(["KONE ALI", "TRAORE MOUSSA", "DIALLO SEKOU"]);
+    expect(l[0]).toMatchObject({ source: "transport", jours: 8, dernierSite: "PFO Soubré", derniereDate: "2026-12-20", num: "LS-2612-900" });
+    expect(l[1]).toMatchObject({ source: "pointage", depuis: "2026-12-27", jours: 3, dernierSite: "Tongon" });
+    expect(l[2]).toMatchObject({ source: "planning", depuis: "2026-12-28", jours: 2, dernierSite: "Tongon" });
+  });
+  it("jours sans camion de suite jusqu'au jour choisi", () => {
+    const p = jpp([J("A B", "2026-12-26", "en_fonction_camion"), J("A B", "2026-12-27", "sans_camion"), J("A B", "2026-12-28", "sans_camion", "Tongon", { details: { motif: "Bennage" } }), J("A B", "2026-12-29", "sans_camion"),
+      J("C D", "2026-12-28", "sans_camion"), J("C D", "2026-12-29", "en_fonction_camion")]);
+    const m = joursSansCamion(p, "2026-12-29");
+    expect(m.get("A B")).toEqual({ jours: 3, depuis: "2026-12-27", motifs: ["Bennage"] });
+    expect(m.has("C D")).toBe(false);
+  });
+});

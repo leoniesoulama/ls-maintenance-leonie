@@ -14,9 +14,9 @@ import {
   peutGererChauffeurs, estChauffeurPersonnel, clePersonneC, controlerRetrait, demandeRetrait, messageRetrait,
   controlerRappel, demandeRappel, messageRappel, controlerEchange, apresEchange, echangerCases, messageEchange, texteEchange,
   situationChauffeur, journeesParPersonne, horsSiteTropLongtemps, sansCamionConsecutif, periodeBilan, bilan22,
-  messageHorsSite, messageSansCamion, messageBilan22, libelleMotifRetrait, CHAMPS_ECHANGE,
+  messageHorsSite, messageSansCamion, messageBilan22, libelleMotifRetrait, CHAMPS_ECHANGE, chauffeursEnRepos, joursSansCamion,
 } from "./shared/chauffeurs/gestion.js";
-import { fusionnerConfigOps } from "./shared/operations/index.js";
+import { fusionnerConfigOps, accesOps } from "./shared/operations/index.js";
 import { estResponsableNomme } from "./shared/pointage/index.js";
 import { indexRotations, joursDeRepos, joursTravaillesMois, JOURS_REPOS_PRIORITE } from "./shared/pointage/rotation.js";
 import { cleSansOrdre } from "./shared/planning/index.js";
@@ -150,6 +150,43 @@ async function gestionChauffeurs(request) {
     };
   }).sort((a, b) => a.nom.localeCompare(b.nom));
   return { aujourdhui, peut: d.gere, chauffeurs, mouvements: mouvements.docs.map((x) => ({ id: x.id, ...x.data() })) };
+}
+
+// ---------------------------------------------------------------- Chauffeurs en repos (tous sites) et jours sans camion
+// Accueil des Opérations (Mme SOULAMA, 29/12/2026) : onglet replié « Chauffeurs en repos » avec le dernier site de chacun ;
+// dans la liste du site, « sans camion depuis N jours ».
+async function lireCasesPlanning(mois) {
+  const s = await db().collection("planning_lignes").where("mois", "in", mois).get();
+  const m = new Map();
+  for (const d of s.docs) {
+    const l = d.data();
+    if (!l?.nom) continue;
+    const k = clePersonneC(l.nom);
+    m.set(k, { ...(m.get(k) || {}), ...joursDesLignes([l]) });
+  }
+  return m;
+}
+async function chauffeursRepos(request) {
+  const u = await utilisateur(request);
+  const d = await droits(u);
+  if (!d.gere && !accesOps(u, d.cfgOps) && !d.rhUids.includes(u.uid)) refus("Réservé aux Opérations, à la RH et à la Direction.", "permission-denied");
+  const auj = jourIso(Date.now());
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(request.data?.date || "") && request.data.date <= auj ? request.data.date : auj;
+  const moisPrec = plus(`${date.slice(0, 7)}-01`, -1).slice(0, 7);
+  const { lireTrajets, lireProlongations } = await import("./rotations.js");
+  const [personnel, journees, affectations, trajets, prolongations, cases] = await Promise.all([
+    lirePersonnel(), lireJournees(plus(date, -75), date), lireAffectations(), lireTrajets(), lireProlongations({ depuis: plus(date, -75) }),
+    lireCasesPlanning([moisPrec, date.slice(0, 7)]).catch(() => new Map()),
+  ]);
+  const index = indexRotations(journees, trajets, prolongations);
+  const parPersonne = journeesParPersonne(journees);
+  const chauffeurs = personnel.filter(estChauffeurPersonnel);
+  // Le transport de repos ne vaut que pour aujourd'hui (paiements datés) : pour un jour passé, seuls pointage et planning
+  const repos = (k) => (date === auj ? joursDeRepos(index.get(k), date) : null);
+  const liste = chauffeursEnRepos({ chauffeurs, parPersonne, repos, cases, affectations, aujourdhui: date })
+    .map((x) => ({ ...x, dernierSite: siteActuel(x.dernierSite || "") || x.dernierSite }));
+  const sansCamion = Object.fromEntries([...joursSansCamion(parPersonne, date)]);
+  return { date, repos: liste, sansCamion };
 }
 
 // ---------------------------------------------------------------- 1. Retrait d'urgence
@@ -399,4 +436,4 @@ export const alertesChauffeursRH = onSchedule({ schedule: "every 60 minutes", re
   console.log("Alertes chauffeurs RH :", JSON.stringify(r));
 });
 
-export const COMMANDES_GESTION_CHAUFFEURS = { gestionChauffeurs, retirerChauffeurUrgence, rappelerChauffeur, echangerChauffeurs, monPosteChauffeur, suiviChauffeursRH };
+export const COMMANDES_GESTION_CHAUFFEURS = { gestionChauffeurs, chauffeursRepos, retirerChauffeurUrgence, rappelerChauffeur, echangerChauffeurs, monPosteChauffeur, suiviChauffeursRH };
