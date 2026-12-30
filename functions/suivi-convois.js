@@ -27,6 +27,10 @@ import {
 } from "./shared/suivi-convois/index.js";
 import { VALIDEUR_HSE } from "./shared/caisse/circuit.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
+import {
+  nettoyerObservationCamera, controlerObservationCamera, camionsDuJour, alerteObservation, urgenteObservation, resumeObservation,
+  titreAlerteObservation,
+} from "./shared/suivi-convois/rapport-camera.js";
 import { couperAuMot } from "./shared/texte.js";
 import { journaliser } from "./journal-notifications.js";
 
@@ -65,10 +69,10 @@ async function contexte(request, niveau = "consulter") {
 
 // ---------------------------------------------------------------- Notifications (cloche et téléphone)
 const JETON_INVALIDE = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token", "messaging/invalid-argument"]);
-async function prevenir(uids, message, { mission = "", urgent = false } = {}) {
+async function prevenir(uids, message, { mission = "", urgent = false, url = "" } = {}) {
   const liste = [...new Set((uids || []).filter(Boolean))];
   if (!liste.length) return 0;
-  const msg = { ...message, corps: couperAuMot(message.corps, 400), url: `/?module=operations&suivi=${encodeURIComponent(mission)}` };
+  const msg = { ...message, corps: couperAuMot(message.corps, 400), url: url || `/?module=operations&suivi=${encodeURIComponent(mission)}` };
   await journaliser(liste, msg, "operations");
   const jetons = (await Promise.all(Array.from({ length: Math.ceil(liste.length / 30) }, (_, i) =>
     db().collection("push_tokens").where("uid", "in", liste.slice(i * 30, i * 30 + 30)).get()))).flatMap((x) => x.docs);
@@ -467,7 +471,95 @@ export async function tournerPointsSuivi(maintenant = Date.now()) {
 }
 export const pointsSuiviEchus = onSchedule({ schedule: "every 15 minutes", timeZone: "Africa/Abidjan", region: "europe-west1" }, () => tournerPointsSuivi());
 
+
+// ---------------------------------------------------------------- Rapport caméras (v620, 30/12/2026)
+// Module épuré des agents de suivi : chaque camion du jour avec son chauffeur ; rapport = comportement, ÉPI, fatigue.
+const jourAbidjan = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
+const dateDemandee = (d) => {
+  const auj = jourAbidjan();
+  const v = /^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? d : auj;
+  if (v > auj) refus("Pas de rapport pour un jour à venir.", "invalid-argument");
+  return v;
+};
+const duJour = (col, d, champs) => {
+  const q = db().collection(col).where("date", "==", d);
+  return (q.select && champs ? q.select(...champs) : q).get().then((s) => s.docs.map((x) => ({ id: x.id, ...x.data() }))).catch(() => []);
+};
+async function lireObservationsCamera(d) {
+  const s = await db().collection("suivi_evenements").where("date", "==", d).get().catch(() => ({ docs: [] }));
+  return s.docs.map((x) => ({ id: x.id, ...x.data() })).filter((e) => e.camera === true);
+}
+async function camionsSuiviCamera(request) {
+  const { u, cfg } = await contexte(request, "consulter");
+  const d = dateDemandee(request.data?.date);
+  const [jours, convois, observations] = await Promise.all([
+    duJour("pointage_jours", d, ["nom", "site", "situation", "etat", "service", "details", "soir", "second"]),
+    duJour("ops_convois", d, ["statut", "contexte", "depart", "destination", "vehicules", "reprise"]),
+    lireObservationsCamera(d),
+  ]);
+  return {
+    date: d,
+    camions: camionsDuJour({ jours, convois, observations }),
+    observations: observations.sort((a, b) => (b.at || 0) - (a.at || 0)),
+    peutSaisir: peutSaisirSuivi(u, cfg),
+    peutAnnulerTout: peutValiderSuivi(u, cfg),
+    moi: u.uid,
+  };
+}
+/** Fatigue marquée, « à risque » ou danger : HSE, agents de suivi, coordinateurs, responsables des opérations, superviseurs
+ *  du site (et la Direction si le chauffeur s'endort ou en danger immédiat) ; « à améliorer » : HSE seulement */
+async function prevenirObservationCamera(o, id, cfg) {
+  const a = o.comportement?.appreciation;
+  if (a === "bon" && !(o.fatigue && o.fatigue !== "eveille")) return 0;
+  const uids = await uidsHse(cfg);
+  if (alerteObservation(o)) {
+    uids.push(...await concernes(null, cfg, { alerte: true }));
+    uids.push(...(cfg.superviseurs || []).filter((x) => o.site && (x.sites || []).includes(o.site)).map((x) => x.uid));
+    if (urgenteObservation(o)) {
+      const dg = await db().collection("utilisateurs").where("roleCaisse", "==", "DG").get().catch(() => ({ docs: [] }));
+      uids.push(...dg.docs.filter((x) => x.data().actif !== false).map((x) => x.id));
+    }
+  }
+  return prevenir(uids, {
+    titre: titreAlerteObservation(o),
+    corps: `${heureCourte(o.at)}${o.site ? ` · ${o.site}` : ""} : ${resumeObservation(o)}.${o.note ? ` ${o.note}` : ""} Mesure : ${(o.comportement?.mesures || []).join(", ") || "—"}.`,
+    tag: `suivi-camera-${id}`,
+  }, { urgent: urgenteObservation(o), url: "/?module=suivi_camera" });
+}
+async function enregistrerObservationCamera(request) {
+  const { u, cfg } = await contexte(request, "saisir");
+  const id = idPropre(request.data?.id);
+  const ref = db().doc(`suivi_evenements/${id}`);
+  if ((await ref.get()).exists) return { id, deja: true };
+  const o = nettoyerObservationCamera(request.data?.observation || {});
+  const ko = controlerObservationCamera(o);
+  if (ko.length) refus(`À compléter : ${ko.join(" ; ")}.`, "invalid-argument");
+  const at = Date.now();
+  const doc = {
+    id, type: "comportement", camera: true, mission: null, vehicule: null, source: "camera_int", sansPosition: true,
+    date: jourAbidjan(at), at, saisiLe: at, plaque: o.immat, site: o.site, service: o.service, convoi: o.convoi,
+    fatigue: o.fatigue, comportement: o.comportement, faits: o.note, note: o.note, par: signature(u),
+  };
+  try { await ref.create(doc); } catch { return { id, deja: true }; }
+  const prevenus = await prevenirObservationCamera({ ...o, at }, id, cfg).catch(() => 0);
+  return { id, ok: true, prevenus };
+}
+async function annulerObservationCamera(request) {
+  const { u, cfg } = await contexte(request, "saisir");
+  const motif = texte(request.data?.motif, 300);
+  if (motif.length < 4) refus("Indiquez le motif de l'annulation.", "invalid-argument");
+  const ref = db().doc(`suivi_evenements/${texte(request.data?.id, 80)}`);
+  const s = await ref.get();
+  if (!s.exists || s.data().camera !== true) refus("Observation introuvable.", "not-found");
+  const e = s.data();
+  if (e.annule) return { ok: true, deja: true };
+  if (e.par?.uid !== u.uid && !peutValiderSuivi(u, cfg)) refus("Seul l'agent qui l'a faite, le coordinateur ou la Direction peut annuler cette observation.", "permission-denied");
+  await ref.update({ annule: true, annulation: { motif, par: signature(u), at: Date.now() } });
+  return { ok: true };
+}
+
 export const COMMANDES_SUIVI_CONVOIS = {
+  camionsSuiviCamera, enregistrerObservationCamera, annulerObservationCamera,
   listerSuiviConvois, referentielsSuivi, enregistrerMissionSuivi, lancerMissionSuivi, ajouterEvenementSuivi, corrigerEvenementSuivi,
   signalerAlerteSuivi, suivreAlerteSuivi, annulerEtapeSuivi, annulerMissionSuivi, enregistrerRapportSuivi, cloturerMissionSuivi,
   passerReleveSuivi, ouvrirPieceSuivi,

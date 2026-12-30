@@ -44,6 +44,7 @@ import { peutVoirComme, sessionDuCompte } from "../functions/shared/voir-comme.j
 import { voitRapportQuotidien } from "../functions/shared/rapports/quotidien.js";
 import { voitRapportMaintenance } from "../functions/shared/rapports/acces-maintenance.js";
 import { voitRapportHse } from "../functions/shared/hse/rapport-jour.js";
+import { peutSaisirSuivi } from "../functions/shared/suivi-convois/index.js";
 const MaJourneeAtelier = lazy(() => import("./pointage/PointageApp").then((m) => ({ default: m.MaJournee })));
 const CaisseApp = lazy(() => import("./caisse/CaisseApp"));
 const TestCandidat = lazy(() => import("./candidats/TestCandidat"));
@@ -133,6 +134,7 @@ const RapportSoir = lazy(() => import("./rapports/RapportSoir"));
 const PilotageApp = lazy(() => import("./pilotage/PilotageApp"));
 const RapportMaintenance = lazy(() => import("./rapports/RapportMaintenance"));
 const RapportHseApp = lazy(() => import("./hse/RapportHseApp"));
+const RapportCameraApp = lazy(() => import("./operations/RapportCamera"));
 const ControlePersonnelFlotte = lazy(() => import("./controles/ControleSites"));
 const RegularisationRations = lazy(() => import("./pointage/RegularisationRations"));
 const ReparateursACompleter = lazy(() => import("./maintenance/ReparateursACompleter"));
@@ -1474,7 +1476,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 619 — 30/12/2026`;
+  const VERSION = `VERSION 620 — 30/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1584,7 +1586,9 @@ export default function App() {
       // Rapport de la Maintenance (v515) : 7 h et 19 h ; M. Boris, Loïc, responsable Maintenance, Direction
       voitRapportMaintenance(session) && "rapport_maintenance",
       // Rapport journalier HSE (20/12/2026) : visé par M. ANKRA, diffusé à la Direction, aux Opérations, à la Maintenance
-      voitRapportHse(session, configOps || {}) && "rapport_hse"].filter(Boolean)
+      voitRapportHse(session, configOps || {}) && "rapport_hse",
+      // Rapport caméras (v620, 30/12/2026) : module épuré des agents de suivi des convois (fatigue, ÉPI, comportement)
+      peutSaisirSuivi(session, configOps || {}) && "suivi_camera"].filter(Boolean)
     : ["maintenance"];
   // Les coursiers n'ont besoin que de la Caisse et de leur module (Mme SOULAMA, 14/12/2026)
   const modules = modeComptes && session && estCoursier({ ...session, poste: monCompte?.poste }) && !terrainSeul ? modulesDuCoursier(modulesCalcules) : modulesCalcules;
@@ -1796,7 +1800,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "tresorerie" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "rapport_soir" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "reparateurs" || moduleActif === "demo_chauffeur" || moduleActif === "voir_comme") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "tresorerie" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "rapport_soir" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "suivi_camera" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "reparateurs" || moduleActif === "demo_chauffeur" || moduleActif === "voir_comme") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1834,6 +1838,7 @@ export default function App() {
             {ficheRapport && ficheSaisie(ficheRapport, () => setFicheRapport(null))}
           </>
           : moduleActif === "rapport_hse" ? <RapportHseApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
+          : moduleActif === "suivi_camera" ? <RapportCameraApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "regularisation" ? <RegularisationRations session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast}
               onRetour={terrainSeul ? () => choisirModule("terrain") : espace === "coursier" || espace === "atelier" || espace === "benneur" ? () => choisirModule(null) : null} libelleRetour="Mon espace" />
           : moduleActif === "reparateurs" ? <ReparateursACompleter session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast}
@@ -2208,7 +2213,7 @@ function Onboarding({ onSelect, onActiverComptes }) {
 
 /** Nom court de chaque module (liens « Mes autres services » de l'espace atelier) */
 const TITRES_MODULES = { caisse: "Caisse", coursiers: "Courses", planning: "Planning", flotte: "Flotte", operations: "Opérations", rh: "RH",
-  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", rapport_soir: "Rapport du soir", pilotage: "Pilotage", rapport_maintenance: "Rapport Maintenance", rapport_hse: "Rapport HSE", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces", demo_chauffeur: "Démonstration chauffeur", voir_comme: "Voir comme un collaborateur" };
+  hse: "HSE", financier: "Financier", parametres: "Paramètres", caisseaa: "Caisse AA", terrain: "Mon espace", repertoire: "Répertoire", rapports: "Rapports", rapport_jour: "Rapport d'activité", rapport_soir: "Rapport du soir", pilotage: "Pilotage", rapport_maintenance: "Rapport Maintenance", rapport_hse: "Rapport HSE", suivi_camera: "Rapport caméras", controle: "Contrôle des sites", suivi_pieces: "Suivi des pièces", demo_chauffeur: "Démonstration chauffeur", voir_comme: "Voir comme un collaborateur" };
 
 /** Menu du compte : rôles, changement de module, comptes (Direction), code, déconnexion */
 /** Icône d'une ligne du menu du compte (habillage du 09/11/2026) */

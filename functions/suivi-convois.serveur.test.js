@@ -212,3 +212,32 @@ describe("Suivi des convois — commandes", () => {
     vi.useRealTimers();
   });
 });
+
+describe("Rapport caméras (v620)", () => {
+  const epi = { ceinture: "oui", gilet: "oui", chaussures: "non", casque: "oui" };
+  it("camions du jour, rapport, alerte de fatigue, annulation", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(ms("2026-12-30T09:00"));
+    ecrire("pointage_jours/2026-12-30_n:a", { date: "2026-12-30", nom: "OUATTARA BRAHIMA", site: "Tongon", situation: "en_fonction_camion", details: { vehicule: "AA-721-FZ01" } });
+    ecrire("ops_convois/CV-1", { date: "2026-12-30", statut: "en_route", contexte: "Tongon", depart: "Tongon", destination: "Korhogo", vehicules: [{ immat: "DD-3", chauffeurNom: "BAMBA" }] });
+    const l = await C.camionsSuiviCamera(req("agent1", { date: "2026-12-30" }));
+    expect(l.camions.map((c) => c.immat).sort()).toEqual(["AA-721-FZ01", "DD-3"]);
+    expect(l.peutSaisir).toBe(true);
+    await expect(C.enregistrerObservationCamera(req("inconnu", { id: "cam-000001", observation: {} }))).rejects.toThrow(/agents de suivi/);
+    await expect(C.enregistrerObservationCamera(req("agent1", { id: "cam-000001", observation: { immat: "AA-721-FZ01", chauffeur: "OUATTARA BRAHIMA", site: "Tongon", fatigue: "fatigue", comportement: { appreciation: "bon", epi } } }))).rejects.toThrow(/ne peut pas être meilleure/);
+    const r = await C.enregistrerObservationCamera(req("agent1", { id: "cam-000001", observation: { immat: "AA-721-FZ01", chauffeur: "OUATTARA BRAHIMA", site: "Tongon", fatigue: "fatigue", comportement: { appreciation: "risque", epi, mesures: ["Chauffeur appelé"] } } }));
+    expect(r.ok).toBe(true);
+    const e = base.get("suivi_evenements/cam-000001").data;
+    expect(e).toMatchObject({ type: "comportement", camera: true, mission: null, date: "2026-12-30", plaque: "AA-721-FZ01", fatigue: "fatigue" });
+    expect(e.comportement.risques).toContain("fatigue");
+    expect(envoyes.some((m) => /fatigué/i.test(m.data.titre) && m.data.url === "/?module=suivi_camera")).toBe(true);
+    expect((await C.enregistrerObservationCamera(req("agent1", { id: "cam-000001", observation: {} }))).deja).toBe(true);
+    const l2 = await C.camionsSuiviCamera(req("agent1", { date: "2026-12-30" }));
+    expect(l2.camions.find((c) => c.immat === "AA-721-FZ01").nombre).toBe(1);
+    await expect(C.annulerObservationCamera(req("agent2", { id: "cam-000001", motif: "erreur de camion" }))).rejects.toThrow(/Seul l'agent/);
+    await C.annulerObservationCamera(req("agent1", { id: "cam-000001", motif: "erreur de camion" }));
+    expect(base.get("suivi_evenements/cam-000001").data.annule).toBe(true);
+    await expect(C.camionsSuiviCamera(req("agent1", { date: "2027-01-05" }))).rejects.toThrow(/à venir/);
+    vi.useRealTimers();
+  });
+});

@@ -125,6 +125,9 @@ export const ECRANS_MODULES = {
     ["formations", "Formations", "sessions, participants"],
     ["rapport", "Rapport du jour", "rapport journalier HSE, alcootest, fatigue, quart d'heure sécurité, réunion du soir, feuille de présence, visa"],
   ],
+  suivi_camera: [
+    ["liste", "Rapport caméras des convois", "quel chauffeur avec quel camion, fatigue, epi, comportement, suivi 100 % ou panne, rapports du jour"],
+  ],
   rapport_hse: [
     ["liste", "Rapport journalier HSE", "rapports des sites, à viser, activités, contrôles alcool et fatigue, inspections refusées"],
   ],

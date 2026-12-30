@@ -8,6 +8,7 @@
 /** Commandes de lecture permises pendant la vision d'un collaborateur : elles sont exécutées
  *  au nom du collaborateur (ce qu'il verrait), sans rien enregistrer. Toute autre commande est refusée. */
 export const LECTURES_VOIR_COMME = new Set([
+  "camionsSuiviCamera",
   "programmeSurSite",
   "confirmationsSuiviCamions", "gestionChauffeurs", "chauffeursRepos", "monPosteChauffeur", "suiviChauffeursRH", "arriveesParTransport",
   "accesPilotage", "numerosWaveAVerifier", "monNumeroWave", "recouvrementFin", "syntheseTresorerie", "depensesFinanceParCategorie", "aidesActivites", "apercuAnnonce", "apercuCloture", "apercuRations", "bonsDuJour",

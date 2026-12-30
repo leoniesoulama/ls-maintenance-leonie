@@ -212,7 +212,7 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast, sans
 }
 
 // ---------------------------------------------------------------- Confirmation par l'agent de suivi des convois
-function FenetreSuivi({ ligne, date, conf, onClose, onFait, onToast }) {
+export function FenetreSuivi({ ligne, date, conf, onClose, onFait, onToast }) {
   const [statut, setStatut] = useState(conf?.statut || "");
   const [motif, setMotif] = useState(conf?.motif || "");
   const [moment, setMoment] = useState(conf?.moment || "");

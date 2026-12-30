@@ -85,6 +85,7 @@ export const CARTES_GENERAL = [
   ] },
   { k: "operations", titre: "Opérations", sous: "Tableau de bord des sites", direct: "operations", rubriques: [
     { k: "ops", titre: "Tableau de bord des sites", module: "operations", acces: a("operations") },
+    { k: "suivi_camera", titre: "Rapport caméras des convois", sous: "Quel chauffeur avec quel camion : fatigue, ÉPI, comportement", module: "suivi_camera", acces: a("suivi_camera") },
     { k: "suivi_convois", titre: "Suivi des convois", sous: "Où est chaque véhicule, alertes, relève, rapports de mission", module: "operations", vue: "suivi_convois", acces: a("operations") },
     { k: "gestion_chauffeurs", titre: "Gestion des chauffeurs", sous: "Retrait d'urgence, échange de postes, chauffeurs en repos à rappeler, suivi RH", module: "operations", vue: "gestion_chauffeurs", acces: a("operations") },
   ] },
@@ -316,7 +317,8 @@ export function premierePageService(u, compte = {}, cfgs = {}, modules = [], { o
   // 4. Maintenance (responsable technique, responsables Maintenance désignés dans les Opérations)
   if (u.roleCaisse === "TECH" || dans(ops.maintenance, u.uid)) candidats.push({ module: "maintenance" });
   // 4 bis. Agent de suivi des convois (v509) : arrive sur « Suivi des convois »
-  if (dans(ops.agentsSuivi, u.uid)) candidats.push({ module: "operations", vue: "suivi_convois" });
+  // v620 : leur propre module épuré « Rapport caméras » (fatigue, ÉPI, comportement ; quel chauffeur avec quel camion)
+  if (dans(ops.agentsSuivi, u.uid)) candidats.push({ module: "suivi_camera" }, { module: "operations", vue: "suivi_convois" });
   // 5. Opérations (responsable des opérations, N1, coordinateurs, superviseurs, dispatcheurs, pré-enregistrement)
   if (["OPS", "N1"].includes(u.roleCaisse) || ["responsables", "coordinateurs", "superviseurs", "dispatcheurs", "preenregistreurs"].some((k) => dans(ops[k], u.uid))) {
     candidats.push({ module: "operations" });

@@ -138,6 +138,8 @@ describe("premierePageService (19/12/2026)", () => {
   it("agent de suivi des convois → Suivi des convois (v509)", () => {
     const cfg = { ...cfgOps, agentsSuivi: [{ uid: "agent" }], dispatcheurs: [{ uid: "agent" }] };
     expect(premierePageService({ uid: "agent" }, {}, { cfgOps: cfg }, tous)).toEqual({ module: "operations", vue: "suivi_convois" });
+    // v620 : avec son module épuré, il arrive sur « Rapport caméras »
+    expect(premierePageService({ uid: "agent" }, {}, { cfgOps: cfg }, [...tous, "suivi_camera"])).toEqual({ module: "suivi_camera" });
   });
   it("Opérations → Opérations", () => {
     expect(premierePageService({ uid: "o", roleCaisse: "OPS" }, {}, { cfgOps }, tous)).toEqual({ module: "operations" });
