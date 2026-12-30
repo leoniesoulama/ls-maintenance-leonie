@@ -9,7 +9,7 @@ import React, { useMemo, useState } from "react";
 import { Check, X, Minus, Loader2, Utensils, CalendarDays, Truck, AlertTriangle, MapPin, Gauge, Wallet, Radar } from "lucide-react";
 import { indexSuiviCamions, QUESTION_SUIVI_CAMION, MOMENTS_PANNE } from "../../functions/shared/operations/suivi-camions.js";
 import { cleMateriel } from "../../functions/shared/maintenance/etats.js";
-import { listeSiteOps } from "../../functions/shared/operations/liste-site.js";
+import { listeSiteOps, GROUPES_AVEC_CAMION } from "../../functions/shared/operations/liste-site.js";
 import { situationDe } from "../../functions/shared/pointage/index.js";
 import { cleSansOrdre } from "../../functions/shared/planning/index.js";
 import { cleMotsTries } from "../../functions/shared/caisse/personnel.js";
@@ -74,8 +74,8 @@ function CaseSuivi({ ligne, conf, onCocher }) {
 }
 
 export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast, sansCamion = {}, sansArrivees = false }) {
-  const r = useMemo(() => listeSiteOps({ ind, jours: ctx.joursPointage || [], personnes: ctx.personnes || [], actives: ctx.actives || [], parc: parc || [], site }),
-    [ind, ctx.joursPointage, ctx.personnes, ctx.actives, parc, site]);
+  const r = useMemo(() => listeSiteOps({ ind, jours: ctx.joursPointage || [], personnes: ctx.personnes || [], actives: ctx.actives || [], parc: parc || [], site, agentsSuivi: ctx.cfg?.agentsSuivi || [] }),
+    [ind, ctx.cfg, ctx.joursPointage, ctx.personnes, ctx.actives, parc, site]);
   const [choix, setChoix] = useState(() => new Set());
   const [programme, setProgramme] = useState(null);
   const [valider, setValider] = useState(null);
@@ -163,11 +163,11 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast, sans
                   )}
                   <span className="block text-[12px] text-slate-500 mot-entier">
                     {l.fonction}
-                    {l.camion ? <> · <button type="button" onClick={() => ouvrirCamion(l)} className="font-mono font-bold text-slate-800 hover:underline">{l.camion}</button></> : !l.vehicule ? (l.groupe === "dechargement" ? " · Au déchargement (pas de camion)" : " · Sans camion") : ""}
+                    {l.camion ? <> · <button type="button" onClick={() => ouvrirCamion(l)} className="font-mono font-bold text-slate-800 hover:underline">{l.camion}</button></> : !l.vehicule && GROUPES_AVEC_CAMION.includes(l.groupe) ? (l.groupe === "dechargement" ? " · Au déchargement (pas de camion)" : l.groupe === "operateurs" ? " · Sans engin" : " · Sans camion") : ""}
                     {!site && l.site ? <> · <MapPin className="inline w-3 h-3 -mt-0.5" />{l.site}</> : null}
                   </span>
                   {(() => {
-                    const sc = !l.vehicule && !l.camion ? sansCamion[cleMotsTries(l.nom)] : null;
+                    const sc = !l.vehicule && !l.camion && GROUPES_AVEC_CAMION.includes(l.groupe) ? sansCamion[cleMotsTries(l.nom)] : null;
                     return sc ? (
                       <span className={`inline-flex mt-0.5 mr-1 items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-black ${sc.jours >= 2 ? "bg-red-100 text-red-800" : "bg-slate-100 text-slate-700"}`}>
                         <CalendarDays className="w-3 h-3" />Sans camion depuis {sc.jours} jour{sc.jours > 1 ? "s" : ""}{sc.jours > 1 ? ` (${jj(sc.depuis)})` : ""}

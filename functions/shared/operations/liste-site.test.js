@@ -101,3 +101,19 @@ describe("v611 chauffeurs au déchargement", () => {
     expect(auDechargement({ situation: "sans_camion", etat: "retournee", details: { motif: MOTIF_BENNAGE } })).toBe(false);
   });
 });
+
+describe("Superviseurs, maintenanciers et agent de suivi : pas de camion (30/12/2026)", () => {
+  it("l'agent de suivi des convois est rangé à part, même noté opérateur dans la paie", async () => {
+    const { listeSiteOps, groupeDePoste } = await import("./liste-site.js");
+    expect(groupeDePoste("Agent de suivi des convois")).toBe("suivi");
+    const ind = { surplace: { lignes: [
+      { cle: "AGENT TEST", nom: "AGENT TEST", fonction: "OPERATEUR DE PELLE", site: "Tongon", etat: "confirme" },
+      { cle: "SUPER TEST", nom: "SUPER TEST", fonction: "SUPERVISEUR", site: "Tongon", etat: "confirme" },
+    ] }, vehicules: { lignes: [] } };
+    const r = listeSiteOps({ ind, agentsSuivi: [{ uid: "a1", nom: "TEST AGENT" }] });
+    const g = Object.fromEntries(r.groupes.map((x) => [x.k, x.lignes.map((l) => l.nom)]));
+    expect(g.suivi).toEqual(["AGENT TEST"]);
+    expect(g.operateurs).toBeUndefined();
+    expect(g.encadrement).toEqual(["SUPER TEST"]);
+  });
+});

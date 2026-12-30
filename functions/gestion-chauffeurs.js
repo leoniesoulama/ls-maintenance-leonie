@@ -58,6 +58,9 @@ async function exigerGestion(request) {
   return { u, ...d };
 }
 
+/** Chauffeurs de la liste du personnel, sans les agents de suivi des convois (Opérations > Paramètres) */
+const chauffeursDe = (personnel, cfgOps) => personnel.filter((p) => estChauffeurPersonnel(p, { agentsSuivi: cfgOps?.agentsSuivi }));
+
 async function lirePersonnel() {
   return ((await db().doc("caisse_config/personnel").get()).data()?.personnel || []).filter((p) => p?.nom);
 }
@@ -136,7 +139,7 @@ async function gestionChauffeurs(request) {
   ]);
   const index = indexRotations(journees, trajets, prolongations);
   const parPersonne = journeesParPersonne(journees);
-  const chauffeurs = personnel.filter(estChauffeurPersonnel).map((p) => {
+  const chauffeurs = chauffeursDe(personnel, d.cfgOps).map((p) => {
     const k = clePersonneC(p.nom);
     const sit = situationChauffeur(parPersonne.get(k) || [], { aujourdhui, attribution: attributions.get(k), affectation: affectations.get(k) || "" });
     const x = index.get(k);
@@ -180,12 +183,14 @@ async function chauffeursRepos(request) {
   ]);
   const index = indexRotations(journees, trajets, prolongations);
   const parPersonne = journeesParPersonne(journees);
-  const chauffeurs = personnel.filter(estChauffeurPersonnel);
+  const chauffeurs = chauffeursDe(personnel, d.cfgOps);
   // Le transport de repos ne vaut que pour aujourd'hui (paiements datés) : pour un jour passé, seuls pointage et planning
   const repos = (k) => (date === auj ? joursDeRepos(index.get(k), date) : null);
   const liste = chauffeursEnRepos({ chauffeurs, parPersonne, repos, cases, affectations, aujourdhui: date })
     .map((x) => ({ ...x, dernierSite: siteActuel(x.dernierSite || "") || x.dernierSite }));
-  const sansCamion = Object.fromEntries([...joursSansCamion(parPersonne, date)]);
+  // Seulement les chauffeurs : un superviseur, un maintenancier ou l'agent de suivi n'a pas de camion à lui
+  const cles = new Set(chauffeurs.map((p) => clePersonneC(p.nom)));
+  const sansCamion = Object.fromEntries([...joursSansCamion(parPersonne, date)].filter(([k]) => cles.has(k)));
   return { date, repos: liste, sansCamion };
 }
 
@@ -365,8 +370,8 @@ async function monPosteChauffeur(request) {
 
 // ---------------------------------------------------------------- 4. Alertes RH
 async function calculerAlertes(aujourdhui) {
-  const [personnel, journees, salaries] = await Promise.all([lirePersonnel(), lireJournees(plus(aujourdhui, -62), aujourdhui), db().collection("rh_salaries").get()]);
-  const chauffeurs = personnel.filter(estChauffeurPersonnel);
+  const [personnel, journees, salaries, ctx] = await Promise.all([lirePersonnel(), lireJournees(plus(aujourdhui, -62), aujourdhui), db().collection("rh_salaries").get(), contexte()]);
+  const chauffeurs = chauffeursDe(personnel, ctx.cfgOps);
   const parPersonne = journeesParPersonne(journees);
   const embauches = new Map();
   for (const d of salaries.docs) { const s = d.data(); const e = s.dateEntree || s.contrat?.debut; if (s.nom && e) embauches.set(clePersonneC(s.nom), String(e).slice(0, 10)); }

@@ -154,3 +154,15 @@ describe("Chauffeurs en repos et jours sans camion (29/12/2026)", () => {
     expect(m.has("C D")).toBe(false);
   });
 });
+
+describe("Postes qui ne sont jamais chauffeurs (30/12/2026)", () => {
+  it("superviseur, maintenancier et agent de suivi exclus, même en catégorie conduite", async () => {
+    const { estChauffeurPersonnel } = await import("./gestion.js");
+    expect(estChauffeurPersonnel({ nom: "A", poste: "CHAUFFEUR", categorie: "CONDUITE POIDS LOURDS" })).toBe(true);
+    expect(estChauffeurPersonnel({ nom: "B", poste: "OPERATEUR DE PELLE", categorie: "CONDUITE D'ENGINS" })).toBe(true);
+    expect(estChauffeurPersonnel({ nom: "C", poste: "SUPERVISEUR", categorie: "CONDUITE POIDS LOURDS" })).toBe(false);
+    expect(estChauffeurPersonnel({ nom: "D", poste: "MECANICIEN", categorie: "MAINTENANCE" })).toBe(false);
+    expect(estChauffeurPersonnel({ nom: "E F", poste: "OPERATEUR DE PELLE", categorie: "CONDUITE D'ENGINS" }, { agentsSuivi: [{ nom: "F E" }] })).toBe(false);
+    expect(["CHAUFFEUR"].map((p) => ({ nom: "X", poste: p })).filter(estChauffeurPersonnel).length).toBe(1);
+  });
+});

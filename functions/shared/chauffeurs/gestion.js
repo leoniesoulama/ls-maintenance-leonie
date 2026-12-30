@@ -21,7 +21,24 @@ const fr = (d) => String(d || "").split("-").reverse().join("/");
 const montantDe = (x) => Math.round(Number(String(x ?? "").replace(/\s/g, "").replace(",", ".")) || 0);
 
 /** Chauffeur ou conducteur d'engins (liste du personnel : catégorie ou poste) */
-export const estChauffeurPersonnel = (p) => /CONDU|CHAUFF|OP[EÉ]RATEUR/i.test(`${p?.categorie || ""} ${p?.poste || ""} ${p?.fonction || ""}`);
+const sansAcc = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+// Mme SOULAMA (30/12/2026) : « les superviseurs n'ont pas de camion, ni maintenancier ; Mpayoulou est l'agent qui suit les
+// caméras des camions et non opérateur ». Un poste d'encadrement, de maintenance ou de suivi n'est jamais un chauffeur, même
+// classé « conduite » dans la liste de la paie.
+export const POSTE_NON_CHAUFFEUR = /SUPERVIS|COORDIN|RESPONSABLE|DISPATCH|SUIVI|CAMERA|VIDEO|ASSISTANT|AIDE|CHEF|MECAN|SOUD|MAINTEN|ELECTR|PNEU|GRAISS|TOLIER|VIDANG|COURSIER|HSE|MAGASIN|GARDIEN/;
+/** Agent de suivi des convois (Opérations > Paramètres), retrouvé par son compte ou son nom (mots dans le désordre) */
+export function estAgentSuivi(p, agentsSuivi = []) {
+  const l = Array.isArray(agentsSuivi) ? agentsSuivi : [];
+  if (!p || !l.length) return false;
+  const k = cleMotsTries(p.nom || "");
+  return l.some((a) => (a?.uid && p.uid && a.uid === p.uid) || (k && a?.nom && cleMotsTries(a.nom) === k));
+}
+export const estChauffeurPersonnel = (p, opts) => {
+  const poste = sansAcc(`${p?.poste || ""} ${p?.fonction || ""}`);
+  if (POSTE_NON_CHAUFFEUR.test(poste)) return false;
+  if (opts && typeof opts === "object" && estAgentSuivi(p, opts.agentsSuivi)) return false;
+  return /CONDU|CHAUFF|OPERATEUR/.test(`${sansAcc(p?.categorie)} ${poste}`);
+};
 
 /** Personnes qui gèrent les chauffeurs : superviseurs, coordinateurs, responsables des Opérations, RH, Direction, support */
 const dans = (l, uid) => (Array.isArray(l) ? l : []).some((x) => x?.uid === uid);

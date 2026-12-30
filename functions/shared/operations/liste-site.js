@@ -18,6 +18,8 @@ export const GROUPES_POSTE = [
   { k: "operateurs", titre: "Opérateurs", teinte: "orange" },
   { k: "maintenance", titre: "Maintenanciers", teinte: "violet" },
   { k: "encadrement", titre: "Encadrement", teinte: "turquoise" },
+  // Mme SOULAMA (30/12/2026) : « Mpayoulou est l'agent qui suit les caméras des camions et non opérateur »
+  { k: "suivi", titre: "Suivi des convois (caméras)", teinte: "indigo", sous: "Pas de camion : suit les camions par les caméras" },
   { k: "hse", titre: "HSE", teinte: "vert" },
   { k: "manutention", titre: "Débâcheurs et manutention", teinte: "ambre" },
   { k: "coursiers", titre: "Coursiers", teinte: "rose" },
@@ -30,6 +32,7 @@ const sans = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g,
 export function groupeDePoste(fonction = "", categorie = "") {
   const f = sans(fonction);
   const c = sans(categorie);
+  if (/SUIVI|CAMERA|VIDEO/.test(f)) return "suivi";
   if (/SUPERVIS|COORDIN|RESPONSABLE|DISPATCH|CHEF |CHEF$|ASSISTANT LOGIST|DIRECT/.test(f)) return "encadrement";
   if (/HSE|SECURITE/.test(f)) return "hse";
   if (/COURSIER/.test(f)) return "coursiers";
@@ -47,6 +50,12 @@ export function auDechargement(j, plaque = "") {
   return !plaque && !!j && j.etat !== "retournee" && j.situation === "sans_camion" && j.details?.motif === MOTIF_BENNAGE;
 }
 
+/** Groupes de personnes qui ont un camion ou un engin à elles (les autres n'en ont jamais : pas de « sans camion ») */
+export const GROUPES_AVEC_CAMION = ["chauffeurs", "dechargement", "operateurs"];
+
+/** Agent de suivi des convois (Opérations > Paramètres), par son compte ou son nom (mots dans le désordre) */
+const estAgent = (agentsSuivi, cle, uid) => (Array.isArray(agentsSuivi) ? agentsSuivi : []).some((a) => (uid && a?.uid === uid) || (a?.nom && cleMotsPointage(a.nom) === cle));
+
 /** État du camion pour la case « Camion effectif » : travail, panne, arret (disponible sans travail) */
 const ETAT_CASE = { travail: "travail", immobilise: "panne", disponible: "arret" };
 
@@ -57,7 +66,7 @@ const ETAT_CASE = { travail: "travail", immobilise: "panne", disponible: "arret"
  * @param actives   affectations actives des Opérations (camions affectés au site, même sans preuve du jour)
  * @param parc      états de la Maintenance (mnt_parc)
  */
-export function listeSiteOps({ ind, jours = [], personnes = [], actives = [], parc = [], site = "" }) {
+export function listeSiteOps({ ind, jours = [], personnes = [], actives = [], parc = [], site = "", agentsSuivi = [] }) {
   const parNom = new Map(personnes.map((p) => [cleMotsPointage(p.nom), p]));
   const journees = new Map();
   for (const j of Array.isArray(jours) ? jours : []) {
@@ -75,13 +84,14 @@ export function listeSiteOps({ ind, jours = [], personnes = [], actives = [], pa
     const fonction = x.fonction || p?.poste || "";
     const plaque = x.vehicule || "";
     let g = groupeDePoste(fonction, p?.categorie || "");
+    if (estAgent(agentsSuivi, x.cle, j?.uid || p?.uid)) g = "suivi";
     if (g === "chauffeurs" && auDechargement(j, plaque)) g = "dechargement";
     const kv = plaque ? cleMateriel(plaque) : "";
     const v = kv ? vehicules.get(kv) : null;
     if (kv) utilises.add(kv);
     const etatCamion = !plaque ? null : v ? ETAT_CASE[v.etat] || "arret" : x.travail ? "travail" : "arret";
     groupes.get(g).push({
-      cle: x.cle, nom: x.nom, fonction: fonction || "Poste non renseigné", groupe: g, site: x.site,
+      cle: x.cle, nom: x.nom, fonction: g === "suivi" && !/SUIVI|CAMERA|VIDEO/.test(sans(fonction)) ? "Agent de suivi des convois (caméras)" : fonction || "Poste non renseigné", groupe: g, site: x.site,
       camion: plaque, etatCamion, panne: v?.etat === "immobilise" ? { cause: v.cause || "", jours: v.jours ?? null, depuis: v.depuis || "", id: v.panne || null } : null,
       pointage: x.etat, situation: x.libelleSituation || "", travail: !!x.travail, service: x.service || "",
       id: j?.id || "", uid: j?.uid || p?.uid || null, cleJournee: j?.cle || "", date: j?.date || "",
