@@ -39,7 +39,7 @@ export function BoutonAccueil({ className = BOUTON_NAV, avant = null }) {
  * Bouton « Accueil » avec son nom écrit (demande de Mme SOULAMA du 19/12/2026 : « ajouter un bouton accueil ») :
  * la maison seule passait inaperçue. `clair` = sur fond blanc (pages sans en-tête bleu).
  */
-export function BoutonAccueilTexte({ clair = false, avant = null, className = "" }) {
+export function BoutonAccueilTexte({ clair = false, avant = null, className = "", petit = false }) {
   const aller = () => { try { avant?.(); } catch { /* rien */ } allerAccueil(); };
   const style = clair
     ? "bg-white border border-ls-blue-100 text-[#0B1E45] shadow-[0_4px_14px_rgba(15,40,90,0.12)] hover:border-ls-blue-200"
@@ -48,7 +48,7 @@ export function BoutonAccueilTexte({ clair = false, avant = null, className = ""
     <button type="button" onClick={aller} title="Retour à l'accueil" aria-label="Accueil"
       className={`inline-flex items-center gap-1.5 pl-2.5 pr-3 py-2 rounded-full text-[12px] font-black shrink-0 active:scale-[0.97] transition ${style} ${className}`}>
       <Home className="w-[17px] h-[17px] shrink-0" strokeWidth={2.5} />
-      <span className="leading-none">Accueil</span>
+      <span className={`leading-none ${petit ? "hidden min-[420px]:inline" : ""}`}>Accueil</span>
     </button>
   );
 }

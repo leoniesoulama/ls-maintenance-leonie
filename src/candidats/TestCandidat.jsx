@@ -412,7 +412,7 @@ function QuestionOrale({ q, statut, vueLe, envoyerOral, majOral, arretRef, setEn
   return (
     <div className="space-y-2">
       {phase === "attente" && <>
-        <p className="rounded-xl bg-purple-50 border border-purple-200 p-3 text-sm text-purple-900 flex gap-2"><Mic className="w-4 h-4 shrink-0 mt-0.5" />Répondez à voix haute. Vous avez {limite} secondes, <b>une seule fois</b>. Lisez bien la question, puis touchez le bouton quand vous êtes prêt.</p>
+        <p className="rounded-xl bg-purple-50 border border-purple-200 p-3 text-sm text-purple-900 flex gap-2"><Mic className="w-4 h-4 shrink-0 mt-0.5" /><span>Répondez à voix haute. Vous avez {limite} secondes, <b>une seule fois</b>. Lisez bien la question, puis touchez le bouton quand vous êtes prêt.</span></p>
         <button onClick={commencer} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-600 to-red-500 text-white font-black flex items-center justify-center gap-2 shadow"><Mic className="w-5 h-5" />Je suis prêt : enregistrer ma réponse</button>
       </>}
       {phase === "enregistre" && <div className="rounded-2xl border-2 border-red-300 bg-red-50 p-3 space-y-3">

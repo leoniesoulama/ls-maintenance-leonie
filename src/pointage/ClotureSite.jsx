@@ -126,7 +126,7 @@ export default function ClotureSite({ site, date, onToast, onFini, compact = fal
             className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black text-[13px] flex items-center justify-center gap-1.5 shadow-sm"><Check className="w-4 h-4" />Oui, tout s'est passé comme annoncé ce matin</button>
         </div>
       )}
-      {a.cloture && <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-900 flex items-center gap-1.5"><Check className="w-4 h-4 shrink-0" />Déjà clôturée par <b>{a.cloture.par?.nom || "?"}</b> à {heure(a.cloture.at)}{a.cloture.version > 1 ? ` (version ${a.cloture.version})` : ""} : vous pouvez corriger.</div>}
+      {a.cloture && <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-900 flex items-center gap-1.5"><Check className="w-4 h-4 shrink-0" /><span className="min-w-0">Déjà clôturée par <b>{a.cloture.par?.nom || "?"}</b> à {heure(a.cloture.at)}{a.cloture.version > 1 ? ` (version ${a.cloture.version})` : ""} : vous pouvez corriger.</span></div>}
       <div className="grid grid-cols-3 gap-2">
         <Tuile libelle="Camions" valeur={r.camions} Icone={Truck} teinte="bleu" sous={r.camionsNuit ? `dont ${r.camionsNuit} de nuit` : ""} onClick={() => voirVeh("Camions au travail", "camion")} />
         <Tuile libelle="Engins" valeur={r.engins} Icone={Construction} teinte="orange" sous={r.enginsNuit ? `dont ${r.enginsNuit} de nuit` : ""} onClick={() => voirVeh("Engins au travail", "engin")} />

@@ -32,7 +32,10 @@ export function lireOptions(children) {
   return res;
 }
 
-export default function Select({ value, onChange, children, className = "", disabled, recherche, icone, titre, ...reste }) {
+// v625 : une liste sans classe ni icône reçoit le cadre commun des champs (avant : texte nu, sans bordure)
+const CADRE_DEFAUT = "w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm shadow-sm";
+export default function Select({ value, onChange, children, className: classe = "", disabled, recherche, icone, titre, ...reste }) {
+  const className = String(classe).trim() || icone ? classe : CADRE_DEFAUT;
   const options = useMemo(() => lireOptions(children), [children]);
   const choix = options.filter((o) => o.valeur !== "");
   // Sécurité : aucune option lisible → liste native ; une liste réduite à « Tous… » garde le même menu (v347)

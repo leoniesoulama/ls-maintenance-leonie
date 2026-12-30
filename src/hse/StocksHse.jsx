@@ -675,7 +675,7 @@ function TableauDeBordHse({ stocks, mouvements, sites }) {
       </Bandeau>
       {t.alertes.length > 0 && (
         <Carte titre={`Alertes de réapprovisionnement (${t.alertes.length})`} Icone={AlertTriangle} classe="bg-red-100 text-red-700">
-          {t.alertes.map((s) => <div key={s.id} className="flex items-center gap-2 text-sm rounded-xl border border-red-200 border-l-[5px] border-l-red-500 bg-red-50/50 px-2.5 py-2 my-1"><AlertTriangle className="w-4 h-4 text-red-600 shrink-0" /> {libelleArticle(s)} · {s.site} : <b>{s.quantite || 0}</b> restant(s) (seuil {s.seuil ?? 2})</div>)}
+          {t.alertes.map((s) => <div key={s.id} className="flex items-center gap-2 text-sm rounded-xl border border-red-200 border-l-[5px] border-l-red-500 bg-red-50/50 px-2.5 py-2 my-1"><AlertTriangle className="w-4 h-4 text-red-600 shrink-0" /><span className="min-w-0">{libelleArticle(s)} · {s.site} : <b>{s.quantite || 0}</b> restant(s) (seuil {s.seuil ?? 2})</span></div>)}
         </Carte>
       )}
       <Carte titre="Stocks et valeurs par matériel" Icone={Boxes} classe={TEINTE.orange}>

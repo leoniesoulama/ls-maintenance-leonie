@@ -447,7 +447,7 @@ function ActivitesAValider({ lignes, onDecision, onToast }) {
             <span className="w-9 h-9 rounded-full bg-ls-blue-50 text-ls-blue-800 text-xs font-black flex items-center justify-center shrink-0">{initiales(x.nom)}</span>
             <div className="min-w-0">
               <div className="text-sm font-black text-slate-900 leading-tight mot-entier">{x.nom}</div>
-              <div className="text-xs text-slate-500 flex items-center gap-1"><CalendarDays className="w-3.5 h-3.5" />{jourFr(x.date)} · <b className="text-slate-700">{x.libelle}</b></div>
+              <div className="text-xs text-slate-500 flex items-center gap-1"><CalendarDays className="w-3.5 h-3.5 shrink-0" /><span className="min-w-0">{jourFr(x.date)} · <b className="text-slate-700">{x.libelle}</b></span></div>
             </div>
           </div>
           <Details a={x} />

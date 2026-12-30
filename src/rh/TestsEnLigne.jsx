@@ -8,7 +8,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Plus, KeyRound, ClipboardCheck, ListChecks, Image as ImageIcon, PenLine, Trash2, ArrowUp, ArrowDown, Check, X, MapPin, Clock, RefreshCw, Smartphone, AlertTriangle, Inbox, ChevronRight, Lock, Mic, Sparkles, Download, Shuffle, BookOpen, ShieldAlert, BarChart3, Copy, MessageCircle } from "lucide-react";
 import Select from "../Select";
-import { Carte, Champ, Fenetre, classeChamp } from "../caisse/ui";
+import { Carte, Champ, Fenetre, classeChamp, classeSaisie } from "../caisse/ui";
 import { GrilleOnglets, ChoixBoutons } from "../hse/habillageHse";
 import { BoutonRetour, ChargementZone } from "../habillage";
 import { confirmer } from "../Dialogues";
@@ -330,8 +330,8 @@ function FichePassage({ id, onRetour, onToast }) {
                   {q.type === "oral" ? <ReponseOrale o={p.oraux?.[q.id]} url={r.audios?.[q.id]} />
                     : <p className="text-sm whitespace-pre-line rounded-xl bg-white border border-slate-200 p-2 min-h-[2.5rem]">{rep?.texte || <span className="text-slate-400">Pas de réponse</span>}</p>}
                   {q.corrige && <details className="rounded-xl bg-emerald-50 border border-emerald-200 p-2 text-xs text-emerald-900"><summary className="font-bold cursor-pointer">Corrigé et barème</summary><p className="mt-1 whitespace-pre-line">{q.corrige}</p></details>}
-                  {p.statut !== "en_cours" && <label className="flex items-center gap-2 text-sm"><span className="font-bold text-[#0B1E45]">Points :</span>
-                    <input inputMode="decimal" value={notes[q.id] ?? ""} onChange={(e) => setNotes({ ...notes, [q.id]: e.target.value })} className={`${classeChamp} w-20 text-center`} placeholder="—" />
+                  {p.statut !== "en_cours" && <label className="flex items-center gap-2 text-sm"><span className="font-bold text-[#0B1E45] whitespace-nowrap">Points :</span>
+                    <input inputMode="decimal" value={notes[q.id] ?? ""} onChange={(e) => setNotes({ ...notes, [q.id]: e.target.value })} className={`${classeSaisie} w-20 shrink-0 text-center`} placeholder="—" />
                     <span className="text-slate-500">sur {q.points}</span></label>}
                 </> : <div className="space-y-1">{q.choix.map((c, k) => {
                   const choisi = rep?.choix === k, bonne = q.bonne === k;
@@ -459,7 +459,7 @@ function EditeurTest({ test, types, onRetour, onToast }) {
             </div>}
             {noteeParRh(q) && <textarea value={q.corrige || ""} onChange={(e) => majQ(i, { corrige: e.target.value })} rows={2} className={`${classeChamp} text-xs`} placeholder="Corrigé et barème pour la RH (jamais montré au candidat)" />}
             <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-sm"><span className="font-bold text-[#0B1E45]">Points :</span>
+              <label className="flex items-center gap-2 text-sm"><span className="font-bold text-[#0B1E45] whitespace-nowrap">Points :</span>
                 <input inputMode="numeric" value={q.points} onChange={(e) => majQ(i, { points: e.target.value.replace(/\D/g, "").slice(0, 2) })} className={`${classeChamp} w-16 text-center`} /></label>
               {!noteeParRh(q) && <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={q.eliminatoire === true} onChange={(e) => majQ(i, { eliminatoire: e.target.checked })} className="accent-red-600" />
                 <span className="font-bold text-red-700">Éliminatoire</span></label>}
