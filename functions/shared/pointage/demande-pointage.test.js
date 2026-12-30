@@ -18,6 +18,10 @@ describe("Pas de demande de paiement sans pointage du jour (26/12/2026)", () => 
     expect(exempteDePointage({ roles: ["SUP"] }, { type: "transport", groupe: [{ sens: "remontee" }] })).toBe(true);
     expect(exempteDePointage({ roles: ["SUP"] }, { type: "transport", groupe: [{ sens: "repos" }] })).toBe(false);
     expect(exempteDePointage({ roles: ["RAF"] }, { type: "carburant" })).toBe(false);
+    // v629 : avance sur salaire et prêt sans pointage du jour, même hors site
+    expect(exempteDePointage({ roles: ["SUP"] }, { type: "avance", site: "Hors site" })).toBe(true);
+    expect(exempteDePointage({ roles: [] }, { type: "pret" })).toBe(true);
+    expect(exempteDePointage({ roles: ["SUP"] }, { type: "ration" })).toBe(false);
     expect(exempteDePointage({ roles: ["SUP"] }, { type: "avance" }, { automatique: true })).toBe(true);
   });
 });

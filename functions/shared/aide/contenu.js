@@ -1414,6 +1414,8 @@ export const QUESTIONS = [
         img: { e: "POINTAGE", t: "Ma journée", b: [["etat", "Pointage envoyé"], ["bouton", "Nouvelle demande"]], f: 1 } },
       { t: "Exceptions : la Direction, et la demande de transport pour partir sur le site (vous êtes encore en repos chez vous).",
         img: { e: "CAISSE", t: "Mon transport", b: [["choix", ["Départ sur site", "Départ en repos"], 0], ["bouton", "Envoyer"]], f: 0 } },
+      { t: "L'avance sur salaire et le prêt se demandent aussi sans pointage, n'importe quel jour et où que vous soyez : en repos, en congé, chez vous ou hors site. Les règles restent : un an d'ancienneté pour un prêt, 100 000 F d'avances payées sur 3 mois.",
+        img: { e: "DOSSIER", t: "Demander un prêt ou une avance", b: [["choix", ["Avance sur salaire", "Prêt"], 0], ["champ", "Montant", "50 000 F"], ["bouton", "Envoyer ma demande"]], f: 2 } },
     ] },
   { id: "ration-maintenance", module: "pointage", q: "Maintenancier : pourquoi je n'ai pas de ration aujourd'hui ?", mots: ["ration", "maintenance", "maintenancier", "mecanicien", "soudeur", "pneumaticien", "graisseur", "aide", "saisie", "saisir", "donnee", "soir", "fin de journee", "pas de ration"], cible: { module: "pointage", vue: "jour" },
     etapes: [
@@ -1733,6 +1735,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-30", version: 629, titre: "Avance et prêt sans pointage, même hors site", texte: "L'avance sur salaire et le prêt se demandent maintenant même sans avoir pointé ce jour-là, et où que l'on soit (repos, congé, chez soi, hors site). Les autres demandes de paiement demandent toujours le pointage du jour.", question: "pointer-avant-demande" },
   { date: "2026-12-30", version: 628, titre: "Qui n'est pas actif dans le mois, hors pointage", texte: "Rapport du soir, onglet « Le mois (hors pointage) » : pour le bureau, l'encadrement et les coursiers, qui n'a rien fait du tout, qui a seulement pointé et qui a été actif, jour par jour. PDF, Excel ou WhatsApp.", question: "activite-mois" },
   { date: "2026-12-30", version: 627, titre: "Consultez toujours la cloche", texte: "À sa prochaine ouverture de l'application, chaque membre de LS voit un message sur la cloche des notifications (en haut à droite) : à quoi elle sert, l'ouvrir le matin, à midi et le soir, lire chaque message. Il coche « J'ai compris ». La Direction voit, dans la synthèse des notifications, qui l'a fait.", question: "consulter-la-cloche" },
   { date: "2026-12-30", version: 626, titre: "Objectifs du service RH, avec rapport et notification", texte: "Module RH, onglet « Objectifs » : 14 objectifs mesurés tout seuls (dossiers complets, pièces vérifiées, contrats, fiches de paie, pointage, siège et coursiers, absences, certificats, rations et transport validés en 24 h, entrées sur site, rotations, synthèse de paie, entretiens, tests en ligne), en vert, orange ou rouge. Rapport d'activité du jour ou du mois en PDF, Excel ou WhatsApp. Chaque jour ouvré à 18 h, l'équipe RH reçoit son niveau par notification.", question: "objectifs-rh" },

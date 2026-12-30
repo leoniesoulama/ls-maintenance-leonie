@@ -23,11 +23,16 @@ export function aPointeLe(journees = [], { uid, nom } = {}) {
  * Demandes qui ne demandent pas de pointage :
  * - la Direction (DG) et le compte support ;
  * - le transport de départ sur site (la personne est chez elle, en repos : elle ne peut pas pointer le travail) ;
- * - les demandes préparées par l'application elle-même (rotations préparées).
+ * - les demandes préparées par l'application elle-même (rotations préparées) ;
+ * - l'avance sur salaire et le prêt (Mme SOULAMA, 30/12/2026 : « même hors site, et même si on n'a pas pointé
+ *   cette même journée ») : la personne peut être en repos, en congé ou chez elle.
  */
+export const TYPES_SANS_POINTAGE = new Set(["avance", "pret"]);
+
 export function exempteDePointage(u = {}, v = {}, { automatique = false } = {}) {
   if (automatique || u.support) return true;
   if ((u.roles || []).includes("DG")) return true;
+  if (TYPES_SANS_POINTAGE.has(v.type)) return true;
   if (v.type === "transport" && typeTransport(v.groupe) === "remontee") return true;
   return false;
 }
