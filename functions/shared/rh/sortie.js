@@ -42,7 +42,7 @@ export function controlerSortie(s, { aujourdhui, dateEntree } = {}) {
   return null;
 }
 
-export const libelleSortie = (s) => (s ? `${MOTIFS_SORTIE[s.motif] || "Sortie"}${s.motif === "autre" && s.precision ? ` : ${s.precision}` : s.precision ? ` (${s.precision})` : ""}` : "");
+export const libelleSortie = (s) => (s?.fusionneDans ? `Dossier en double, fusionné dans ${s.fusionneDans}` : s ? `${MOTIFS_SORTIE[s.motif] || "Sortie"}${s.motif === "autre" && s.precision ? ` : ${s.precision}` : s.precision ? ` (${s.precision})` : ""}` : "");
 
 const plat = (n) => String(n ?? "").split(" (")[0].toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 /** Mêmes mots du nom, dans n'importe quel ordre */

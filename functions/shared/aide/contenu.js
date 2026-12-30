@@ -942,6 +942,15 @@ export const QUESTIONS = [
       { t: "Rien ne s'efface : la fiche reste dans « Sortis ». En cas d'erreur, « Réintégrer dans l'entreprise » remet la personne dans la liste du personnel et rouvre son compte.",
         img: { e: "RH", t: "AGENT EXEMPLE", b: [["carte", "Sorti(e) le 20/12/2026", "Fin de contrat"], ["bouton", "Réintégrer dans l'entreprise", "vert"]], f: 1 } },
     ] },
+  { id: "dossier-en-double", module: "rh", q: "Une personne a deux dossiers RH : comment les fusionner ?", mots: ["doublon", "double", "deux dossiers", "fusion", "fusionner", "meme personne", "matricule", "dossier"], cible: { module: "rh", vue: "dossiers" },
+    etapes: [
+      { t: "Onglet « Dossiers » : ouvrez un des deux dossiers, puis « Dossier en double : fusionner ».",
+        img: { e: "RH", t: "AGENT EXEMPLE", b: [["bouton", "Modifier la fiche", "gris"], ["bouton", "Dossier en double : fusionner", "violet"], ["bouton", "Sortie de l'entreprise", "rouge"]], f: 1 } },
+      { t: "Choisissez l'autre dossier (les noms proches et le même téléphone sont proposés en premier), le dossier à garder et le nom de la pièce d'identité.",
+        img: { e: "RH", t: "Dossier en double", b: [["liste", "L'autre dossier", "LS-0999 · AGENT EXEMPLE"], ["choix", ["LS-0999 · gardé", "LS-0998"], 0], ["choix", ["AGENT EXEMPLE", "AGENT EXEMPLE JEAN"], 1]], f: 1 } },
+      { t: "L'application dit ce qui va se passer : les pièces passent dans le dossier gardé, ce qui lui manque est repris, l'autre dossier est fermé. Indiquez le motif, puis « Fusionner les dossiers ». La personne reste dans la liste du personnel, au planning, et garde son compte.",
+        img: { e: "RH", t: "Dossier en double", b: [["alerte", "Ce qui va se passer"], ["champ", "Motif", "Même personne, vérifié sur la CNI"], ["bouton", "Fusionner les dossiers", "violet"]], f: 2 } },
+    ] },
   { id: "absence", module: "rh", q: "Comment saisir une absence ?", mots: ["absence", "absent", "justifiee", "non justifiee", "demi journee"], cible: { module: "rh", vue: "pointage" },
     etapes: [
       { t: "Onglet « Absences » : « Pointer une absence ».",
@@ -1689,6 +1698,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-30", version: 622, titre: "RH : fusionner deux dossiers de la même personne", texte: "Quand une personne a deux dossiers RH, la RH en garde un : les pièces de l'autre y passent, ce qui manquait est repris, et le dossier en double est fermé. La personne reste dans la liste du personnel, au planning, et garde son compte.", question: "dossier-en-double" },
   { date: "2026-12-30", version: 621, titre: "Jours de travail : « Pas pointé » au lieu de « Autre »", texte: "Dans le journal du mois d'un dossier, un jour où la personne n'a pas pointé (seuls des rappels lui ont été envoyés) s'affiche maintenant « Pas pointé », avec le nombre de rappels. Ces jours ne cachent plus le jour de travail noté dans le fichier superviseur du Drive, qui est de nouveau compté.", question: "mes-jours" },
   { date: "2026-12-30", version: 620, titre: "Rapport caméras pour les agents de suivi des convois", texte: "Les agents de suivi ont leur propre module, très simple : chaque camion du jour avec son chauffeur, et pour chacun la fatigue, les ÉPI et le comportement vus aux caméras. Un chauffeur fatigué prévient tout de suite les Opérations et le HSE ; s'il s'endort, la Direction aussi. Les rapports comptent dans le dossier RH et le classement des chauffeurs.", question: "rapport-cameras" },
   { date: "2026-12-30", version: 619, titre: "RH : téléphone du candidat", texte: "Le numéro de téléphone du candidat est obligatoire dans le registre des entretiens et tests et à l'ajout d'une candidature. Il apparaît dans le tableau du registre (toucher le numéro pour appeler), dans la recherche et dans les téléchargements PDF et Excel.", question: "registre-entretiens-tests" },

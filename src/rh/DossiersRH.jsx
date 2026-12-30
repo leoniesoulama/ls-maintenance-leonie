@@ -36,7 +36,8 @@ import { nettoyerLigneContrat, controlerContrat, etatContrat, joursAvantFin, ETA
 import { lireXlsx, lireCsv } from "./lireXlsx";
 import { rapprocherFichier, controlerDepotFiches } from "../../functions/shared/rh/fiches-paie.js";
 import { MOTIFS_SORTIE, nettoyerSortie, controlerSortie, libelleSortie } from "../../functions/shared/rh/sortie.js";
-import { LogOut, UserCheck } from "lucide-react";
+import { LogOut, UserCheck, Merge } from "lucide-react";
+import { dossierAGarder } from "../../functions/shared/rh/fusion.js";
 import { demanderTexte } from "../Dialogues";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -121,7 +122,8 @@ export function Dossiers({ u, dossiers, onToast, ouvert, setOuvert, personnes })
   const jour = aujourdhui();
   if (salaries === null) return <ChargementZone />;
   const sal = salaries.find((s) => s.matricule === ouvert);
-  if (sal) return <FicheSalarie u={u} salarie={sal} pieces={pieces} referentiel={referentiel} personnes={personnes} onToast={onToast} onRetour={() => setOuvert(null)} />;
+  if (sal) return <FicheSalarie u={u} salarie={sal} pieces={pieces} referentiel={referentiel} personnes={personnes} onToast={onToast} onRetour={() => setOuvert(null)}
+    salaries={salaries} onOuvrir={setOuvert} />;
 
   const lignes = salaries.map((s) => ({ s, c: completude(s, pieces, referentiel, jour) }))
     .filter(({ s }) => !recherche || s.matricule === recherche)
@@ -604,9 +606,10 @@ function PiecesParRubrique({ siennes, referentiel, gestion, onToast, onNouvelleV
 }
 
 // ---------------------------------------------------------------- Fiche salarié
-function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, onRetour }) {
+function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, onRetour, salaries = [], onOuvrir }) {
   const [depot, setDepot] = useState(null); // {} = nouvelle pièce ; pièce = nouvelle version
   const [modif, setModif] = useState(false);
+  const [fusion, setFusion] = useState(false);
   const [sortie, setSortie] = useState(false);
   const [journal, setJournal] = useState(null);
   const jour = aujourdhui();
@@ -627,6 +630,7 @@ function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, 
         </div>
         <div className="flex flex-wrap gap-1.5">
           <button onClick={() => setModif(true)} className="px-3 py-2 rounded-full bg-white border border-slate-200 shadow-sm hover:bg-slate-50 text-slate-700 text-xs font-bold">Modifier la fiche</button>
+          {s.statut !== "sorti" && <button onClick={() => setFusion(true)} className="px-3 py-2 rounded-full bg-white border border-violet-200 shadow-sm hover:bg-violet-50 text-violet-700 text-xs font-bold inline-flex items-center gap-1"><Merge className="w-3.5 h-3.5" />Dossier en double : fusionner</button>}
           {s.statut !== "sorti" && <button onClick={() => setSortie(true)} className="px-3 py-2 rounded-full bg-white border border-red-200 shadow-sm hover:bg-red-50 text-red-700 text-xs font-bold inline-flex items-center gap-1"><LogOut className="w-3.5 h-3.5" />Sortie de l'entreprise</button>}
         </div>
       </EnTeteFiche>
@@ -665,6 +669,7 @@ function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, 
       </Carte>
       {depot && <FenetrePiece matricule={s.matricule} referentiel={referentiel} gestion remplace={depot.id ? depot : null} onClose={() => setDepot(null)} onToast={onToast} />}
       {sortie && <FenetreSortie s={s} onToast={onToast} onClose={() => setSortie(false)} />}
+      {fusion && <FenetreFusion s={s} salaries={salaries} pieces={pieces} onToast={onToast} onClose={() => setFusion(false)} onFait={(m) => { setFusion(false); onOuvrir?.(m); }} />}
       {modif && <FenetreSalarie titre="Modifier la fiche" modification initial={{ ...s, motif: "" }} personnes={personnes} onClose={() => setModif(false)}
         onValider={(v) => lancer(onToast, "modifierSalarieRH", { ...v, matricule: s.matricule }, "Fiche modifiée")} />}
     </div>
@@ -676,6 +681,13 @@ function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, 
 function BlocSortie({ s, onToast }) {
   const so = s.sortie;
   const [envoi, setEnvoi] = useState(false);
+  if (so?.fusionneDans) return (
+    <Carte titre="Dossier en double (fusionné)" Icone={Merge} classe={TEINTE.ardoise}>
+      <p className="text-sm text-slate-700">Ce dossier était un doublon. Tout ce qu'il contenait (pièces, informations) a été repris dans le dossier <b>{so.fusionneDans}</b>, le {formatDateHeure(so.at)}, par {so.par?.nom || "—"}.</p>
+      {so.observation && <p className="mt-1.5 rounded-xl bg-slate-50 border border-slate-100 border-l-4 border-l-slate-400 px-3 py-2 text-sm text-slate-700">{so.observation}</p>}
+      <p className="mt-1.5 text-xs text-slate-500">La personne n'est pas sortie de l'entreprise : utilisez le dossier {so.fusionneDans}.</p>
+    </Carte>
+  );
   const reintegrer = async () => {
     const motif = await demanderTexte(`Réintégrer ${s.nom} dans l'entreprise ? Il (elle) revient dans la liste du personnel et son compte de l'application est rouvert. L'entrée sur un site reste à faire.`,
       { titre: "Réintégrer", ok: "Réintégrer", min: 3, placeholder: "Motif (ex. sortie saisie par erreur, retour)" });
@@ -743,6 +755,101 @@ function FenetreSortie({ s, onToast, onClose }) {
       <div className="grid grid-cols-2 gap-2">
         <button onClick={onClose} className="py-3 rounded-full bg-white border border-slate-200 text-slate-700 font-bold text-sm">Annuler</button>
         <button disabled={!!err || envoi || !apercu || !!apercu.erreur} onClick={valider} className="py-3 rounded-full bg-gradient-to-r from-red-600 to-red-500 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm">{envoi ? "Envoi…" : "Confirmer la sortie"}</button>
+      </div>
+    </Fenetre>
+  );
+}
+
+
+// ---------------------------------------------------------------- Dossier en double (v622)
+/** Fusion de deux dossiers de la même personne : on choisit l'autre dossier, celui à garder et le nom affiché */
+function FenetreFusion({ s, salaries, pieces, onToast, onClose, onFait }) {
+  const actifs = useMemo(() => (salaries || []).filter((x) => x.statut !== "sorti" && x.matricule !== s.matricule), [salaries, s.matricule]);
+  const proches = useMemo(() => {
+    const p = fichesProches(s.nom, actifs, { seuil: 0.6, max: 5 }).map((x) => x.matricule);
+    const tel = s.telephone ? actifs.filter((x) => x.telephone === s.telephone).map((x) => x.matricule) : [];
+    return [...new Set([...tel, ...p])];
+  }, [actifs, s.nom, s.telephone]);
+  const [autre, setAutre] = useState(proches[0] || "");
+  const o = actifs.find((x) => x.matricule === autre) || null;
+  const nbPieces = useMemo(() => { const m = {}; for (const p of pieces || []) m[p.matricule] = (m[p.matricule] || 0) + 1; return m; }, [pieces]);
+  const [garder, setGarder] = useState("");
+  const [nom, setNom] = useState("");
+  const [motif, setMotif] = useState("");
+  const [apercu, setApercu] = useState(null);
+  const [envoi, setEnvoi] = useState(false);
+  useEffect(() => {
+    if (!o) { setGarder(""); setNom(""); return; }
+    const g = dossierAGarder(s, o, nbPieces);
+    setGarder(g.matricule);
+    setNom(([s, o].map((x) => x.nom).sort((a, b) => b.length - a.length))[0]);
+  }, [o?.matricule]); // eslint-disable-line react-hooks/exhaustive-deps
+  const garde = garder === s.matricule ? s : o;
+  const absorbe = garder === s.matricule ? o : s;
+  useEffect(() => {
+    setApercu(null);
+    if (!garde || !absorbe) return;
+    commandeRH("fusionnerDossiersRH", { garder: garde.matricule, absorber: absorbe.matricule, nom, mode: "apercu" })
+      .then((r) => setApercu(r.apercu)).catch((e) => setApercu({ erreur: messageErreur(e) }));
+  }, [garde?.matricule, absorbe?.matricule, nom]); // eslint-disable-line react-hooks/exhaustive-deps
+  const valider = async () => {
+    setEnvoi(true);
+    const r = await lancer(onToast, "fusionnerDossiersRH", { garder: garde.matricule, absorber: absorbe.matricule, nom, motif }, `Dossiers fusionnés dans ${garde.matricule}`);
+    setEnvoi(false);
+    if (r) onFait(garde.matricule);
+  };
+  const ligne = (x) => `${x.matricule} · ${x.nom}${x.poste ? ` · ${x.poste}` : ""}`;
+  const detail = (x) => [x.uid ? "compte de l'application" : "sans compte", x.contrat ? "contrat" : "sans contrat", `${nbPieces[x.matricule] || 0} pièce(s)`].join(" · ");
+  return (
+    <Fenetre titre="Dossier en double : fusionner" Icone={Merge} sous={`${s.nom} · ${s.matricule}`} onClose={onClose}>
+      <p className="text-sm text-slate-600 mb-3">Quand une même personne a deux dossiers, on en garde un. L'autre lui donne ses pièces et ce qui lui manque, puis il est fermé. La personne reste dans la liste du personnel, au planning et garde son compte.</p>
+      <Champ label="L'autre dossier de cette personne" requis>
+        <Select value={autre} onChange={(e) => setAutre(e.target.value)} className={classeChamp} recherche>
+          <option value="">— Choisir le dossier —</option>
+          {proches.length > 0 && <optgroup label="Proposés (nom proche ou même téléphone)">{proches.map((m) => { const x = actifs.find((y) => y.matricule === m); return x ? <option key={m} value={m}>{ligne(x)}</option> : null; })}</optgroup>}
+          <optgroup label="Tous les dossiers">{actifs.filter((x) => !proches.includes(x.matricule)).sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map((x) => <option key={x.matricule} value={x.matricule}>{ligne(x)}</option>)}</optgroup>
+        </Select>
+      </Champ>
+      {o && (
+        <>
+          <Champ label="Dossier à garder" requis>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {[s, o].map((x) => (
+                <button key={x.matricule} type="button" onClick={() => setGarder(x.matricule)}
+                  className={`text-left rounded-2xl border-2 px-3 py-2 ${garder === x.matricule ? "border-violet-500 bg-violet-50" : "border-slate-200 bg-white"}`}>
+                  <div className="text-sm font-black text-slate-900 mot-entier">{x.matricule}{garder === x.matricule ? " · gardé" : ""}</div>
+                  <div className="text-xs text-slate-700 mot-entier">{x.nom}</div>
+                  <div className="text-[11px] text-slate-500 mot-entier">{detail(x)}</div>
+                </button>
+              ))}
+            </div>
+          </Champ>
+          <Champ label="Nom à afficher (celui de la pièce d'identité)" requis>
+            <div className="grid grid-cols-1 gap-2">
+              {[...new Set([s.nom, o.nom])].map((n) => (
+                <button key={n} type="button" onClick={() => setNom(n)} className={`text-left rounded-xl border-2 px-3 py-2 text-sm font-bold mot-entier ${nom === n ? "border-violet-500 bg-violet-50 text-violet-900" : "border-slate-200 bg-white text-slate-700"}`}>{n}</button>
+              ))}
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1">L'autre nom reste connu du dossier (anciennes saisies, recherche).</p>
+          </Champ>
+          <div className="rounded-xl bg-violet-50 border border-violet-200 border-l-4 border-l-violet-500 px-3 py-2 text-sm mb-3">
+            <div className="font-bold text-violet-900 mb-1">Ce qui va se passer</div>
+            {!apercu ? <p className="text-slate-600">Lecture…</p> : apercu.erreur ? <p className="text-red-700">{apercu.erreur}</p> : (
+              <ul className="list-disc pl-5 space-y-0.5 text-slate-800">
+                <li>Le dossier <b>{apercu.garder}</b> est gardé, au nom de <b>{apercu.nom}</b>.</li>
+                <li>{apercu.pieces ? `${apercu.pieces} pièce(s) du dossier ${apercu.absorber} passent dans le dossier ${apercu.garder}.` : `Le dossier ${apercu.absorber} n'a aucune pièce.`}</li>
+                <li>{apercu.repris.length ? `Repris dans le dossier gardé (il ne les avait pas) : ${apercu.repris.join(", ")}.` : "Rien d'autre à reprendre : le dossier gardé a déjà toutes ces informations."}</li>
+                <li>Le dossier <b>{apercu.absorber}</b> est fermé (« dossier en double »). Rien ne s'efface.</li>
+              </ul>
+            )}
+          </div>
+          <Champ label="Motif" requis><input value={motif} onChange={(e) => setMotif(e.target.value)} className={classeChamp} placeholder="Ex. même personne, vérifié sur la pièce d'identité" /></Champ>
+        </>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={onClose} className="py-3 rounded-full bg-white border border-slate-200 text-slate-700 font-bold text-sm">Annuler</button>
+        <button disabled={!o || envoi || !apercu || !!apercu.erreur || motif.trim().length < 3} onClick={valider}
+          className="py-3 rounded-full bg-gradient-to-r from-purple-700 to-purple-500 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm">{envoi ? "Envoi…" : "Fusionner les dossiers"}</button>
       </div>
     </Fenetre>
   );

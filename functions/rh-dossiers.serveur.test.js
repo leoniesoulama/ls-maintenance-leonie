@@ -271,3 +271,29 @@ describe("Sortie de l'entreprise (v539)", () => {
     expect(base.get("utilisateurs/raf").data.actif).toBeUndefined();
   });
 });
+
+describe("Dossier en double : fusion (v622)", () => {
+  it("pièces et numéros passés au dossier gardé, champs manquants repris, doublon fermé sans les effets d'une sortie", async () => {
+    await C.initialiserSalariesRH(req("oumou", {}));
+    const n = await C.creerSalarieRH(req("oumou", { nom: "Kouassi Jean Marc", poste: "VIDEOSURVEILLANCE", groupe: "chauffeurs" }));
+    const p = await C.deposerPieceRH(req("oumou", { matricule: n.matricule, type: "permis", categories: ["C"], fin: "2030-01-01", numero: "CI-112233", fichier: fichier(n.matricule) }));
+    await expect(C.fusionnerDossiersRH(req("paul", { garder: "LS-0001", absorber: n.matricule }))).rejects.toMatchObject({ code: "permission-denied" });
+    const a = await C.fusionnerDossiersRH(req("oumou", { garder: "LS-0001", absorber: n.matricule, nom: "KOUASSI JEAN MARC", mode: "apercu" }));
+    expect(a.apercu).toMatchObject({ garder: "LS-0001", absorber: n.matricule, nom: "KOUASSI JEAN MARC", pieces: 1 });
+    expect(base.get(`rh_salaries/${n.matricule}`).data.statut).toBe("actif"); // aperçu : rien d'écrit
+    await expect(C.fusionnerDossiersRH(req("oumou", { garder: "LS-0001", absorber: n.matricule }))).rejects.toThrow(/motif/);
+    const r = await C.fusionnerDossiersRH(req("oumou", { garder: "LS-0001", absorber: n.matricule, nom: "KOUASSI JEAN MARC", motif: "Même personne, vérifié sur la CNI" }));
+    expect(r).toMatchObject({ ok: true, matricule: "LS-0001", pieces: 1 });
+    const g = base.get("rh_salaries/LS-0001").data;
+    expect(g).toMatchObject({ nom: "KOUASSI JEAN MARC", uid: "jean", autresNoms: ["KOUASSI JEAN"], statut: "actif" });
+    const d = base.get(`rh_salaries/${n.matricule}`).data;
+    expect(d).toMatchObject({ statut: "sorti", fusionneDans: "LS-0001", sortie: { motif: "doublon", fusionneDans: "LS-0001" } });
+    expect(base.get(`rh_documents/${p.id}`).data).toMatchObject({ matricule: "LS-0001", uid: "jean", fusionDe: n.matricule });
+    expect(base.get(`rh_secrets/${p.id}`).data.matricule).toBe("LS-0001");
+    // ni liste du personnel, ni compte touchés
+    expect(base.get("caisse_config/personnel").data.personnel.map((x) => x.nom)).toContain("KOUASSI JEAN");
+    expect(authAppels).toEqual([]);
+    await expect(C.reintegrerSalarieRH(req("oumou", { matricule: n.matricule, motif: "erreur" }))).rejects.toThrow(/fusionné/);
+    await expect(C.fusionnerDossiersRH(req("oumou", { garder: "LS-0001", absorber: n.matricule, motif: "encore" }))).rejects.toThrow(/fermé/);
+  });
+});

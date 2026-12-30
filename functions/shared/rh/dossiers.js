@@ -207,4 +207,5 @@ export const ACTIONS_AUDIT = {
   nouvelle_version: "Nouvelle version", verification: "Pièce validée", rejet: "Pièce rejetée", archivage: "Pièce archivée",
   ouverture: "Ouverture d'un fichier", numero: "Consultation du numéro complet", referentiel: "Référentiel des pièces modifié", export: "Export",
   historique: "Consultation de l'historique (pointages, sommes, dépenses)",
+  sortie_salarie: "Sortie de l'entreprise", reintegration_salarie: "Réintégration", fusion_dossiers: "Fusion de deux dossiers de la même personne",
 };

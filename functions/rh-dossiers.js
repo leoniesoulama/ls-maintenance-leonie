@@ -44,6 +44,7 @@ import { fusionnerRegistre } from "./shared/maintenance/registre.js";
 import { plateKey } from "./shared/maintenance/parc-base.js";
 import { getAuth } from "firebase-admin/auth";
 import { nettoyerSortie, controlerSortie, libelleSortie, lignesDuPersonnel, apercuSortie, cleMots } from "./shared/rh/sortie.js";
+import { controlerFusion, planFusion, MOTIF_FUSION, LIBELLES_CHAMPS } from "./shared/rh/fusion.js";
 
 const db = () => getFirestore();
 class ErreurRH extends Error {
@@ -317,6 +318,7 @@ async function reintegrerSalarieRH(request) {
   if (!snap.exists) refus("Fiche introuvable.", "not-found");
   const s = snap.data();
   if (s.statut !== "sorti") refus("Cette personne n'est pas sortie de l'entreprise.");
+  if (s.sortie?.fusionneDans) refus(`Ce dossier en double a été fusionné dans ${s.sortie.fusionneDans} : utilisez ce dossier.`);
   const so = s.sortie || {};
   const now = Date.now();
   // Liste du personnel : lignes retirées par la sortie, sinon une ligne tirée de la fiche
@@ -347,6 +349,65 @@ async function reintegrerSalarieRH(request) {
     histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: "Réintégré(e) dans l'entreprise", motif }) });
   await auditer(u, "reintegration_salarie", ref.path, { matricule: s.matricule, motif });
   return { ok: true, personnel: ajoutees, compte };
+}
+
+
+// ---------------------------------------------------------------- Fusion de deux dossiers de la même personne (v622)
+/**
+ * `mode: "apercu"` : ce que la fusion va changer, sans rien écrire. Sinon : pièces et numéros passés au dossier gardé,
+ * champs manquants repris, autres noms ; le dossier en double est fermé sans les effets d'une sortie (liste du
+ * personnel, planning, Opérations et compte inchangés).
+ */
+async function fusionnerDossiersRH(request) {
+  const { u } = await gestionnaire(request);
+  const v = request.data || {};
+  const refG = db().doc(`rh_salaries/${texte(v.garder, 20)}`);
+  const refA = db().doc(`rh_salaries/${texte(v.absorber, 20)}`);
+  const [sg, sa] = await Promise.all([refG.get(), refA.get()]);
+  const g = sg.exists ? sg.data() : null;
+  const a = sa.exists ? sa.data() : null;
+  const err = controlerFusion(g, a);
+  if (err) refus(err);
+  const plan = planFusion(g, a, { nom: v.nom });
+  const piecesA = await db().collection("rh_documents").where("matricule", "==", a.matricule).get();
+  const apercu = { garder: g.matricule, absorber: a.matricule, nom: plan.nom, autresNoms: plan.autresNoms, pieces: piecesA.docs.length,
+    repris: plan.repris.map((k) => LIBELLES_CHAMPS[k] || "Chauffeur communautaire") };
+  if (v.mode === "apercu") return { ok: true, mode: "apercu", apercu };
+  const motif = texte(v.motif, 300);
+  if (motif.length < 3) refus("Indiquez le motif de la fusion (ex. même personne, vérifié sur la pièce d'identité).", "invalid-argument");
+
+  const now = Date.now();
+  await db().runTransaction(async (tx) => {
+    const [g2, a2] = await Promise.all([tx.get(refG), tx.get(refA)]);
+    const err2 = controlerFusion(g2.exists ? g2.data() : null, a2.exists ? a2.data() : null);
+    if (err2) refus(err2);
+    const p2 = planFusion(g2.data(), a2.data(), { nom: v.nom });
+    if (p2.maj.uid && !(await tx.get(db().collection("rh_salaries").where("uid", "==", p2.maj.uid).limit(2))).docs.every((d) => [g.matricule, a.matricule].includes(d.id))) {
+      refus("Ce compte est déjà rattaché à une autre fiche.");
+    }
+    const nomFinal = p2.maj.nom || g2.data().nom;
+    tx.update(refG, { ...p2.maj, cleNom: cleNom(nomFinal), majLe: now,
+      histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Fusion : dossier ${a.matricule} (« ${a.nom} ») repris dans ce dossier`, motif,
+        champs: p2.repris, apres: Object.fromEntries(p2.repris.map((k) => [k, k === "contrat" ? "repris" : String(p2.maj[k] ?? "")])) }) });
+    tx.update(refA, { statut: "sorti", fusionneDans: g.matricule, cleNom: `fusionne-${a.matricule}`, majLe: now,
+      sortie: { date: aujourdhui(), motif: MOTIF_FUSION, fusionneDans: g.matricule, observation: motif, at: now, par: signature(u),
+        personnel: [], planning: false, affectation: false, compte: null },
+      histo: FieldValue.arrayUnion({ at: now, par: signature(u), action: `Dossier en double : fusionné dans ${g.matricule} (« ${nomFinal} »)`, motif }) });
+    auditer(u, "fusion_dossiers", refG.path, { garder: g.matricule, absorber: a.matricule, motif }, tx);
+  });
+  // Pièces et numéros (par lots, après la transaction : les fiches sont déjà fusionnées)
+  const uid = (await refG.get()).data()?.uid || null;
+  const docsA = (await db().collection("rh_documents").where("matricule", "==", a.matricule).get()).docs;
+  for (let i = 0; i < docsA.length; i += 200) {
+    const lot = db().batch();
+    for (const d of docsA.slice(i, i + 200)) {
+      lot.update(d.ref, { matricule: g.matricule, uid, fusionDe: a.matricule });
+      const sec = await db().doc(`rh_secrets/${d.id}`).get();
+      if (sec.exists) lot.update(sec.ref, { matricule: g.matricule });
+    }
+    await lot.commit();
+  }
+  return { ok: true, matricule: g.matricule, pieces: docsA.length, repris: apercu.repris, nom: plan.nom };
 }
 
 // ---------------------------------------------------------------- Pièces
@@ -1023,7 +1084,7 @@ async function chiffreAffairesSalarie(request) {
 
 export const COMMANDES_RH_DOSSIERS = {
   chiffreAffairesSalarie, historiqueSalarieRH, joursTravaillesPersonne, comportementSalarieRH, joursTravaillesPeriodeRH, alignerRhSurPlanning, completerTelephonesRH,
-  initialiserSalariesRH, creerSalarieRH, modifierSalarieRH, sortieSalarieRH, reintegrerSalarieRH, deposerPieceRH, verifierPieceRH, archiverPieceRH, ouvrirPieceRH, voirNumeroRH,
+  initialiserSalariesRH, creerSalarieRH, modifierSalarieRH, sortieSalarieRH, reintegrerSalarieRH, fusionnerDossiersRH, deposerPieceRH, verifierPieceRH, archiverPieceRH, ouvrirPieceRH, voirNumeroRH,
   enregistrerReferentielRH, tracerExportRH, acquitterAlerteRH, importerContratsRH, enregistrerContratRH, marquerCommunautairesRH,
 };
 export { GROUPES_RH };

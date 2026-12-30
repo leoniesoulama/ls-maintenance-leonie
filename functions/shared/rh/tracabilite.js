@@ -39,6 +39,7 @@ export const trimestrePrecedent = (t) => { const [a, q] = [Number(t.slice(0, 4))
 export function indexSalaries(salaries = []) {
   const parUid = new Map(); const parNom = new Map();
   for (const s of salaries) {
+    if (s?.sortie?.fusionneDans) continue; // dossier en double fusionné dans un autre (v622)
     if (s.uid) parUid.set(s.uid, s.matricule);
     const k = cleNom(s.nom);
     parNom.set(k, [...(parNom.get(k) || []), s.matricule]);
