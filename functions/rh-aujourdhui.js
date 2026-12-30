@@ -17,6 +17,7 @@ import {
   indicateursRecrutement, ETATS_POSTE, STATUTS_CANDIDATURE, STATUTS_ENTRETIEN,
   normaliserCni, cniValide, MESSAGE_CNI, nettoyerEvaluation, controlerEvaluation, texteNote, TYPES_EVALUATION, APPRECIATIONS_EVAL,
   nettoyerTestVierge, controlerTestVierge, CATEGORIES_TEST, controlerDateRecrutement, STATUTS_CLOS, BAREME,
+  MESSAGE_TELEPHONE_CANDIDAT, telephoneCandidatValide,
 } from "./shared/rh/recrutement.js";
 import { indexPlanning } from "./shared/planning/index.js";
 import { validateursDuSite, mobilesDuSite, suppleantsDuSite } from "./shared/pointage/validateurs.js";
@@ -191,7 +192,10 @@ async function modifierCandidatureRH(request) {
   const maj = {};
   if (d.nom !== undefined) { const n = texte(d.nom, 100).toUpperCase(); if (n.length < 3) refus("Indiquez le nom du candidat.", "invalid-argument"); maj.nom = n; }
   if (d.cni !== undefined) { const c = normaliserCni(d.cni); if (!cniValide(c)) refus(MESSAGE_CNI, "invalid-argument"); maj.cni = c; }
-  if (d.telephone !== undefined) maj.telephone = String(d.telephone ?? "").replace(/\D/g, "").slice(-10);
+  if (d.telephone !== undefined) {
+    maj.telephone = String(d.telephone ?? "").replace(/\D/g, "").slice(-10);
+    if (!telephoneCandidatValide(maj.telephone) && (maj.telephone || avant.telephone)) refus(MESSAGE_TELEPHONE_CANDIDAT, "invalid-argument");
+  }
   if (d.note !== undefined) maj.note = texte(d.note, 1000);
   const changes = Object.keys(maj).filter((k) => maj[k] !== (avant[k] ?? ""));
   if (!changes.length) return { ok: true, inchange: true };
@@ -389,7 +393,7 @@ async function enregistrerRegistreRH(request) {
   const telephone = String(d.telephone ?? "").replace(/\D/g, "").slice(-10);
   if (nom.length < 3) refus("Indiquez le nom et les prénoms de la personne.", "invalid-argument");
   if (!cniValide(cni)) refus(MESSAGE_CNI, "invalid-argument");
-  if (telephone && telephone.length !== 10) refus("Le numéro de téléphone doit avoir 10 chiffres.", "invalid-argument");
+  if (telephone && telephone.length !== 10) refus(MESSAGE_TELEPHONE_CANDIDAT, "invalid-argument");
   const e = nettoyerEvaluation(d);
   const err = controlerEvaluation(e, { aujourdhui, noteFacultative: true });
   if (err) refus(err, "invalid-argument");
@@ -406,9 +410,13 @@ async function enregistrerRegistreRH(request) {
   const memes = (await liste(db().collection("rh_candidatures").where("cni", "==", cni))).filter((c) => c.cni === cni && c.statut !== "refusee")
     .sort((a, b) => (b.at || 0) - (a.at || 0));
   const meme = memes.find((c) => !posteId || c.posteId === posteId) || memes[0];
+  // Téléphone obligatoire (v619), sauf s'il est déjà sur la fiche de la même CNI
+  if (!telephone && !meme?.telephone) refus(MESSAGE_TELEPHONE_CANDIDAT, "invalid-argument");
   if (meme) {
-    await db().doc(`rh_candidatures/${meme.id}`).update({ evaluations: FieldValue.arrayUnion(ev), histo: FieldValue.arrayUnion(action),
-      ...(telephone && !meme.telephone ? { telephone } : {}) });
+    const histos = [action];
+    if (telephone && meme.telephone && telephone !== meme.telephone) histos.push({ at: now, par: signature(u), action: `Téléphone changé (registre) : ${meme.telephone} → ${telephone}` });
+    await db().doc(`rh_candidatures/${meme.id}`).update({ evaluations: FieldValue.arrayUnion(ev), histo: FieldValue.arrayUnion(...histos),
+      ...(telephone && telephone !== meme.telephone ? { telephone } : {}) });
     return { ok: true, id: meme.id, nouvelle: false, nom: meme.nom };
   }
   const ref = db().collection("rh_candidatures").doc();

@@ -16,7 +16,9 @@ describe("n° de CNI", () => {
   it("obligatoire pour une nouvelle candidature", () => {
     const c = nettoyerCandidature({ posteId: "p", nom: "Kone Paul", recuLe: "2026-12-20" });
     expect(controlerCandidature(c, { aujourdhui: "2026-12-21" })).toMatch(/CNI/);
-    expect(controlerCandidature({ ...c, cni: normaliserCni("CI 0012 3456 78") }, { aujourdhui: "2026-12-21" })).toBeNull();
+    expect(controlerCandidature({ ...c, cni: normaliserCni("CI 0012 3456 78") }, { aujourdhui: "2026-12-21" })).toMatch(/téléphone/);
+    expect(controlerCandidature({ ...c, cni: normaliserCni("CI 0012 3456 78"), telephone: "07123" }, { aujourdhui: "2026-12-21" })).toMatch(/téléphone/);
+    expect(controlerCandidature({ ...c, cni: normaliserCni("CI 0012 3456 78"), telephone: "0700000001" }, { aujourdhui: "2026-12-21" })).toBeNull();
   });
 });
 

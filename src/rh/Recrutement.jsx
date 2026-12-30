@@ -597,7 +597,8 @@ function FenetreCandidature({ postes, posteId, onClose, onFait, onToast }) {
   const [f, setF] = useState({ posteId: posteId || (postes.length === 1 ? postes[0].id : ""), nom: "", cni: "", telephone: "", recuLe: aujourdhuiIso(), note: "" });
   const [fichier, setFichier] = useState(null);
   const [envoi, setEnvoi] = useState(false);
-  const ok = f.posteId && f.nom.trim().length >= 3 && f.recuLe && cniValide(f.cni);
+  const telC = f.telephone.replace(/\D/g, "");
+  const ok = f.posteId && f.nom.trim().length >= 3 && f.recuLe && cniValide(f.cni) && telC.length === 10;
   const valider = async () => {
     setEnvoi(true);
     let cv = null;
@@ -621,7 +622,8 @@ function FenetreCandidature({ postes, posteId, onClose, onFait, onToast }) {
         </Champ>
         <Champ label="Nom du candidat" requis><input className={classeChamp} value={f.nom} onChange={(e) => setF({ ...f, nom: e.target.value })} /></Champ>
         <ChampCni value={f.cni} onChange={(cni) => setF({ ...f, cni })} />
-        <Champ label="Téléphone"><input inputMode="numeric" className={classeChamp} value={f.telephone} onChange={(e) => setF({ ...f, telephone: e.target.value })} placeholder="10 chiffres" /></Champ>
+        <Champ label="Numéro de téléphone du candidat" requis><input type="tel" inputMode="numeric" className={`${classeChamp} ${f.telephone && telC.length !== 10 ? "border-red-400" : ""}`} value={f.telephone} onChange={(e) => setF({ ...f, telephone: e.target.value })} placeholder="10 chiffres, ex. 07 00 00 00 00" /></Champ>
+        {f.telephone && telC.length !== 10 && <p className="text-xs text-red-700 font-bold">Le numéro doit avoir 10 chiffres.</p>}
         <Champ label="Date de réception" requis><input type="date" max={aujourdhuiIso()} className={classeChamp} value={f.recuLe} onChange={(e) => setF({ ...f, recuLe: e.target.value })} /></Champ>
         <Champ label="CV (PDF ou photo)"><input type="file" accept="application/pdf,image/*" data-galerie className={classeChamp} onChange={(e) => setFichier(e.target.files?.[0] || null)} /></Champ>
         <Champ label="Note (facultatif)"><textarea rows={2} className={classeChamp} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Champ>

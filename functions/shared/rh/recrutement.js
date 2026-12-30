@@ -73,11 +73,14 @@ export function nettoyerCandidature(v = {}) {
     recuLe: texte(v.recuLe, 10), cv, note: texte(v.note, 1000),
   };
 }
+/** Téléphone du candidat : obligatoire (v619), 10 chiffres */
+export const MESSAGE_TELEPHONE_CANDIDAT = "Indiquez le numéro de téléphone du candidat (10 chiffres).";
+export const telephoneCandidatValide = (t) => /^\d{10}$/.test(String(t || ""));
 export function controlerCandidature(c, { aujourdhui } = {}) {
   if (!c.posteId) return "Choisissez le poste visé.";
   if (c.nom.length < 3) return "Indiquez le nom du candidat.";
   if (!cniValide(c.cni)) return MESSAGE_CNI;
-  if (c.telephone && c.telephone.length !== 10) return "Le numéro de téléphone doit avoir 10 chiffres.";
+  if (!telephoneCandidatValide(c.telephone)) return MESSAGE_TELEPHONE_CANDIDAT;
   if (!estDate(c.recuLe)) return "Indiquez la date de réception de la candidature.";
   if (aujourdhui && c.recuLe > aujourdhui) return "La date de réception ne peut pas être dans le futur.";
   if (c.cv && (!c.cv.path.startsWith("rh/dossiers/RECRUTEMENT/") || c.cv.path.includes(".."))) return "Fichier du CV refusé.";

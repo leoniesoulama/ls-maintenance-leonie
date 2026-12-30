@@ -43,7 +43,7 @@ export default function RegistreRecrutement({ donnees, onOuvrir, onFait, onToast
         <Tuile libelle="Tests" valeur={ch.tests} Icone={ClipboardList} teinte="vert" actif={filtre === "test"} onClick={() => setFiltre(filtre === "test" ? "tous" : "test")} />
         <Tuile libelle="Note à mettre" valeur={ch.aNoter} Icone={Star} teinte="orange" actif={filtre === "a_noter"} onClick={() => setFiltre(filtre === "a_noter" ? "tous" : "a_noter")} />
       </div>
-      <Recherche value={q} onChange={setQ} placeholder="Nom, prénoms ou n° de CNI…" />
+      <Recherche value={q} onChange={setQ} placeholder="Nom, prénoms, n° de CNI ou téléphone…" />
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <Select value={filtre} onChange={(e) => setFiltre(e.target.value)} aria-label="Afficher">
           {Object.entries(FILTRES_REGISTRE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -52,11 +52,14 @@ export default function RegistreRecrutement({ donnees, onOuvrir, onFait, onToast
         <label className="flex items-center gap-2 text-sm font-bold text-slate-600">Au<input type="date" min={du || undefined} max={aujourdhui()} className={classeChamp} value={au} onChange={(e) => setAu(e.target.value)} /></label>
       </div>
       <p className="text-xs text-slate-500">{lignes.length} entretien(s) et test(s) affiché(s){du || au ? ` du ${dateCourte(du) || "début"} au ${dateCourte(au) || "aujourd'hui"}` : ""}. Toucher une ligne ouvre la fiche de la personne.</p>
-      <Tableau lignes={lignes} largeurMin={720} vide="Aucun entretien ni test enregistré : « Enregistrer un entretien ou un test effectué »."
+      <Tableau lignes={lignes} largeurMin={820} vide="Aucun entretien ni test enregistré : « Enregistrer un entretien ou un test effectué »."
         onLigne={(l) => l.candidatureId && onOuvrir(l.candidatureId)} colonnes={[
           { titre: "Date", rendu: (l) => <span className="font-chiffres whitespace-nowrap">{dateCourte(l.date)}</span> },
           { titre: "Nom et prénoms", rendu: (l) => <span className="font-bold text-[#0B1E45] mot-entier">{l.nom}</span> },
           { titre: "N° de CNI", rendu: (l) => <span className="font-mono">{l.cni || "—"}</span> },
+          { titre: "Téléphone", rendu: (l) => l.telephone
+            ? <a href={`tel:${l.telephone}`} onClick={(e) => e.stopPropagation()} className="font-chiffres whitespace-nowrap text-ls-blue-700 hover:underline">{telLisible(l.telephone)}</a>
+            : <span className="text-[11px] font-bold text-orange-600 whitespace-nowrap">À compléter</span> },
           { titre: "Entretien / test", rendu: (l) => <span className="mot-entier">{l.type}{l.intitule ? <span className="block text-[11px] text-slate-500">{l.intitule}</span> : null}</span> },
           { titre: "Poste", rendu: (l) => <span className="mot-entier text-slate-600">{[l.poste, l.site].filter(Boolean).join(" · ") || "—"}</span> },
           { titre: "Note", classe: "text-right", rendu: (l) => (
@@ -75,6 +78,8 @@ export default function RegistreRecrutement({ donnees, onOuvrir, onFait, onToast
   );
 }
 
+const telLisible = (t) => { const c = String(t || "").replace(/\D/g, ""); return c.length === 10 ? c.replace(/(\d{2})(?=\d)/g, "$1 ") : c; };
+
 function FenetreSaisie({ donnees, onClose, onFait, onToast }) {
   const types = donnees.typesEvaluation || {};
   const appreciations = donnees.appreciations || {};
@@ -85,8 +90,11 @@ function FenetreSaisie({ donnees, onClose, onFait, onToast }) {
   const connue = cniValide(cni) ? (donnees.candidatures || []).find((c) => c.cni === cni) : null;
   const v = Number(String(f.note).replace(",", "."));
   const noteFausse = String(f.note).trim() !== "" && (!Number.isFinite(v) || v < 0 || v > 100);
-  const telFaux = f.telephone && f.telephone.replace(/\D/g, "").length !== 10;
-  const ok = f.nom.trim().length >= 3 && cniValide(cni) && f.type && f.date && !noteFausse && !telFaux;
+  const telChiffres = f.telephone.replace(/\D/g, "");
+  const telFaux = !!f.telephone && telChiffres.length !== 10;
+  // Téléphone obligatoire, sauf s'il est déjà sur la fiche de la même CNI
+  const telOk = telChiffres.length === 10 || (!f.telephone && !!connue?.telephone);
+  const ok = f.nom.trim().length >= 3 && cniValide(cni) && f.type && f.date && !noteFausse && telOk;
   const valider = async () => {
     setEnvoi(true);
     try {
@@ -106,7 +114,12 @@ function FenetreSaisie({ donnees, onClose, onFait, onToast }) {
         </Champ>
         {f.cni && !cniValide(cni) && <p className="text-xs text-red-700 font-bold">{MESSAGE_CNI}</p>}
         {connue && <p className="text-xs rounded-xl bg-sky-50 border border-sky-200 text-sky-900 p-2">Déjà connue : {connue.nom} ({connue.poste}). L'entretien ou le test sera ajouté à sa fiche.</p>}
-        <Champ label="Téléphone (facultatif)"><input inputMode="numeric" className={`${classeChamp} ${telFaux ? "border-red-400" : ""}`} value={f.telephone} onChange={(e) => setF({ ...f, telephone: e.target.value })} placeholder="10 chiffres" /></Champ>
+        <Champ label="Numéro de téléphone du candidat" requis={!connue?.telephone}>
+          <input type="tel" inputMode="numeric" className={`${classeChamp} font-chiffres ${telFaux ? "border-red-400" : ""}`} value={f.telephone} onChange={(e) => setF({ ...f, telephone: e.target.value })}
+            placeholder={connue?.telephone ? `Déjà sur la fiche : ${telLisible(connue.telephone)}` : "10 chiffres, ex. 07 00 00 00 00"} />
+        </Champ>
+        {telFaux && <p className="text-xs text-red-700 font-bold">Le numéro doit avoir 10 chiffres.</p>}
+        {connue?.telephone && !f.telephone && <p className="text-xs text-slate-500">Laissez vide pour garder le numéro de la fiche, ou écrivez le nouveau numéro.</p>}
         {!connue && (
           <Champ label="Poste visé (facultatif)">
             <Select value={f.posteId} onChange={(e) => setF({ ...f, posteId: e.target.value })} aria-label="Poste visé">
