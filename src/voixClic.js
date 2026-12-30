@@ -39,8 +39,8 @@ function choisirVoix() {
 }
 
 /** Dit une phrase (la précédente est coupée) ; `force` : même si la voix est coupée par le réglage (test) */
-export function dire(phrase, force = false) {
-  if (!phrase || !voixDisponible() || !profil || (!force && !reglage())) return;
+export function dire(phrase, force = false, toutProfil = false) {
+  if (!phrase || !voixDisponible() || (!profil && !toutProfil) || (!force && !reglage())) return;
   try {
     const s = window.speechSynthesis;
     if (!voixFr) choisirVoix();

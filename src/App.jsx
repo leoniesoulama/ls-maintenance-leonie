@@ -141,6 +141,9 @@ const ReparateursACompleter = lazy(() => import("./maintenance/ReparateursACompl
 const SuiviPieces = lazy(() => import("./suivi/SuiviPieces"));
 const ConfirmationPointage = lazy(() => import("./pointage/ConfirmationPointage"));
 const ConfirmationWave = lazy(() => import("./wave/ConfirmationWave"));
+const SensibilisationCloche = lazy(() => import("./sensibilisation/SensibilisationCloche"));
+import { doitVoirSensibilisation } from "../functions/shared/sensibilisation.js";
+import { clocheVueSurCeTelephone } from "./sensibilisation/vue";
 const QuestionInspections = lazy(() => import("./hse/QuestionInspections"));
 const MonPointage = lazy(() => import("./pointage/MonPointage"));
 import { estGestionnaireParametres } from "../functions/shared/parametres.js";
@@ -830,6 +833,7 @@ export default function App() {
   // bouton du dossier administratif l'ouvrent aussi
   const [waveOuvert, setWaveOuvert] = useState(false);
   const [waveTic, setWaveTic] = useState(0);
+  const [clocheTic, setClocheTic] = useState(0);
   useEffect(() => {
     const ouvrir = () => setWaveOuvert(true);
     window.addEventListener("ls-confirmer-wave", ouvrir);
@@ -1476,7 +1480,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 626 — 30/12/2026`;
+  const VERSION = `VERSION 627 — 30/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1533,6 +1537,16 @@ export default function App() {
       <Suspense fallback={<Chargement />}>
         <ConfirmationWave session={session} onFini={() => { setWaveOuvert(false); setWaveTic((n) => n + 1); }}
           onDeconnexion={waveOuvert ? null : () => { choisirModule(null); seDeconnecter(); }} />
+        {refus !== null && <AvisRefus message={refus} onClose={() => setRefus(null)} />}
+        <Toast toast={toast} />
+      </Suspense>
+    );
+  }
+  // « Consultez toujours la cloche » (v627) : montrée une fois à chaque membre de LS (sauf le support), jusqu'à ce qu'il coche « J'ai compris »
+  if (modeComptes && session && !visionValide && compteLu && clocheTic === 0 && doitVoirSensibilisation(session, monCompte) && !clocheVueSurCeTelephone(session.uid)) {
+    return (
+      <Suspense fallback={<Chargement />}>
+        <SensibilisationCloche session={session} onFini={() => setClocheTic((n) => n + 1)} onOuvrirCloche={() => setNotifsOuvert(true)} />
         {refus !== null && <AvisRefus message={refus} onClose={() => setRefus(null)} />}
         <Toast toast={toast} />
       </Suspense>

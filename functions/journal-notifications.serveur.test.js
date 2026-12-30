@@ -89,3 +89,18 @@ describe("Synthèse des notifications", () => {
     await expect(C.prendreConnaissance(req("a", { ids: [] }))).rejects.toThrow(/Aucune/);
   });
 });
+
+describe("Sensibilisation à la cloche (v627)", () => {
+  it("le membre confirme une fois ; sans la case, refus ; le support n'écrit rien", async () => {
+    base.set("utilisateurs/a", { data: { nom: "A" }, v: 1 });
+    await expect(C.confirmerSensibilisation(req("a", { sujet: "cloche" }))).rejects.toThrow(/compris/);
+    await expect(C.confirmerSensibilisation(req("a", { sujet: "autre", compris: true }))).rejects.toThrow(/Sujet/);
+    expect((await C.confirmerSensibilisation(req("a", { sujet: "cloche", compris: true }))).ok).toBe(true);
+    const at = base.get("utilisateurs/a").data.sensibilisations.cloche.at;
+    expect(at).toBeGreaterThan(0);
+    expect(base.get("utilisateurs/a").data.nom).toBe("A");
+    expect((await C.confirmerSensibilisation(req("a", { sujet: "cloche", compris: true }))).deja).toBe(true);
+    expect((await C.confirmerSensibilisation(req("s", { sujet: "cloche", compris: true }, null, true))).n).toBe(0);
+    expect(base.has("utilisateurs/s")).toBe(false);
+  });
+});

@@ -55,4 +55,22 @@ async function prendreConnaissance(request) {
   return { ok: true, n };
 }
 
-export const COMMANDES_NOTIFICATIONS = { prendreConnaissance };
+/** Sensibilisation (v627) : le membre confirme avoir compris un message important (ex. « Consultez toujours la cloche ») */
+const SUJETS = ["cloche"];
+async function confirmerSensibilisation(request) {
+  if (!request.auth) refus("Connexion requise.", "unauthenticated");
+  const t = request.auth.token || {};
+  if (t.actif !== true) refus("Compte inactif.", "permission-denied");
+  if (t.t === true) return { ok: true, n: 0 };
+  const sujet = SUJETS.includes(request.data?.sujet) ? request.data.sujet : null;
+  if (!sujet) refus("Sujet inconnu.", "invalid-argument");
+  if (request.data?.compris !== true) refus("Cochez « J'ai compris » avant de continuer.", "invalid-argument");
+  const ref = db().doc(`utilisateurs/${request.auth.uid}`);
+  const s = await ref.get();
+  if (!s.exists) refus("Compte introuvable.", "not-found");
+  if (s.data()?.sensibilisations?.[sujet]?.at) return { ok: true, deja: true };
+  await ref.set({ sensibilisations: { [sujet]: { at: Date.now() } } }, { merge: true });
+  return { ok: true };
+}
+
+export const COMMANDES_NOTIFICATIONS = { prendreConnaissance, confirmerSensibilisation };

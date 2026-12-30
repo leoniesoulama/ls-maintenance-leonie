@@ -1629,6 +1629,15 @@ export const QUESTIONS = [
       { t: "Touchez une photo pour lui écrire une légende et cocher « Bonne pour les réseaux sociaux ». Toutes ces photos se retrouvent dans « Photos pour les réseaux sociaux » (en haut des rapports du jour) : on les ouvre, on les enregistre et on copie la légende pour la publication.",
         img: { e: "HSE", t: "Photos HSE pour la communication", b: [["liste", ["Tongon · Port des ÉPI", "Gabiadji · Arrosage des pistes"]], ["bouton", "Copier la légende"]], f: 1 } },
     ] },
+  { id: "consulter-la-cloche", module: "general", q: "À quoi sert la cloche en haut à droite, et pourquoi la consulter tous les jours ?", mots: ["cloche", "notification", "notifications", "message", "messages", "point rouge", "alerte", "lire", "consulter", "important"],
+    etapes: [
+      { t: "La cloche est toujours en haut à droite de l'écran. C'est votre boîte de messages de LS : le point rouge dit combien de messages vous attendent.",
+        img: { e: "ACCUEIL", t: "La cloche, en haut à droite", b: [["etat", "🔔 3 messages non lus", "rouge"], ["alerte", "Le point rouge : messages qui vous attendent"]], f: 0 } },
+      { t: "Ouvrez-la le matin, à midi et le soir, et chaque fois que votre téléphone sonne. Une panne attribuée, une demande à valider, un paiement, une montée sur site ou une urgence arrivent ici.",
+        img: { e: "NOTIFICATIONS", t: "Mes notifications", b: [["alerte", "Panne attribuée — AA-000-XX01"], ["alerte", "Votre montée sur site est confirmée"], ["alerte", "Demande à valider — LS-0000-000"]], f: 0 } },
+      { t: "Touchez chaque message : il s'ouvre sur ce qu'il faut faire. Puis cochez « J'ai lu ». Au bout de 24 heures sans lecture, la Direction est prévenue : ne pas avoir lu n'est pas une excuse.",
+        img: { e: "NOTIFICATIONS", t: "Mes notifications", b: [["alerte", "Panne attribuée — AA-000-XX01"], ["case", "J'ai lu"]], f: 1 } },
+    ] },
   { id: "lecture-notifications", module: "general", q: "Pourquoi dois-je cocher « J'ai lu » sur mes notifications ?", mots: ["notification", "lu", "lue", "lecture", "cocher", "case", "j'ai lu", "pris connaissance", "24 h", "rappel", "direction", "non lue"],
     etapes: [
       { t: "Chaque notification a une case « J'ai lu ». Ouvrez « Mes notifications » (la cloche, ou le menu de votre compte) et cochez la case quand vous avez lu le message ; « J'ai lu tout ce qui est affiché » coche toutes les notifications de la liste d'un coup.",
@@ -1717,6 +1726,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-30", version: 627, titre: "Consultez toujours la cloche", texte: "À sa prochaine ouverture de l'application, chaque membre de LS voit un message sur la cloche des notifications (en haut à droite) : à quoi elle sert, l'ouvrir le matin, à midi et le soir, lire chaque message. Il coche « J'ai compris ». La Direction voit, dans la synthèse des notifications, qui l'a fait.", question: "consulter-la-cloche" },
   { date: "2026-12-30", version: 626, titre: "Objectifs du service RH, avec rapport et notification", texte: "Module RH, onglet « Objectifs » : 14 objectifs mesurés tout seuls (dossiers complets, pièces vérifiées, contrats, fiches de paie, pointage, siège et coursiers, absences, certificats, rations et transport validés en 24 h, entrées sur site, rotations, synthèse de paie, entretiens, tests en ligne), en vert, orange ou rouge. Rapport d'activité du jour ou du mois en PDF, Excel ou WhatsApp. Chaque jour ouvré à 18 h, l'équipe RH reçoit son niveau par notification.", question: "objectifs-rh" },
   { date: "2026-12-30", version: 624, titre: "Rapport caméras : changer le chauffeur ou le camion, avec les photos", texte: "Chaque chauffeur a sa photo du pointage du jour, à côté de son nom. L'agent qui constate un autre chauffeur au volant, ou le chauffeur sur un autre camion, le change dans le rapport ; le service des opérations et la Direction sont prévenus, et une alerte urgente part au service financier (la ration du jour est à vérifier), à la RH et au superviseur qui avait déclaré ce chauffeur en conduite.", question: "rapport-cameras" },
   { date: "2026-12-30", version: 623, titre: "Rapport caméras : le convoi confirmé crée le bon attendu", texte: "La case « Convoi » demande : le camion a-t-il fait son convoi du début à la fin, sans problème ? Oui : un bon attendu est créé tout de suite, avec l'immatriculation, la date et l'heure. Non : panne, accident, arrêt, détour, retard… et à quel moment ; la Maintenance, le superviseur et le coordinateur sont prévenus. Le rapport du jour (convois et observations) s'envoie sur WhatsApp depuis le module.", question: "rapport-cameras" },

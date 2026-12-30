@@ -14,6 +14,41 @@ import Select from "./Select";
 import { ChargementZone, EnTetePage, BoutonRetour, BoutonAccueilTexte } from "./habillage";
 import { sonActive, changerSon, jouerSon } from "./SonNotifications";
 import { enRetardDeLecture, DELAI_LECTURE_H } from "../functions/shared/notifications-lecture.js";
+import { etatSensibilisation } from "../functions/shared/sensibilisation.js";
+
+/** Direction (v627) : qui a confirmé « Consultez toujours la cloche » */
+function CarteSensibilisation({ utilisateurs }) {
+  const [ouvert, setOuvert] = useState(false);
+  const e = useMemo(() => etatSensibilisation(utilisateurs, "cloche"), [utilisateurs]);
+  if (!e.total) return null;
+  return (
+    <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-4 space-y-2">
+      <button onClick={() => setOuvert(!ouvert)} className="w-full flex items-center gap-3 text-left">
+        <span className="w-10 h-10 rounded-2xl bg-ls-orange-50 text-ls-orange-600 flex items-center justify-center shrink-0"><Bell className="w-5 h-5" /></span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-[15px] font-black text-[#0B1E45]">« Consultez toujours la cloche »</span>
+          <span className="block text-xs text-slate-500"><b className="font-chiffres">{e.confirmes.length}</b> sur <b className="font-chiffres">{e.total}</b> membres ont confirmé avoir compris · {e.restants.length} pas encore</span>
+        </span>
+        <span className={`text-lg font-black font-chiffres ${e.pourcent === 100 ? "text-emerald-600" : "text-ls-orange-600"}`}>{e.pourcent} %</span>
+        {ouvert ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+      </button>
+      <div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-gradient-to-r from-ls-orange-500 to-emerald-500" style={{ width: `${e.pourcent}%` }} /></div>
+      {ouvert && (
+        <div className="space-y-2 pt-1">
+          <p className="text-xs font-black text-slate-600">Pas encore confirmé ({e.restants.length}) : le message s'affichera à leur prochaine ouverture de l'application</p>
+          <div className="flex flex-wrap gap-1.5">
+            {e.restants.map((u) => <span key={u.uid} className="px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-bold text-orange-800 mot-entier">{u.nom}</span>)}
+            {!e.restants.length && <span className="text-sm font-bold text-emerald-700">Tout le monde a confirmé.</span>}
+          </div>
+          {e.confirmes.length > 0 && <p className="text-xs font-black text-slate-600 pt-1">Ont confirmé ({e.confirmes.length})</p>}
+          <div className="flex flex-wrap gap-1.5">
+            {e.confirmes.map((u) => <span key={u.uid} className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 mot-entier">{u.nom} · {quand(u.at)}</span>)}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 // Filtre demandé par un lien de notification (« /?notifications=retard ») : lu une fois à l'ouverture
 const CLE_FILTRE = "ls-notifs-filtre";
@@ -96,6 +131,7 @@ export default function SyntheseNotifications({ session, onToast, onClose }) {
         </div>
         <EnTetePage Icone={Bell} titre={toutes ? "Synthèse des notifications" : "Mes notifications"} sousTitre={toutes ? "Toute l'entreprise (Direction)" : "Ce qui vous a été envoyé"} />
         <ReglageSon />
+        {direction && toutes && <CarteSensibilisation utilisateurs={utilisateurs} />}
         {direction && (
           <div className="grid grid-cols-2 gap-1 bg-white border border-slate-200 shadow-sm p-1 rounded-full">
             {[[true, "Toute l'entreprise"], [false, "Les miennes"]].map(([k, l]) => (
