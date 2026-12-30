@@ -60,6 +60,9 @@ export function casesDesLignes(lignes = []) {
 const caseConstatee = (x) => x.src === "drive" || x.src === "pointage";
 const libelleCase = (x) => CODES_TRAVAIL[x.c] || x.c;
 const sourceCase = (x) => (x.src === "drive" ? "drive" : "planning_pointage");
+// Une journée sans situation n'a pas été pointée : elle ne porte que les rappels envoyés (v621)
+export const estPointee = (p) => !!(p && p.situation);
+const pointees = (liste = []) => liste.filter(estPointee);
 
 // ---------------------------------------------------------------- Personne
 /**
@@ -67,7 +70,8 @@ const sourceCase = (x) => (x.src === "drive" ? "drive" : "planning_pointage");
  * @param pointages  journées pointage_jours de la personne
  * @returns { jours: [{ date, valeur, site, engin, libelle, source, statut, nuit }], prevus: [{ date, site, libelle }] }
  */
-export function joursPersonne({ cases = [], pointages = [], depuis = "", aujourdhui = "" } = {}) {
+export function joursPersonne({ cases = [], pointages: tous = [], depuis = "", aujourdhui = "" } = {}) {
+  const pointages = pointees(tous);
   const jours = new Map();
   const rationDu = new Map();
   for (const x of cases) if (x.r > 0 && dansFenetre(x.date, depuis, aujourdhui)) rationDu.set(x.date, Math.max(rationDu.get(x.date) || 0, x.r));
@@ -188,7 +192,7 @@ export function joursDus({ jours = [], cases = [], pointages = [], conges = [], 
   const dates = datesEntre(depart, borneFin);
   const travail = new Map(jours.map((j) => [j.date, j]));
   const pointe = new Map();
-  for (const p of pointages) if (p && p.etat !== "retournee" && !pointe.has(p.date)) pointe.set(p.date, p);
+  for (const p of pointees(pointages)) if (p.etat !== "retournee" && !pointe.has(p.date)) pointe.set(p.date, p);
   const caseDu = new Map();
   for (const x of cases) if (x?.date) caseDu.set(x.date, x);
   const enConge = conges instanceof Set ? conges : new Set(conges);
@@ -226,7 +230,7 @@ export function joursPeriode({ personnel = [], pointages = [], cases = [], fiche
   };
   for (const p of personnel) ajouter(p.nom, { fonction: p.poste || p.fonction || "", categorie: p.categorie || "", site: p.site || "" });
   for (const f of fiches) { if (f?.retire) continue; const g = ajouter(f.nom, { site: f.site || "" }); if (g && jourValide(f.debut) && (!g.entree || f.debut < g.entree)) g.entree = f.debut; }
-  for (const p of pointages) { const g = ajouter(p.nom, { fonction: p.fonction || "" }); if (g) g.pointages.push(p); }
+  for (const p of pointees(pointages)) { const g = ajouter(p.nom, { fonction: p.fonction || "" }); if (g) g.pointages.push(p); }
   for (const x of cases) { const g = ajouter(x.nom); if (g) g.cases.push(x); }
   for (const c of conges) { const g = gens.get(cleSansOrdre(c.agent)); if (g) for (const d of c.jours || []) g.conges.add(d); }
   const lignes = [];
@@ -274,7 +278,10 @@ const propre = (t, max = 220) => String(t || "").replace(/\s+/g, " ").trim().sli
  * @param conges    congés RH retenus [{ nature, motif, motifAutre, jours: [...] }]
  * @returns { mois, jours: [{ date, type, libelle, valeur, site, engin, statut, source, note, ration, nuit, prevu }], compteurs }
  */
-export function journalDuMois({ cases = [], pointages = [], conges = [], mois, aujourdhui }) {
+export function journalDuMois({ cases = [], pointages: tous = [], conges = [], mois, aujourdhui }) {
+  const pointages = pointees(tous);
+  const rappelsDu = new Map();
+  for (const p of tous) if (p?.date && !estPointee(p)) rappelsDu.set(p.date, (p.rappels?.length || 0) + (p.soir?.rappels?.length || 0));
   if (!/^\d{4}-\d{2}$/.test(String(mois || ""))) return { mois: "", jours: [], compteurs: {} };
   const fin = aujourdhui && dernierJourDuMois(mois) > aujourdhui ? aujourdhui : dernierJourDuMois(mois);
   const dates = datesEntre(`${mois}-01`, fin);
@@ -325,7 +332,7 @@ export function journalDuMois({ cases = [], pointages = [], conges = [], mois, a
       jours.push({ date: d, type: "prevu", libelle: `Prévu par la RH : ${LIBELLES_CODE[x.c] || x.c}`, valeur: 0, site: x.s || "", engin: "", statut: "prevu", source: "rh", note: "", ration });
       continue;
     }
-    jours.push({ date: d, type: "vide", libelle: p ? "Pointage retourné par le superviseur (à refaire)" : "Aucun pointage ni relevé ce jour-là", valeur: 0, site: p?.site || "", engin: "", statut: "", source: p ? "pointage" : "", note: "", ration: 0 });
+    jours.push({ date: d, type: "vide", libelle: p ? "Pointage retourné par le superviseur (à refaire)" : rappelsDu.has(d) ? `Pas pointé${rappelsDu.get(d) ? ` (${rappelsDu.get(d)} rappel${rappelsDu.get(d) > 1 ? "s" : ""} envoyé${rappelsDu.get(d) > 1 ? "s" : ""})` : ""}` : "Aucun pointage ni relevé ce jour-là", valeur: 0, site: p?.site || "", engin: "", statut: "", source: p ? "pointage" : "", note: "", ration: 0 });
   }
   const compteurs = { travail: 0, nuit: 0, repos: 0, conge: 0, maladie: 0, absence: 0, autre: 0, prevu: 0, vide: 0, rations: 0, jours: dates.length };
   for (const j of jours) {

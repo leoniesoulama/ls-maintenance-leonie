@@ -39,3 +39,22 @@ describe("journalDuMois", () => {
     expect(r.compteurs).toMatchObject({ travail: 2, repos: 2, maladie: 1, conge: 1, prevu: 1, vide: 2, rations: 7500, jours: 9 });
   });
 });
+
+describe("journée sans situation (rappels seulement, v621)", () => {
+  const lignes = [{ mois: "2026-12", cle: "a", nom: "KONE YAYA", j: { "05": { c: "J", s: "Tongon", src: "drive", r: 2500 } } }];
+  const pointages = [
+    { date: "2026-12-05", rappels: [{ at: 1 }, { at: 2 }] },
+    { date: "2026-12-07", rappels: [{ at: 1 }, { at: 2 }, { at: 3 }] },
+    { date: "2026-12-06", situation: "en_fonction_camion", etat: "validee", site: "Tongon", details: { vehicule: "AA-1" } },
+  ];
+  const r = journalDuMois({ cases: casesDesLignes(lignes), pointages, mois: "2026-12", aujourdhui: "2026-12-07" });
+  const du = (d) => r.jours.find((j) => j.date === d);
+  it("ne cache plus le jour du Drive", () => {
+    expect(du("2026-12-05")).toMatchObject({ type: "travail", source: "drive", ration: 2500 });
+    expect(r.compteurs.travail).toBe(2);
+  });
+  it("est affichée « Pas pointé » avec les rappels", () => {
+    expect(du("2026-12-07")).toMatchObject({ type: "vide", libelle: "Pas pointé (3 rappels envoyés)" });
+    expect(r.compteurs.autre).toBe(0);
+  });
+});
