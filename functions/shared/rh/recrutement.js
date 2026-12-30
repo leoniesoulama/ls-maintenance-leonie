@@ -134,11 +134,12 @@ export function nettoyerEvaluation(v = {}) {
     entretienId: texte(v.entretienId, 80) || null,
   };
 }
-export function controlerEvaluation(e, { aujourdhui } = {}) {
+export function controlerEvaluation(e, { aujourdhui, noteFacultative = false } = {}) {
   if (!e.type) return "Choisissez le type de test.";
   if (!estDate(e.date)) return "Indiquez la date du test.";
   if (aujourdhui && e.date > aujourdhui) return "La date du test ne peut pas être dans le futur.";
-  if (e.note === null) return "Indiquez la note obtenue.";
+  // Registre (v618) : un entretien ou un test peut être noté plus tard
+  if (e.note === null) return noteFacultative ? null : "Indiquez la note obtenue.";
   if (e.note < 0 || e.note > e.sur) return `La note doit être entre 0 et ${e.sur}.`;
   return null;
 }
@@ -150,7 +151,7 @@ export function moyenneCandidat(c) {
   const n = evaluationsValables(c).map(noteSur100).filter((x) => x !== null);
   return n.length ? Math.round((n.reduce((a, b) => a + b, 0) / n.length) * 100) / 100 : null;
 }
-export const texteNote = (e) => `${String(e.note).replace(".", ",")}/${e.sur}`;
+export const texteNote = (e) => (e?.note === null || e?.note === undefined ? "note à venir" : `${String(e.note).replace(".", ",")}/${e.sur}`);
 
 // ---------------------------------------------------------------- Recherche
 const plat = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");

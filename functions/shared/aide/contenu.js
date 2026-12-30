@@ -893,6 +893,15 @@ export const QUESTIONS = [
       { t: "Dans les résultats : le résultat par partie (A à E), les questions éliminatoires fausses en rouge (sécurité ou honnêteté) et le guide de décision. Sous chaque réponse écrite ou orale, « Corrigé et barème » aide à donner les points.",
         img: { e: "RH", t: "CANDIDAT EXEMPLE", b: [["alerte", "1 question éliminatoire fausse", "rouge"], ["carte", "Partie B – Lecture d'images", "22 sur 29"], ["carte", "Corrigé et barème", "Attendu : …"]], f: 0 } },
     ] },
+  { id: "registre-entretiens-tests", module: "rh", q: "Où enregistrer et retrouver tous les entretiens et tests faits, avec le nom, la CNI et la date ?", mots: ["registre", "entretien", "entretiens", "test", "tests", "cni", "carte d'identite", "nom", "prenoms", "date", "recrutement", "candidat", "note"], cible: { module: "rh", vue: "recrutement" },
+    etapes: [
+      { t: "Module RH, onglet « Recrutement », puis « Registre des entretiens et tests » : toutes les personnes déjà vues, avec la date, le nom et les prénoms, le n° de CNI, l'entretien ou le test, le poste et la note.",
+        img: { e: "RH", t: "Registre des entretiens et tests", b: [["tuiles", ["Personnes : 12", "Entretiens : 8", "Tests : 10", "Note à mettre : 2"]], ["liste", ["20/12 · CANDIDAT EXEMPLE · CI00… · Entretien · 72/100", "19/12 · CANDIDAT B · CI00… · Test pratique · Note à mettre"]]], f: 0 } },
+      { t: "« Enregistrer un entretien ou un test effectué » : nom et prénoms, n° de CNI, type, date. La note est facultative : elle peut être mise plus tard. Si la CNI est déjà connue, l'application l'ajoute à la fiche de la même personne.",
+        img: { e: "RH", t: "Entretien ou test effectué", b: [["champ", "Nom et prénoms", "CANDIDAT EXEMPLE"], ["champ", "N° de CNI", "CI00…"], ["choix", ["Entretien", "Test écrit", "Test pratique"]], ["champ", "Date", "20/12/2026"], ["bouton", "Enregistrer", "orange"]], f: 4 } },
+      { t: "Une ligne « Note à mettre » : touchez « Mettre la note ». Recherche par nom ou par CNI, filtre par dates ; « Télécharger en PDF » ou « en Excel » pour garder la liste. Toucher une ligne ouvre la fiche de la personne.",
+        img: { e: "RH", t: "Registre des entretiens et tests", b: [["recherche", "Nom, prénoms ou n° de CNI…"], ["bouton", "Télécharger en PDF", "rouge"], ["bouton", "Télécharger en Excel", "vert"]], f: 0 } },
+    ] },
   { id: "candidats-tests", module: "rh", q: "Comment retrouver un candidat, noter ses tests et télécharger un test vierge ?", mots: ["candidat", "cni", "carte d'identite", "test", "note", "entretien", "test vierge", "telecharger", "recrutement", "moyenne"], cible: { module: "rh", vue: "recrutement" },
     etapes: [
       { t: "Onglet « Recrutement » : « Ajouter une candidature ». Le n° de CNI est obligatoire : il sert à retrouver la personne. Si le même n° existe déjà, l'application le signale.",
@@ -1669,6 +1678,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-30", version: 618, titre: "RH : registre des entretiens et des tests", texte: "Dans RH > Recrutement, le « Registre des entretiens et tests » liste tous les entretiens et tests faits, avec le nom et les prénoms, le n° de CNI et la date. On y enregistre un entretien ou un test en une fois ; la note peut venir plus tard. Téléchargeable en PDF et Excel.", question: "registre-entretiens-tests" },
   { date: "2026-12-30", version: 617, titre: "Liste du site : pas de « sans camion » pour les superviseurs, maintenanciers et l'agent de suivi", texte: "Seuls les chauffeurs et les opérateurs affichent « sans camion » ou « sans engin ». L'agent de suivi des convois (caméras) a son propre groupe et n'est plus compté parmi les opérateurs ni dans les listes des chauffeurs.", question: "chauffeurs-en-repos" },
   { date: "2026-12-29", version: 616, titre: "Opérations : chauffeurs en repos de tous les sites, jours sans camion", texte: "Sur l'accueil des Opérations, l'onglet « Chauffeurs en repos (tous sites) » montre chaque chauffeur en repos, depuis quand et son dernier site. L'attente de rotation passe aussi dans un onglet fermé. Dans la liste du site, chaque chauffeur sans camion dit depuis combien de jours.", question: "chauffeurs-en-repos" },
   { date: "2026-12-29", version: 614, titre: "Chauffeurs au transport payé : dans la liste jusqu'à la rotation", texte: "Un chauffeur dont le transport « Départ sur site » est payé apparaît dans la liste du site jusqu'à ce que la RH fasse sa rotation (depuis les Opérations ou RH › Rotation). Toucher son nom montre ses jours et depuis quand il est là.", question: "arrivees-transport" },

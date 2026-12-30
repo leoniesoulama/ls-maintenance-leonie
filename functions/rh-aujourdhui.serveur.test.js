@@ -176,3 +176,22 @@ describe("Recrutement (serveur)", () => {
     await expect(C.dateRecrutementRH(yte({ id: c.id, date: D }))).rejects.toThrow(/Recrutée/);
   });
 });
+
+describe("Registre des entretiens et des tests (v618)", () => {
+  it("retrouve la personne par sa CNI, sinon la crée ; la note peut venir plus tard", async () => {
+    const r1 = await C.enregistrerRegistreRH(req("oumou", { nom: "Yao Koffi", cni: "ci 001-2345", type: "entretien", date: "2026-12-15", poste: "Chauffeur" }, "SUP", "KOUMA OUMOU"));
+    expect(r1.nouvelle).toBe(true);
+    const c = base.get(`rh_candidatures/${r1.id}`);
+    expect(c).toMatchObject({ nom: "YAO KOFFI", cni: "CI0012345", poste: "Chauffeur", source: "registre", recuLe: "2026-12-15" });
+    expect(c.evaluations[0].note).toBeNull();
+    const r2 = await C.enregistrerRegistreRH(req("oumou", { nom: "YAO KOFFI", cni: "CI0012345", type: "test_pratique", date: "2026-12-16", note: "68" }, "SUP", "KOUMA OUMOU"));
+    expect(r2).toMatchObject({ nouvelle: false, id: r1.id });
+    expect(base.get(`rh_candidatures/${r1.id}`).evaluations.length).toBe(2);
+    await C.completerNoteRH(req("oumou", { id: r1.id, evaluationId: c.evaluations[0].id, note: "80" }, "SUP", "KOUMA OUMOU"));
+    expect(base.get(`rh_candidatures/${r1.id}`).evaluations[0].note).toBe(80);
+    await expect(C.completerNoteRH(req("oumou", { id: r1.id, evaluationId: c.evaluations[0].id, note: "50" }, "SUP", "KOUMA OUMOU"))).rejects.toThrow(/déjà mise/);
+    await expect(C.enregistrerRegistreRH(req("oumou", { nom: "YAO KOFFI", cni: "12", type: "entretien", date: "2026-12-15" }, "SUP", "KOUMA OUMOU"))).rejects.toThrow(/CNI/);
+    await expect(C.enregistrerRegistreRH(req("oumou", { nom: "YAO KOFFI", cni: "CI0012345", type: "entretien", date: "2026-12-20" }, "SUP", "KOUMA OUMOU"))).rejects.toThrow(/futur/);
+    await expect(C.enregistrerRegistreRH(req("intrus", { nom: "YAO KOFFI", cni: "CI0012345", type: "entretien", date: "2026-12-15" }))).rejects.toThrow();
+  });
+});

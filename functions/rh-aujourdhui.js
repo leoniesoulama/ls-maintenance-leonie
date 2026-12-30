@@ -117,13 +117,17 @@ async function rhAujourdhui(request) {
 // ---------------------------------------------------------------- Recrutement
 async function listerRecrutementRH(request) {
   await autorise(request);
-  const [postes, candidatures, entretiens, tests] = await Promise.all([
+  const [postes, candidatures, entretiens, tests, envoyes] = await Promise.all([
     liste(db().collection("rh_postes")), liste(db().collection("rh_candidatures")), liste(db().collection("rh_entretiens")),
     liste(db().collection("rh_tests_vierges")),
+    liste(db().collection("rh_passages_test").where("statut", "==", "envoye")).catch(() => []),
   ]);
+  // Registre (v618) : tests en ligne envoyés, pas encore corrigés (sans réponses ni photo)
+  const passagesACorriger = envoyes.map((p) => ({ id: p.id, candidatureId: p.candidatureId || "", nom: p.candidat?.nom || "", cni: p.candidat?.cni || "",
+    telephone: p.candidat?.telephone || "", date: p.debut ? jourDe(p.debut) : "", titre: p.titre || "" }));
   const testsVierges = tests.filter((t) => !t.retire).map(({ histo, ...t }) => t)
     .sort((a, b) => (a.categorie || "").localeCompare(b.categorie || "") || (a.titre || "").localeCompare(b.titre || "", "fr"));
-  return { postes, candidatures, entretiens, testsVierges, etats: ETATS_POSTE, statuts: STATUTS_CANDIDATURE, statutsEntretien: STATUTS_ENTRETIEN,
+  return { postes, candidatures, entretiens, testsVierges, passagesACorriger, etats: ETATS_POSTE, statuts: STATUTS_CANDIDATURE, statutsEntretien: STATUTS_ENTRETIEN,
     typesEvaluation: TYPES_EVALUATION, appreciations: APPRECIATIONS_EVAL, categoriesTest: CATEGORIES_TEST, bareme: BAREME };
 }
 
@@ -371,7 +375,79 @@ async function ouvrirTestViergeRH(request) {
   return { ok: true, url, nom: s.data().fichier.nom };
 }
 
+
+// ---------------------------------------------------------------- Registre des entretiens et des tests (v618)
+// Mme SOULAMA (30/12/2026) : « la totalité des entretiens et des tests effectués, avec les noms et prénoms, la CNI et les
+// dates ; Oumou et Fatima vont remplir ». Une saisie retrouve la personne par son n° de CNI (sinon crée sa candidature) et
+// ajoute l'entretien ou le test sur sa fiche ; la note peut venir plus tard.
+async function enregistrerRegistreRH(request) {
+  const { u } = await autorise(request);
+  const d = request.data || {};
+  const aujourdhui = jourDe(Date.now());
+  const nom = texte(d.nom, 100).toUpperCase();
+  const cni = normaliserCni(d.cni);
+  const telephone = String(d.telephone ?? "").replace(/\D/g, "").slice(-10);
+  if (nom.length < 3) refus("Indiquez le nom et les prénoms de la personne.", "invalid-argument");
+  if (!cniValide(cni)) refus(MESSAGE_CNI, "invalid-argument");
+  if (telephone && telephone.length !== 10) refus("Le numéro de téléphone doit avoir 10 chiffres.", "invalid-argument");
+  const e = nettoyerEvaluation(d);
+  const err = controlerEvaluation(e, { aujourdhui, noteFacultative: true });
+  if (err) refus(err, "invalid-argument");
+  const posteId = texte(d.posteId, 80);
+  let poste = null;
+  if (posteId) {
+    const ps = await db().doc(`rh_postes/${posteId}`).get();
+    if (!ps.exists) refus("Poste introuvable.", "not-found");
+    poste = { id: ps.id, ...ps.data() };
+  }
+  const now = Date.now();
+  const ev = { id: `ev${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...e, at: now, par: signature(u), annulee: false, registre: true };
+  const action = { at: now, par: signature(u), action: `${TYPES_EVALUATION[e.type]} du ${e.date.split("-").reverse().join("/")}${e.intitule ? ` (${e.intitule})` : ""} : ${texteNote(e)}` };
+  const memes = (await liste(db().collection("rh_candidatures").where("cni", "==", cni))).filter((c) => c.cni === cni && c.statut !== "refusee")
+    .sort((a, b) => (b.at || 0) - (a.at || 0));
+  const meme = memes.find((c) => !posteId || c.posteId === posteId) || memes[0];
+  if (meme) {
+    await db().doc(`rh_candidatures/${meme.id}`).update({ evaluations: FieldValue.arrayUnion(ev), histo: FieldValue.arrayUnion(action),
+      ...(telephone && !meme.telephone ? { telephone } : {}) });
+    return { ok: true, id: meme.id, nouvelle: false, nom: meme.nom };
+  }
+  const ref = db().collection("rh_candidatures").doc();
+  await ref.set({
+    posteId: poste?.id || "", poste: poste?.intitule || texte(d.poste, 120) || "Sans poste précis", site: poste?.site || poste?.service || texte(d.site, 80) || "",
+    nom, cni, telephone, recuLe: e.date, cv: null, note: "", statut: "a_examiner", source: "registre", evaluations: [ev],
+    at: now, par: signature(u), histo: [{ at: now, par: signature(u), action: "Personne ajoutée depuis le registre des entretiens et tests" }, action],
+  });
+  if (poste && poste.etat === "ouvert") await db().doc(`rh_postes/${poste.id}`).update({ etat: "candidatures" });
+  return { ok: true, id: ref.id, nouvelle: true, nom };
+}
+
+/** Mettre la note d'un entretien ou d'un test enregistré sans note */
+async function completerNoteRH(request) {
+  const { u } = await autorise(request);
+  const ref = db().doc(`rh_candidatures/${texte(request.data?.id, 80)}`);
+  const evId = texte(request.data?.evaluationId, 80);
+  const aujourdhui = jourDe(Date.now());
+  const fait = await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) refus("Candidature introuvable.", "not-found");
+    const evals = s.data().evaluations || [];
+    const i = evals.findIndex((x) => x.id === evId && !x.annulee);
+    if (i < 0) refus("Entretien ou test introuvable.", "not-found");
+    if (evals[i].note !== null && evals[i].note !== undefined) refus("Cette note est déjà mise : annulez-la puis saisissez la bonne.");
+    const e = nettoyerEvaluation({ ...evals[i], note: request.data?.note, appreciation: request.data?.appreciation ?? evals[i].appreciation,
+      commentaire: request.data?.commentaire ?? evals[i].commentaire });
+    const err = controlerEvaluation(e, { aujourdhui });
+    if (err) refus(err, "invalid-argument");
+    const maj = [...evals];
+    maj[i] = { ...evals[i], note: e.note, sur: e.sur, appreciation: e.appreciation, commentaire: e.commentaire, noteLe: Date.now(), notePar: signature(u) };
+    tx.update(ref, { evaluations: maj, histo: FieldValue.arrayUnion({ at: Date.now(), par: signature(u), action: `Note mise (${TYPES_EVALUATION[e.type].toLowerCase()} du ${e.date.split("-").reverse().join("/")}) : ${texteNote(e)}` }) });
+    return true;
+  });
+  return { ok: fait };
+}
+
 export const COMMANDES_RH_AUJOURDHUI = {
+  enregistrerRegistreRH, completerNoteRH,
   rhAujourdhui, listerRecrutementRH, creerPosteRH, modifierPosteRH, ajouterCandidatureRH, deciderCandidatureRH, dateRecrutementRH, planifierEntretienRH, majEntretienRH, ouvrirCvRH,
   modifierCandidatureRH, noterCandidatureRH, annulerNoteRH, ajouterTestViergeRH, retirerTestViergeRH, ouvrirTestViergeRH,
 };
