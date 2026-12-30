@@ -17,7 +17,7 @@ import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import {
   diffBons, libelleBon, alertesDues, compteBons, controlerRemise, sitesBons, voitBon, peutRemettreBon, peutConfirmerBon,
   uidsSuperviseursBon, syntheseEtats, avecCloture, libelleCloture, cleBon, regleDuSoir as regleSoir, messageUrgent, messageResponsable, messageDirection, messageResumeFinance, ROLES_FINANCE_BONS,
-  messageRetenueFinance, messageRetenueChauffeur, JOURS_RETENUE, MONTANT_RETENUE,
+  messageRetenueFinance, messageRetenueChauffeur, JOURS_RETENUE, MONTANT_RETENUE, avecSuivi, heureDe, libelleSuiviBon, cleImmat,
 } from "./shared/bons/index.js";
 import { fusionnerConfigOps, accesOps } from "./shared/operations/index.js";
 import { siteActuel } from "./shared/sites.js";
@@ -86,7 +86,7 @@ export async function appliquerJourneeAuxBons(id, avant, apres) {
       const superviseurs = [...new Set([...(x?.superviseurs || []), confirmation?.par?.nom].filter(Boolean))];
       const etatJ = { produit: b.produit !== false, motif: b.motif || "", panne: !!b.panne };
       const etats = { ...(x?.etats || {}), [id]: etatJ };
-      const agg = avecCloture(syntheseEtats(journees, etats), x?.cloture);
+      const agg = avecCloture(avecSuivi(syntheseEtats(journees, etats), x?.suivi), x?.cloture);
       const avantStatut = x?.statut || null;
       let statut = avantStatut;
       if (!x || avantStatut === "annule") statut = agg.produit ? "attendu" : "non_produit";
@@ -119,8 +119,8 @@ export async function appliquerJourneeAuxBons(id, avant, apres) {
       const etats = { ...(x.etats || {}) };
       delete etats[id];
       const ouvert = ["attendu", "non_produit"].includes(x.statut);
-      const annule = !journees.length && ouvert;
-      const agg = avecCloture(syntheseEtats(journees, etats), x.cloture);
+      const annule = !journees.length && ouvert && x.suivi?.statut !== "complet";
+      const agg = avecCloture(avecSuivi(syntheseEtats(journees, etats), x.suivi), x.cloture);
       const statut = annule ? "annule" : ouvert ? (agg.produit ? "attendu" : "non_produit") : x.statut;
       tx.set(ref, {
         journees, etats, statut, ...(ouvert && !annule ? { motif: agg.motif, panne: agg.panne } : {}),
@@ -151,7 +151,7 @@ export async function appliquerClotureAuxBons({ date, site, vehicules = [], par 
       const journees = [...new Set([...(x?.journees || []), ...(v.journees || [])])];
       const chauffeurs = [...new Set([...(x?.chauffeurs || []), ...(v.chauffeurs || []).map((c) => c.nom)].filter(Boolean))];
       const ouvert = !x || ["attendu", "non_produit", "annule"].includes(x.statut);
-      const agg = avecCloture(syntheseEtats(journees, x?.etats || {}), cloture);
+      const agg = avecCloture(avecSuivi(syntheseEtats(journees, x?.etats || {}), x?.suivi), cloture);
       const statut = ouvert ? (agg.produit ? "attendu" : "non_produit") : x.statut;
       const base = { cle: ref.id, plaque: v.plaque, date, service: v.service, site, libelle: libelleBon({ plaque: v.plaque, date, service: v.service }) };
       tx.set(ref, {
@@ -167,6 +167,44 @@ export async function appliquerClotureAuxBons({ date, site, vehicules = [], par 
     });
   }
   return { attendus };
+}
+
+/**
+ * Confirmation du convoi par l'agent de suivi (v623) : convoi fait du début à la fin → bon attendu (créé s'il manque), avec
+ * l'immatriculation, la date, le service et l'heure de la confirmation. Une réponse changée en « problème » retire la
+ * confirmation du bon (le bon reste s'il a d'autres raisons d'être attendu, sinon il est annulé).
+ * Renvoie { cle, libelle, statut, cree } ou null.
+ */
+export async function appliquerSuiviAuxBons({ date, plaque, site = "", service = "jour", suivi = null }) {
+  if (!date || !cleImmat(plaque)) return null;
+  const ref = db().doc(`bons/${cleBon(plaque, date, service)}`);
+  let res = null;
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const x = s.exists ? s.data() : null;
+    const complet = suivi?.statut === "complet";
+    if (!x && !complet) return;
+    if (!complet && x?.suivi?.statut !== "complet") return;
+    const at = Number(suivi?.at) || Date.now();
+    const journees = x?.journees || [];
+    const agg = avecCloture(avecSuivi(syntheseEtats(journees, x?.etats || {}), complet ? suivi : null), x?.cloture);
+    const ouvert = !x || ["attendu", "non_produit", "annule"].includes(x.statut);
+    const sansRaison = !journees.length && typeof x?.cloture?.travaille !== "boolean";
+    const statut = !ouvert ? x.statut : agg.produit ? "attendu" : sansRaison ? "annule" : "non_produit";
+    const base = { cle: ref.id, plaque: String(plaque).trim().toUpperCase(), date, service: service === "nuit" ? "nuit" : "jour", site };
+    const action = complet ? `${libelleSuiviBon(suivi)} : bon attendu` : "Le suivi des convois signale un problème : confirmation du convoi retirée";
+    tx.set(ref, {
+      ...(x ? {} : { ...base, libelle: libelleBon(base), journees: [], chauffeurs: [], etats: {}, creeLe: at }),
+      suivi: complet ? { statut: "complet", par: suivi.par || null, at, heure: heureDe(at) } : FieldValue.delete(),
+      ...(complet && !x?.heure ? { heure: heureDe(at) } : {}),
+      ...(ouvert ? { statut, motif: agg.motif, panne: agg.panne } : {}),
+      ...(ouvert && statut === "attendu" && x?.statut !== "attendu" ? { confirmeLe: at, alertes: {} } : {}),
+      histo: FieldValue.arrayUnion({ at, action, par: suivi?.par || null }),
+      majLe: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    res = { cle: ref.id, libelle: libelleBon(x || base), statut, cree: !x, heure: heureDe(at) };
+  });
+  return res;
 }
 
 export const onPointageJourBons = onDocumentWritten({ document: "pointage_jours/{id}", region: "europe-west1" }, async (event) => {
@@ -269,6 +307,7 @@ async function bonsDuJour(request) {
       statut: b.statut || "attendu", numero: b.remise?.numero || "", photo: b.remise?.photo?.url || "", chauffeurs: (b.chauffeurs || []).slice(0, 6),
       motif: b.motif || "", superviseurs: (b.superviseurs || []).slice(0, 4), confirmeLe: Number(b.confirmeLe) || null, recuLe: Number(b.recuLe) || null,
       duree: b.duree || b.cloture?.duree || null, remisLe: Number(b.remise?.at) || null, superviseurUids: (b.superviseurUids || []).slice(0, 20),
+      heure: b.heure || b.suivi?.heure || "", suivi: b.suivi ? { statut: b.suivi.statut, heure: b.suivi.heure || "", par: b.suivi.par?.nom || "" } : null,
     }));
   return { date, bons };
 }

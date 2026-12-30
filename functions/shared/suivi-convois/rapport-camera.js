@@ -164,16 +164,36 @@ export function chiffresCamera(camions = [], observations = []) {
 }
 
 const heure = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(11, 16) : "");
-/** Rapport du jour en lignes de tableur (PDF, Excel, WhatsApp) */
-export function lignesExportCamera(observations = [], { date = "", site = "" } = {}) {
+const libelleConvoi = (c) => {
+  if (!c) return "À confirmer";
+  if (c.statut === "complet") return "Fait du début à la fin, sans problème";
+  const P = { panne: "Panne", accident: "Accident", arret: "Arrêt non prévu", detour: "Détour", retard: "Gros retard", pas_parti: "Pas parti", chargement: "Chargement mal fait", autre: "Autre" };
+  const p = P[c.statut === "panne" ? "panne" : c.probleme] || "Problème";
+  return `Problème : ${p}${c.moment ? `, ${String(c.moment).toLowerCase()}` : ""}${c.motif ? ` : ${c.motif}` : ""}${c.lieu ? ` (${c.lieu})` : ""}`;
+};
+/**
+ * Rapport du jour en lignes de tableur (PDF, Excel, WhatsApp). v623 : avec les camions (`camions`) et la confirmation de leur
+ * convoi (`confirmations` : Map clé de camion → confirmation), il commence par les convois du jour, puis les observations.
+ */
+export function lignesExportCamera(observations = [], { date = "", site = "", camions = null, confirmations = null } = {}) {
   const obs = observations.filter((o) => o && !o.annule).sort((a, b) => (a.at || 0) - (b.at || 0));
   const ch = chiffresCamera([], obs);
-  const lignes = [
-    [`Rapport caméras des convois — ${date.split("-").reverse().join("/")}${site ? ` — ${site}` : ""}`],
-    [`${obs.length} observation(s) · ${ch.fatigues} chauffeur(s) fatigué(s) · ${ch.risques} comportement(s) à risque · ${ch.epi} ÉPI manquant(s)`],
-    [],
-    ["Heure", "Camion", "Chauffeur", "Site", "Fatigue", "Comportement", "ÉPI manquants", "Relevé", "Mesure", "Agent"],
-  ];
+  const lignes = [[`Rapport caméras des convois — ${date.split("-").reverse().join("/")}${site ? ` — ${site}` : ""}`]];
+  if (Array.isArray(camions)) {
+    const conf = (c) => confirmations?.get?.(normPlaque(c.immat)) || null;
+    const faits = camions.filter((c) => conf(c)?.statut === "complet").length;
+    const pbs = camions.filter((c) => conf(c) && conf(c).statut !== "complet").length;
+    lignes.push([`${camions.length} camion(s) · ${faits} convoi(s) fait(s) du début à la fin · ${pbs} avec un problème · ${camions.length - faits - pbs} à confirmer`]);
+  }
+  lignes.push([`${obs.length} observation(s) · ${ch.fatigues} chauffeur(s) fatigué(s) · ${ch.risques} comportement(s) à risque · ${ch.epi} ÉPI manquant(s)`]);
+  if (Array.isArray(camions) && camions.length) {
+    lignes.push([], ["Convois du jour"], ["Camion", "Chauffeur", "Site", "Convoi", "Bon attendu", "Confirmé par"]);
+    for (const c of camions) {
+      const k = confirmations?.get?.(normPlaque(c.immat)) || null;
+      lignes.push([c.immat, (c.chauffeurs || []).join(", "), c.site || "", libelleConvoi(k), k?.statut === "complet" ? `Oui, à ${k.bon?.heure || heure(k.at)}` : "", k?.par?.nom || ""]);
+    }
+  }
+  lignes.push([], ["Observations des chauffeurs"], ["Heure", "Camion", "Chauffeur", "Site", "Fatigue", "Comportement", "ÉPI manquants", "Relevé", "Mesure", "Agent"]);
   for (const o of obs) {
     const c = o.comportement || {};
     lignes.push([

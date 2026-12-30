@@ -7,7 +7,8 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { fusionnerConfigOps, accesOps } from "./shared/operations/index.js";
 import { horloge } from "./shared/pointage/index.js";
 import { siteActuel } from "./shared/sites.js";
-import { controlerSuiviCamion, nettoyerSuiviCamion, peutConfirmerSuiviCamion, idSuiviCamion, messagePanneSuivi } from "./shared/operations/suivi-camions.js";
+import { controlerSuiviCamion, nettoyerSuiviCamion, peutConfirmerSuiviCamion, idSuiviCamion, messagePanneSuivi, estProblemeSuivi, problemeDe, urgentSuivi } from "./shared/operations/suivi-camions.js";
+import { appliquerSuiviAuxBons } from "./bons.js";
 import { prevenir } from "./arrivees.js";
 
 const db = () => getFirestore();
@@ -30,7 +31,7 @@ async function confirmationsSuiviCamions(request) {
   const snap = await db().collection("ops_suivi_camions").where("date", "==", date).get();
   const confirmations = snap.docs.map((d) => {
     const x = d.data();
-    return { immat: x.immat, site: x.site || "", statut: x.statut, motif: x.motif || "", moment: x.moment || "", par: x.par || null, at: x.at || null, changements: (x.histo || []).length };
+    return { immat: x.immat, site: x.site || "", statut: x.statut, probleme: x.probleme || (x.statut === "panne" ? "panne" : ""), motif: x.motif || "", moment: x.moment || "", lieu: x.lieu || "", service: x.service || "jour", bon: x.bon || null, par: x.par || null, at: x.at || null, changements: (x.histo || []).length };
   });
   return { date, confirmations, peut: peutConfirmerSuiviCamion(u, cfg) };
 }
@@ -52,20 +53,26 @@ async function confirmerSuiviCamion(request) {
   await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     avant = s.exists ? s.data() : null;
-    const histo = avant ? FieldValue.arrayUnion({ at, par, avant: { statut: avant.statut, motif: avant.motif || "", par: avant.par || null, at: avant.at || null } }) : [];
+    const histo = avant ? FieldValue.arrayUnion({ at, par, avant: { statut: avant.statut, probleme: avant.probleme || "", motif: avant.motif || "", par: avant.par || null, at: avant.at || null } }) : [];
     tx.set(ref, { ...c, par, at, histo }, { merge: true });
   });
-  // Une panne (nouvelle, ou qui remplace « 100 % ») prévient la Maintenance, les responsables et les superviseurs du site
-  if (c.statut === "panne" && avant?.statut !== "panne") {
+  // v623 : convoi fait du début à la fin → bon attendu (immatriculation, date, service, heure) ; un problème retire la confirmation
+  let bon = null;
+  try {
+    bon = await appliquerSuiviAuxBons({ date: c.date, plaque: c.immat, site: c.site, service: c.service, suivi: c.statut === "complet" ? { statut: "complet", par, at } : null });
+    if (bon) await ref.set({ bon: { cle: bon.cle, libelle: bon.libelle, heure: bon.heure, statut: bon.statut } }, { merge: true });
+  } catch (e) { console.error("Bon du suivi :", e.message); }
+  // Un problème (nouveau, ou d'un autre type) prévient la Maintenance, les responsables, les coordinateurs et les superviseurs du site
+  if (c.statut === "probleme" && (!estProblemeSuivi(avant) || problemeDe(avant) !== c.probleme)) {
     try {
       const { destinatairesImmobilisation } = await import("./immobilisations.js");
       const dest = await destinatairesImmobilisation();
       const uids = [...dest.centraux, ...(dest.parSite.get(c.site) || []),
-        ...cfg.superviseurs.filter((s) => (s.sites || []).includes(c.site)).map((s) => s.uid), ...cfg.coordinateurs.map((x) => x.uid)];
-      await prevenir(uids.filter((x) => x && x !== u.uid), { ...messagePanneSuivi(c, u.nom || "L'agent de suivi"), url: "/?module=operations", tag: `suivi-camion-${idSuiviCamion(c.date, c.immat)}` }, "operations");
+        ...cfg.superviseurs.filter((s) => (s.sites || []).includes(c.site)).map((s) => s.uid), ...cfg.coordinateurs.map((x) => x.uid), ...(cfg.responsables || []).map((x) => x.uid)];
+      await prevenir([...new Set(uids)].filter((x) => x && x !== u.uid), { ...messagePanneSuivi(c, u.nom || "L'agent de suivi"), url: "/?module=operations", tag: `suivi-camion-${idSuiviCamion(c.date, c.immat)}`, urgent: urgentSuivi(c) }, "operations");
     } catch { /* la confirmation est enregistrée même si la notification échoue */ }
   }
-  return { ok: true, ...c, par, at, change: !!avant };
+  return { ok: true, ...c, par, at, change: !!avant, bon };
 }
 
 export const COMMANDES_SUIVI_CAMIONS = { confirmationsSuiviCamions, confirmerSuiviCamion };

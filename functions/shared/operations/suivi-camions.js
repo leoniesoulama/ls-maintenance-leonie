@@ -8,13 +8,41 @@
 // =============================================================
 import { cleMateriel } from "../maintenance/etats.js";
 
+// v623 (Mme SOULAMA, 30/12/2026) : « Il doit confirmer si le camion a effectué son convoi du début à la fin sans problème » ;
+// « quand il confirme le convoi d'un camion, cela génère un bon attendu avec l'immatriculation, la date et l'heure ».
+// Ancien statut « panne » (v612) : lu comme un problème de type panne.
 export const STATUTS_SUIVI_CAMION = {
-  complet: { libelle: "A travaillé à 100 %", court: "100 %" },
+  complet: { libelle: "Convoi fait du début à la fin, sans problème", court: "Fait" },
+  probleme: { libelle: "Problème pendant le convoi", court: "Problème" },
   panne: { libelle: "Tombé en panne", court: "Panne" },
 };
-export const QUESTION_SUIVI_CAMION = "Le camion a-t-il travaillé à 100 % ou est-il tombé en panne ?";
-export const MOMENTS_PANNE = ["En début de journée", "Pendant le travail", "En fin de journée", "Pendant le trajet"];
+export const QUESTION_SUIVI_CAMION = "Le camion a-t-il fait son convoi du début à la fin, sans problème ?";
+/** Ce qui s'est passé ; `precision` : il faut dire en quelques mots ce qui s'est passé */
+export const PROBLEMES_CONVOI = {
+  panne: { libelle: "Panne", precision: true, urgent: true },
+  accident: { libelle: "Accident", precision: true, urgent: true },
+  arret: { libelle: "Arrêt non prévu" },
+  detour: { libelle: "Détour" },
+  retard: { libelle: "Gros retard" },
+  pas_parti: { libelle: "Pas parti" },
+  chargement: { libelle: "Chargement mal fait" },
+  autre: { libelle: "Autre", precision: true },
+};
+export const MOMENTS_CONVOI = ["Avant le chargement", "Au chargement", "En route, camion chargé", "Au déchargement", "Au retour"];
+export const MOMENTS_PANNE = MOMENTS_CONVOI;
 export const JOURS_MAX_SUIVI = 7;
+
+/** Une confirmation dit-elle qu'il y a eu un problème ? (ancien statut « panne » compris) */
+export const estProblemeSuivi = (c) => c?.statut === "probleme" || c?.statut === "panne";
+/** Type du problème (« panne » pour l'ancien statut) */
+export const problemeDe = (c) => (c?.statut === "panne" ? "panne" : PROBLEMES_CONVOI[c?.probleme] ? c.probleme : c?.statut === "probleme" ? "autre" : "");
+/** Phrase courte : « Fait du début à la fin » ou « Panne, en route, camion chargé : crevaison » */
+export function libelleSuivi(c) {
+  if (!c) return "À confirmer";
+  if (!estProblemeSuivi(c)) return "Convoi fait du début à la fin, sans problème";
+  const p = PROBLEMES_CONVOI[problemeDe(c)]?.libelle || "Problème";
+  return [p, c.moment ? c.moment.toLowerCase() : ""].filter(Boolean).join(", ") + (c.motif ? ` : ${c.motif}` : "") + (c.lieu ? ` (${c.lieu})` : "");
+}
 
 export const idSuiviCamion = (date, immat) => `${date}_${cleMateriel(immat)}`;
 
@@ -29,19 +57,26 @@ export function controlerSuiviCamion(v = {}, aujourdhui) {
   const ecart = (Date.parse(aujourdhui) - Date.parse(v.date)) / 864e5;
   if (ecart > JOURS_MAX_SUIVI) return `On confirme au plus ${JOURS_MAX_SUIVI} jours en arrière.`;
   if (!cleMateriel(v.immat)) return "Camion manquant.";
-  if (!STATUTS_SUIVI_CAMION[v.statut]) return "Choisissez : a travaillé à 100 % ou tombé en panne.";
-  if (v.statut === "panne" && String(v.motif || "").trim().length < 3) return "Dites en quelques mots ce qui est tombé en panne.";
+  if (!STATUTS_SUIVI_CAMION[v.statut]) return "Répondez : convoi fait du début à la fin, ou problème pendant le convoi.";
+  if (!estProblemeSuivi(v)) return "";
+  const p = v.statut === "panne" ? "panne" : v.probleme;
+  if (!PROBLEMES_CONVOI[p]) return "Dites ce qui s'est passé : panne, accident, arrêt, détour…";
+  if (!MOMENTS_CONVOI.includes(v.moment) && v.statut !== "panne") return "Dites à quel moment.";
+  if (PROBLEMES_CONVOI[p].precision && String(v.motif || "").trim().length < 3) return `${PROBLEMES_CONVOI[p].libelle} : dites en quelques mots ce qui s'est passé.`;
   return "";
 }
 
 /** Confirmation propre, prête à enregistrer */
 export function nettoyerSuiviCamion(v = {}) {
-  const panne = v.statut === "panne";
+  const pb = estProblemeSuivi(v);
   return {
     date: v.date, immat: String(v.immat || "").trim().toUpperCase().slice(0, 40), site: String(v.site || "").slice(0, 80),
-    statut: panne ? "panne" : "complet",
-    motif: panne ? String(v.motif || "").trim().slice(0, 300) : "",
-    moment: panne && MOMENTS_PANNE.includes(v.moment) ? v.moment : "",
+    service: v.service === "nuit" ? "nuit" : "jour",
+    statut: pb ? "probleme" : "complet",
+    probleme: pb ? (v.statut === "panne" ? "panne" : v.probleme) : "",
+    motif: pb ? String(v.motif || "").trim().slice(0, 300) : "",
+    moment: pb && MOMENTS_CONVOI.includes(v.moment) ? v.moment : "",
+    lieu: pb ? String(v.lieu || "").trim().slice(0, 120) : "",
   };
 }
 
@@ -52,11 +87,13 @@ export function indexSuiviCamions(confirmations = []) {
   return m;
 }
 
-/** Texte de la notification quand l'agent de suivi signale une panne */
+/** Texte de la notification quand l'agent de suivi signale un problème pendant le convoi */
 export function messagePanneSuivi(c, auteur) {
   const jour = String(c.date || "").split("-").reverse().join("/");
+  const p = PROBLEMES_CONVOI[problemeDe(c)] || { libelle: "Problème" };
   return {
-    titre: `⚠️ Panne signalée par le suivi : ${c.immat}`,
-    corps: `${auteur} (suivi des convois) signale que ${c.immat}${c.site ? ` (${c.site})` : ""} est tombé en panne le ${jour}${c.moment ? `, ${c.moment.toLowerCase()}` : ""} : ${c.motif}`,
+    titre: `${p.urgent ? "🚨" : "⚠️"} ${p.libelle} pendant le convoi : ${c.immat}`,
+    corps: `${auteur} (suivi des convois) signale pour ${c.immat}${c.site ? ` (${c.site})` : ""}, le ${jour} : ${libelleSuivi(c)}`,
   };
 }
+export const urgentSuivi = (c) => !!PROBLEMES_CONVOI[problemeDe(c)]?.urgent;

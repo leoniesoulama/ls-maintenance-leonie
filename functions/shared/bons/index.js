@@ -99,6 +99,18 @@ export function avecCloture(agg, cloture) {
   return cloture.travaille ? { produit: true, motif: "", panne: false }
     : { produit: false, motif: `Superviseur : ${cloture.motif || "n'a pas travaillé"}`, panne: /panne/i.test(cloture.motif || "") };
 }
+/**
+ * Confirmation du convoi par l'agent de suivi (v623, Mme SOULAMA, 30/12/2026 : « quand il confirme le convoi d'un camion, cela
+ * génère un bon attendu avec l'immatriculation, la date et l'heure »). Convoi fait du début à la fin → bon attendu, même si le
+ * chauffeur n'a pas encore pointé sa fin de journée. Un problème signalé ne retire pas le bon : le chauffeur et le superviseur
+ * décident. La clôture du soir du superviseur reste prioritaire.
+ */
+export function avecSuivi(agg, suivi) {
+  if (suivi?.statut !== "complet") return agg;
+  return { produit: true, motif: "", panne: false };
+}
+export const heureDe = (ms) => (Number.isFinite(Number(ms)) && ms ? new Date(Number(ms)).toISOString().slice(11, 16) : "");
+export const libelleSuiviBon = (s) => (s?.statut === "complet" ? `Convoi confirmé par le suivi des convois${s.par?.nom ? ` (${s.par.nom})` : ""} le ${jourFr(new Date(Number(s.at)).toISOString().slice(0, 10))} à ${heureDe(s.at)}` : "");
 export const libelleCloture = (c) => (typeof c?.travaille !== "boolean" ? ""
   : c.travaille ? `Validé par le superviseur : ${c.duree === "demi" ? "demi-journée" : "journée complète"}` : `Superviseur : n'a pas travaillé (${c.motif || "?"})`);
 

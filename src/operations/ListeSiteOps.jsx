@@ -7,7 +7,7 @@
 // =============================================================
 import React, { useMemo, useState } from "react";
 import { Check, X, Minus, Loader2, Utensils, CalendarDays, Truck, AlertTriangle, MapPin, Gauge, Wallet, Radar } from "lucide-react";
-import { indexSuiviCamions, QUESTION_SUIVI_CAMION, MOMENTS_PANNE } from "../../functions/shared/operations/suivi-camions.js";
+import { indexSuiviCamions, QUESTION_SUIVI_CAMION, MOMENTS_CONVOI, PROBLEMES_CONVOI, estProblemeSuivi, problemeDe, libelleSuivi } from "../../functions/shared/operations/suivi-camions.js";
 import { cleMateriel } from "../../functions/shared/maintenance/etats.js";
 import { listeSiteOps, GROUPES_AVEC_CAMION } from "../../functions/shared/operations/liste-site.js";
 import { situationDe } from "../../functions/shared/pointage/index.js";
@@ -62,12 +62,13 @@ function CaseCamion({ ligne }) {
   return <span className="w-11 flex justify-center text-slate-300"><Minus className="w-5 h-5" /></span>;
 }
 
-/** Case « Suivi » : confirmation de l'agent de suivi des convois (100 % en vert, panne en rouge, à cocher sinon) */
+/** Case « Convoi » (v623) : l'agent de suivi confirme que le camion a fait son convoi du début à la fin (vert) ou signale un problème (rouge) */
 function CaseSuivi({ ligne, conf, onCocher }) {
   if (!ligne.camion) return <span className="w-11 flex justify-center text-slate-300"><Minus className="w-5 h-5" /></span>;
-  const titre = conf ? `${conf.statut === "panne" ? "Tombé en panne" : "A travaillé à 100 %"}${conf.par?.nom ? ` · confirmé par ${conf.par.nom}` : ""}` : (onCocher ? "Confirmer : 100 % ou panne" : "Pas encore confirmé par le suivi des convois");
-  const corps = conf?.statut === "complet" ? <span className="w-11 h-11 rounded-xl bg-sky-600 text-white flex flex-col items-center justify-center leading-none"><Check className="w-5 h-5" strokeWidth={3} /><span className="text-[9px] font-black">100 %</span></span>
-    : conf?.statut === "panne" ? <span className="w-11 h-11 rounded-xl bg-red-600 text-white flex flex-col items-center justify-center leading-none"><X className="w-5 h-5" strokeWidth={3} /><span className="text-[9px] font-black">Panne</span></span>
+  const pb = estProblemeSuivi(conf);
+  const titre = conf ? `${libelleSuivi(conf)}${conf.par?.nom ? ` · confirmé par ${conf.par.nom}` : ""}` : (onCocher ? "Confirmer le convoi" : "Convoi pas encore confirmé par le suivi des convois");
+  const corps = conf && !pb ? <span className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex flex-col items-center justify-center leading-none"><Check className="w-5 h-5" strokeWidth={3} /><span className="text-[9px] font-black">Fait</span></span>
+    : pb ? <span className="w-11 h-11 rounded-xl bg-red-600 text-white flex flex-col items-center justify-center leading-none"><X className="w-5 h-5" strokeWidth={3} /><span className="text-[8.5px] font-black">Problème</span></span>
     : <span className={`block w-11 h-11 rounded-xl border-2 ${onCocher ? "border-sky-400 bg-white" : "border-dashed border-slate-300 bg-white"}`} />;
   if (!onCocher) return <span role="img" aria-label={titre} title={titre} className="shrink-0">{corps}</span>;
   return <button type="button" onClick={onCocher} aria-label={`${titre} : ${ligne.camion}`} title={titre} className="shrink-0">{corps}</button>;
@@ -120,7 +121,7 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast, sans
         {(() => {
           const cams = [...new Set(r.groupes.flatMap((g) => g.lignes).filter((l) => l.camion).map((l) => cleMateriel(l.camion)))];
           const vus = cams.map((k) => suivi.index.get(k)).filter(Boolean);
-          return cams.length ? <> · Suivi convoi : <b className="text-sky-700">{vus.filter((c) => c.statut === "complet").length}</b> à 100 %, <b className="text-red-600">{vus.filter((c) => c.statut === "panne").length}</b> en panne, <b className="text-slate-700">{cams.length - vus.length}</b> à confirmer</> : null;
+          return cams.length ? <> · Convois : <b className="text-emerald-700">{vus.filter((c) => c.statut === "complet").length}</b> faits du début à la fin, <b className="text-red-600">{vus.filter((c) => estProblemeSuivi(c)).length}</b> avec un problème, <b className="text-slate-700">{cams.length - vus.length}</b> à confirmer</> : null;
         })()}
       </div>
       {demandes.length > 0 && (
@@ -143,7 +144,7 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast, sans
             <span className="flex-1" />
             <span className="w-11 text-center text-[10px] font-black leading-tight text-slate-600">Pointage confirmé</span>
             <span className="w-11 text-center text-[10px] font-black leading-tight text-slate-600">Camion effectif</span>
-            <span className="w-11 text-center text-[10px] font-black leading-tight text-sky-800">Suivi convoi</span>
+            <span className="w-11 text-center text-[10px] font-black leading-tight text-sky-800">Convoi</span>
           </div>
           {g.lignes.map((l) => {
             const demande = l.demande?.statut === "attente";
@@ -174,7 +175,7 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast, sans
                       </span>
                     ) : null;
                   })()}
-                  {confDe(l)?.statut === "panne" && <span className="block text-[11.5px] text-red-700 mot-entier">Suivi : tombé en panne{confDe(l).moment ? ` (${confDe(l).moment.toLowerCase()})` : ""} · {confDe(l).motif}</span>}
+                  {estProblemeSuivi(confDe(l)) && <span className="block text-[11.5px] text-red-700 mot-entier">Convoi : {libelleSuivi(confDe(l))}</span>}
                   {l.etatCamion === "panne" && l.panne?.cause && <span className="block text-[11.5px] text-red-700 mot-entier">En panne : {l.panne.cause}{l.panne.jours ? ` · ${l.panne.jours} j` : ""}</span>}
                   {demande && <span className="inline-flex mt-0.5 items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[11px] font-black"><Utensils className="w-3 h-3" />Ration demandée</span>}
                   {l.demande?.statut === "envoyee" && <span className="inline-flex mt-0.5 items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black"><Check className="w-3 h-3" />Ration envoyée{l.demande.num ? ` · ${l.demande.num}` : ""}</span>}
@@ -213,45 +214,57 @@ export default function ListeSiteOps({ ctx, ind, site, date, parc, onToast, sans
 
 // ---------------------------------------------------------------- Confirmation par l'agent de suivi des convois
 export function FenetreSuivi({ ligne, date, conf, onClose, onFait, onToast }) {
-  const [statut, setStatut] = useState(conf?.statut || "");
+  const [statut, setStatut] = useState(conf ? (estProblemeSuivi(conf) ? "probleme" : "complet") : "");
+  const [probleme, setProbleme] = useState(conf ? problemeDe(conf) : "");
   const [motif, setMotif] = useState(conf?.motif || "");
-  const [moment, setMoment] = useState(conf?.moment || "");
+  const [moment, setMoment] = useState(MOMENTS_CONVOI.includes(conf?.moment) ? conf.moment : "");
+  const [lieu, setLieu] = useState(conf?.lieu || "");
   const [envoi, setEnvoi] = useState(false);
-  const pret = statut === "complet" || (statut === "panne" && motif.trim().length >= 3);
+  const precision = !!PROBLEMES_CONVOI[probleme]?.precision;
+  const manque = statut === "probleme" ? (!probleme ? "Choisissez ce qui s'est passé." : !moment ? "Choisissez à quel moment." : precision && motif.trim().length < 3 ? "Dites en quelques mots ce qui s'est passé." : "") : "";
+  const pret = statut === "complet" || (statut === "probleme" && !manque);
   const envoyer = async () => {
     setEnvoi(true);
     try {
-      await appeler("confirmerSuiviCamion", { date, immat: ligne.camion, site: ligne.site, statut, motif, moment });
-      onFait(statut === "panne" ? `Panne de ${ligne.camion} enregistrée : la Maintenance et les Opérations sont prévenues.` : `${ligne.camion} : travail à 100 % confirmé.`);
+      const r = await appeler("confirmerSuiviCamion", { date, immat: ligne.camion, site: ligne.site, service: ligne.service || "jour", statut, probleme, motif, moment, lieu });
+      onFait(statut === "probleme" ? `${ligne.camion} : problème enregistré. La Maintenance, le superviseur du site et le coordinateur sont prévenus.`
+        : `${ligne.camion} : convoi confirmé.${r?.bon ? ` Bon attendu : ${r.bon.libelle}, à ${r.bon.heure}.` : ""}`);
     } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnvoi(false); }
   };
+  const bouton = (actif, rouge) => `rounded-2xl border-2 px-3 py-4 flex flex-col items-center gap-1 font-black text-[14px] text-center ${actif ? (rouge ? "border-red-600 bg-red-600 text-white" : "border-emerald-600 bg-emerald-600 text-white") : "border-slate-200 bg-white text-slate-800"}`;
+  const puce = (actif) => `px-3 py-2 rounded-full text-[12.5px] font-bold border ${actif ? "bg-red-600 border-red-600 text-white" : "bg-white border-slate-300 text-slate-700"}`;
   return (
-    <Fenetre titre={`Suivi : ${ligne.camion}`} sous={`${ligne.site || ""} · ${jj(date)}${ligne.nom ? ` · ${ligne.nom}` : ""}`} Icone={Radar} onClose={onClose}>
-      {conf && <p className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[12.5px] text-slate-600">Déjà confirmé : <b>{conf.statut === "panne" ? "tombé en panne" : "100 %"}</b>{conf.par?.nom ? ` par ${conf.par.nom}` : ""}. Vous pouvez changer : l'ancienne réponse reste dans l'historique.</p>}
+    <Fenetre titre={`Convoi : ${ligne.camion}`} sous={`${ligne.site || ""} · ${jj(date)}${ligne.nom ? ` · ${ligne.nom}` : ""}`} Icone={Radar} onClose={onClose}>
+      {conf && <p className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[12.5px] text-slate-600">Déjà confirmé : <b>{libelleSuivi(conf)}</b>{conf.par?.nom ? ` par ${conf.par.nom}` : ""}. Vous pouvez changer : l'ancienne réponse reste dans l'historique.</p>}
       <p className="text-[15px] font-black text-[#0B1E45]">{QUESTION_SUIVI_CAMION}</p>
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => setStatut("complet")} className={`rounded-2xl border-2 px-3 py-4 flex flex-col items-center gap-1 font-black text-[14px] ${statut === "complet" ? "border-sky-600 bg-sky-600 text-white" : "border-slate-200 bg-white text-slate-800"}`}>
-          <Check className="w-7 h-7" strokeWidth={3} />A travaillé à 100 %
-        </button>
-        <button type="button" onClick={() => setStatut("panne")} className={`rounded-2xl border-2 px-3 py-4 flex flex-col items-center gap-1 font-black text-[14px] ${statut === "panne" ? "border-red-600 bg-red-600 text-white" : "border-slate-200 bg-white text-slate-800"}`}>
-          <AlertTriangle className="w-7 h-7" />Tombé en panne
-        </button>
+        <button type="button" onClick={() => setStatut("complet")} className={bouton(statut === "complet")}><Check className="w-7 h-7" strokeWidth={3} />Oui, du début à la fin</button>
+        <button type="button" onClick={() => setStatut("probleme")} className={bouton(statut === "probleme", true)}><AlertTriangle className="w-7 h-7" />Non, il y a eu un problème</button>
       </div>
-      {statut === "panne" && (
-        <div className="space-y-2">
-          <label className="block text-[13px] font-black text-[#0B1E45]">Ce qui est tombé en panne (obligatoire)
+      {statut === "complet" && <p className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[12.5px] text-emerald-800">Un <b>bon attendu</b> est créé tout de suite : {ligne.camion}, {jj(date)}, heure de votre confirmation.</p>}
+      {statut === "probleme" && (
+        <div className="space-y-3 rounded-2xl bg-red-50/60 border border-red-100 p-3">
+          <div>
+            <span className="block text-[13px] font-black text-[#0B1E45] mb-1.5">Qu'est-ce qui s'est passé ?</span>
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(PROBLEMES_CONVOI).map(([k, p]) => <button key={k} type="button" onClick={() => setProbleme(k)} className={puce(probleme === k)}>{p.libelle}</button>)}
+            </div>
+          </div>
+          <div>
+            <span className="block text-[13px] font-black text-[#0B1E45] mb-1.5">À quel moment ?</span>
+            <div className="flex flex-wrap gap-1.5">
+              {MOMENTS_CONVOI.map((m) => <button key={m} type="button" onClick={() => setMoment(m)} className={puce(moment === m)}>{m}</button>)}
+            </div>
+          </div>
+          <label className="block text-[13px] font-black text-[#0B1E45]">Ce qui s'est passé, en quelques mots{precision ? " (obligatoire)" : " (facultatif)"}
             <textarea value={motif} onChange={(e) => setMotif(e.target.value)} rows={2} maxLength={300} placeholder="Ex. : crevaison pneu arrière, fuite d'huile…"
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal focus:outline-none focus:ring-2 focus:ring-ls-blue-500" />
           </label>
-          <div>
-            <span className="block text-[13px] font-black text-[#0B1E45] mb-1">À quel moment ? (facultatif)</span>
-            <div className="flex flex-wrap gap-1.5">
-              {MOMENTS_PANNE.map((m) => (
-                <button key={m} type="button" onClick={() => setMoment(moment === m ? "" : m)} className={`px-3 py-1.5 rounded-full text-[12px] font-bold border ${moment === m ? "bg-red-600 border-red-600 text-white" : "bg-white border-slate-300 text-slate-700"}`}>{m}</button>
-              ))}
-            </div>
-          </div>
-          <p className="text-[12px] text-slate-500">La Maintenance, les responsables et les superviseurs du site seront prévenus.</p>
+          <label className="block text-[13px] font-black text-[#0B1E45]">Où ? (facultatif)
+            <input value={lieu} onChange={(e) => setLieu(e.target.value)} maxLength={120} placeholder="Ex. : 12 km après Korhogo"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-normal focus:outline-none focus:ring-2 focus:ring-ls-blue-500" />
+          </label>
+          {manque ? <p className="text-[12px] font-bold text-red-700">{manque}</p> : <p className="text-[12px] text-slate-600">La Maintenance, le superviseur du site et le coordinateur seront prévenus tout de suite.</p>}
         </div>
       )}
       <div className="flex gap-2 pt-1">

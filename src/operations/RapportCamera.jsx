@@ -9,7 +9,7 @@ import {
   FATIGUES, APPRECIATIONS, EPI_CHAUFFEUR, ETATS_EPI, MESURES_COMPORTEMENT, COMPORTEMENTS_CAMERA, nettoyerObservationCamera,
   controlerObservationCamera, appreciationMinimaleCamera, casesObservation, chiffresCamera, lignesExportCamera, resumeObservation,
 } from "../../functions/shared/suivi-convois/rapport-camera.js";
-import { indexSuiviCamions } from "../../functions/shared/operations/suivi-camions.js";
+import { indexSuiviCamions, estProblemeSuivi, libelleSuivi } from "../../functions/shared/operations/suivi-camions.js";
 import { cleMateriel } from "../../functions/shared/maintenance/etats.js";
 import { correspondRecherche } from "../../functions/shared/caisse/outils.js";
 import { appeler, messageErreur } from "../session";
@@ -127,7 +127,7 @@ export function RapportCamera({ onToast }) {
             <span className="text-[15px] font-black mot-entier">{s}</span>
             <span className="px-2 py-0.5 rounded-full bg-white text-[12px] font-black font-chiffres">{liste.length}</span>
             <span className="flex-1" />
-            {["Fatigue", "ÉPI", "Conduite", "Suivi"].map((t) => <span key={t} className="w-10 text-center text-[10px] font-black text-slate-600">{t}</span>)}
+            {["Fatigue", "ÉPI", "Conduite", "Convoi"].map((t) => <span key={t} className="w-10 text-center text-[10px] font-black text-slate-600">{t}</span>)}
           </div>
           {liste.map((c) => {
             const k = casesObservation(c.derniere);
@@ -146,7 +146,7 @@ export function RapportCamera({ onToast }) {
                 <CaseFatigue k={k} />
                 <CaseEpi k={k} />
                 <CaseConduite k={k} />
-                <CaseSuivi conf={conf} onClick={suivi.peut && date === aujourdhui() ? () => setSuiviOuvert({ camion: c.immat, site: c.site, nom: c.chauffeurs[0] || "" }) : undefined} />
+                <CaseSuivi conf={conf} onClick={suivi.peut && date === aujourdhui() ? () => setSuiviOuvert({ camion: c.immat, site: c.site, nom: c.chauffeurs[0] || "", service: c.services.includes("jour") || !c.services.length ? "jour" : "nuit" }) : undefined} />
               </div>
             );
           })}
@@ -162,7 +162,7 @@ export function RapportCamera({ onToast }) {
       <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-3.5 space-y-2">
         <div className="flex items-center gap-2">
           <span className="w-10 h-10 rounded-full bg-violet-100 text-violet-700 flex items-center justify-center"><Video className="w-5 h-5" /></span>
-          <span className="flex-1 text-[15px] font-black text-[#0B1E45]">Rapports du jour{siteVu ? ` — ${siteVu}` : ""}</span>
+          <span className="flex-1 text-[15px] font-black text-[#0B1E45]">Rapport du jour{siteVu ? ` — ${siteVu}` : ""}</span>
           <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[12px] font-black font-chiffres">{obsSite.filter((o) => !o.annule).length}</span>
         </div>
         {!obsSite.length ? <p className="text-sm text-slate-500">Aucun rapport ce jour-là.</p> : obsSite.map((o) => {
@@ -185,8 +185,11 @@ export function RapportCamera({ onToast }) {
             </div>
           );
         })}
-        {obsSite.some((o) => !o.annule) && (
-          <BoutonsExport nom={`Rapport-cameras-${date}${siteVu ? `-${siteVu}` : ""}`} lignes={() => lignesExportCamera(obsSite, { date, site: siteVu })} rubrique="SUIVI DES CONVOIS" onToast={onToast} />
+        {(duSite.length > 0 || obsSite.some((o) => !o.annule)) && (
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 space-y-2">
+            <p className="text-[12.5px] font-bold text-emerald-900">Envoyez le rapport du jour d'ici, sur le groupe WhatsApp de LS. Ne tapez plus de message à la main.</p>
+            <BoutonsExport nom={`Rapport-cameras-${date}${siteVu ? `-${siteVu}` : ""}`} lignes={() => lignesExportCamera(obsSite, { date, site: siteVu, camions: duSite, confirmations: suivi.index })} rubrique="SUIVI DES CONVOIS" onToast={onToast} />
+          </div>
         )}
       </div>
 
@@ -217,9 +220,10 @@ function CaseConduite({ k }) {
   return a ? <Case couleur={a.couleur} titre={a.libelle}><Smile className="w-5 h-5" /></Case> : <Case titre="Pas encore observé"><Minus className="w-4 h-4 text-slate-400" /></Case>;
 }
 function CaseSuivi({ conf, onClick }) {
-  const contenu = !conf ? <Radar className="w-4 h-4 text-slate-400" /> : conf.statut === "panne" ? <AlertTriangle className="w-5 h-5" /> : <span className="text-[11px] font-black">100 %</span>;
-  const couleur = !conf ? "" : conf.statut === "panne" ? "#DC2626" : "#0284C7";
-  const titre = !conf ? "Suivi à confirmer" : conf.statut === "panne" ? `Tombé en panne : ${conf.motif}` : "A travaillé à 100 %";
+  const pb = estProblemeSuivi(conf);
+  const contenu = !conf ? <Radar className="w-4 h-4 text-slate-400" /> : pb ? <AlertTriangle className="w-5 h-5" /> : <Check className="w-5 h-5" strokeWidth={3} />;
+  const couleur = !conf ? "" : pb ? "#DC2626" : "#059669";
+  const titre = !conf ? "Convoi à confirmer" : libelleSuivi(conf);
   return onClick ? <button type="button" onClick={onClick} aria-label={titre} className="shrink-0"><Case couleur={couleur} titre={titre}>{contenu}</Case></button> : <Case couleur={couleur} titre={titre}>{contenu}</Case>;
 }
 

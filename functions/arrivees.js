@@ -19,8 +19,8 @@ export async function prevenir(uids, message, module) {
     db().collection("push_tokens").where("uid", "in", liste.slice(i * 30, i * 30 + 30)).get()))).flatMap((x) => x.docs);
   if (!jetons.length) return 0;
   const res = await getMessaging().sendEachForMulticast({
-    tokens: jetons.map((d) => d.data().token), data: { titre: message.titre, corps: message.corps, url, tag: message.tag },
-    webpush: { headers: { Urgency: "normal", TTL: "86400" } },
+    tokens: jetons.map((d) => d.data().token), data: { titre: message.titre, corps: message.corps, url, tag: message.tag || "", ...(message.urgent ? { urgent: "1" } : {}) },
+    webpush: { headers: { Urgency: message.urgent ? "high" : "normal", TTL: "86400" } },
   });
   await Promise.all(res.responses.map((r, i) => (!r.success && JETON_INVALIDE.has(r.error?.code) ? jetons[i].ref.delete() : null)));
   return res.successCount;

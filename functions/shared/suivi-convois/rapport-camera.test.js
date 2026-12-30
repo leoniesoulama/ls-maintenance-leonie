@@ -53,7 +53,18 @@ describe("Rapport caméras (v620)", () => {
   it("export : titre, chiffres, une ligne par observation non annulée", () => {
     const l = lignesExportCamera([{ ...obs(), plaque: "AA-721-FZ01", at: Date.parse("2026-12-30T08:15:00Z") }, { ...obs(), annule: true }], { date: "2026-12-30" });
     expect(l[0][0]).toMatch(/30\/12\/2026/);
-    expect(l.length).toBe(5);
-    expect(l[4][0]).toBe("08:15");
+    expect(l.length).toBe(6);
+    expect(l[5][0]).toBe("08:15");
+  });
+  it("v623 : le rapport commence par les convois du jour (fait, problème, à confirmer, bon attendu)", () => {
+    const camions = [{ immat: "AA-1", chauffeurs: ["KONE A"], site: "Tongon" }, { immat: "BB-2", chauffeurs: ["TRA B"], site: "Tongon" }, { immat: "CC-3", chauffeurs: [], site: "Tongon" }];
+    const confirmations = new Map([["AA1", { statut: "complet", at: Date.parse("2026-12-30T14:05:00Z"), bon: { heure: "14:05" }, par: { nom: "AGENT X" } }],
+      ["BB2", { statut: "probleme", probleme: "panne", moment: "Au retour", motif: "Freins" }]]);
+    const l = lignesExportCamera([], { date: "2026-12-30", camions, confirmations });
+    expect(l[1][0]).toBe("3 camion(s) · 1 convoi(s) fait(s) du début à la fin · 1 avec un problème · 1 à confirmer");
+    const t = l.map((x) => x.join(" | "));
+    expect(t).toContain("AA-1 | KONE A | Tongon | Fait du début à la fin, sans problème | Oui, à 14:05 | AGENT X");
+    expect(t).toContain("BB-2 | TRA B | Tongon | Problème : Panne, au retour : Freins |  | ");
+    expect(t).toContain("CC-3 |  | Tongon | À confirmer |  | ");
   });
 });

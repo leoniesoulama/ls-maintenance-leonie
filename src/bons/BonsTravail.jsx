@@ -124,6 +124,7 @@ export default function BonsTravail({ session, onToast, finance = false, onRempl
                   </div>
                 )}
                 {b.voyagesEstimes > 0 && <div className="text-[11px] font-bold text-ls-blue-700 flex items-center gap-1"><Truck className="w-3.5 h-3.5" />Estimation : {b.voyagesEstimes} voyage{b.voyagesEstimes > 1 ? "s" : ""} complet{b.voyagesEstimes > 1 ? "s" : ""} (bennages)</div>}
+                {b.suivi?.statut === "complet" && <div className="text-[11px] font-bold text-emerald-700 flex items-center gap-1"><ClipboardCheck className="w-3.5 h-3.5" />Convoi confirmé par le suivi des convois{b.suivi.par?.nom ? ` (${b.suivi.par.nom})` : ""}{b.suivi.heure ? ` à ${b.suivi.heure}` : ""}</div>}
                 {b.cloture?.travaille && <div className="text-[11px] font-bold text-emerald-700 flex items-center gap-1"><ClipboardCheck className="w-3.5 h-3.5" />Validé le soir par le superviseur : {b.cloture.duree === "demi" ? "demi-journée" : "journée complète"}</div>}
                 {b.refus?.length > 0 && b.statut === "attendu" && <div className="text-[11px] text-red-700">Refusé par la finance : {b.refus.at(-1).motif}</div>}
                 {b.remise && (

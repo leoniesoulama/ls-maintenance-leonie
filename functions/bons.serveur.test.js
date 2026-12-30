@@ -65,7 +65,7 @@ const db = {
 };
 vi.mock("firebase-admin/firestore", () => ({
   getFirestore: () => db,
-  FieldValue: { serverTimestamp: () => "maintenant", arrayUnion: (...x) => ({ __union: x }), increment: (n) => ({ __inc: n }) },
+  FieldValue: { serverTimestamp: () => "maintenant", arrayUnion: (...x) => ({ __union: x }), increment: (n) => ({ __inc: n }), delete: () => null },
   Timestamp: { fromMillis: (ms) => ({ ms }) },
 }));
 vi.mock("firebase-admin/messaging", () => ({
@@ -73,7 +73,7 @@ vi.mock("firebase-admin/messaging", () => ({
 }));
 vi.mock("firebase-functions/v2/scheduler", () => ({ onSchedule: (o, f) => f }));
 vi.mock("firebase-functions/v2/firestore", () => ({ onDocumentWritten: (o, f) => f }));
-const { COMMANDES_BONS: C, appliquerJourneeAuxBons, tournerAlertesBons, tournerResumeBonsFinance } = await import("./bons.js");
+const { COMMANDES_BONS: C, appliquerJourneeAuxBons, appliquerSuiviAuxBons, tournerAlertesBons, tournerResumeBonsFinance } = await import("./bons.js");
 const req = (uid, data, c = null) => ({ auth: { uid, nom: uid.toUpperCase(), token: { actif: true, c } }, data });
 const JOUR = 86400000;
 const confirme = Date.UTC(2026, 11, 13, 18);
@@ -95,6 +95,29 @@ beforeEach(() => {
 });
 
 describe("Bons de travail (serveur)", () => {
+  it("v623 : convoi confirmé par le suivi → bon attendu avec l'immatriculation, la date et l'heure ; un problème retire la confirmation", async () => {
+    const at = Date.UTC(2026, 11, 30, 14, 5);
+    const r = await appliquerSuiviAuxBons({ date: "2026-12-30", plaque: "AA-609-JV01", site: "Tongon", service: "jour", suivi: { statut: "complet", par: { uid: "g", nom: "MPAYOULOU" }, at } });
+    expect(r).toMatchObject({ cle: "AA609JV01_2026-12-30_jour", libelle: "AA-609-JV01 · 30/12/2026 · Jour", statut: "attendu", cree: true, heure: "14:05" });
+    const b = base.get("bons/AA609JV01_2026-12-30_jour").data;
+    expect(b).toMatchObject({ statut: "attendu", plaque: "AA-609-JV01", site: "Tongon", heure: "14:05", confirmeLe: at, suivi: { statut: "complet", heure: "14:05" } });
+    expect(b.histo[0].action).toMatch(/Convoi confirmé par le suivi des convois \(MPAYOULOU\) le 30\/12\/2026 à 14:05 : bon attendu/);
+    // Le chauffeur confirme ensuite sa journée : même bon
+    await appliquerJourneeAuxBons("j1", null, journee({ date: "2026-12-30", details: { vehicule: "AA-609-JV01" }, soir: { etat: "declaree", journee: { reponse: "oui", complete: true }, declaration: { recuLe: at } } }));
+    expect(base.get("bons/AA609JV01_2026-12-30_jour").data.journees).toEqual(["j1"]);
+    expect(dansCollection("bons")).toHaveLength(1);
+    expect(base.get("bons/AA609JV01_2026-12-30_jour").data.statut).toBe("attendu");
+    // Réponse changée en « problème » : la journée du chauffeur garde le bon
+    await appliquerSuiviAuxBons({ date: "2026-12-30", plaque: "AA-609-JV01", site: "Tongon", suivi: null });
+    expect(base.get("bons/AA609JV01_2026-12-30_jour").data.statut).toBe("attendu");
+    // Sans autre raison : bon annulé
+    await appliquerSuiviAuxBons({ date: "2026-12-30", plaque: "BB-1", site: "Tongon", suivi: { statut: "complet", par: null, at } });
+    await appliquerSuiviAuxBons({ date: "2026-12-30", plaque: "BB-1", site: "Tongon", suivi: null });
+    expect(base.get("bons/BB1_2026-12-30_jour").data.statut).toBe("annule");
+    // Un problème sans bon existant ne crée rien
+    expect(await appliquerSuiviAuxBons({ date: "2026-12-30", plaque: "CC-1", site: "Tongon", suivi: null })).toBeNull();
+    expect(base.has("bons/CC1_2026-12-30_jour")).toBe(false);
+  });
   it("journée confirmée avec camion → un bon « immatriculation · date · jour » ; deux chauffeurs sur le même camion → un seul bon", async () => {
     await appliquerJourneeAuxBons("2026-12-13_n:KONE ALI", { ...journee(), etat: "declaree", decision: null }, journee());
     const b = base.get("bons/AA721FZ01_2026-12-13_jour").data;
