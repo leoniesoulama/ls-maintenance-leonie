@@ -199,3 +199,32 @@ describe("Registre des entretiens et des tests (v618)", () => {
     await expect(C.enregistrerRegistreRH(req("intrus", { nom: "YAO KOFFI", cni: "CI0012345", type: "entretien", date: "2026-12-15" }))).rejects.toThrow();
   });
 });
+
+describe("Objectifs RH (v626)", () => {
+  it("mesure en direct, relevé de 18 h et une seule notification aux deux responsables RH", async () => {
+    const { COMMANDES_RH_OBJECTIFS: O, tournerObjectifsRH } = await import("./rh-objectifs.js");
+    base.set("utilisateurs/yte", { nom: "YTE FATIMAH KPILE", actif: true });
+    base.set("utilisateurs/kouma", { nom: "KOUMA OUMOU", actif: true });
+    base.set("utilisateurs/autre", { nom: "KONE BOB", actif: true });
+    base.set("push_tokens/t1", { uid: "yte", token: "jeton-yte" });
+    base.set("rh_salaries/LS-1", { matricule: "LS-1", nom: "KONE ALI", groupe: "chauffeurs", statut: "actif", contrat: { type: "cdd", fin: "2026-12-01" } });
+    base.set("journal_actions/a1", { date: D, uid: "yte", nom: "YTE FATIMAH KPILE", type: "decisionPointage" });
+    await expect(O.objectifsRH(req("x", {}, "SUP", "KONE BOB"))).rejects.toMatchObject({ code: "permission-denied" });
+    const r = await O.objectifsRH(req("kouma", {}, "SUP", "KOUMA OUMOU"));
+    expect(r.objectifs.length).toBe(14);
+    expect(r.objectifs.find((o) => o.cle === "contrats").valeur).toBe(1);
+    expect(r.activite.find((a) => a.nom === "YTE FATIMAH KPILE").total).toBe(1);
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 16, 18, 0)));
+    const t = await tournerObjectifsRH();
+    expect(t).toMatchObject({ notifie: true, destinataires: 2 });
+    expect(envoyes).toHaveLength(1);
+    expect(envoyes[0].tokens).toEqual(["jeton-yte"]);
+    expect(envoyes[0].data.titre).toMatch(/Objectifs RH du 16\/12\/2026/);
+    expect(envoyes[0].data.url).toBe(`/?module=rh&objectifs=${D}`);
+    expect(base.get(`rh_objectifs/${D}`).objectifs).toHaveLength(14);
+    expect((await tournerObjectifsRH()).notifie).toBe(false);
+    expect(envoyes).toHaveLength(1);
+    const h = await O.historiqueObjectifsRH(req("kouma", { mois: "2026-12" }, "SUP", "KOUMA OUMOU"));
+    expect(h.releves.map((x) => x.date)).toEqual([D]);
+  });
+});

@@ -9,7 +9,7 @@ import Select from "../Select";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { IllustrationRh } from "../IllustrationsModules";
 import TableauCommun from "../Tableau";
-import {
+import { Target,
   User, Loader2, LayoutDashboard, CalendarX, CalendarDays, Users, Settings, AlertTriangle, Paperclip, Trash2, Check, X, ChevronLeft, FileText, FolderOpen, Flag, Wallet, DoorOpen,
   ChevronRight, Plus, HeartPulse, Stethoscope, ClipboardCheck,
   Filter, ListChecks, Hourglass, CheckCircle2, BellRing, ShieldCheck, Clock, Tag, Inbox, RefreshCw, CalendarCheck, Sun, UserPlus, CalendarRange, KeyRound, UserCog } from "lucide-react";
@@ -42,6 +42,7 @@ import SituationJour from "./SituationJour";
 import RhAujourdhui from "./RhAujourdhui";
 import Recrutement from "./Recrutement";
 import TestsEnLigne from "./TestsEnLigne";
+import ObjectifsRH from "./ObjectifsRH";
 import { accesRhAujourdhui } from "../../functions/shared/rh/aujourdhui.js";
 import EntreesSite from "../planning/EntreesSite";
 import ArriveesTransport from "../operations/ArriveesTransport";
@@ -80,6 +81,7 @@ const PAGES = {
   dossiers: [FolderOpen, "Dossiers du personnel", "Pièces, contrats et échéances"],
   signalements: [Flag, "Signalements", "Signalements reçus et demandes d’explication"],
   paiements: [Wallet, "Paiements", "Demandes de paiement de la RH"],
+  objectifs: [Target, "Objectifs du service RH", "Chaque objectif mesuré tout seul : vert atteint, orange presque, rouge à corriger. Rapport du jour ou du mois"],
   tests: [KeyRound, "Tests en ligne", "Générer un code pour un candidat, suivre les séances, corriger les résultats, gérer les tests"],
   chauffeurs: [UserCog, "Gestion des chauffeurs", "Retrait d'urgence, échange de postes, chauffeurs en repos à rappeler, alertes RH"],
   arrivees: [DoorOpen, "Arrivées sur site", "Entrées sur site à faire ou à valider ; le pointage reste aux superviseurs et à la personne"],
@@ -127,13 +129,16 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
   // Demandes de paiement de la RH (04/11/2026) : directement dans la Caisse, pour un compte qui y a un rôle
   // Rôle de la RH (Mme SOULAMA, 13/12/2026) : absences, congés et arrivées sur site ; le reste par les superviseurs et le pointage
   // « RH aujourd'hui » et recrutement (16/12/2026) ; Mme YTE et Mme KOUMA y ont accès même sans habilitation RH
-  const vues = [...(auj ? ["aujourdhui"] : []),
+  const vues = [...(auj ? ["aujourdhui", "objectifs"] : []),
     ...(complet ? ["tableau"] : []), ...(complet || auj ? ["rotation", "chauffeurs"] : []), ...(complet ? ["jours", "pointage", "conges"] : []), "arrivees",
     ...(auj ? ["recrutement", "tests"] : []),
     ...(complet ? ["agents", "dossiers", "signalements"] : []), ...(session.roleCaisse && complet ? ["paiements"] : [])];
   const [vue, setVue] = useVuePersistante("rh", "aujourdhui");
   // Alertes chauffeurs de la RH (v613) : « /?module=rh&gestion=suivi »
   const [ongletGestion, setOngletGestion] = useState("");
+  // Objectifs RH (v626) : « /?module=rh&objectifs=AAAA-MM-JJ » (notification de 18 h)
+  const [dateObjectifs, setDateObjectifs] = useState("");
+  useEffect(() => { const o = consommerLien("objectifs"); if (o) { setVue("objectifs"); if (/^\d{4}-\d{2}-\d{2}$/.test(o)) setDateObjectifs(o); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const g = consommerLien("gestion"); if (g) { setVue("chauffeurs"); if (g !== "1") setOngletGestion(g); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [recrut, setRecrut] = useState({});
   const [dossierOuvert, setDossierOuvert] = useState(null);
@@ -146,7 +151,7 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
   const ctx = { u, config, agents, absences, conges, lignes, utilisateurs, onToast, ouvrirAgent, aller: setVue,
     ouvrirDossier: (m) => { setDossierOuvert(m); setVue("dossiers"); }, ouvrirParametres: peutParametrerRH(u) ? () => setVue("param") : null };
   const vueAffichee = vues.includes(vue) || vue === "param" ? vue : vues[0];
-  const ICONES_VUES = { aujourdhui: [Sun, "Aujourd’hui"], recrutement: [UserPlus, "Recrutement"], tests: [KeyRound, "Tests en ligne"], tableau: [LayoutDashboard, "Tableau"], rotation: [RefreshCw, "Rotation"], chauffeurs: [UserCog, "Chauffeurs"], jours: [CalendarCheck, "Jours"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] };
+  const ICONES_VUES = { aujourdhui: [Sun, "Aujourd’hui"], objectifs: [Target, "Objectifs"], recrutement: [UserPlus, "Recrutement"], tests: [KeyRound, "Tests en ligne"], tableau: [LayoutDashboard, "Tableau"], rotation: [RefreshCw, "Rotation"], chauffeurs: [UserCog, "Chauffeurs"], jours: [CalendarCheck, "Jours"], pointage: [CalendarX, "Absences"], conges: [CalendarDays, "Congés"], agents: [Users, "Agents"], dossiers: [FolderOpen, "Dossiers"], signalements: [Flag, "Signalés"], paiements: [Wallet, "Paiements"], arrivees: [DoorOpen, "Arrivées"] };
   const allerVue = (v) => { setVue(v); if (v === "agents") setFicheAgent(null); if (v === "dossiers") setDossierOuvert(null); if (v === "recrutement") setRecrut({}); window.scrollTo(0, 0); };
   const barre = ouvert && <BarreBas items={vues.map((v) => {
     const [I, l] = ICONES_VUES[v];
@@ -182,6 +187,7 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
         )}
         {vueAffichee === "recrutement" && <Recrutement session={session} onToast={onToast} cible={recrut} />}
         {vueAffichee === "tests" && <TestsEnLigne onToast={onToast} />}
+        {vueAffichee === "objectifs" && <ObjectifsRH session={session} onToast={onToast} ouvrirDossier={complet ? ctx.ouvrirDossier : null} onOuvrirDemande={onOuvrirDemande} dateDepart={dateObjectifs} />}
         {vue === "tableau" && <TableauDeBord {...ctx} />}
         <EcransDossiers vue={vue} ctx={ctx} ouvert={dossierOuvert} setOuvert={setDossierOuvert} />
         {vueAffichee === "rotation" && <div className="space-y-3"><ArriveesTransport onToast={onToast} titre="Chauffeurs arrivés, rotation à faire (transport payé)" /><ProlongationsRotation onToast={onToast} personnes={(personnel?.personnel || []).map((p) => p.nom)} /><RotationRH onToast={onToast} /></div>}

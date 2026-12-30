@@ -119,6 +119,7 @@ export const CARTES_GENERAL = [
   ] },
   { k: "rh", titre: "Ressources humaines", sous: "RH aujourd'hui : présences, relèves, dossiers", direct: true, rubriques: [
     { k: "aujourdhui", titre: "RH aujourd'hui", sous: "Présences, relèves, dossiers, recrutement", module: "rh", vue: "aujourdhui", acces: a("rh") },
+    { k: "objectifs_rh", titre: "Objectifs RH", sous: "Niveau de chaque objectif, rapport du jour ou du mois", module: "rh", vue: "objectifs", acces: a("rh") },
     { k: "rh", titre: "Module RH", sous: "Dossiers, absences, congés", module: "rh", vue: "tableau", acces: a("rh") },
     { k: "chauffeurs_rh", titre: "Gestion des chauffeurs", sous: "Alertes RH, chauffeurs en repos, retrait d'urgence, échanges", module: "rh", vue: "chauffeurs", acces: a("rh") },
     { k: "pointage", titre: "Pointage", sous: "Ma journée, équipe du jour", module: "pointage", acces: a("pointage") },

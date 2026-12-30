@@ -91,6 +91,7 @@ export const ECRANS_MODULES = {
   ],
   rh: [
     ["aujourdhui", "RH aujourd'hui", "présences, relèves, dossiers, recrutement"],
+    ["objectifs", "Objectifs RH", "objectifs du service RH, niveau, vert, rouge, rapport d'activité du jour, du mois"],
     ["tableau", "Tableau", "situation du personnel, alertes"],
     ["rotation", "Rotation", "sur le site, au travail, en repos"],
     ["chauffeurs", "Gestion des chauffeurs", "retrait d'urgence, échange, chauffeurs en repos à rappeler, alertes hors site 7 jours, sans camion, moins de 22 jours"],
