@@ -1440,6 +1440,13 @@ export const QUESTIONS = [
       { t: "Pour un autre jour, changez la date en haut. On peut aussi l'ouvrir à l'accueil : « Direction et indicateurs » puis « Rapport du soir (PDF) ».",
         img: { e: "ACCUEIL", t: "Direction et indicateurs", b: [["carte", "Rapport du soir (PDF)", "21 h 30 : sans saisie, pannes, HSE"]], f: 0 } },
     ] },
+  { id: "activite-mois", module: "rapports", q: "Qui n'est pas actif dans l'application ce mois-ci (hors pointage) ?", mots: ["actif", "inactif", "mois", "pointage", "hors", "rien", "fait", "bureau", "encadrement", "coursier", "activite", "utilise", "application"],
+    etapes: [
+      { t: "Ouvrez le rapport du soir (accueil : « Direction et indicateurs » puis « Rapport du soir (PDF) ») et touchez « Le mois (hors pointage) ». Choisissez le mois en haut.",
+        img: { e: "RAPPORT DU SOIR", t: "Rapport du soir", b: [["choix", ["Un jour", "Le mois (hors pointage)"], 1], ["champ", "Mois", "décembre 2026"]], f: 0 } },
+      { t: "Pour le bureau, l'encadrement et les coursiers (pas les chauffeurs, opérateurs, manutention, maintenanciers ni la Direction), l'écran dit qui n'a rien fait du tout, qui a seulement pointé, et qui a été actif (demande, validation, paiement, saisie, course, opération, rapport). Touchez un nom pour voir ses jours d'activité.",
+        img: { e: "RAPPORT DU SOIR", t: "Activité du mois", b: [["tuiles", ["Rien du tout : 2", "Seulement pointé : 3", "Actifs : 40"]], ["carte", "AGENT EXEMPLE", "A seulement pointé · 18 jours pointés"], ["bouton", "Télécharger en PDF"]], f: 1 } },
+    ] },
   { id: "voix-a-chaque-toucher", module: "terrain", q: "Le téléphone parle quand je touche un bouton : comment ça marche ? Comment couper la voix ?", mots: ["voix", "parle", "son", "entendre", "toucher", "clic", "haut", "parleur", "couper", "activer", "audio", "chauffeur", "operateur"],
     etapes: [
       { t: "Pour les chauffeurs, opérateurs, benneurs, maintenanciers et coursiers, le téléphone dit à voix haute ce que vous venez de toucher : « Vous avez touché : Pointage ». Quand c'est enregistré, il dit « C'est fait ». Si cela n'a pas marché, il dit « Attention, cela n'a pas été fait » et la raison.",
@@ -1726,6 +1733,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-30", version: 628, titre: "Qui n'est pas actif dans le mois, hors pointage", texte: "Rapport du soir, onglet « Le mois (hors pointage) » : pour le bureau, l'encadrement et les coursiers, qui n'a rien fait du tout, qui a seulement pointé et qui a été actif, jour par jour. PDF, Excel ou WhatsApp.", question: "activite-mois" },
   { date: "2026-12-30", version: 627, titre: "Consultez toujours la cloche", texte: "À sa prochaine ouverture de l'application, chaque membre de LS voit un message sur la cloche des notifications (en haut à droite) : à quoi elle sert, l'ouvrir le matin, à midi et le soir, lire chaque message. Il coche « J'ai compris ». La Direction voit, dans la synthèse des notifications, qui l'a fait.", question: "consulter-la-cloche" },
   { date: "2026-12-30", version: 626, titre: "Objectifs du service RH, avec rapport et notification", texte: "Module RH, onglet « Objectifs » : 14 objectifs mesurés tout seuls (dossiers complets, pièces vérifiées, contrats, fiches de paie, pointage, siège et coursiers, absences, certificats, rations et transport validés en 24 h, entrées sur site, rotations, synthèse de paie, entretiens, tests en ligne), en vert, orange ou rouge. Rapport d'activité du jour ou du mois en PDF, Excel ou WhatsApp. Chaque jour ouvré à 18 h, l'équipe RH reçoit son niveau par notification.", question: "objectifs-rh" },
   { date: "2026-12-30", version: 624, titre: "Rapport caméras : changer le chauffeur ou le camion, avec les photos", texte: "Chaque chauffeur a sa photo du pointage du jour, à côté de son nom. L'agent qui constate un autre chauffeur au volant, ou le chauffeur sur un autre camion, le change dans le rapport ; le service des opérations et la Direction sont prévenus, et une alerte urgente part au service financier (la ration du jour est à vérifier), à la RH et au superviseur qui avait déclaré ce chauffeur en conduite.", question: "rapport-cameras" },
