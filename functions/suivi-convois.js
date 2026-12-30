@@ -26,10 +26,10 @@ import {
   dateHeure, heureCourte, APPRECIATIONS, resumeComportement,
 } from "./shared/suivi-convois/index.js";
 import { VALIDEUR_HSE } from "./shared/caisse/circuit.js";
-import { fusionnerConfigOps } from "./shared/operations/index.js";
+import { fusionnerConfigOps, estChauffeur } from "./shared/operations/index.js";
 import {
   nettoyerObservationCamera, controlerObservationCamera, camionsDuJour, alerteObservation, urgenteObservation, resumeObservation,
-  titreAlerteObservation,
+  titreAlerteObservation, chauffeursDuJour, modificationConstatee, texteModification, declarantsConduite, chauffeursRation,
 } from "./shared/suivi-convois/rapport-camera.js";
 import { couperAuMot } from "./shared/texte.js";
 import { journaliser } from "./journal-notifications.js";
@@ -489,17 +489,23 @@ async function lireObservationsCamera(d) {
   const s = await db().collection("suivi_evenements").where("date", "==", d).get().catch(() => ({ docs: [] }));
   return s.docs.map((x) => ({ id: x.id, ...x.data() })).filter((e) => e.camera === true);
 }
+const CHAMPS_JOURS_CAMERA = ["nom", "uid", "site", "situation", "etat", "service", "details", "soir", "second", "photoAgent", "photo", "autonome", "fonction", "declaration", "decision"];
+const CHAMPS_CONVOIS_CAMERA = ["statut", "contexte", "depart", "destination", "vehicules", "reprise"];
 async function camionsSuiviCamera(request) {
   const { u, cfg } = await contexte(request, "consulter");
   const d = dateDemandee(request.data?.date);
-  const [jours, convois, observations] = await Promise.all([
-    duJour("pointage_jours", d, ["nom", "site", "situation", "etat", "service", "details", "soir", "second"]),
-    duJour("ops_convois", d, ["statut", "contexte", "depart", "destination", "vehicules", "reprise"]),
+  const [jours, convois, observations, perso] = await Promise.all([
+    duJour("pointage_jours", d, CHAMPS_JOURS_CAMERA),
+    duJour("ops_convois", d, CHAMPS_CONVOIS_CAMERA),
     lireObservationsCamera(d),
+    db().doc("caisse_config/personnel").get().then((x) => x.data()?.personnel || []).catch(() => []),
   ]);
   return {
     date: d,
     camions: camionsDuJour({ jours, convois, observations }),
+    // v624 : pour changer le chauffeur constaté, avec la photo de son pointage du jour
+    chauffeurs: chauffeursDuJour(jours),
+    personnel: perso.filter((p) => p?.nom && estChauffeur(p)).map((p) => ({ nom: String(p.nom).toUpperCase(), poste: String(p.poste || "").slice(0, 60) })),
     observations: observations.sort((a, b) => (b.at || 0) - (a.at || 0)),
     peutSaisir: peutSaisirSuivi(u, cfg),
     peutAnnulerTout: peutValiderSuivi(u, cfg),
@@ -526,6 +532,51 @@ async function prevenirObservationCamera(o, id, cfg) {
     tag: `suivi-camera-${id}`,
   }, { urgent: urgenteObservation(o), url: "/?module=suivi_camera" });
 }
+/** Changement constaté (v624) : service des opérations (responsables, coordinateurs, superviseurs du site) et Direction */
+async function prevenirModificationCamera(o, m, u, id, cfg) {
+  const uids = [...(cfg.responsables || []), ...(cfg.coordinateurs || [])].map((x) => x.uid);
+  uids.push(...(cfg.superviseurs || []).filter((x) => o.site && (x.sites || []).includes(o.site)).map((x) => x.uid));
+  const dg = await db().collection("utilisateurs").where("roleCaisse", "==", "DG").get().catch(() => ({ docs: [] }));
+  uids.push(...dg.docs.filter((x) => x.data().actif !== false).map((x) => x.id));
+  return prevenir([...new Set(uids.filter((x) => x && x !== u.uid))], {
+    titre: `🔁 Changement constaté aux caméras : ${o.immat}`,
+    corps: couperAuMot(`${heureCourte(o.at)}${o.site ? ` · ${o.site}` : ""} — ${u.nom} a constaté : ${texteModification(m)}.${o.note ? ` ${o.note}` : ""}`, 400),
+    tag: `suivi-camera-modif-${id}`,
+  }, { url: "/?module=suivi_camera" });
+}
+/** Changement constaté (v624, suite) : notification URGENTE au service financier (la ration du jour est à vérifier), aux
+ *  superviseurs qui ont déclaré ces chauffeurs en conduite (pointage assisté ou confirmation) et à la RH */
+async function prevenirRationCamera(o, m, u, id, jours) {
+  const [compta, pt, rh, comptes] = await Promise.all([
+    db().collection("utilisateurs").where("roleCaisse", "in", ["RAF", "CAISSE"]).get().catch(() => ({ docs: [] })),
+    db().doc("pointage_config/config").get().catch(() => null),
+    db().doc("rh_config/config").get().catch(() => null),
+    db().collection("utilisateurs").where("nom", "==", "YTE FATIMAH KPILE").get().catch(() => ({ docs: [] })),
+  ]);
+  const actifs = (s) => s.docs.filter((x) => x.data().actif !== false).map((x) => x.id);
+  const finance = actifs(compta);
+  const rhUids = [...(pt?.data()?.rhUids || []), ...(rh?.data()?.habiliteUids || []), ...actifs(comptes)];
+  const noms = chauffeursRation(m).join(", ");
+  const quoi = texteModification(m);
+  const lieu = `${heureCourte(o.at)}${o.site ? ` · ${o.site}` : ""}`;
+  const tag = `suivi-camera-ration-${id}`;
+  const declarants = declarantsConduite(jours, m).filter((x) => x.uid !== u.uid);
+  const exclus = new Set([u.uid, ...declarants.map((x) => x.uid)]);
+  const n1 = await prevenir([...new Set([...finance, ...rhUids])].filter((x) => !exclus.has(x)), {
+    titre: `🚨 URGENT — Ration à vérifier : ${o.immat}`,
+    corps: `${lieu} — ${u.nom} (suivi des convois) a constaté aux caméras : ${quoi}. Vérifiez la ration du jour de ${noms} avant tout paiement.`,
+    tag,
+  }, { urgent: true, url: "/?module=suivi_camera" }).catch(() => 0);
+  let n2 = 0;
+  for (const d of declarants) {
+    n2 += await prevenir([d.uid], {
+      titre: `🚨 URGENT — Conduite contestée aux caméras : ${o.immat}`,
+      corps: `${lieu} — vous avez ${d.roles.join(" et ")} ${d.chauffeurs.join(", ")} en conduite. ${u.nom} (suivi des convois) a constaté : ${quoi}. Vérifiez le pointage : la ration du jour en dépend.`,
+      tag: `${tag}-${d.uid}`,
+    }, { urgent: true, url: "/?module=pointage" }).catch(() => 0);
+  }
+  return n1 + n2;
+}
 async function enregistrerObservationCamera(request) {
   const { u, cfg } = await contexte(request, "saisir");
   const id = idPropre(request.data?.id);
@@ -535,14 +586,21 @@ async function enregistrerObservationCamera(request) {
   const ko = controlerObservationCamera(o);
   if (ko.length) refus(`À compléter : ${ko.join(" ; ")}.`, "invalid-argument");
   const at = Date.now();
+  const date = jourAbidjan(at);
+  // v624 : ce que l'agent constate est comparé aux données du jour (pointage, convois), relues ici
+  const [jours, convois] = await Promise.all([duJour("pointage_jours", date, CHAMPS_JOURS_CAMERA), duJour("ops_convois", date, CHAMPS_CONVOIS_CAMERA)]);
+  const modification = modificationConstatee({ prevuImmat: o.prevuImmat, immat: o.immat, chauffeur: o.chauffeur, camions: camionsDuJour({ jours, convois }) });
   const doc = {
     id, type: "comportement", camera: true, mission: null, vehicule: null, source: "camera_int", sansPosition: true,
-    date: jourAbidjan(at), at, saisiLe: at, plaque: o.immat, site: o.site, service: o.service, convoi: o.convoi,
+    date, at, saisiLe: at, plaque: o.immat, site: o.site, service: o.service, convoi: o.convoi,
     fatigue: o.fatigue, comportement: o.comportement, faits: o.note, note: o.note, par: signature(u),
+    ...(o.prevuImmat ? { prevuImmat: o.prevuImmat } : {}), ...(modification ? { modification } : {}),
   };
   try { await ref.create(doc); } catch { return { id, deja: true }; }
   const prevenus = await prevenirObservationCamera({ ...o, at }, id, cfg).catch(() => 0);
-  return { id, ok: true, prevenus };
+  const modifPrevenus = modification ? (await prevenirModificationCamera({ ...o, at }, modification, u, id, cfg).catch(() => 0))
+    + (await prevenirRationCamera({ ...o, at }, modification, u, id, jours).catch(() => 0)) : 0;
+  return { id, ok: true, prevenus, modification: modification ? texteModification(modification) : "", modifPrevenus };
 }
 async function annulerObservationCamera(request) {
   const { u, cfg } = await contexte(request, "saisir");

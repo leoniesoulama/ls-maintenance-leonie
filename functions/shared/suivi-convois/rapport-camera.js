@@ -50,6 +50,7 @@ export function nettoyerObservationCamera(o) {
     fatigue,
     comportement: c,
     note: texte(o?.note, 300),
+    prevuImmat: texte(o?.prevuImmat, 30).toUpperCase(),
   };
 }
 
@@ -92,6 +93,90 @@ export function titreAlerteObservation(o) {
 }
 
 const SITUATIONS_CAMION = new Set(["en_fonction_camion", "mixte", "demi_journee"]);
+const SITUATIONS_ABSENT = new Set(["repos", "repos_site", "malade", "conge", "mission"]);
+const lienHttps = (u) => (/^https:\/\//.test(String(u || "")) ? String(u) : "");
+/** Photo de la personne prise à son pointage du jour (v624) : photo de l'agent, sinon (pointage autonome de Tongon) la photo
+ *  du pointage, qui est celle de la personne */
+export const photoDeJournee = (j) => lienHttps(j?.photoAgent?.url) || (j?.autonome ? lienHttps(j?.photo?.url) : "");
+
+/**
+ * Chauffeurs pointés ce jour-là (v624, demande de Mme SOULAMA du 30/12/2026 : « ils doivent pouvoir changer le chauffeur sur
+ * le camion, ou le camion avec le chauffeur, parce que c'est eux qui constatent ; les photos des chauffeurs à côté pour être
+ * sûr qu'ils ne font pas d'erreur ») : une ligne par personne, avec sa photo du jour, son site et le camion de son pointage.
+ */
+export function chauffeursDuJour(jours = []) {
+  const par = new Map();
+  for (const j of jours) {
+    if (!j?.nom || j.etat === "retournee" || !j.situation || SITUATIONS_ABSENT.has(j.situation)) continue;
+    const k = cleConducteur(j.nom);
+    if (!k) continue;
+    const v = j.soir?.changement?.vehicule || j.details?.vehicule || "";
+    const x = par.get(k) || { nom: String(j.nom).toUpperCase(), cle: k, site: j.site || "", vehicule: "", photo: "", fonction: j.fonction || "" };
+    if (v && !x.vehicule) x.vehicule = String(v).toUpperCase();
+    if (!x.photo) x.photo = photoDeJournee(j);
+    par.set(k, x);
+  }
+  return [...par.values()].sort((a, b) => a.nom.localeCompare(b.nom));
+}
+
+/**
+ * Changement constaté par l'agent par rapport aux données du jour (pointage, convois) : autre camion que la ligne ouverte,
+ * ou chauffeur qui n'est pas celui pointé sur ce camion (on dit alors sur quel camion il était pointé). null = rien de changé.
+ */
+export function modificationConstatee({ prevuImmat = "", immat = "", chauffeur = "", camions = [] } = {}) {
+  const k = normPlaque(immat); const kp = normPlaque(prevuImmat);
+  if (!k || !chauffeur) return null;
+  const ligne = (cle) => camions.find((c) => normPlaque(c.immat) === cle) || null;
+  const cc = cleConducteur(chauffeur);
+  const camion = kp && kp !== k ? { de: ligne(kp)?.immat || prevuImmat, vers: String(immat).toUpperCase() } : null;
+  const ici = ligne(k);
+  const prevus = ici?.chauffeurs || [];
+  const surLeCamion = prevus.some((n) => cleConducteur(n) === cc);
+  const ailleurs = camions.find((c) => normPlaque(c.immat) !== k && (c.chauffeurs || []).some((n) => cleConducteur(n) === cc))?.immat || "";
+  const chauf = !surLeCamion && (prevus.length || ailleurs) ? { prevus, vers: String(chauffeur).toUpperCase(), ailleurs } : null;
+  return camion || chauf ? { camion, chauffeur: chauf } : null;
+}
+/**
+ * Superviseurs qui ont déclaré en conduite les chauffeurs concernés par un changement (v624, Mme SOULAMA : « notification
+ * urgente … au superviseur qu'il a déclaré en conduite ») : celui qui a pointé la journée pour le chauffeur (pointage assisté)
+ * et celui qui l'a confirmée (jamais une confirmation d'office, jamais le chauffeur lui-même). Chauffeurs : ceux pointés sur
+ * le camion, et le chauffeur constaté s'il était pointé ailleurs.
+ */
+export function declarantsConduite(jours = [], m) {
+  if (!m) return [];
+  const noms = new Set([...(m.chauffeur?.prevus || []), m.chauffeur?.vers].filter(Boolean).map(cleConducteur));
+  const plaques = new Set([m.camion?.de, m.camion?.vers].filter(Boolean).map(normPlaque));
+  const par = new Map();
+  for (const j of jours) {
+    if (!j?.nom || j.etat === "retournee") continue;
+    const k = cleConducteur(j.nom);
+    const v = normPlaque(j.details?.vehicule || "");
+    if (!noms.has(k) && !(v && plaques.has(v))) continue;
+    const ajouter = (p, role) => {
+      if (!p?.uid || (j.uid && p.uid === j.uid) || cleConducteur(p.nom) === k) return;
+      const x = par.get(p.uid) || { uid: p.uid, nom: p.nom || "", chauffeurs: [], roles: new Set() };
+      if (!x.chauffeurs.includes(String(j.nom).toUpperCase())) x.chauffeurs.push(String(j.nom).toUpperCase());
+      x.roles.add(role); par.set(p.uid, x);
+    };
+    if (j.declaration?.assiste) ajouter(j.declaration.par, "pointé");
+    if (j.decision?.par && !j.decision.auto) ajouter(j.decision.par, "confirmé");
+  }
+  return [...par.values()].map((x) => ({ ...x, roles: [...x.roles] }));
+}
+/** Chauffeurs dont la ration du jour est à vérifier après un changement constaté */
+export const chauffeursRation = (m) => [...new Set([...(m?.chauffeur?.prevus || []), m?.chauffeur?.vers].filter(Boolean))];
+
+/** « Camion 3138LU01 au lieu de AA-123 ; au volant : KONE ALI (pointé : DIALLO SEKOU) ; KONE ALI était pointé sur AB-456 » */
+export function texteModification(m) {
+  if (!m) return "";
+  const p = [];
+  if (m.camion) p.push(`camion ${m.camion.vers} au lieu de ${m.camion.de}`);
+  if (m.chauffeur) {
+    p.push(`au volant : ${m.chauffeur.vers}${m.chauffeur.prevus?.length ? ` (pointé sur ce camion : ${m.chauffeur.prevus.join(", ")})` : ""}`);
+    if (m.chauffeur.ailleurs) p.push(`${m.chauffeur.vers} était pointé sur ${m.chauffeur.ailleurs}`);
+  }
+  return p.join(" ; ");
+}
 
 /**
  * Camions du jour avec leur chauffeur : journées pointées avec un camion (matin, changement de camion, second service des
@@ -100,10 +185,10 @@ const SITUATIONS_CAMION = new Set(["en_fonction_camion", "mixte", "demi_journee"
  */
 export function camionsDuJour({ jours = [], convois = [], observations = [] } = {}) {
   const par = new Map();
-  const ajouter = (immat, nom, { site = "", service = "jour", source, convoi = "", trajet = "" } = {}) => {
+  const ajouter = (immat, nom, { site = "", service = "jour", source, convoi = "", trajet = "", photo = "" } = {}) => {
     const k = normPlaque(immat);
     if (!k) return;
-    if (!par.has(k)) par.set(k, { cle: k, immat: String(immat).toUpperCase(), site: "", services: new Set(), chauffeurs: [], sources: new Set(), convoi: "", trajet: "" });
+    if (!par.has(k)) par.set(k, { cle: k, immat: String(immat).toUpperCase(), site: "", services: new Set(), chauffeurs: [], photos: {}, sources: new Set(), convoi: "", trajet: "" });
     const l = par.get(k);
     if (site && !l.site) l.site = site;
     l.services.add(service === "nuit" ? "nuit" : "jour");
@@ -111,13 +196,15 @@ export function camionsDuJour({ jours = [], convois = [], observations = [] } = 
     if (convoi && !l.convoi) { l.convoi = convoi; l.trajet = trajet; }
     const n = String(nom || "").trim().toUpperCase();
     if (n && !l.chauffeurs.some((c) => cleConducteur(c) === cleConducteur(n))) l.chauffeurs.push(n);
+    if (n && photo && !l.photos[n]) l.photos[n] = photo;
   };
   for (const j of jours) {
     if (!j || j.etat === "retournee") continue;
     const nom = j.nom || "";
-    if (SITUATIONS_CAMION.has(j.situation) && j.details?.vehicule) ajouter(j.details.vehicule, nom, { site: j.site, service: j.service, source: "Pointage" });
-    if (j.soir?.changement?.vehicule) ajouter(j.soir.changement.vehicule, nom, { site: j.site, service: j.service, source: "Pointage (changement de camion)" });
-    if (j.second && j.second.etat !== "retournee" && j.second.details?.vehicule) ajouter(j.second.details.vehicule, nom, { site: j.second.site || j.site, service: j.second.service, source: "Pointage (second service)" });
+    const photo = photoDeJournee(j);
+    if (SITUATIONS_CAMION.has(j.situation) && j.details?.vehicule) ajouter(j.details.vehicule, nom, { site: j.site, service: j.service, source: "Pointage", photo });
+    if (j.soir?.changement?.vehicule) ajouter(j.soir.changement.vehicule, nom, { site: j.site, service: j.service, source: "Pointage (changement de camion)", photo });
+    if (j.second && j.second.etat !== "retournee" && j.second.details?.vehicule) ajouter(j.second.details.vehicule, nom, { site: j.second.site || j.site, service: j.second.service, source: "Pointage (second service)", photo });
   }
   for (const c of convois) {
     if (!c || c.reprise || !["en_route", "arrive"].includes(c.statut)) continue;
@@ -193,7 +280,7 @@ export function lignesExportCamera(observations = [], { date = "", site = "", ca
       lignes.push([c.immat, (c.chauffeurs || []).join(", "), c.site || "", libelleConvoi(k), k?.statut === "complet" ? `Oui, à ${k.bon?.heure || heure(k.at)}` : "", k?.par?.nom || ""]);
     }
   }
-  lignes.push([], ["Observations des chauffeurs"], ["Heure", "Camion", "Chauffeur", "Site", "Fatigue", "Comportement", "ÉPI manquants", "Relevé", "Mesure", "Agent"]);
+  lignes.push([], ["Observations des chauffeurs"], ["Heure", "Camion", "Chauffeur", "Site", "Fatigue", "Comportement", "ÉPI manquants", "Relevé", "Mesure", "Changement constaté", "Agent"]);
   for (const o of obs) {
     const c = o.comportement || {};
     lignes.push([
@@ -201,7 +288,7 @@ export function lignesExportCamera(observations = [], { date = "", site = "", ca
       FATIGUES[o.fatigue]?.libelle || "", APPRECIATIONS[c.appreciation]?.court || "",
       epiManquants(c).map((x) => x.libelle).join(", "),
       [...(c.risques || []).filter((k) => k !== "fatigue").map((k) => (k === "autre" ? c.autre : RISQUES_CONDUITE.find((x) => x.cle === k)?.libelle)), o.note].filter(Boolean).join(" ; "),
-      (c.mesures || []).join(", "), o.par?.nom || "",
+      (c.mesures || []).join(", "), texteModification(o.modification), o.par?.nom || "",
     ]);
   }
   return lignes;

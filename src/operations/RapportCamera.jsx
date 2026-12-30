@@ -4,12 +4,14 @@
 // Toucher la ligne = faire le rapport du chauffeur. Logique : functions/shared/suivi-convois/rapport-camera.js.
 // =============================================================
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Video, ChevronLeft, ChevronRight, Check, X, Minus, Moon, ShieldCheck, Smile, Radar, AlertTriangle, Plus, Truck, MapPin, Loader2 } from "lucide-react";
+import { Video, ChevronLeft, ChevronRight, Check, X, Minus, Moon, ShieldCheck, Smile, Radar, AlertTriangle, Plus, Truck, MapPin, Loader2, Repeat, UserRound } from "lucide-react";
 import {
   FATIGUES, APPRECIATIONS, EPI_CHAUFFEUR, ETATS_EPI, MESURES_COMPORTEMENT, COMPORTEMENTS_CAMERA, nettoyerObservationCamera,
   controlerObservationCamera, appreciationMinimaleCamera, casesObservation, chiffresCamera, lignesExportCamera, resumeObservation,
+  modificationConstatee, texteModification,
 } from "../../functions/shared/suivi-convois/rapport-camera.js";
 import { indexSuiviCamions, estProblemeSuivi, libelleSuivi } from "../../functions/shared/operations/suivi-camions.js";
+import { cleConducteur } from "../../functions/shared/suivi-convois/index.js";
 import { cleMateriel } from "../../functions/shared/maintenance/etats.js";
 import { correspondRecherche } from "../../functions/shared/caisse/outils.js";
 import { appeler, messageErreur } from "../session";
@@ -134,6 +136,7 @@ export function RapportCamera({ onToast }) {
             const conf = suivi.index.get(cleMateriel(c.immat));
             return (
               <div key={c.cle} className="flex items-center gap-2.5 px-3 py-2 border-t border-slate-100">
+                <Photos chauffeurs={c.chauffeurs} photos={c.photos} />
                 <button type="button" onClick={() => peut ? setOuvert(c) : onToast(date !== aujourdhui() ? "Les rapports se font le jour même." : "Réservé aux agents de suivi des convois.", "info")}
                   className="flex-1 min-w-0 text-left">
                   <span className="block font-mono text-[14px] font-black text-[#0B1E45]">{c.immat}</span>
@@ -173,9 +176,11 @@ export function RapportCamera({ onToast }) {
                 <span className="font-chiffres text-[12px] font-black text-slate-500">{heure(o.at)}</span>
                 <span className="font-mono text-[13px] font-black text-[#0B1E45]">{o.plaque}</span>
                 <span className="text-[13px] font-bold text-slate-700 mot-entier">{c.conducteur}</span>
+                {o.modification && <span className="text-[11px] font-black text-orange-700">Changement constaté</span>}
                 {o.annule && <span className="text-[11px] font-black text-slate-500">Annulée : {o.annulation?.motif}</span>}
               </div>
               <p className="text-[12.5px] text-slate-700">{resumeObservation(o)}</p>
+              {o.modification && <p className="text-[11.5px] font-bold text-orange-800">🔁 {texteModification(o.modification)}</p>}
               {(c.mesures || []).length > 0 && <p className="text-[11.5px] text-slate-500">Mesure : {c.mesures.join(", ")}</p>}
               {o.note && <p className="text-[11.5px] text-slate-500 italic">{o.note}</p>}
               <div className="flex items-center gap-2 text-[11px] text-slate-400">
@@ -193,11 +198,39 @@ export function RapportCamera({ onToast }) {
         )}
       </div>
 
-      {ouvert && <FenetreObservation camion={ouvert} onClose={() => setOuvert(null)} onFait={(m) => { setOuvert(null); onToast(m); lire(); }} onToast={onToast} />}
-      {autre && <FenetreAutreCamion sites={sites} siteDefaut={siteVu} onClose={() => setAutre(false)} onChoisi={(c) => { setAutre(false); setOuvert(c); }} />}
+      {ouvert && <FenetreObservation camion={ouvert} camions={camions} chauffeursJour={donnees?.chauffeurs || []} personnel={donnees?.personnel || []}
+        onClose={() => setOuvert(null)} onFait={(m) => { setOuvert(null); onToast(m); lire(); }} onToast={onToast} />}
+      {autre && <FenetreAutreCamion sites={sites} siteDefaut={siteVu} camions={camions} onClose={() => setAutre(false)} onChoisi={(c) => { setAutre(false); setOuvert(c); }} />}
       {suiviOuvert && <FenetreSuivi ligne={suiviOuvert} date={date} conf={suivi.index.get(cleMateriel(suiviOuvert.camion))} onClose={() => setSuiviOuvert(null)}
         onFait={(m) => { setSuiviOuvert(null); lire(); onToast(m); }} onToast={onToast} />}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- Photos des chauffeurs (v624)
+const initiales = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("");
+export function Visage({ nom, photo, taille = 40, onClick }) {
+  const st = { width: taille, height: taille };
+  const contenu = photo
+    ? <img src={photo} alt={nom} loading="lazy" className="w-full h-full object-cover" />
+    : <span className="w-full h-full flex items-center justify-center bg-slate-200 text-slate-600 font-black" style={{ fontSize: taille * 0.34 }}>{initiales(nom)}</span>;
+  return onClick
+    ? <button type="button" onClick={onClick} aria-label={`Photo de ${nom}`} className="shrink-0 rounded-full overflow-hidden ring-2 ring-white shadow" style={st}>{contenu}</button>
+    : <span className="shrink-0 rounded-full overflow-hidden ring-2 ring-white shadow block" style={st}>{contenu}</span>;
+}
+function Photos({ chauffeurs = [], photos = {} }) {
+  const [grande, setGrande] = useState(null);
+  if (!chauffeurs.length) return <Visage nom="?" taille={40} />;
+  return (
+    <span className="flex -space-x-3 shrink-0">
+      {chauffeurs.slice(0, 2).map((n) => <Visage key={n} nom={n} photo={photos?.[n]} taille={40} onClick={photos?.[n] ? () => setGrande(n) : undefined} />)}
+      {grande && (
+        <Fenetre titre={grande} Icone={UserRound} onClose={() => setGrande(null)}>
+          <img src={photos[grande]} alt={grande} className="w-full rounded-2xl" />
+          <p className="mt-2 text-[12px] text-slate-500">Photo de son pointage d'aujourd'hui.</p>
+        </Fenetre>
+      )}
+    </span>
   );
 }
 
@@ -236,10 +269,15 @@ function Titre({ n, children, sous }) {
     </div>
   );
 }
-const puce = (actif, couleur) => `px-3 py-1.5 rounded-full text-[12px] font-bold border ${actif ? "text-white" : "bg-white border-slate-300 text-slate-700"}${actif && !couleur ? " bg-[#0B1E45] border-[#0B1E45]" : ""}`;
 
-function FenetreObservation({ camion, onClose, onFait, onToast }) {
-  const [chauffeur, setChauffeur] = useState(camion.chauffeurs[0] || "");
+function FenetreObservation({ camion: depart, camions = [], chauffeursJour = [], personnel = [], onClose, onFait, onToast }) {
+  // v624 : l'agent constate. Il peut changer le chauffeur sur le camion, ou le camion avec le chauffeur.
+  const [immat, setImmat] = useState(depart.immat);
+  const [changerCamion, setChangerCamion] = useState(false);
+  const [autreChauffeur, setAutreChauffeur] = useState(false);
+  const ligne = camions.find((c) => cleMateriel(c.immat) === cleMateriel(immat));
+  const camion = ligne || { ...depart, immat, chauffeurs: cleMateriel(immat) === cleMateriel(depart.immat) ? depart.chauffeurs : [], photos: cleMateriel(immat) === cleMateriel(depart.immat) ? depart.photos : {} };
+  const [chauffeur, setChauffeur] = useState(depart.chauffeurs[0] || "");
   const [fatigue, setFatigue] = useState("");
   const [epi, setEpi] = useState({});
   const [appreciation, setAppreciation] = useState("");
@@ -251,7 +289,11 @@ function FenetreObservation({ camion, onClose, onFait, onToast }) {
   const [envoi, setEnvoi] = useState(false);
   const [id] = useState(identifiant);
 
-  const brut = { immat: camion.immat, chauffeur, site: camion.site, service: camion.services?.includes("nuit") ? "nuit" : "jour", convoi: camion.convoi, fatigue, comportement: { appreciation, epi, risques, autre, mesures }, note };
+  const prevuImmat = depart.chauffeurs?.length || depart.sources?.length ? depart.immat : "";
+  const brut = { immat: camion.immat, chauffeur, site: camion.site || depart.site, service: camion.services?.includes("nuit") ? "nuit" : "jour", convoi: camion.convoi, fatigue, comportement: { appreciation, epi, risques, autre, mesures }, note, prevuImmat };
+  const modif = modificationConstatee({ prevuImmat, immat: camion.immat, chauffeur, camions });
+  const photoDe = (n) => camion.photos?.[n] || chauffeursJour.find((x) => cleConducteur(x.nom) === cleConducteur(n))?.photo || "";
+  const infoDe = (n) => chauffeursJour.find((x) => cleConducteur(x.nom) === cleConducteur(n));
   const o = nettoyerObservationCamera(brut);
   const min = appreciationMinimaleCamera({ epi, risques }, fatigue);
   const ko = controlerObservationCamera(o);
@@ -264,20 +306,73 @@ function FenetreObservation({ camion, onClose, onFait, onToast }) {
     setEnvoi(true);
     try {
       const r = await appeler("enregistrerObservationCamera", { id, observation: brut });
-      onFait(r.prevenus ? `Rapport enregistré : ${r.prevenus > 1 ? "les personnes concernées sont prévenues" : "la personne concernée est prévenue"}.` : "Rapport enregistré.");
+      const qui = r.prevenus ? ` ${r.prevenus > 1 ? "Les personnes concernées sont prévenues" : "La personne concernée est prévenue"}.` : "";
+      onFait(`Rapport enregistré.${r.modification ? " Changement constaté : les Opérations et la Direction sont prévenues ; le service financier, la RH et le superviseur qui a déclaré la conduite reçoivent une alerte urgente pour la ration." : ""}${qui}`);
     } catch (e) { onToast("❌ " + messageErreur(e), "err"); } finally { setEnvoi(false); }
   };
 
   return (
     <Fenetre titre={`Rapport : ${camion.immat}`} sous={[camion.site, camion.trajet].filter(Boolean).join(" · ")} Icone={Video} onClose={onClose}>
       <div className="space-y-4">
-        <div className="space-y-1.5">
-          <Titre n="1">Chauffeur au volant</Titre>
-          {camion.chauffeurs.length > 1 && (
-            <div className="flex flex-wrap gap-1.5">{camion.chauffeurs.map((c) => <button key={c} type="button" onClick={() => setChauffeur(c)} className={puce(chauffeur === c)}>{c}</button>)}</div>
+        <div className="space-y-2">
+          <Titre n="1" sous="Ce que vous voyez à la caméra : vérifiez la photo">Camion et chauffeur au volant</Titre>
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 flex items-center gap-2">
+            <Truck className="w-5 h-5 text-[#0B1E45] shrink-0" />
+            <span className="flex-1 min-w-0">
+              <span className="block font-mono text-[15px] font-black text-[#0B1E45]">{camion.immat}</span>
+              {camion.site && <span className="block text-[11.5px] text-slate-500">{camion.site}</span>}
+            </span>
+            <button type="button" onClick={() => setChangerCamion(!changerCamion)} className="px-3 py-1.5 rounded-full bg-white border border-slate-300 text-[12px] font-black text-[#0B1E45] flex items-center gap-1"><Repeat className="w-3.5 h-3.5" />Changer de camion</button>
+          </div>
+          {changerCamion && (
+            <Select value={immat} onChange={(e) => { if (e.target.value) { setImmat(e.target.value); setChangerCamion(false); } }} recherche aria-label="Camion constaté" className="w-full">
+              <option value="">Choisir le camion que vous voyez…</option>
+              <optgroup label="Camions du jour">
+                {camions.map((c) => <option key={c.cle} value={c.immat}>{c.immat} — {c.chauffeurs.join(", ") || "sans chauffeur"}</option>)}
+              </optgroup>
+              <optgroup label="Tous les camions et engins">
+                {ENGINS.filter((e) => !camions.some((c) => cleMateriel(c.immat) === cleMateriel(e.id))).map((e) => <option key={e.id} value={e.id}>{e.id}{e.marque ? ` — ${e.marque}` : ""}</option>)}
+              </optgroup>
+            </Select>
           )}
-          <input value={chauffeur} onChange={(e) => setChauffeur(e.target.value)} placeholder="Nom du chauffeur" maxLength={80}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-bold uppercase focus:outline-none focus:ring-2 focus:ring-ls-blue-500" />
+
+          <span className="block text-[12px] font-black text-slate-600">{camion.chauffeurs.length ? "Pointé sur ce camion : touchez le bon chauffeur" : "Personne n'est pointé sur ce camion : choisissez le chauffeur"}</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {[...new Set([...camion.chauffeurs, ...(chauffeur && !camion.chauffeurs.some((n) => cleConducteur(n) === cleConducteur(chauffeur)) ? [chauffeur] : [])])].map((n) => {
+              const actif = cleConducteur(n) === cleConducteur(chauffeur);
+              const info = infoDe(n);
+              return (
+                <button key={n} type="button" onClick={() => setChauffeur(n)}
+                  className={`rounded-2xl border-2 px-2.5 py-2 flex items-center gap-2.5 text-left ${actif ? "border-emerald-600 bg-emerald-50" : "border-slate-200 bg-white"}`}>
+                  <Visage nom={n} photo={photoDe(n)} taille={64} />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[13px] font-black text-[#0B1E45] mot-entier">{n}</span>
+                    <span className="block text-[11px] text-slate-500">{photoDe(n) ? "Photo de son pointage du jour" : "Pas de photo aujourd'hui"}</span>
+                    {info?.vehicule && cleMateriel(info.vehicule) !== cleMateriel(camion.immat) && <span className="block text-[11px] font-bold text-orange-700">Pointé sur {info.vehicule}</span>}
+                  </span>
+                  {actif && <Check className="w-5 h-5 text-emerald-600 shrink-0" strokeWidth={3} />}
+                </button>
+              );
+            })}
+          </div>
+          {!autreChauffeur ? (
+            <button type="button" onClick={() => setAutreChauffeur(true)} className="text-[12.5px] font-bold text-sky-700 hover:underline flex items-center gap-1"><Repeat className="w-3.5 h-3.5" />Ce n'est pas lui : choisir un autre chauffeur</button>
+          ) : (
+            <Select value="" onChange={(e) => { if (e.target.value) { setChauffeur(e.target.value); setAutreChauffeur(false); } }} recherche aria-label="Chauffeur constaté" className="w-full">
+              <option value="">Choisir le chauffeur que vous voyez…</option>
+              <optgroup label="Pointés aujourd'hui (avec photo)">
+                {chauffeursJour.map((x) => <option key={x.cle} value={x.nom}>{x.nom}{x.vehicule ? ` — ${x.vehicule}` : ""}{x.site ? ` · ${x.site}` : ""}</option>)}
+              </optgroup>
+              <optgroup label="Autres chauffeurs (pas pointés)">
+                {personnel.filter((p) => !chauffeursJour.some((x) => cleConducteur(x.nom) === cleConducteur(p.nom))).map((p) => <option key={p.nom} value={p.nom}>{p.nom}{p.poste ? ` — ${p.poste}` : ""}</option>)}
+              </optgroup>
+            </Select>
+          )}
+          {modif && (
+            <p className="rounded-xl bg-orange-50 border border-orange-300 px-3 py-2 text-[12.5px] font-bold text-orange-900">
+              Changement constaté : {texteModification(modif)}. À l'enregistrement : les Opérations et la Direction sont prévenues, et une alerte urgente part au service financier (ration du jour), à la RH et au superviseur qui a déclaré ce chauffeur en conduite. Vérifiez bien les photos avant d'enregistrer.
+            </p>
+          )}
         </div>
 
         <div className="space-y-1.5">
@@ -362,24 +457,21 @@ function FenetreObservation({ camion, onClose, onFait, onToast }) {
   );
 }
 
-function FenetreAutreCamion({ sites, siteDefaut, onClose, onChoisi }) {
+function FenetreAutreCamion({ sites, siteDefaut, camions = [], onClose, onChoisi }) {
   const [immat, setImmat] = useState("");
-  const [chauffeur, setChauffeur] = useState("");
   const [site, setSite] = useState(siteDefaut || "");
-  const ok = immat && chauffeur.trim().length >= 3;
   return (
     <Fenetre titre="Un autre camion" Icone={Truck} onClose={onClose}>
       <div className="space-y-3">
         <Select value={immat} onChange={(e) => setImmat(e.target.value)} recherche aria-label="Camion" className="w-full">
           <option value="">Choisir le camion…</option>
-          {ENGINS.map((e) => <option key={e.id} value={e.id}>{e.id}{e.marque ? ` — ${e.marque}` : ""}</option>)}
+          {ENGINS.filter((e) => !camions.some((c) => cleMateriel(c.immat) === cleMateriel(e.id))).map((e) => <option key={e.id} value={e.id}>{e.id}{e.marque ? ` — ${e.marque}` : ""}</option>)}
         </Select>
-        <input value={chauffeur} onChange={(e) => setChauffeur(e.target.value)} placeholder="Nom du chauffeur" maxLength={80}
-          className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-bold uppercase focus:outline-none focus:ring-2 focus:ring-ls-blue-500" />
         <input value={site} onChange={(e) => setSite(e.target.value)} list="sites-camera" placeholder="Site (facultatif)" maxLength={60}
           className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ls-blue-500" />
         <datalist id="sites-camera">{sites.map((s) => <option key={s} value={s} />)}</datalist>
-        <button type="button" disabled={!ok} onClick={() => onChoisi({ cle: immat, immat, chauffeurs: [chauffeur.trim().toUpperCase()], site, services: ["jour"], sources: [], convoi: "", trajet: "" })}
+        <p className="text-[12px] text-slate-500">Vous choisirez ensuite le chauffeur, avec sa photo.</p>
+        <button type="button" disabled={!immat} onClick={() => onChoisi({ cle: immat, immat, chauffeurs: [], photos: {}, site, services: ["jour"], sources: [], convoi: "", trajet: "" })}
           className="w-full px-3 py-3 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black text-sm disabled:from-slate-300 disabled:to-slate-300">Faire le rapport</button>
       </div>
     </Fenetre>

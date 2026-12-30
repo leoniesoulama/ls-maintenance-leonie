@@ -240,4 +240,57 @@ describe("Rapport caméras (v620)", () => {
     await expect(C.camionsSuiviCamera(req("agent1", { date: "2027-01-05" }))).rejects.toThrow(/à venir/);
     vi.useRealTimers();
   });
+  it("v624 : photos et chauffeurs du jour ; changement constaté prévient les Opérations et la Direction", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(ms("2026-12-30T09:00"));
+    const P = "https://firebasestorage.googleapis.com/p";
+    ecrire("ops_config/config", { agentsSuivi: [{ uid: "agent1", nom: "AGENT1" }], coordinateurs: [{ uid: "coord", nom: "COORD" }], responsables: [{ uid: "resp", nom: "RESP" }] });
+    ecrire("utilisateurs/dg1", { nom: "DIRECTION", roleCaisse: "DG", actif: true });
+    ecrire("push_tokens/t2", { uid: "coord", token: "jeton-coord" });
+    ecrire("push_tokens/t3", { uid: "resp", token: "jeton-resp" });
+    ecrire("push_tokens/t4", { uid: "dg1", token: "jeton-dg" });
+    ecrire("pointage_jours/2026-12-30_n:a", { date: "2026-12-30", nom: "OUATTARA BRAHIMA", site: "Tongon", situation: "en_fonction_camion", details: { vehicule: "AA-721-FZ01" }, photoAgent: { url: `${P}/ob` } });
+    ecrire("pointage_jours/2026-12-30_n:b", { date: "2026-12-30", nom: "KONE ALI", site: "Tongon", situation: "en_fonction_camion", details: { vehicule: "BB-2" }, photoAgent: { url: `${P}/ka` } });
+    const l = await C.camionsSuiviCamera(req("agent1", { date: "2026-12-30" }));
+    expect(l.camions.find((c) => c.immat === "AA-721-FZ01").photos["OUATTARA BRAHIMA"]).toBe(`${P}/ob`);
+    expect(l.chauffeurs.map((x) => x.nom)).toEqual(["KONE ALI", "OUATTARA BRAHIMA"]);
+    const base0 = { site: "Tongon", fatigue: "eveille", comportement: { appreciation: "bon", epi: { ceinture: "oui", gilet: "oui", chaussures: "oui", casque: "oui" } } };
+    envoyes.length = 0;
+    const r0 = await C.enregistrerObservationCamera(req("agent1", { id: "cam-000010", observation: { ...base0, immat: "AA-721-FZ01", chauffeur: "OUATTARA BRAHIMA", prevuImmat: "AA-721-FZ01" } }));
+    expect(r0.modification).toBe("");
+    expect(envoyes).toHaveLength(0);
+    const r = await C.enregistrerObservationCamera(req("agent1", { id: "cam-000011", observation: { ...base0, immat: "AA-721-FZ01", chauffeur: "KONE ALI", prevuImmat: "AA-721-FZ01" } }));
+    expect(r.modification).toMatch(/au volant : KONE ALI/);
+    const e = base.get("suivi_evenements/cam-000011").data;
+    expect(e.modification.chauffeur).toMatchObject({ prevus: ["OUATTARA BRAHIMA"], vers: "KONE ALI", ailleurs: "BB-2" });
+    const jetons = envoyes.flatMap((m) => m.tokens);
+    expect(jetons).toEqual(expect.arrayContaining(["jeton-coord", "jeton-resp", "jeton-dg"]));
+    expect(envoyes.some((m) => /Changement constaté aux caméras : AA-721-FZ01/.test(m.data.titre))).toBe(true);
+    vi.useRealTimers();
+  });
+  it("v624 : changement constaté → URGENT au service financier (ration), à la RH et au superviseur qui a déclaré la conduite", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(ms("2026-12-30T09:00"));
+    ecrire("ops_config/config", { agentsSuivi: [{ uid: "agent1", nom: "AGENT1" }] });
+    ecrire("utilisateurs/raf", { nom: "RAF UN", roleCaisse: "RAF", actif: true });
+    ecrire("utilisateurs/caisse", { nom: "CAISSE UN", roleCaisse: "CAISSE", actif: true });
+    ecrire("utilisateurs/rh1", { nom: "YTE FATIMAH KPILE", roleCaisse: "SUP", actif: true });
+    ecrire("rh_config/config", { habiliteUids: ["rh2"] });
+    for (const [t, uid] of [["a", "raf"], ["b", "caisse"], ["c", "rh1"], ["d", "rh2"], ["e", "sup1"], ["f", "sup2"]]) ecrire(`push_tokens/${t}`, { uid, token: `jeton-${uid}` });
+    ecrire("pointage_jours/2026-12-30_n:a", { date: "2026-12-30", nom: "OUATTARA BRAHIMA", site: "Tongon", situation: "en_fonction_camion", details: { vehicule: "AA-721-FZ01" },
+      declaration: { assiste: true, par: { uid: "sup1", nom: "SUP UN" } }, decision: { par: { uid: "sup2", nom: "SUP DEUX" }, valide: true } });
+    ecrire("pointage_jours/2026-12-30_n:b", { date: "2026-12-30", nom: "KONE ALI", site: "Tongon", situation: "en_fonction_camion", details: { vehicule: "BB-2" }, decision: { auto: true, par: { uid: "x", nom: "X" } } });
+    envoyes.length = 0;
+    const base0 = { site: "Tongon", fatigue: "eveille", comportement: { appreciation: "bon", epi: { ceinture: "oui", gilet: "oui", chaussures: "oui", casque: "oui" } } };
+    await C.enregistrerObservationCamera(req("agent1", { id: "cam-000012", observation: { ...base0, immat: "AA-721-FZ01", chauffeur: "KONE ALI", prevuImmat: "AA-721-FZ01" } }));
+    const ration = envoyes.find((m) => /URGENT — Ration à vérifier : AA-721-FZ01/.test(m.data.titre));
+    expect(ration.tokens).toEqual(expect.arrayContaining(["jeton-raf", "jeton-caisse", "jeton-rh1", "jeton-rh2"]));
+    expect(ration.data.urgent).toBe("1");
+    expect(ration.data.corps).toMatch(/OUATTARA BRAHIMA, KONE ALI/);
+    const sup = envoyes.filter((m) => /Conduite contestée/.test(m.data.titre));
+    expect(sup.map((m) => m.tokens[0]).sort()).toEqual(["jeton-sup1", "jeton-sup2"]);
+    expect(sup.find((m) => m.tokens[0] === "jeton-sup1").data.corps).toMatch(/vous avez pointé OUATTARA BRAHIMA en conduite/);
+    vi.useRealTimers();
+  });
 });
+

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   nettoyerObservationCamera, controlerObservationCamera, appreciationMinimaleCamera, camionsDuJour, casesObservation,
   chiffresCamera, alerteObservation, urgenteObservation, lignesExportCamera, resumeObservation, MESSAGE_SOMNOLENT,
+  chauffeursDuJour, modificationConstatee, texteModification, photoDeJournee,
 } from "./rapport-camera.js";
 
 const tousEpi = { ceinture: "oui", gilet: "oui", chaussures: "oui", casque: "oui" };
@@ -54,6 +55,7 @@ describe("Rapport caméras (v620)", () => {
     const l = lignesExportCamera([{ ...obs(), plaque: "AA-721-FZ01", at: Date.parse("2026-12-30T08:15:00Z") }, { ...obs(), annule: true }], { date: "2026-12-30" });
     expect(l[0][0]).toMatch(/30\/12\/2026/);
     expect(l.length).toBe(6);
+    expect(l[4]).toContain("Changement constaté");
     expect(l[5][0]).toBe("08:15");
   });
   it("v623 : le rapport commence par les convois du jour (fait, problème, à confirmer, bon attendu)", () => {
@@ -66,5 +68,35 @@ describe("Rapport caméras (v620)", () => {
     expect(t).toContain("AA-1 | KONE A | Tongon | Fait du début à la fin, sans problème | Oui, à 14:05 | AGENT X");
     expect(t).toContain("BB-2 | TRA B | Tongon | Problème : Panne, au retour : Freins |  | ");
     expect(t).toContain("CC-3 |  | Tongon | À confirmer |  | ");
+  });
+
+  it("v624 : photos du pointage, chauffeurs du jour, changement constaté de chauffeur ou de camion", () => {
+    const P = "https://firebasestorage.googleapis.com/x";
+    const jours = [
+      { nom: "KONE ALI", site: "Tongon", situation: "en_fonction_camion", details: { vehicule: "AA-1" }, photoAgent: { url: `${P}/kone` } },
+      { nom: "DIALLO SEKOU", site: "Tongon", situation: "en_fonction_camion", details: { vehicule: "BB-2" }, autonome: { auto: true }, photo: { url: `${P}/diallo` } },
+      { nom: "BAMBA ISSA", site: "Tongon", situation: "sans_camion", details: {}, photoAgent: { url: "http://pas-sur" } },
+      { nom: "REPOS X", site: "Tongon", situation: "repos" },
+    ];
+    expect(photoDeJournee(jours[0])).toBe(`${P}/kone`);
+    expect(photoDeJournee(jours[2])).toBe("");
+    const camions = camionsDuJour({ jours });
+    expect(camions.find((c) => c.immat === "AA-1").photos).toEqual({ "KONE ALI": `${P}/kone` });
+    const ch = chauffeursDuJour(jours);
+    expect(ch.map((x) => x.nom)).toEqual(["BAMBA ISSA", "DIALLO SEKOU", "KONE ALI"]);
+    expect(ch.find((x) => x.nom === "DIALLO SEKOU")).toMatchObject({ vehicule: "BB-2", photo: `${P}/diallo` });
+    // Rien de changé : le chauffeur pointé sur ce camion (mots dans un autre ordre)
+    expect(modificationConstatee({ prevuImmat: "AA-1", immat: "AA-1", chauffeur: "Ali Kone", camions })).toBeNull();
+    // Autre chauffeur sur le camion : il était pointé sur BB-2
+    const m = modificationConstatee({ prevuImmat: "AA-1", immat: "aa 1", chauffeur: "DIALLO SEKOU", camions });
+    expect(m).toEqual({ camion: null, chauffeur: { prevus: ["KONE ALI"], vers: "DIALLO SEKOU", ailleurs: "BB-2" } });
+    expect(texteModification(m)).toBe("au volant : DIALLO SEKOU (pointé sur ce camion : KONE ALI) ; DIALLO SEKOU était pointé sur BB-2");
+    // Le camion avec son chauffeur : KONE ALI vu sur BB-2
+    const m2 = modificationConstatee({ prevuImmat: "AA-1", immat: "BB-2", chauffeur: "KONE ALI", camions });
+    expect(m2.camion).toEqual({ de: "AA-1", vers: "BB-2" });
+    expect(m2.chauffeur).toMatchObject({ prevus: ["DIALLO SEKOU"], ailleurs: "AA-1" });
+    // Un camion hors liste avec un chauffeur pointé nulle part : rien à signaler
+    expect(modificationConstatee({ prevuImmat: "", immat: "ZZ-9", chauffeur: "INCONNU", camions })).toBeNull();
+    expect(nettoyerObservationCamera({ prevuImmat: "aa-1" }).prevuImmat).toBe("AA-1");
   });
 });
