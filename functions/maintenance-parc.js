@@ -31,6 +31,7 @@ import { GRAVITES } from "./shared/maintenance/etats.js";
 import { couperAuMot } from "./shared/texte.js";
 import { reparerMateriel } from "./shared/maintenance/reparation.js";
 import { cleMotsTries } from "./shared/caisse/personnel.js";
+import { VALIDEUR_HSE } from "./shared/caisse/circuit.js";
 import { estRoulante, pannesRoulantes, texteAlerteRoulantes, DELAI_ROULANTE_JOURS, debutRoulante } from "./shared/maintenance/panne-roulante.js";
 
 const db = () => getFirestore();
@@ -191,11 +192,27 @@ async function ouvrirTicket(ref, id, e) {
   }
   // Bon d'intervention (22/12/2026) : chaque panne a son bon, à attribuer par le superviseur de maintenance (avec le temps
   // prévu) ; il remplace l'ancienne notification « Panne à affecter »
+  // M. ANKRA (HSE) en copie de toutes les pannes, quel que soit le site (Mme SOULAMA, 30/12/2026)
+  await prevenirHsePanne({ ...e, ...maj, id, ticket_numero: numero || e.ticket_numero }).catch((er) => console.error("Panne au HSE :", er.message));
   if (!maj.doublon_de && e.statut !== "termine") {
     const { creerBonPanne } = await import("./bons-intervention.js");
     await creerBonPanne(id, { ...e, ...maj, ticket_numero: numero || e.ticket_numero }).catch((er) => console.error("Bon d'intervention :", er.message));
   }
 }
+/** M. ANKRA (HSE) en copie de chaque panne déclarée, et de chaque nouveau signalement d'une panne ouverte */
+export async function prevenirHsePanne(e, { signalement = null } = {}) {
+  const cle = cleMotsTries(VALIDEUR_HSE);
+  const uids = (await db().collection("utilisateurs").get()).docs.filter((d) => d.data().actif !== false && cleMotsTries(d.data().nom) === cle).map((d) => d.id)
+    .filter((x) => x !== (signalement?.par?.uid || e.declarant?.uid));
+  if (!uids.length) return 0;
+  const numero = e.ticket_numero || e.ot_numero || "";
+  const qui = signalement?.chauffeur || e.chauffeur_nom || e.declarant?.nom || String(e.maintenancier || "").split(" (")[0];
+  const texteP = signalement?.description || e.description || "";
+  return prevenir(uids, { titre: `${e.doublon_de || signalement ? "🛠️ Nouveau signalement" : "🛠️ Panne déclarée"} : ${e.camion || "engin"}`,
+    corps: couperAuMot([e.site, numero, qui ? `chauffeur : ${qui}` : "", texteP].filter(Boolean).join(" · "), 220),
+    tag: `hse-panne-${e.id || numero || e.camion || ""}${signalement ? `-${signalement.at || ""}` : ""}` }, "/?vue=dispo");
+}
+
 /**
  * « Une intervention vous a été attribuée » (accueils du 16/12/2026) : chaque maintenancier nouvellement affecté reçoit une
  * notification qui ouvre l'intervention dans son espace atelier ; pas celui qui s'est affecté lui-même.
@@ -429,6 +446,7 @@ async function declarerPanneTerrain(request) {
     await db().doc(`entries/${m.panneActive}`).update({ roule: false, roule_fin: now,
       signalements: FieldValue.arrayUnion({ at: now, par: signature(u), description, gravite, photo, origine: "pointage", chauffeur, immobilise: true, ...classement }),
       cycle: FieldValue.arrayUnion(etapeCycle("declaration", { at: now, par: signature(u), note: `Camion immobilisé : ${couperAuMot(description, 120)}` })) });
+    await prevenirHsePanne({ id: m.panneActive, camion: immat, site }, { signalement: { at: now, par: signature(u), description, chauffeur } }).catch(() => {});
     // Le déclencheur des saisies (roule : true → false) immobilise le camion
     return { ok: true, id: m.panneActive, existant: true, immobilise: true };
   }
@@ -437,6 +455,7 @@ async function declarerPanneTerrain(request) {
       cycle: FieldValue.arrayUnion(etapeCycle("declaration", { at: now, par: signature(u), note: `Nouveau signalement (Pointage) : ${couperAuMot(description, 120)}` })) });
     const cfg = await lireCfgOps();
     await prevenir(await uidsResponsablesMaintenance(cfg), { titre: `🛠️ ${immat} : nouveau signalement`, corps: couperAuMot(`${u.nom} · ${description}`, 140), tag: `mnt-signal-${m.panneActive}` }, "/").catch(() => {});
+    await prevenirHsePanne({ id: m.panneActive, camion: immat, site }, { signalement: { at: now, par: signature(u), description, chauffeur } }).catch(() => {});
     return { ok: true, id: m.panneActive, existant: true };
   }
   const ref = db().collection("entries").doc();

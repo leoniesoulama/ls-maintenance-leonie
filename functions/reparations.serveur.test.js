@@ -106,8 +106,9 @@ describe("« Réparé » (serveur, 16/12/2026)", () => {
     const m = base.get("mnt_parc/AA1").data;
     expect(m).toMatchObject({ etat: "operationnel", panneActive: null });
     expect(m.repareLe).toBeGreaterThan(0);
-    const auChauffeur = envoyes.find((x) => x.data.titre.includes("reprendre le travail"));
+    const auChauffeur = envoyes.find((x) => x.data.titre.includes("confirmez (oui ou non)"));
     expect(auChauffeur.tokens).toEqual(["jeton-chauffeur"]);
+    expect(auChauffeur.data.corps).toMatch(/ration ne peut pas être demandée/);
     expect(destinataires()).toContain("sup"); // Opérations du site : de nouveau opérationnel
     await expect(C.declarerRepare(req("meca", { m: "saisie" }, { entreeId: "p1", note: "encore" }))).rejects.toThrow(/déjà fermée/);
   });
@@ -384,5 +385,48 @@ describe("Intervenants externes : rubrique « Autre » (28/12/2026)", () => {
   it("un prestataire de départ s'attribue sans enregistrement", async () => {
     const a = await C.affecterPanne(loic({ entreeId: "p1", intervenants: ["Garage Diarra"], dureeMin: 120 }));
     expect(a.statut).toBe("en_cours");
+  });
+});
+
+describe("Réparation à confirmer : chauffeur, superviseur (72 h), HSE à Tongon (30/12/2026)", () => {
+  it("ANKRA et le superviseur prévenus ; ration du chauffeur bloquée jusqu'à sa réponse ; superviseur bloqué après 72 h", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = Date.parse("2027-01-02T10:00:00Z");
+    vi.setSystemTime(t0);
+    try {
+      ecrire("utilisateurs/ankra", { nom: "ANKRA KOMET YVES EMMANUEL", roleCaisse: "HSE" });
+      ecrire("push_tokens/j-ankra", { uid: "ankra", token: "jeton-ankra" });
+      ecrire("pointage_config/config", { validateursSites: { Tongon: [{ uid: "sup", nom: "OUATTARA IBRAHIMA" }] } });
+      const r = await C.declarerRepare(req("meca", { m: "saisie", nom: "SAMBLE MOHAMED" }, { entreeId: "p1", note: "Démarreur changé" }));
+      const rep = base.get(`mnt_reparations/${r.reparation}`).data;
+      expect(rep).toMatchObject({ hseDemande: true, superviseursCles: ["IBRAHIMA OUATTARA"] });
+      expect(destinataires()).toEqual(expect.arrayContaining(["chauffeur", "sup", "ankra"]));
+      const { blocageReparationPour, oublierReparationsBloquantes } = await import("./reparations-blocage.js");
+      oublierReparationsBloquantes();
+      expect((await blocageReparationPour())("ALI KONE")).toMatchObject({ role: "chauffeur" });
+      expect((await blocageReparationPour())("OUATTARA IBRAHIMA")).toBeNull();
+      // Les écrans : chacun voit ce qu'il doit confirmer
+      expect((await C.mesReparationsAConfirmer(req("chauffeur", { nom: "KONE ALI" }))).reparations[0].roles).toEqual(["chauffeur"]);
+      expect((await C.mesReparationsAConfirmer(req("ankra", { nom: "ANKRA KOMET YVES EMMANUEL", c: "HSE" }))).reparations[0].roles).toEqual(["hse"]);
+      expect((await C.mesReparationsAConfirmer(req("chauffeur2", { nom: "BAMBA ISSA" }))).reparations).toEqual([]);
+      await expect(C.repondreReparation(req("chauffeur2", { nom: "BAMBA ISSA" }, { id: r.reparation, reponse: "oui" }))).rejects.toMatchObject({ code: "permission-denied" });
+      // Le chauffeur répond oui : sa ration revient
+      await C.repondreReparation(req("chauffeur", { nom: "KONE ALI" }, { id: r.reparation, reponse: "oui" }));
+      oublierReparationsBloquantes();
+      expect((await blocageReparationPour())("KONE ALI")).toBeNull();
+      // 73 h plus tard, le superviseur n'a pas répondu : sa ration est bloquée, il est prévenu une fois
+      vi.setSystemTime(t0 + 73 * 3600000);
+      oublierReparationsBloquantes();
+      expect((await blocageReparationPour())("IBRAHIMA OUATTARA")).toMatchObject({ role: "superviseur" });
+      const { tournerRappelsReparations } = await import("./reparations.js");
+      envoyes.length = 0;
+      await tournerRappelsReparations();
+      expect(envoyes.some((m) => m.data.titre.includes("ration est bloquée") && m.tokens.includes("jeton-sup"))).toBe(true);
+      // Le superviseur répond oui : confirmée (le HSE n'est pas obligatoire), plus de blocage
+      const fin = await C.repondreReparation(req("sup", { nom: "OUATTARA IBRAHIMA", c: "SUP" }, { id: r.reparation, reponse: "oui" }));
+      expect(fin).toMatchObject({ statut: "confirmee", role: "superviseur" });
+      oublierReparationsBloquantes();
+      expect((await blocageReparationPour())("OUATTARA IBRAHIMA")).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 });

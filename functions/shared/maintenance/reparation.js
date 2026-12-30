@@ -213,15 +213,64 @@ export function controlerReponsesChauffeur({ obligatoires = [], facultatives = [
 
 /** Applique une réponse (« superviseur » ou « chauffeur ») et recalcule le statut */
 export function appliquerReponseReparation(r, { role, reponse, motif = "", par, at }) {
-  if (!["superviseur", "chauffeur"].includes(role)) throw new Error("Réponse inconnue.");
+  if (!["superviseur", "chauffeur", "hse"].includes(role)) throw new Error("Réponse inconnue.");
+  if (role === "hse" && !r.hseDemande) throw new Error("Le HSE ne confirme pas les réparations de ce site.");
   if (r.statut !== "a_confirmer") throw new Error(`Cette réparation est déjà ${STATUTS_REPARATION[r.statut]?.toLowerCase() || "traitée"}.`);
-  if (r[role]) throw new Error(role === "superviseur" ? "Le superviseur a déjà répondu." : "Le chauffeur a déjà répondu.");
+  if (r[role]) throw new Error(role === "superviseur" ? "Le superviseur a déjà répondu." : role === "hse" ? "Le HSE a déjà répondu." : "Le chauffeur a déjà répondu.");
   if (!["oui", "non"].includes(reponse)) throw new Error("Répondez oui ou non.");
   if (reponse === "non" && String(motif).trim().length < 3) throw new Error("Dites ce qui ne va pas.");
   if (par?.uid && r.par?.uid === par.uid) throw new Error("Le maintenancier qui a réparé ne confirme pas sa propre réparation.");
   const apres = { ...r, [role]: { reponse, motif: String(motif).trim().slice(0, 250), par, at } };
   apres.statut = reponse === "non" ? "contestee" : apres.superviseur?.reponse === "oui" && apres.chauffeur?.reponse === "oui" ? "confirmee" : "a_confirmer";
   return apres;
+}
+
+// ---------------------------------------------------------------- Ration bloquée et HSE (Mme SOULAMA, 30/12/2026)
+// « Une fois la panne fermée, le chauffeur reçoit une notification pour confirmer si la panne est réparée, oui ou non. La
+// ration ne peut être demandée tant qu'il n'a pas confirmé ou infirmé. Envoyer aussi une notification à M. Ankra pour qu'il
+// puisse confirmer sur le site de Tongon et Fonondara. Pareil pour le superviseur du site où la panne est déclarée. Il a
+// 72 heures pour confirmer ou infirmer… s'il ne répond pas, après ça, sa ration est bloquée. »
+// Réparations déclarées à partir du 31/12/2026 seulement (les anciennes ne bloquent personne après coup).
+export const DEBUT_BLOCAGE_REPARATION = Date.parse("2026-12-31T00:00:00Z");
+export const DELAI_SUPERVISEUR_H = 72;
+/** Sites où M. ANKRA (HSE) confirme aussi les réparations */
+export const SITES_HSE_REPARATION = ["Tongon", "Fonondara/Boundiali"];
+export const hseDemandePour = (site) => SITES_HSE_REPARATION.includes(String(site || "").trim());
+export const ROLES_REPARATION = { chauffeur: "Chauffeur", superviseur: "Superviseur du site", hse: "HSE" };
+
+/**
+ * Réparation qui bloque la ration de cette personne : { id, immat, role, at } ou null.
+ * Chauffeur de la panne sans réponse : tout de suite ; superviseur attendu du site sans réponse du superviseur : après 72 h.
+ */
+export function blocageReparation(reparations = [], nom = "", now = Date.now(), cleNom = (s) => String(s || "").trim().toUpperCase()) {
+  const n = cleNom(nom);
+  if (!n) return null;
+  for (const r of reparations) {
+    if (r?.statut !== "a_confirmer" || !(Number(r.at) >= DEBUT_BLOCAGE_REPARATION)) continue;
+    if (!r.chauffeur && (r.chauffeursCles || []).includes(n)) return { id: r.id, immat: r.immat, role: "chauffeur", at: r.at };
+    if (!r.superviseur && (r.superviseursCles || []).includes(n) && now - r.at >= DELAI_SUPERVISEUR_H * 3600000) return { id: r.id, immat: r.immat, role: "superviseur", at: r.at };
+  }
+  return null;
+}
+export const texteBlocageReparation = (b) => !b ? "" : b.role === "superviseur"
+  ? `réparation de ${b.immat} pas confirmée par le superviseur depuis plus de ${DELAI_SUPERVISEUR_H} heures`
+  : `réparation de ${b.immat} pas encore confirmée par le chauffeur (oui ou non)`;
+export const CONSEIL_BLOCAGE_REPARATION = "La personne répond « Oui, réparé » ou « Non » dans « Réparations à confirmer » (notification reçue, ou Accueil). La ration revient dès la réponse.";
+
+/** Heures restantes au superviseur avant le blocage de sa ration (0 si dépassé) */
+export const heuresRestantesSuperviseur = (r, now = Date.now()) => Math.max(0, Math.ceil((Number(r?.at || 0) + DELAI_SUPERVISEUR_H * 3600000 - now) / 3600000));
+
+/**
+ * Rôles que cette personne peut tenir sur une réparation à confirmer : ["chauffeur" | "superviseur" | "hse"].
+ * `superviseur` = superviseur attendu du site, ou superviseur / responsable des opérations ; `hse` = M. ANKRA.
+ */
+export function rolesPourReparation(r, { uid = "", cle = "", superviseur = false, hse = false } = {}) {
+  if (r?.statut !== "a_confirmer" || (uid && r.par?.uid === uid)) return [];
+  const out = [];
+  if (!r.chauffeur && ((cle && (r.chauffeursCles || []).includes(cle)) || (uid && (r.chauffeursUids || []).includes(uid)))) out.push("chauffeur");
+  if (!r.superviseur && (superviseur || (cle && (r.superviseursCles || []).includes(cle)) || (uid && (r.superviseursAttendus || []).some((x) => x.uid === uid)))) out.push("superviseur");
+  if (!r.hse && r.hseDemande && hse) out.push("hse");
+  return out;
 }
 
 export const etatReponse = (x) => (!x ? "En attente" : x.reponse === "oui" ? `Oui · ${x.par?.nom || ""}` : `Non · ${x.par?.nom || ""}${x.motif ? ` : ${x.motif}` : ""}`);

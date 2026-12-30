@@ -117,3 +117,44 @@ describe("Fermeture d'une panne (21/12/2026)", async () => {
     expect(R.nettoyerReparateurs(["A (Mécanicien)", "A", " "])).toEqual(["A"]);
   });
 });
+
+// ---------------------------------------------------------------- Ration bloquée et HSE (30/12/2026)
+import { blocageReparation, texteBlocageReparation, rolesPourReparation, hseDemandePour, heuresRestantesSuperviseur, DEBUT_BLOCAGE_REPARATION } from "./reparation.js";
+describe("réparation à confirmer : ration bloquée (30/12/2026)", () => {
+  const at = DEBUT_BLOCAGE_REPARATION + 3600000;
+  const r = { id: "R1", immat: "AA-1", statut: "a_confirmer", at, par: { uid: "m1" }, chauffeursCles: ["BARRO KARAMOKO"], superviseursCles: ["STONE PANA"], superviseursAttendus: [{ uid: "s1", nom: "STONE PANA" }], hseDemande: true };
+  const cle = (s) => String(s).trim().toUpperCase().split(/\s+/).sort().join(" ");
+  const r2 = { ...r, chauffeursCles: [cle("BARRO KARAMOKO")], superviseursCles: [cle("STONE PANA")] };
+  it("le chauffeur sans réponse est bloqué tout de suite", () => {
+    const b = blocageReparation([r2], "KARAMOKO BARRO", at + 1000, cle);
+    expect(b.role).toBe("chauffeur");
+    expect(texteBlocageReparation(b)).toMatch(/chauffeur/);
+  });
+  it("le superviseur seulement après 72 h, puis plus après sa réponse", () => {
+    expect(blocageReparation([r2], "STONE PANA", at + 71 * 3600000, cle)).toBeNull();
+    expect(blocageReparation([r2], "STONE PANA", at + 73 * 3600000, cle).role).toBe("superviseur");
+    expect(blocageReparation([{ ...r2, superviseur: { reponse: "oui" } }], "STONE PANA", at + 80 * 3600000, cle)).toBeNull();
+    expect(heuresRestantesSuperviseur(r2, at + 70 * 3600000)).toBe(2);
+  });
+  it("une réparation d'avant le 31/12/2026 ou déjà confirmée ne bloque personne", () => {
+    expect(blocageReparation([{ ...r2, at: DEBUT_BLOCAGE_REPARATION - 1 }], "BARRO KARAMOKO", at, cle)).toBeNull();
+    expect(blocageReparation([{ ...r2, statut: "confirmee" }], "BARRO KARAMOKO", at, cle)).toBeNull();
+    expect(blocageReparation([{ ...r2, chauffeur: { reponse: "non" } }], "BARRO KARAMOKO", at, cle)).toBeNull();
+  });
+  it("rôles : chauffeur, superviseur, HSE à Tongon et Fonondara ; jamais le maintenancier", () => {
+    expect(rolesPourReparation(r2, { uid: "x", cle: cle("BARRO KARAMOKO") })).toEqual(["chauffeur"]);
+    expect(rolesPourReparation(r2, { uid: "s1" })).toEqual(["superviseur"]);
+    expect(rolesPourReparation(r2, { uid: "a", hse: true })).toEqual(["hse"]);
+    expect(rolesPourReparation({ ...r2, hseDemande: false }, { uid: "a", hse: true })).toEqual([]);
+    expect(rolesPourReparation(r2, { uid: "m1", superviseur: true })).toEqual([]);
+    expect(hseDemandePour("Tongon")).toBe(true);
+    expect(hseDemandePour("Fonondara/Boundiali")).toBe(true);
+    expect(hseDemandePour("PFO Soubré")).toBe(false);
+  });
+  it("le HSE répond : un « non » conteste, un « oui » ne suffit pas sans le superviseur et le chauffeur", () => {
+    const oui = appliquerReponseReparation(r2, { role: "hse", reponse: "oui", par: { uid: "a" }, at });
+    expect(oui.statut).toBe("a_confirmer");
+    expect(appliquerReponseReparation(r2, { role: "hse", reponse: "non", motif: "feu HS", par: { uid: "a" }, at }).statut).toBe("contestee");
+    expect(() => appliquerReponseReparation({ ...r2, hseDemande: false }, { role: "hse", reponse: "oui", par: { uid: "a" }, at })).toThrow();
+  });
+});

@@ -65,6 +65,8 @@ export function presenceNourriture(j, sitesDemande = [], route = false) {
   if (soirManquant(j)) return { ok: false, libelle: "fin de journée pas pointée le soir avec le compteur" };
   // Service Maintenance (26/12/2026) : pointage du soir et au moins une saisie dans la journée
   if (j.maintenance) return { ok: false, libelle: LIBELLES_BLOCAGE_MAINTENANCE[j.maintenance] || LIBELLES_BLOCAGE_MAINTENANCE.saisie };
+  // Réparation à confirmer (30/12/2026)
+  if (j.reparation) return { ok: false, libelle: j.reparation };
   // Rotation (15/12/2026) : un chauffeur au-delà de 14 jours de présence dans sa rotation n'a plus de ration
   if (j.finRotation) return { ok: false, libelle: "au-delà des jours de la rotation : 12 jours à Tongon, 14 jours ailleurs (repos à prendre)" };
   if (j.situation === "malade" && (!j.site || j.site === HORS_SITE)) return { ok: false, libelle: "malade hors site au pointage" };
@@ -173,6 +175,7 @@ export function explicationPresence(j, date, sitesDemande = [], engage = false, 
   }
   if (!p.ok) {
     if (j.finRotation) return { ok: false, raison: `Le ${le}, au-delà des jours de sa rotation (12 jours à Tongon, 14 jours ailleurs).`, conseil: "Après la fin de la rotation (13e jour à Tongon, 15e ailleurs), le chauffeur sort de la liste des rations : il doit partir en repos (transport « Départ en repos »)." };
+    if (j.reparation) return { ok: false, raison: `Ration en attente : ${j.reparation}.`, conseil: "La personne répond « Oui, réparé » ou « Non » dans « Réparations à confirmer » (notification reçue, ou Accueil). La ration revient dès la réponse." };
     if (j.maintenance) return { ok: false, raison: j.maintenance === "soir" ? `Maintenancier : fin de journée du ${le} pas pointée le soir.` : `Maintenancier : aucune donnée saisie dans l'application le ${le}.`, conseil: CONSEILS_BLOCAGE_MAINTENANCE[j.maintenance] || CONSEILS_BLOCAGE_MAINTENANCE.saisie };
     if (soirManquant(j)) return { ok: false, raison: `Fin de journée du ${le} pas pointée le soir.`, conseil: "Le chauffeur (ou son superviseur) pointe la fin de journée avec le kilométrage du camion ou de l'engin. Sans cela, pas de ration." };
     if (j.situation === "conge") return { ok: false, raison: `En congé ou permission le ${le} selon le pointage.`, conseil: "Pas de ration ni de plat un jour de congé." };

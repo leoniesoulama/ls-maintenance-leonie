@@ -94,7 +94,7 @@ export function droitJour(j, { chauffeur = false, baremes = BAREMES } = {}) {
 const enginDe = (j) => j.details?.vehicule || (j.situation === "malade" ? "Malade" : "Pas de camion");
 
 /** Calcul d'un site sur une période ; `posteDe(nom)` : poste du planning ; `engages` : clés date_cle déjà dans un lot actif ; `corriges` : clé → montant */
-export function calculerRations(jours, { site, du, au, posteDe = () => "", engages = new Set(), baremes = BAREMES, corriges = new Map(), sanctionDe = () => null, finRotation = () => false, maintenanceDe = () => null, aujourdhui = "" }) {
+export function calculerRations(jours, { site, du, au, posteDe = () => "", engages = new Set(), baremes = BAREMES, corriges = new Map(), sanctionDe = () => null, finRotation = () => false, maintenanceDe = () => null, reparationDe = () => null, aujourdhui = "" }) {
   const r = { droits: [], aConfirmer: [], sansDroit: [], dejaEngages: [], total: 0 };
   // Courses pour un superviseur : au-delà de 2 jours sur 14 jours glissants, pas de ration (16/12/2026)
   const parCle = new Map();
@@ -115,7 +115,10 @@ export function calculerRations(jours, { site, du, au, posteDe = () => "", engag
     const rot = chauffeur && calcule.sorte === "droit" && finRotation(j) ? { sorte: "sans_droit", montant: 0, raison: RAISON_FIN_ROTATION, rotation: true } : calcule;
     // Service Maintenance (26/12/2026) : pointage du matin et du soir, et au moins une saisie dans la journée
     const m = maintenanceDe(j, poste);
-    const brut = m ? regleMaintenance(j, rot, { saisies: m.saisies, aujourdhui: aujourdhui || new Date().toISOString().slice(0, 10) }) : rot;
+    const brut0 = m ? regleMaintenance(j, rot, { saisies: m.saisies, aujourdhui: aujourdhui || new Date().toISOString().slice(0, 10) }) : rot;
+    // Réparation à confirmer (30/12/2026) : le chauffeur de la panne qui n'a pas répondu, le superviseur après 72 h → « à confirmer »
+    const rep = brut0.sorte === "droit" ? reparationDe(j.nom) : null;
+    const brut = rep ? { sorte: "a_confirmer", montant: 0, raison: `Ration en attente : ${rep.texte}`, reparation: rep.id } : brut0;
     // Journée corrigée après paiement puis revenue au calcul : le montant décidé par la Finance prime sur le pointage
     const corrige = brut.sorte === "droit" ? corriges.get(`${j.date}_${j.cle}`) : undefined;
     const d = corrige === undefined ? brut : { ...brut, montant: corrige, raison: `${brut.raison} (montant corrigé)`, corrige: true };

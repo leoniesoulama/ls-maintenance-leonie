@@ -16,6 +16,8 @@
 import { lireIndexRotations } from "./rotations.js";
 import { marquerDemandesEnvoyees } from "./rations-demandes.js";
 import { regleMaintenancePour } from "./rations-maintenance.js";
+import { blocageReparationPour } from "./reparations-blocage.js";
+import { texteBlocageReparation } from "./shared/maintenance/reparation.js";
 import { auDelaDeLaRotation, clePersonne as clePersonneRotation } from "./shared/pointage/rotation.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { siteActuel } from "./shared/sites.js";
@@ -103,8 +105,11 @@ export async function calcul(v) {
   const finRotation = (j) => auDelaDeLaRotation(rotations.get(clePersonneRotation(j.nom)), j.date);
   // Service Maintenance (26/12/2026) : pointage du matin et du soir, et au moins une saisie dans la journée
   const maintenanceDe = await regleMaintenancePour(du, au);
+  // Réparation à confirmer (30/12/2026) : ration en attente pour le chauffeur de la panne, et pour le superviseur après 72 h
+  const bloque = await blocageReparationPour();
+  const reparationDe = (nom) => { const b = bloque(nom); return b ? { id: b.id, texte: texteBlocageReparation(b) } : null; };
   const aujourdhui = horloge(Date.now()).date;
-  return { site, du, au, baremes, r: calculerRations(jours, { site, du, au, posteDe, baremes, sanctionDe, finRotation, maintenanceDe, aujourdhui, ...(await etatDroits(du, au)) }) };
+  return { site, du, au, baremes, r: calculerRations(jours, { site, du, au, posteDe, baremes, sanctionDe, finRotation, maintenanceDe, reparationDe, aujourdhui, ...(await etatDroits(du, au)) }) };
 }
 
 /** Numéros Wave déjà connus dans l'application (lignes de ration, paiements groupés des 400 derniers jours) */

@@ -6,6 +6,8 @@
 // La demande est écrite sur la journée du Pointage (pointage_jours.demandeRation) : la liste du site la voit sans autre
 // lecture. L'envoi en Caisse reste celui du Pointage (soumettreLotRations) ; il marque les demandes « envoyée ».
 // =============================================================
+import { blocageReparationPour } from "./reparations-blocage.js";
+import { texteBlocageReparation } from "./shared/maintenance/reparation.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { controlerDemandeRation, debutSejour, programmeSejour } from "./shared/operations/liste-site.js";
 import { fusionnerConfigOps, accesOps, clePersonneOps } from "./shared/operations/index.js";
@@ -42,6 +44,9 @@ async function demanderMaRation(request) {
   const j = await journeeDuJour(u, date);
   const err = controlerDemandeRation(j);
   if (err) refus(err);
+  // Réparation à confirmer (30/12/2026) : pas de demande de ration avant la réponse oui ou non
+  const b = (await blocageReparationPour())(j.nom || u.nom);
+  if (b) refus(`Pas de ration pour le moment : ${texteBlocageReparation(b)}. Répondez d'abord dans « Réparations à confirmer » (Oui, réparé / Non).`);
   const at = Date.now();
   await db().doc(`pointage_jours/${j.id}`).update({
     demandeRation: { statut: "attente", at, par: { uid: u.uid, nom: u.nom } },

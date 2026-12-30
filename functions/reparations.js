@@ -7,6 +7,9 @@
 //   redevient opérationnel, les Opérations du site et la Direction sont prévenues, et le chauffeur aussi : il peut
 //   reprendre le travail. Logique : shared/maintenance/reparation.js.
 // =============================================================
+import { oublierReparationsBloquantes } from "./reparations-blocage.js";
+import { validateursDuSite } from "./shared/pointage/validateurs.js";
+import { VALIDEUR_HSE } from "./shared/caisse/circuit.js";
 import { lireExternes, nomsNonEnregistres, noterPrestationsExternes, enregistrerIntervenantExterne } from "./intervenants-externes.js";
 import { SPECIALITE_AUTRE } from "./shared/maintenance/intervenants-externes.js";
 import { nettoyerCategoriePanne, manquesCategoriePanne, messageCategoriePanne } from "./shared/maintenance/categories-pannes.js";
@@ -19,6 +22,7 @@ import {
   peutDeclarerRepare, MESSAGE_REPARE_RESERVE, controlerRepare, chauffeursDeLaPanne, estOuverte, messageRepare,
   peutAffecterPanne, MESSAGE_AFFECTER_RESERVE, controlerFermeture, nettoyerReparateurs, dateReparation, texteReparation,
   reparationsPourPointage, controlerReponsesChauffeur, appliquerReponseReparation,
+  hseDemandePour, rolesPourReparation, heuresRestantesSuperviseur, DELAI_SUPERVISEUR_H, DEBUT_BLOCAGE_REPARATION, ROLES_REPARATION,
   ETATS_BLOQUANTS, messageCamionEnPanne, panneAnnoncee, MOTIF_PANNE_ANNONCE, ETATS_PANNE_TOLERES, messagePanneConduite, alertePanneConduite,
 } from "./shared/maintenance/reparation.js";
 import { peutEcrireSur, HORS_SITE } from "./shared/operations/index.js";
@@ -33,7 +37,6 @@ import { lireImmobilisations, lireAnalyseImmobilisations, oublierImmobilisations
 import { changerEtat } from "./maintenance-parc.js";
 import { journaliser } from "./journal-notifications.js";
 import { getMessaging } from "firebase-admin/messaging";
-import { envoyer } from "./pointage.js";
 import { montageTx } from "./maintenance-pieces.js";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { texteIntervention } from "./shared/maintenance/intervention.js";
@@ -239,8 +242,12 @@ async function declarerRepare(request) {
   // Confirmation demandée (16/12/2026) : au superviseur du site et au responsable des opérations, et au chauffeur (au pointage)
   const site = siteActuel(m?.site || entree?.site || "") || m?.site || entree?.site || "";
   let reparation = null;
+  // 30/12/2026 : superviseur attendu du site (valideur titulaire du pointage, sinon superviseurs des Opérations cochés pour
+  // ce site) : 72 h pour répondre, sinon sa ration est bloquée ; M. ANKRA (HSE) confirme aussi à Tongon et Fonondara
+  const attendus = autrePanne ? [] : await superviseursAttendus(cfg, site, u.uid);
+  const hseDemande = !autrePanne && hseDemandePour(site);
   if (!autrePanne) {
-    reparation = { id: `${cleMateriel(immat)}_${at}`, cle: cleMateriel(immat), immat, site, entreeId: entree?.id || null, numero: entree?.ticket_numero || entree?.ot_numero || "",
+    reparation = { superviseursAttendus: attendus, superviseursCles: attendus.map((x) => cleSansOrdre(x.nom)).filter(Boolean), hseDemande, hse: null, id: `${cleMateriel(immat)}_${at}`, cle: cleMateriel(immat), immat, site, entreeId: entree?.id || null, numero: entree?.ticket_numero || entree?.ot_numero || "",
       panne: entree?.description || "", par, at, note, ...fiche, roulante: entree?.roule === true, freinage: !!entree?.freinage, ...(entree?.freinage ? { points: pointsDuTicket(entree.freinage) } : {}), chauffeurs: chauffeurs.noms, chauffeursUids: chauffeurs.uids, chauffeursCles: chauffeurs.noms.map(cleSansOrdre),
       statut: "a_confirmer", superviseur: null, chauffeur: null, ...(piecesFiche ? { pieces: piecesFiche } : {}) };
     await db().doc(`mnt_reparations/${reparation.id}`).set(reparation);
@@ -249,10 +256,18 @@ async function declarerRepare(request) {
   const uids = [...new Set([...chauffeurs.uids, ...(await uidsDesNoms(chauffeurs.noms))])].filter((x) => x !== u.uid);
   const msg = messageRepare(immat, reparateurs.join(", ") || u.nom, note);
   if (!autrePanne) {
-    await envoyer(uids, { titre: msg.titre, corps: couperAuMot(`${msg.corps} À votre pointage, confirmez qu'il est bien réparé.`, 300), tag: `repare-${cleMateriel(immat)}-${jourDe(at)}` }).catch(() => 0);
-    await prevenir(superviseursEtResponsables(cfg, site).filter((x) => x !== u.uid), {
-      titre: `🔧 ${immat} déclaré réparé : à confirmer`, corps: couperAuMot(`${site || "Site ?"} · réparé par ${u.nom} : ${note}. Confirmez qu'il est bien réparé (Opérations > Maintenance).`, 300),
-      tag: `repare-conf-${reparation.id}` }, "/?module=operations").catch(() => 0);
+    oublierReparationsBloquantes();
+    await prevenir(uids, { titre: `🔧 ${immat} déclaré réparé : confirmez (oui ou non)`,
+      corps: couperAuMot(`${msg.corps} Confirmez maintenant s'il est bien réparé. Tant que vous n'avez pas répondu, votre ration ne peut pas être demandée.`, 300),
+      tag: `repare-${cleMateriel(immat)}-${jourDe(at)}` }, URL_CONFIRMER).catch(() => 0);
+    await prevenir([...attendus.map((x) => x.uid), ...superviseursEtResponsables(cfg, site)].filter((x) => x !== u.uid), {
+      titre: `🔧 ${immat} déclaré réparé : à confirmer sous ${DELAI_SUPERVISEUR_H} h`,
+      corps: couperAuMot(`${site || "Site ?"} · réparé par ${u.nom} : ${note}. Le superviseur du site a ${DELAI_SUPERVISEUR_H} heures pour confirmer ou infirmer, sinon sa ration est bloquée.`, 300),
+      tag: `repare-conf-${reparation.id}` }, URL_CONFIRMER).catch(() => 0);
+    if (hseDemande) {
+      await prevenir((await uidsDesNoms([VALIDEUR_HSE])).filter((x) => x !== u.uid), { titre: `🦺 ${immat} déclaré réparé (${site}) : à confirmer`,
+        corps: couperAuMot(`Réparé par ${u.nom} : ${note}. Confirmez s'il est bien réparé (oui ou non).`, 300), tag: `repare-hse-${reparation.id}` }, URL_CONFIRMER).catch(() => 0);
+    }
   }
   return { ok: true, immat, etat, autrePanne: !!autrePanne, chauffeurs: chauffeurs.noms, prevenus: autrePanne ? 0 : uids.length, reparation: reparation?.id || null };
 }
@@ -443,7 +458,7 @@ export async function tournerReparateursACompleter(now = Date.now()) {
   return { envoyes, pannes: pannes.length };
 }
 export const reparateursACompleter = onSchedule({ schedule: "every 60 minutes", timeZone: "Africa/Abidjan", region: "europe-west1", memory: "512MiB" },
-  () => tournerReparateursACompleter());
+  async () => { await tournerReparateursACompleter(); await tournerRappelsReparations().catch((e) => console.error("Rappels des réparations :", e.message)); });
 
 /** Réparation partielle : la panne reste ouverte ; le camion travaille en attendant ou reste immobilisé */
 async function reparationPartielle({ u, cfg, entree, immat, note, fiche, at, pieces = null }) {
@@ -505,10 +520,20 @@ async function uidsDirectionEtMaintenance(cfg) {
     ...(cfg.maintenance || []).map((x) => x.uid)];
 }
 
+export const URL_CONFIRMER = "/?module=reparations_conf";
+/** Superviseur(s) attendu(s) du site : valideur(s) titulaire(s) du pointage, sinon superviseurs des Opérations cochés pour ce site */
+async function superviseursAttendus(cfg, site, sauf = "") {
+  const p = (await db().doc("pointage_config/config").get().catch(() => null))?.data?.() || {};
+  let l = validateursDuSite(p, site).map((x) => ({ uid: x.uid, nom: x.nom || "" }));
+  if (!l.length) l = (cfg.superviseurs || []).filter((x) => (site === HORS_SITE ? x.horsSite : (x.sites || []).map((y) => siteActuel(y) || y).includes(site))).map((x) => ({ uid: x.uid, nom: x.nom }));
+  return l.filter((x) => x.uid && x.uid !== sauf).slice(0, 10);
+}
+
 /** Une réponse négative : le camion repasse en panne, la panne est rouverte, tout le monde est prévenu */
 async function contester(r, cfg) {
-  const qui = r.superviseur?.reponse === "non" ? r.superviseur : r.chauffeur;
-  const role = r.superviseur?.reponse === "non" ? "le superviseur" : "le chauffeur";
+  const roleNon = ["superviseur", "chauffeur", "hse"].find((k) => r[k]?.reponse === "non") || "chauffeur";
+  const qui = r[roleNon];
+  const role = roleNon === "superviseur" ? "le superviseur" : roleNon === "hse" ? "le HSE" : "le chauffeur";
   const motif = `Réparation contestée par ${role} ${qui.par?.nom || ""} : ${qui.motif}`;
   if (r.roulante && r.entreeId) {
     // Panne qui laisse travailler (freinage signalé au contrôle avant départ) : le camion n'est pas bloqué, le ticket revient
@@ -555,6 +580,7 @@ async function repondre(id, reponse) {
     tx.set(ref, apres);
     return apres;
   });
+  oublierReparationsBloquantes();
   return r;
 }
 
@@ -569,6 +595,78 @@ async function confirmerReparation(request) {
   const r = await repondre(s.id, { role: "superviseur", reponse: v.reponse, motif: texte(v.motif, 250), par: { uid: u.uid, nom: u.nom }, at: Date.now() });
   await apresReponse(r, cfg);
   return { ok: true, statut: r.statut };
+}
+
+/** Rôles de la personne connectée (chauffeur, superviseur, HSE) */
+const estAnkra = (u) => cleSansOrdre(u.nom) === cleSansOrdre(VALIDEUR_HSE);
+const estSuperviseurDe = (u, cfg, r) => superviseursEtResponsables(cfg, r.site || "").includes(u.uid) || (cfg.coordinateurs || []).some((x) => x.uid === u.uid);
+function rolesDe(u, cfg, r, { secours = false } = {}) {
+  const roles = rolesPourReparation(r, { uid: u.uid, cle: cleSansOrdre(u.nom), superviseur: estSuperviseurDe(u, cfg, r) || (secours && (u.support || u.roleCaisse === "DG" || peutEcrireSur(u, cfg, r.site || HORS_SITE))), hse: estAnkra(u) || (secours && u.support) });
+  return roles;
+}
+const slimRep = (r, roles, now) => ({ id: r.id, immat: r.immat, site: r.site, numero: r.numero, panne: r.panne, note: r.note, par: r.par?.nom || "", at: r.at, roles,
+  reparateurs: r.reparateurs || [], chauffeurs: r.chauffeurs || [], superviseur: r.superviseur ? { reponse: r.superviseur.reponse, nom: r.superviseur.par?.nom || "" } : null,
+  chauffeur: r.chauffeur ? { reponse: r.chauffeur.reponse, nom: r.chauffeur.par?.nom || "" } : null, hseDemande: !!r.hseDemande,
+  hse: r.hse ? { reponse: r.hse.reponse, nom: r.hse.par?.nom || "" } : null, heuresRestantes: heuresRestantesSuperviseur(r, now), bloquant: Number(r.at) >= DEBUT_BLOCAGE_REPARATION });
+
+/** « Réparations à confirmer » de la personne connectée (chauffeur de la panne, superviseur du site, HSE à Tongon et Fonondara) */
+async function mesReparationsAConfirmer(request) {
+  const u = utilisateur(request);
+  const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  const now = Date.now();
+  const s = await db().collection("mnt_reparations").where("statut", "==", "a_confirmer").get();
+  const liste = s.docs.map((d) => ({ id: d.id, ...d.data() })).map((r) => ({ r, roles: rolesDe(u, cfg, r) })).filter((x) => x.roles.length)
+    .sort((a, b) => a.r.at - b.r.at).map(({ r, roles }) => slimRep(r, roles, now));
+  return { reparations: liste, delai: DELAI_SUPERVISEUR_H, roles: ROLES_REPARATION };
+}
+
+/** Réponse « oui, réparé » ou « non » : { id, role, reponse, motif } */
+async function repondreReparation(request) {
+  const u = utilisateur(request);
+  const cfg = fusionnerConfigOps((await db().doc("ops_config/config").get()).data());
+  const v = request.data || {};
+  const s = await db().doc(`mnt_reparations/${texte(v.id, 80)}`).get();
+  if (!s.exists) refus("Réparation introuvable.", "not-found");
+  const roles = rolesDe(u, cfg, { id: s.id, ...s.data() }, { secours: true });
+  const role = roles.includes(v.role) ? v.role : roles[0];
+  if (!role) refus("Vous n'avez pas à confirmer cette réparation, ou vous avez déjà répondu.", "permission-denied");
+  const r = await repondre(s.id, { role, reponse: v.reponse, motif: texte(v.motif, 250), par: { uid: u.uid, nom: u.nom }, at: Date.now() });
+  await apresReponse(r, cfg);
+  return { ok: true, statut: r.statut, role };
+}
+
+/**
+ * Rappels (toutes les heures) : 48 h après la réparation, le superviseur attendu qui n'a pas répondu est prévenu qu'il reste
+ * 24 h ; à 72 h, il est prévenu que sa ration est bloquée ; le chauffeur sans réponse aussi, une fois par jour.
+ */
+export async function tournerRappelsReparations(now = Date.now()) {
+  if (horloge(now).minutes < 7 * 60) return 0;
+  const s = await db().collection("mnt_reparations").where("statut", "==", "a_confirmer").get();
+  let n = 0;
+  for (const d of s.docs) {
+    const r = { id: d.id, ...d.data() };
+    if (!(Number(r.at) >= DEBUT_BLOCAGE_REPARATION)) continue;
+    const age = now - r.at;
+    const rap = r.rappels || {};
+    const maj = {};
+    const sup = (r.superviseursAttendus || []).map((x) => x.uid);
+    if (!r.superviseur && sup.length && age >= 48 * 3600000 && age < DELAI_SUPERVISEUR_H * 3600000 && !rap.h48) {
+      await prevenir(sup, { titre: `⏳ ${r.immat} : réparation à confirmer, plus que ${heuresRestantesSuperviseur(r, now)} h`, corps: `${r.site || ""} · réparé par ${r.par?.nom || "?"}. Sans réponse à ${DELAI_SUPERVISEUR_H} h, votre ration sera bloquée.`, tag: `repare-h48-${r.id}` }, URL_CONFIRMER).catch(() => 0);
+      maj["rappels.h48"] = now; n++;
+    }
+    if (!r.superviseur && sup.length && age >= DELAI_SUPERVISEUR_H * 3600000 && !rap.h72) {
+      await prevenir(sup, { titre: `⛔ ${r.immat} : votre ration est bloquée`, corps: `Vous n'avez pas confirmé la réparation de ${r.immat} (${r.site || ""}) en ${DELAI_SUPERVISEUR_H} heures. Répondez oui ou non : la ration revient dès la réponse.`, tag: `repare-h72-${r.id}` }, URL_CONFIRMER).catch(() => 0);
+      maj["rappels.h72"] = now; n++;
+    }
+    const jour = jourDe(now);
+    if (!r.chauffeur && (r.chauffeurs || []).length && age >= 20 * 3600000 && rap.chauffeur !== jour) {
+      const uids = [...new Set([...(r.chauffeursUids || []), ...(await uidsDesNoms(r.chauffeurs))])];
+      await prevenir(uids, { titre: `🔧 ${r.immat} : confirmez la réparation`, corps: `Est-il bien réparé ? Répondez oui ou non. Tant que vous n'avez pas répondu, votre ration ne peut pas être demandée.`, tag: `repare-ch-${r.id}` }, URL_CONFIRMER).catch(() => 0);
+      maj["rappels.chauffeur"] = jour; n++;
+    }
+    if (Object.keys(maj).length) await d.ref.update(maj);
+  }
+  return n;
 }
 
 /** Réparations à confirmer et contestées récentes (14 jours), d'un site ou de tous */
@@ -761,4 +859,4 @@ export async function enregistrerReparationsPointage(liste, reponses, par) {
   return res;
 }
 
-export const COMMANDES_REPARATIONS = { enregistrerIntervenantExterne, vehiculesSurSites, declarerRepare, piecesDeLaPanne, corrigerReparateurs, pannesSansReparateur, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };
+export const COMMANDES_REPARATIONS = { mesReparationsAConfirmer, repondreReparation, enregistrerIntervenantExterne, vehiculesSurSites, declarerRepare, piecesDeLaPanne, corrigerReparateurs, pannesSansReparateur, affecterPanne, confirmerReparation, listerReparations, reparationsPourPointage: reparationsPourPointageCmd, regulariserCamionsTravail };

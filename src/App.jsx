@@ -34,6 +34,7 @@ import { doitConfirmerPointage, profilDe } from "../functions/shared/terrain.js"
 import { horloge as horlogePointage } from "../functions/shared/pointage/index.js";
 import Comptes from "./Comptes";
 import { AccueilGeneral, EspaceAtelier, EspaceCoursier } from "./accueils/Accueils";
+import BandeauReparations from "./maintenance/BandeauReparations";
 import { definirProfilVoix, direReussite } from "./voixClic";
 import { voixPourEspace } from "../functions/shared/voix-clic.js";
 import DossierAdministratif from "./accueils/DossierAdministratif";
@@ -138,6 +139,7 @@ const RapportCameraApp = lazy(() => import("./operations/RapportCamera"));
 const ControlePersonnelFlotte = lazy(() => import("./controles/ControleSites"));
 const RegularisationRations = lazy(() => import("./pointage/RegularisationRations"));
 const ReparateursACompleter = lazy(() => import("./maintenance/ReparateursACompleter"));
+const ReparationsAConfirmer = lazy(() => import("./maintenance/ReparationsAConfirmer"));
 const SuiviPieces = lazy(() => import("./suivi/SuiviPieces"));
 const ConfirmationPointage = lazy(() => import("./pointage/ConfirmationPointage"));
 const ConfirmationWave = lazy(() => import("./wave/ConfirmationWave"));
@@ -1480,7 +1482,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 629 — 30/12/2026`;
+  const VERSION = `VERSION 630 — 30/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1555,7 +1557,7 @@ export default function App() {
   // Compte terrain (chauffeur, opérateur, débâcheur) : son espace seulement, le pointage y est intégré
   const terrainSeul = modeComptes && !!session?.terrain && !session.roleMaintenance && !session.roleCaisse;
   // Portail : choix du module (Maintenance, Caisse, Pointage) selon les accès de la personne
-  const modulesCalcules = terrainSeul ? ["terrain", "coursiers", "regularisation"] : modeComptes
+  const modulesCalcules = terrainSeul ? ["terrain", "coursiers", "regularisation", "reparations_conf"] : modeComptes
     ? [(session.roleMaintenance || ["CAISSE", "RAF"].includes(session.roleCaisse)) && "maintenance", session.roleCaisse && "caisse",
       accesPointage({ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }, configPointage && avecCoordinateurs(configPointage, configOps), equipesPointage,
         { inscrit: !!monPlanning && !monPlanning.retire, habiliteUids: configRH?.habiliteUids || [] }) && "pointage", configRH && (accesRH(session, configRH) || accesRhAujourdhui(session, configRH)) && "rh", configOps && accesOps(session, configOps) && "operations", accesFinancier(session) && "financier",
@@ -1581,6 +1583,8 @@ export default function App() {
       "regularisation",
       // Pannes fermées sans le nom du réparateur (21/12/2026) : chacun voit celles qu'il a fermées (serveur)
       "reparateurs",
+      // Réparations à confirmer (30/12/2026) : chauffeur de la panne, superviseur du site, HSE à Tongon et Fonondara (serveur)
+      "reparations_conf",
       // Répertoire des fournisseurs et clients (16/12/2026) : tout compte ; montants seulement pour ceux qui voient la Caisse
       "repertoire",
       // Rapports d'activité (16/12/2026) : camions et salariés au travail par rapport à la flotte et à l'effectif ; encadrement
@@ -1789,7 +1793,7 @@ export default function App() {
       <AccueilGeneral session={session} modules={modules} encadrement={estEncadrement(session, cfgsEspace)} version={VERSION}
         sites={SITES.filter((x) => x !== "Hors site")} engins={ENGINS} personnes={(annuaire || []).filter((p) => p.actif !== false)}
         onOuvrir={ouvrirCible} onToast={showToast} onMenu={() => setMenuOuvert(true)} onCloche={() => setNotifsOuvert(true)}
-        tete={!visionValide ? <BoutonFinService session={session} config={configPointage} onToast={showToast} /> : null}
+        tete={!visionValide ? <div className="space-y-2"><BoutonFinService session={session} config={configPointage} onToast={showToast} /><BandeauReparations onOuvrir={() => choisirModule("reparations_conf")} /></div> : null}
         onDossier={() => setDossierOuvert(true)}
         onDemandePaiement={() => { try { sessionStorage.setItem("ls-caisse-nouvelle", "1"); } catch { /* rien */ } choisirModule("caisse"); }}
         onRapportHse={redigeRapportHse(session) && (modules.includes("hse") || modules.includes("rapport_hse")) ? () => {
@@ -1814,7 +1818,7 @@ export default function App() {
       )}
     </>);
   }
-  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "tresorerie" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "rapport_soir" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "suivi_camera" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "reparateurs" || moduleActif === "demo_chauffeur" || moduleActif === "voir_comme") {
+  if (moduleActif === "coursiers" || moduleActif === "terrain" || moduleActif === "caisse" || moduleActif === "pointage" || moduleActif === "rh" || moduleActif === "operations" || moduleActif === "dossier" || moduleActif === "financier" || moduleActif === "tresorerie" || moduleActif === "planning" || moduleActif === "hse" || moduleActif === "flotte" || moduleActif === "parametres" || moduleActif === "caisseaa" || moduleActif === "repertoire" || moduleActif === "rapports" || moduleActif === "rapport_jour" || moduleActif === "rapport_soir" || moduleActif === "pilotage" || moduleActif === "rapport_maintenance" || moduleActif === "rapport_hse" || moduleActif === "suivi_camera" || moduleActif === "controle" || moduleActif === "suivi_pieces" || moduleActif === "regularisation" || moduleActif === "reparateurs" || moduleActif === "reparations_conf" || moduleActif === "demo_chauffeur" || moduleActif === "voir_comme") {
     return (
       <>
         <AlerteChargement actif={!!uidSession} />
@@ -1826,7 +1830,7 @@ export default function App() {
           : moduleActif === "demo_chauffeur"
           ? <DemoChauffeur session={session} onToast={showToast} onQuitter={() => choisirModule(null)} />
           : moduleActif === "terrain"
-          ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCourses={() => choisirModule("coursiers")} onRegul={() => choisirModule("regularisation")}
+          ? <EspaceTerrain session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} onCourses={() => choisirModule("coursiers")} onRegul={() => choisirModule("regularisation")} onReparations={() => choisirModule("reparations_conf")}
               onCloche={() => setNotifsOuvert(true)} benneur={espace === "benneur"} />
           : moduleActif === "caisse"
           ? <CaisseApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
@@ -1855,6 +1859,8 @@ export default function App() {
           : moduleActif === "suivi_camera" ? <RapportCameraApp session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />
           : moduleActif === "regularisation" ? <RegularisationRations session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast}
               onRetour={terrainSeul ? () => choisirModule("terrain") : espace === "coursier" || espace === "atelier" || espace === "benneur" ? () => choisirModule(null) : null} libelleRetour="Mon espace" />
+          : moduleActif === "reparations_conf" ? <ReparationsAConfirmer session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast}
+              onRetour={terrainSeul ? () => choisirModule("terrain") : () => choisirModule(null)} libelleRetour={terrainSeul || ["coursier", "atelier", "benneur"].includes(espace) ? "Mon espace" : "Accueil"} />
           : moduleActif === "reparateurs" ? <ReparateursACompleter session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast}
               onRetour={espace === "coursier" || espace === "atelier" || espace === "benneur" ? () => choisirModule(null) : null} libelleRetour="Mon espace" />
           : moduleActif === "controle" ? <ControlePersonnelFlotte session={session} onMenu={() => setMenuOuvert(true)} onToast={showToast} />

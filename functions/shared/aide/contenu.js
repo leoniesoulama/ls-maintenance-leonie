@@ -1417,6 +1417,17 @@ export const QUESTIONS = [
       { t: "L'avance sur salaire et le prêt se demandent aussi sans pointage, n'importe quel jour et où que vous soyez : en repos, en congé, chez vous ou hors site. Les règles restent : un an d'ancienneté pour un prêt, 100 000 F d'avances payées sur 3 mois.",
         img: { e: "DOSSIER", t: "Demander un prêt ou une avance", b: [["choix", ["Avance sur salaire", "Prêt"], 0], ["champ", "Montant", "50 000 F"], ["bouton", "Envoyer ma demande"]], f: 2 } },
     ] },
+  { id: "confirmer-reparation", module: "maintenance", q: "Une panne a été fermée : comment confirmer que le camion est bien réparé ? Pourquoi ma ration est bloquée ?", mots: ["reparation", "repare", "confirmer", "confirme", "infirmer", "panne fermee", "ration bloquee", "ration", "72 h", "72 heures", "superviseur", "chauffeur", "hse", "oui", "non"],
+    etapes: [
+      { t: "Quand la Maintenance ferme une panne, le chauffeur du camion reçoit une notification : « déclaré réparé, confirmez (oui ou non) ». Touchez-la, ou le bandeau orange « Réparations à confirmer » de l'accueil.",
+        img: { e: "NOTIFICATIONS", t: "Mes notifications", b: [["carte", "🔧 AA-123-BC01 déclaré réparé", "Confirmez maintenant s'il est bien réparé"]], f: 0 } },
+      { t: "Répondez « Oui, réparé » ou « Non, pas réparé ». Pour « non », dites en quelques mots ce qui ne va pas : la panne est rouverte et la Maintenance est prévenue.",
+        img: { e: "MAINTENANCE", t: "Réparations à confirmer", b: [["carte", "AA-123-BC01 · Tongon", "Travaux : ampoule changée"], ["choix", ["Oui, réparé", "Non, pas réparé"], 0]], f: 1 } },
+      { t: "Chauffeur : tant que vous n'avez pas répondu, votre ration ne peut pas être demandée. Elle revient dès votre réponse.",
+        img: { e: "POINTAGE", t: "Rations", b: [["alerte", "Ration en attente : réparation pas encore confirmée par le chauffeur"]], f: 0 } },
+      { t: "Superviseur du site : vous avez 72 heures pour répondre. Après, votre ration est bloquée jusqu'à votre réponse. À Tongon et à Fonondara, le HSE confirme aussi.",
+        img: { e: "MAINTENANCE", t: "Réparations à confirmer", b: [["etat", "Plus que 24 h"], ["choix", ["Oui, réparé", "Non, pas réparé"], 0]], f: 0 } },
+    ] },
   { id: "ration-maintenance", module: "pointage", q: "Maintenancier : pourquoi je n'ai pas de ration aujourd'hui ?", mots: ["ration", "maintenance", "maintenancier", "mecanicien", "soudeur", "pneumaticien", "graisseur", "aide", "saisie", "saisir", "donnee", "soir", "fin de journee", "pas de ration"], cible: { module: "pointage", vue: "jour" },
     etapes: [
       { t: "Depuis le 27/12/2026, la ration du service Maintenance demande trois choses le même jour : pointer votre arrivée le matin, entrer vos travaux dans l'application pendant la journée, et pointer votre fin de journée le soir.",
@@ -1735,6 +1746,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-30", version: 630, titre: "Réparation à confirmer par le chauffeur et le superviseur", texte: "Quand une panne est fermée, le chauffeur confirme si le camion est bien réparé (oui ou non) : pas de ration tant qu'il n'a pas répondu. Le superviseur du site a 72 heures, sinon sa ration est bloquée. M. Ankra (HSE) reçoit toutes les pannes et confirme aussi les réparations à Tongon et Fonondara.", question: "confirmer-reparation" },
   { date: "2026-12-30", version: 629, titre: "Avance et prêt sans pointage, même hors site", texte: "L'avance sur salaire et le prêt se demandent maintenant même sans avoir pointé ce jour-là, et où que l'on soit (repos, congé, chez soi, hors site). Les autres demandes de paiement demandent toujours le pointage du jour.", question: "pointer-avant-demande" },
   { date: "2026-12-30", version: 628, titre: "Qui n'est pas actif dans le mois, hors pointage", texte: "Rapport du soir, onglet « Le mois (hors pointage) » : pour le bureau, l'encadrement et les coursiers, qui n'a rien fait du tout, qui a seulement pointé et qui a été actif, jour par jour. PDF, Excel ou WhatsApp.", question: "activite-mois" },
   { date: "2026-12-30", version: 627, titre: "Consultez toujours la cloche", texte: "À sa prochaine ouverture de l'application, chaque membre de LS voit un message sur la cloche des notifications (en haut à droite) : à quoi elle sert, l'ouvrir le matin, à midi et le soir, lire chaque message. Il coche « J'ai compris ». La Direction voit, dans la synthèse des notifications, qui l'a fait.", question: "consulter-la-cloche" },

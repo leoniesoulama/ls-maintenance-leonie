@@ -3,6 +3,7 @@
 // il est ici avec les services du chauffeur : déclarer une panne, signaler un ÉPI manquant, demander son transport,
 // voir ses jours et rations, demander un prêt ou une avance. Les demandes partent dans la Caisse à son nom.
 // =====================================================================
+import BandeauReparations from "../maintenance/BandeauReparations";
 import React, { useEffect, useState } from "react";
 import {
   Home, CalendarCheck, AlertTriangle, HardHat, Bus, HandCoins, Wallet, CheckCircle2, Send, Inbox, ArrowRight, Bike, Clock, FolderOpen, Truck,
@@ -43,7 +44,7 @@ const SERVICES = [
   { k: "courses", titre: "Courses", sous: "Demander une course, voir celles en cours", Icone: Bike, teinte: "from-ls-orange-500 to-ls-orange-600" },
 ];
 
-export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onCloche, onRegul = null, benneur = false }) {
+export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onCloche, onRegul = null, onReparations = null, benneur = false }) {
   // Lien d'une notification (« /?espace=dossier » : montée confirmée, fiche de paie) : ouvre le dossier
   const [lien] = useState(() => consommerLien("espace"));
   const [vue, setVue] = useVuePersistante("terrain", "accueil", { exclure: ["panne"], impose: lien === "dossier" ? "dossier" : null });
@@ -82,6 +83,7 @@ export default function EspaceTerrain({ session, onMenu, onToast, onCourses, onC
               <span className="flex-1 text-sm text-ls-orange-900"><b>Ce soir, pointez votre fin de journée.</b> Sans elle, pas de ration.</span>
             </button>
           )}
+          <BandeauReparations onOuvrir={onReparations} />
           {onRegul && aCocher > 0 && (
             <button onClick={onRegul} className="w-full rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-left flex items-center gap-3">
               <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-500 text-white flex items-center justify-center shrink-0"><Wallet className="w-5 h-5" /></span>

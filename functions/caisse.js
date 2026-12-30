@@ -14,6 +14,8 @@
 // Rations : la liste `beneficiaires` est nettoyée par shared/caisse/transitions.js (v31).
 // =============================================================
 import { regleMaintenancePour } from "./rations-maintenance.js";
+import { blocageReparationPour } from "./reparations-blocage.js";
+import { texteBlocageReparation } from "./shared/maintenance/reparation.js";
 import { blocageMaintenance } from "./shared/rations/maintenance.js";
 import { lireConfirmes } from "./waves-caisse.js";
 import { ecartsWavesConfirmes, texteEcartsWave, paiementDejaEnvoye } from "./shared/caisse/waves.js";
@@ -750,6 +752,9 @@ async function presencesDuPointage(dates) {
   // Service Maintenance (26/12/2026) : pas de ration sans pointage du soir ni sans au moins une saisie dans la journée
   const maint = await regleMaintenancePour([...ds].sort()[0], au);
   for (const j of jours) { const m = maint(j); const b = m ? blocageMaintenance(j, m) : ""; if (b) j.maintenance = b; }
+  // Réparation à confirmer (30/12/2026) : pas de ration tant que le chauffeur n'a pas répondu (le superviseur : après 72 h)
+  const bloqueRep = await blocageReparationPour();
+  for (const j of jours) { const b = bloqueRep(j.nom); if (b) j.reparation = texteBlocageReparation(b); }
   const confirmes = jours.filter((j) => j.etat === "validee" && j.cle);
   const droits = await Promise.all(confirmes.map((j) => db().doc(`rations_droits/${j.date}_${j.cle}`).get()));
   const demandesLues = new Map();
