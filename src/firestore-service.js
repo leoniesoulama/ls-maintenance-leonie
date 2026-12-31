@@ -352,6 +352,18 @@ export async function updateStockItem(id, patch) {
   await ecrire(setDoc(doc(db, STOCK, id), cleanUndefined(patch), { merge: true }), "article de stock");
 }
 
+/** Affilie un ou plusieurs articles du stock (v634) : camion ou engin, logement ou personne.
+ *  `affectation` déjà nettoyée (null = retirer) ; `lignes` = { [id]: ligne d'historique } gardée dans l'article. */
+export async function affilierArticlesStock(ids, affectation, lignes, who) {
+  bloquerSiVoirComme();
+  await Promise.all(ids.map((id) => ecrire(updateDoc(doc(db, STOCK, id), {
+    affectation: affectation ? cleanUndefined(affectation) : null,
+    affectation_histo: arrayUnion(lignes[id]),
+    updatedAt: serverTimestamp(),
+    updatedBy: who || null,
+  }), "affiliation d'un article")));
+}
+
 /** Ajuste la quantité (+/-) d'un article. `increment` est appliqué côté serveur :
  *  il fonctionne hors-ligne et reste juste si deux téléphones modifient en même temps
  *  (contrairement à une transaction, impossible sans réseau). */

@@ -13,6 +13,7 @@ import { EnTetePage, BoutonRetour } from "../habillage";
 import { Fenetre } from "../caisse/ui";
 import Tableau from "../Tableau";
 import { getEngin, enginId } from "../data/parc";
+import { affectationDe } from "../../functions/shared/maintenance/affectation-stock.js";
 
 export const RAYONS = {
   pneumatique: { titre: "Pneumatique", sous: "Pneus, chambres, valves", Icone: CircleDot, teinte: "bg-slate-100 text-slate-700", categories: ["Pneumatique"] },
@@ -55,13 +56,15 @@ export function StockGeneral({ stock = [], entries = [], pneus = {}, onRayon, on
   // Par engin : pièces posées (sorties du stock) et pneus montés
   const engins = useMemo(() => {
     const m = {};
-    const de = (immat) => { const id = enginId(immat); return (m[id] ||= { id, pieces: [], pneus: [] }); };
+    const de = (immat) => { const id = enginId(immat); return (m[id] ||= { id, pieces: [], pneus: [], reserves: [] }); };
+    // v634 : articles du stock affiliés à l'engin (réservés pour lui, encore en magasin)
+    stock.filter((it) => !site || it.site === site).forEach((it) => { const a = affectationDe(it); if (a?.type === "engin") a.engins.forEach((x) => de(x).reserves.push(it)); });
     entries.filter((e) => e.type === "piece_changee" && e.camion && (!site || (e.stock_site || e.site) === site))
       .forEach((e) => de(e.camion).pieces.push(e));
     listePneus.filter((p) => p.location === "CAMION" && p.immat).forEach((p) => de(p.immat).pneus.push(p));
     return Object.values(m).map((x) => ({ ...x, derniere: x.pieces.map((e) => String(e.ts || "")).sort().pop() || "" }))
-      .sort((a, b) => b.pieces.length - a.pieces.length || a.id.localeCompare(b.id));
-  }, [entries, pneus, site]); // eslint-disable-line react-hooks/exhaustive-deps
+      .sort((a, b) => (b.pieces.length + b.reserves.length) - (a.pieces.length + a.reserves.length) || a.id.localeCompare(b.id));
+  }, [entries, pneus, site, stock]); // eslint-disable-line react-hooks/exhaustive-deps
   const [voirEngins, setVoirEngins] = useState(false);
 
   const tuile = (k, { Icone, titre, sous, teinte }, chiffres, action) => (
@@ -117,7 +120,7 @@ export function StockGeneral({ stock = [], entries = [], pneus = {}, onRayon, on
 
       <h2 className="flex items-center gap-2 text-[15px] font-black text-[#0B1E45] px-1 pt-1"><span aria-hidden className="w-2.5 h-2.5 rounded-full bg-ls-orange-500" />Autres façons de voir</h2>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 auto-rows-fr">
-        {tuile("engins", { Icone: Truck, titre: "Par engin", sous: "Ce qui a été posé sur chaque camion", teinte: "bg-ls-blue-50 text-ls-blue-700" },
+        {tuile("engins", { Icone: Truck, titre: "Par engin", sous: "Réservé en stock et posé sur chaque camion", teinte: "bg-ls-blue-50 text-ls-blue-700" },
           <span className="text-xs font-bold text-slate-700"><b className="font-chiffres">{engins.length}</b> engin{engins.length > 1 ? "s" : ""}</span>, () => setVoirEngins(true))}
         {tuile("tout", { Icone: List, titre: "Tous les articles", sous: "La liste complète, avec recherche", teinte: "bg-slate-100 text-slate-700" },
           <span className="text-xs font-bold text-slate-700"><b className="font-chiffres">{nombre(articles.length)}</b> article{articles.length > 1 ? "s" : ""}</span>, () => onTout(site || null))}
@@ -128,11 +131,12 @@ export function StockGeneral({ stock = [], entries = [], pneus = {}, onRayon, on
       {voirEngins && (
         <Fenetre titre="Stock par engin" Icone={Truck} onClose={() => setVoirEngins(false)}>
           {engins.length === 0 ? (
-            <div className="rounded-2xl border-2 border-dashed border-slate-200 p-6 text-center text-sm text-slate-500 flex flex-col items-center gap-2"><Inbox className="w-6 h-6 text-slate-400" />Aucune pièce posée ni pneu monté pour l'instant.</div>
+            <div className="rounded-2xl border-2 border-dashed border-slate-200 p-6 text-center text-sm text-slate-500 flex flex-col items-center gap-2"><Inbox className="w-6 h-6 text-slate-400" />Aucune pièce posée, réservée ni pneu monté pour l'instant.</div>
           ) : (
             <Tableau colonnes={[
               { titre: "Engin", rendu: (x) => <span className="font-mono font-bold text-ls-blue-800">{x.id}</span> },
               { titre: "Modèle", rendu: (x) => getEngin(x.id)?.marque || "—" },
+              { titre: "En stock pour lui", classe: "text-right", rendu: (x) => x.reserves.length },
               { titre: "Pièces posées", classe: "text-right", rendu: (x) => x.pieces.length },
               { titre: "Pneus montés", classe: "text-right", rendu: (x) => x.pneus.length },
               { titre: "Dernière pose", rendu: (x) => (x.derniere ? x.derniere.slice(0, 10).split("-").reverse().join("/") : "—") },
@@ -142,6 +146,14 @@ export function StockGeneral({ stock = [], entries = [], pneus = {}, onRayon, on
       )}
       {engin && (
         <Fenetre titre={`Engin ${engin.id}`} Icone={Truck} sous={getEngin(engin.id)?.marque || ""} onClose={() => setEngin(null)} z="z-[70]">
+          <h3 className="text-sm font-black text-[#0B1E45] mb-1.5">En stock, réservé à cet engin ({engin.reserves.length})</h3>
+          {engin.reserves.length === 0 ? <p className="text-xs text-slate-500 mb-3">Aucun article du stock affilié à cet engin.</p> : (
+            <div className="mb-3"><Tableau colonnes={[
+              { titre: "Article", rendu: (it) => <b>{it.part}</b> },
+              { titre: "Qté", classe: "text-right", rendu: (it) => <b className={(Number(it.quantity) || 0) === 0 ? "text-red-700" : ""}>{Number(it.quantity) || 0}</b> },
+              { titre: "Magasin", rendu: (it) => [it.site, it.emplacement].filter(Boolean).join(" · ") || "—" },
+            ]} lignes={[...engin.reserves].sort((a, b) => String(a.part).localeCompare(String(b.part), "fr"))} cle={(it) => it.id} largeurMin={360} /></div>
+          )}
           <h3 className="text-sm font-black text-[#0B1E45] mb-1.5">Pièces posées ({engin.pieces.length})</h3>
           {engin.pieces.length === 0 ? <p className="text-xs text-slate-500 mb-3">Aucune pièce sortie du stock pour cet engin.</p> : (
             <Tableau colonnes={[

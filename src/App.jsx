@@ -157,6 +157,8 @@ import { suivreConfigOps } from "./operations/operations-service";
 import { suivreConfigParametres } from "./session";
 import { suivreConfigRH } from "./rh/rh-service";
 import VignetteArticle from "./IconeArticle";
+import { FenetreAffectation, PastilleAffectation, ChoixAffectation, erreurAffectation } from "./maintenance/AffectationStock";
+import { affectationDe, filtreAffectation, enginsAffilies, libelleAffectation, nettoyerAffectation, ligneHistorique, rangPourEngin } from "../functions/shared/maintenance/affectation-stock.js";
 import {
   suivreSession, suivreAnnuaire, seDeconnecter, changerMonCode, messageErreur, appeler, rafraichirSession, LONGUEUR_MIN_MDP,
   suivreSitesAjoutes,
@@ -177,7 +179,7 @@ import {
   CircleDot, ArrowLeftRight, Lightbulb, Sparkles, Flag, UserCheck, Activity,
   Store, Hash, CalendarClock, Banknote, ShieldAlert, Recycle, Repeat, ChevronDown, Stethoscope,
 } from "lucide-react";
-import { EyeOff, FolderOpen } from "lucide-react";
+import { EyeOff, FolderOpen, Link2 } from "lucide-react";
 import { CalendarDays, Settings as IconeRouage, Coins as IconePieces, CalendarCheck2, Bike as IconeCoursier } from "lucide-react";
 import { BarreEtapes, PointsEtape, Recapitulatif, TEINTES_ETAPES, DEGRADES_ETAPES } from "./EtapesSaisie";
 import {
@@ -1482,7 +1484,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 633 — 31/12/2026`;
+  const VERSION = `VERSION 634 — 31/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -2027,7 +2029,8 @@ export default function App() {
           <StockView key={`${stockChoix.rayon || "tout"}-${stockChoix.site || "flotte"}`} rayon={stockChoix.rayon} siteDepart={stockChoix.site} onBack={() => setView("stock_general")} stock={stock} entries={entries} isAdmin={isAdmin} pneus={pneus} session={session} cfgOps={configOps} sites={SITES} onToast={showToast}
             onAdd={handleStockAdd}
             onAdjust={handleStockAdjust}
-            onDelete={handleStockDelete} />
+            onDelete={handleStockDelete}
+            lectureSeule={lectureSeule} me={me} personnel={personnelMnt?.personnel || []} />
         )}
         {view === "control" && (
           <ControlView entries={entries} me={me} isAdmin={isAdmin}
@@ -3891,7 +3894,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
               <SectionLabel icone={Boxes} teinte="orange">
                 Article du stock <span className="text-red-600">*</span>
               </SectionLabel>
-              <StockPicker stock={stock} value={stockId} onChange={setStockId} preferSite={site} />
+              <StockPicker stock={stock} value={stockId} onChange={setStockId} preferSite={site} engin={camion} />
             </section>
           )}
 
@@ -4566,7 +4569,7 @@ function EmplacementInput({ value, onChange, stock, site, onSite }) {
 }
 
 /** Choix d'un article dans le stock de n'importe quel magasin (le site de l'intervention en premier) */
-function StockPicker({ stock, value, onChange, preferSite }) {
+function StockPicker({ stock, value, onChange, preferSite, engin }) {
   const [search, setSearch] = useState("");
   const [scan, setScan] = useState(false);
   const scanne = (texte) => {
@@ -4582,12 +4585,14 @@ function StockPicker({ stock, value, onChange, preferSite }) {
     const s = search.trim().toLowerCase();
     return stock
       .filter((it) => it.destination !== "Camion" && (Number(it.quantity) || 0) > 0)
-      .filter((it) => !s || contient([it.part, it.site, it.emplacement, it.category, it.serial].filter(Boolean).join(" "), s))
+      .filter((it) => !s || contient([it.part, it.site, it.emplacement, it.category, it.serial, libelleAffectation(it.affectation)].filter(Boolean).join(" "), s))
+      // v634 : les articles affiliés à ce camion d'abord, puis les libres, puis ceux réservés à autre chose
       .sort((a, b) =>
-        (b.site === preferSite) - (a.site === preferSite)
+        rangPourEngin(a, engin) - rangPourEngin(b, engin)
+        || (b.site === preferSite) - (a.site === preferSite)
         || String(a.part).localeCompare(String(b.part))
         || String(a.site).localeCompare(String(b.site)));
-  }, [stock, search, preferSite]);
+  }, [stock, search, preferSite, engin]);
   const selected = stock.find((it) => it.id === value);
 
   if (selected) {
@@ -4600,6 +4605,9 @@ function StockPicker({ stock, value, onChange, preferSite }) {
             <MapPin className="w-3 h-3 inline -mt-0.5" /> {selected.site}
             {selected.emplacement ? ` · ${selected.emplacement}` : ""}
           </div>
+          {affectationDe(selected) && rangPourEngin(selected, engin) === 2 && (
+            <div className="text-xs font-bold text-ls-orange-700 mt-0.5">Attention : article réservé à {libelleAffectation(selected.affectation)}.</div>
+          )}
           <div className="text-xs font-bold text-ls-blue-700 mt-0.5">
             Disponible : {Number(selected.quantity) || 0}
             {selected.prix_unitaire ? ` · ${fmtFCFA(selected.prix_unitaire)} / unité` : ""}
@@ -4639,6 +4647,9 @@ function StockPicker({ stock, value, onChange, preferSite }) {
                 {it.site}{it.emplacement ? ` · ${it.emplacement}` : ""}
                 {it.site === preferSite ? " · (ce site)" : ""}
               </div>
+              {affectationDe(it) && <div className="mt-0.5">{rangPourEngin(it, engin) === 0
+                ? <span className="text-[11px] font-black text-emerald-700">✓ Pour ce camion</span>
+                : <span className="text-[11px] font-bold text-ls-orange-700">Réservé à : {libelleAffectation(it.affectation)}</span>}</div>}
             </div>
             <span className="text-xs font-black px-2 py-1 rounded-lg bg-emerald-100 text-emerald-800 shrink-0">
               {Number(it.quantity) || 0} dispo
@@ -6840,8 +6851,15 @@ function AjustementStock({ item, onAdjust, onClose }) {
   );
 }
 
-function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onToast, onAdd, onAdjust, onDelete, rayon, siteDepart, onBack }) {
+function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onToast, onAdd, onAdjust, onDelete, rayon, siteDepart, onBack, lectureSeule = false, personnel = [], me = "" }) {
   const tache = useContext(TachesContexte);
+  // v634 : affiliation des articles (camion ou engin, logement, personne)
+  const [filtreAff, setFiltreAff] = useState("tous");
+  const [modeLot, setModeLot] = useState(false);
+  const [choixLot, setChoixLot] = useState([]);
+  const [aAffilier, setAAffilier] = useState(null); // articles de la fenêtre « Affilier »
+  const [affRecep, setAffRecep] = useState({ type: "" });
+  const precisionsLogement = useMemo(() => [...new Set(stock.map((it) => affectationDe(it)).filter((a) => a?.type === "logement" && a.precision).map((a) => a.precision))].sort(), [stock]);
   const [ajuste, setAjuste] = useState(null); // id de l'article en cours d'ajustement
   const [site, setSite] = useState(siteDepart || "__all__");
   const allSites = site === "__all__";
@@ -6890,9 +6908,14 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
     return stock
       .filter((it) => allSites || it.site === site)
       .filter((it) => dansRayon(it, rayon))
-      .filter((it) => !s || contient([it.part, it.site, it.emplacement, it.category, it.serial].filter(Boolean).join(" "), s))
+      .filter((it) => filtreAffectation(it, filtreAff))
+      .filter((it) => !s || contient([it.part, it.site, it.emplacement, it.category, it.serial, libelleAffectation(it.affectation)].filter(Boolean).join(" "), s))
       .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-  }, [stock, site, allSites, search, rayon]);
+  }, [stock, site, allSites, search, rayon, filtreAff]);
+  // Articles du magasin et du rayon, avant le filtre d'affiliation (pour les compteurs du filtre)
+  const baseAff = useMemo(() => stock.filter((it) => (allSites || it.site === site) && dansRayon(it, rayon)), [stock, site, allSites, rayon]);
+  const nonAffilies = baseAff.filter((it) => !affectationDe(it)).length;
+  const enginsAff = useMemo(() => enginsAffilies(baseAff), [baseAff]);
 
   // Journal des mouvements : entrées (+) et sorties (−) issues des enregistrements
   const mouvements = useMemo(() => {
@@ -6947,7 +6970,8 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
   const doublonRecent = finalPart && form.magasin ? entries.find((e) => e.type === "piece_recue" && String(e.piece || "").trim().toLowerCase() === finalPart.trim().toLowerCase()
     && e.site === form.magasin && Number(e.quantite) === Number(form.quantity) && Date.now() - ((typeof e.ts === "string" ? Date.parse(e.ts) : e.ts?.seconds ? e.ts.seconds * 1000 : e.ts?.toMillis?.()) || 0) < 15 * 60000) : null;
   const [pasDoublon, setPasDoublon] = useState(false);
-  const canSave = finalPart && form.magasin && (form.destination !== "Camion" || form.camion) && !!signatureRecep && !pneuCommePiece && (!doublonRecent || pasDoublon);
+  const erreurAffRecep = form.destination === "Stock" && affRecep?.type ? erreurAffectation(affRecep, personnel, sites) : null;
+  const canSave = finalPart && form.magasin && (form.destination !== "Camion" || form.camion) && !!signatureRecep && !pneuCommePiece && (!doublonRecent || pasDoublon) && !erreurAffRecep;
 
   const onPhoto = (e) => {
     const f = e.target.files?.[0];
@@ -6977,18 +7001,21 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
         receivedAt: form.receivedAt ? new Date(form.receivedAt).toISOString() : null,
         destination: form.destination,
         camion: form.destination === "Camion" ? form.camion : null,
+        ...(form.destination === "Stock" && affRecep?.type && nettoyerAffectation(affRecep)
+          ? { affectation: nettoyerAffectation(affRecep), affectation_histo: [ligneHistorique(null, affRecep, me)] } : {}),
         signature: signatureRecep,
       },
       photoFile
     );
     setSignatureRecep("");
+    setAffRecep({ type: "" });
     resetForm();
     setShowAdd(false);
   };
 
   const exportCSV = () => {
     const headers = ["Magasin (site)", "Localisation de la pièce", "Type", "Catégorie", "Désignation", "N° série",
-      "Quantité", "Prix unitaire FCFA", "Valeur FCFA", "Date réception", "Destination", "Camion", "Par"];
+      "Quantité", "Prix unitaire FCFA", "Valeur FCFA", "Date réception", "Destination", "Camion", "Affilié à", "Par"];
     const rows = [...stock]
       .sort((a, b) => (a.site || "").localeCompare(b.site || ""))
       .map((it) => [
@@ -6997,6 +7024,7 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
         it.prix_unitaire ? it.prix_unitaire * (Number(it.quantity) || 0) : "",
         it.receivedAt ? fmtDate(it.receivedAt).split(" ")[0] : "",
         it.destination || "", it.camion || "",
+        affectationDe(it) ? `${{ engin: "Engin", logement: "Logement", personne: "Personne" }[affectationDe(it).type]} : ${libelleAffectation(it.affectation)}` : "",
         (it.updatedBy || "").split(" (")[0],
       ]);
     const csv = [headers, ...rows]
@@ -7046,6 +7074,22 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
           placeholder="Où se trouve une pièce ? Rechercher…"
           className="w-full pl-9 rounded-xl border border-slate-200 bg-white text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none py-2.5 pr-3" />
       </div>
+      {/* v634 : filtre par affiliation (camion ou engin, logement, personne) */}
+      {tab === "articles" && (
+        <Select value={filtreAff} onChange={(e) => setFiltreAff(e.target.value)} icone={Link2} aria-label="Affiliation"
+          className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm shadow-sm">
+          <option value="tous">Toutes les affiliations</option>
+          <option value="aucune">{`Non affiliés (${nonAffilies})`}</option>
+          <option value="engin">Affiliés à un camion ou engin</option>
+          <option value="logement">Affiliés à un logement</option>
+          <option value="personne">Affiliés à une personne</option>
+          {enginsAff.length > 0 && (
+            <optgroup label="Pour un camion ou engin précis">
+              {enginsAff.map((e) => <option key={e.plaque} value={`engin:${e.plaque}`}>{`${e.plaque} — ${e.articles} article${e.articles > 1 ? "s" : ""}`}</option>)}
+            </optgroup>
+          )}
+        </Select>
+      )}
       </div>
 
       {/* Onglets : articles / mouvements */}
@@ -7292,6 +7336,14 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
             )}
           </div>
 
+          {/* v634 : l'article reste en stock mais il est réservé (camion ou engin, logement, personne) */}
+          {form.destination === "Stock" && (
+            <div className="rounded-2xl border border-ls-blue-100 bg-ls-blue-50/40 p-3">
+              <ChoixAffectation value={affRecep} onChange={setAffRecep} personnel={personnel} sites={sites} avecAucune precisions={precisionsLogement} />
+              {erreurAffRecep && <p className="mt-2 text-xs font-bold text-red-700">{erreurAffRecep}</p>}
+            </div>
+          )}
+
           <SignaturePad value={signatureRecep} onChange={setSignatureRecep} label="Signature (réception)" />
 
           {/* Boutons */}
@@ -7315,6 +7367,34 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
         </div>
       )}
 
+      {/* v634 : affilier plusieurs articles d'un coup (ex. l'inventaire des filtres) */}
+      {!lectureSeule && siteStock.length > 0 && (
+        <div className={`rounded-2xl border p-3 ${modeLot ? "border-ls-orange-300 bg-ls-orange-50" : "border-slate-200 bg-white shadow-sm"}`}>
+          {!modeLot ? (
+            <button onClick={() => { setModeLot(true); setChoixLot([]); }} className="w-full py-2.5 rounded-xl bg-white border-2 border-ls-blue-200 text-ls-blue-700 font-bold text-sm flex items-center justify-center gap-2">
+              <Link2 className="w-4 h-4" /> Affilier plusieurs articles à un camion, un logement ou une personne
+            </button>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-xs text-slate-700"><b>Cochez les articles</b> dans le tableau, puis touchez « Affilier ». {nonAffilies > 0 && filtreAff !== "aucune" && <button onClick={() => setFiltreAff("aucune")} className="underline font-bold text-ls-blue-700">Voir seulement les non affiliés</button>}</p>
+              <div className="flex flex-wrap gap-2">
+                <button onClick={() => setChoixLot([...new Set([...choixLot, ...siteStock.map((it) => it.id)])])} className="px-3 py-1.5 rounded-full text-xs font-black text-white bg-gradient-to-r from-ls-blue-700 to-ls-blue-500">Tout cocher ({siteStock.length})</button>
+                <button onClick={() => setChoixLot([])} className="px-3 py-1.5 rounded-full text-xs font-black text-slate-700 bg-white border border-slate-200">Tout décocher</button>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button onClick={() => { setModeLot(false); setChoixLot([]); }} className="flex-1 py-2.5 rounded-xl bg-white border-2 border-slate-200 font-bold text-slate-700 text-sm">Annuler</button>
+                <button disabled={choixLot.length === 0} onClick={() => setAAffilier(stock.filter((it) => choixLot.includes(it.id)))}
+                  className="flex-[2] py-2.5 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 disabled:from-slate-300 disabled:to-slate-300 text-white font-black text-sm flex items-center justify-center gap-2">
+                  <Link2 className="w-4 h-4" /> Affilier {choixLot.length} article{choixLot.length > 1 ? "s" : ""}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {aAffilier && <FenetreAffectation articles={aAffilier} personnel={personnel} sites={sites} me={me} onToast={onToast} precisions={precisionsLogement}
+        onClose={() => setAAffilier(null)} onFait={() => { setModeLot(false); setChoixLot([]); }} />}
+
       {/* Liste du stock : tableau (demande de David, 17/10/2026) */}
       <Tableau lignes={siteStock} cle={(it) => it.id} largeurMin={720}
         vide="Aucune pièce en stock sur ce site. Réceptionnez une pièce, ou enregistrez une « Pièce reçue » pour ce site."
@@ -7331,6 +7411,10 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
           </div>
         ) : null}
         colonnes={[
+          ...(modeLot ? [{ titre: "", rendu: (it) => (
+            <input type="checkbox" checked={choixLot.includes(it.id)} aria-label={`Choisir ${it.part}`}
+              onChange={(e) => setChoixLot(e.target.checked ? [...choixLot, it.id] : choixLot.filter((x) => x !== it.id))} className="w-5 h-5" />
+          ) }] : []),
           { titre: "Article", rendu: (it) => (
             <div className="flex items-center gap-2 min-w-[12rem]">
               <div className="w-9 h-9 shrink-0 overflow-hidden rounded-md"><VignetteArticle photoURL={it.photoURL} nom={it.part} categorie={it.category} alerte={(Number(it.quantity) || 0) === 0} /></div>
@@ -7339,6 +7423,16 @@ function StockView({ stock, entries, isAdmin, pneus, session, cfgOps, sites, onT
           ) },
           { titre: "Catégorie", rendu: (it) => <span className="text-xs">{[it.kind, it.category].filter(Boolean).join(" · ") || "—"}</span> },
           { titre: allSites ? "Magasin · localisation" : "Localisation", rendu: (it) => <span className="text-xs whitespace-nowrap">{[allSites ? it.site : null, it.emplacement].filter(Boolean).join(" · ") || "—"}{it.destination === "Camion" && it.camion ? ` · ${it.camion}` : ""}</span> },
+          { titre: "Affilié à", rendu: (it) => (
+            <div className="flex flex-col items-start gap-1 min-w-[8rem]">
+              <PastilleAffectation it={it} vide={<span className="text-xs text-slate-400">Non affilié</span>} />
+              {!lectureSeule && !modeLot && (
+                <button onClick={() => setAAffilier([it])} className="px-2 py-0.5 rounded-full bg-white border border-ls-blue-200 text-ls-blue-700 text-[11px] font-bold inline-flex items-center gap-1">
+                  <Link2 className="w-3 h-3" />{affectationDe(it) ? "Modifier" : "Affilier"}
+                </button>
+              )}
+            </div>
+          ) },
           { titre: "Qté", classe: "text-right", rendu: (it) => <b className={(Number(it.quantity) || 0) === 0 ? "text-red-700" : "text-slate-900"}>{Number(it.quantity) || 0}</b> },
           { titre: "Prix unit.", classe: "text-right", rendu: (it) => <span className="whitespace-nowrap">{it.prix_unitaire ? fmtFCFA(it.prix_unitaire) : "—"}</span> },
           { titre: "Reçu le", rendu: (it) => <span className="whitespace-nowrap text-xs">{it.receivedAt ? fmtDate(it.receivedAt).split(" ")[0] : "—"}</span> },

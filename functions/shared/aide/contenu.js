@@ -189,6 +189,17 @@ export const QUESTIONS = [
       { t: "Validez : les bons sont mis à jour et la Direction, la finance et la RH sont prévenues.",
         img: { e: "POINTAGE", t: "Clôture", b: [["bouton", "Clôturer", "orange"], ["etat", "Journée clôturée", "vert"]], f: 0 } },
     ] },
+  { id: "affilier-article-stock", module: "maintenance", q: "Comment relier un article du stock à un camion, un logement ou une personne ?", mots: ["affilier", "affiliation", "relier", "stock", "filtre", "inventaire", "camion", "engin", "logement", "personne", "reserve", "article"], cible: { module: "maintenance", vue: "stock_general" },
+    etapes: [
+      { t: "Ouvrez Stock général, puis « Tous les articles » (ou un rayon, ou un magasin). Dans le tableau, la colonne « Affilié à » montre à quoi chaque article est relié. Touchez « Affilier » sur la ligne.",
+        img: { e: "MAINTENANCE", t: "Stock : tous les articles", b: [["liste", ["Filtre à huile · Tongon · Non affilié", "Filtre à gasoil · Tongon · AA-111-AA01"], ""], ["bouton", "Affilier"]], f: 1 } },
+      { t: "Choisissez « Camion ou engin », « Logement » ou « Personne », puis la valeur dans la liste déroulante. Pour un filtre qui va sur plusieurs camions, cochez-les tous. Rien ne s'écrit à la main : c'est pour éviter les erreurs.",
+        img: { e: "MAINTENANCE", t: "Affilier l'article", b: [["choix", ["Camion ou engin", "Logement", "Personne"], 0], ["liste", ["AA-111-AA01 — HOWO", "AA-222-AA01 — HOWO"], ""], ["bouton", "Enregistrer l'affiliation"]], f: 2 } },
+      { t: "Après un inventaire, touchez « Affilier plusieurs articles », choisissez « Non affiliés » dans le filtre, cochez les articles et touchez « Affilier ». L'article reste dans son magasin : il est seulement réservé, et le changement est gardé dans son historique.",
+        img: { e: "MAINTENANCE", t: "Affilier plusieurs articles", b: [["case", "Filtre à huile (4)", true], ["case", "Filtre à air (2)", true], ["bouton", "Affilier 2 articles"]], f: 2 } },
+      { t: "Quand un mécanicien enregistre une « Pièce changée » sur un camion, les articles réservés à ce camion arrivent en tête de la liste du stock, marqués « Pour ce camion ».",
+        img: { e: "MAINTENANCE", t: "Article du stock", b: [["liste", ["Filtre à huile · ✓ Pour ce camion", "Filtre à air · libre"], ""]], f: 0 } },
+    ] },
   { id: "ration-montant-envoye", module: "pointage", q: "J'ai modifié un montant de ration : il réapparaît au montant du barème, faut-il renvoyer ?", mots: ["montant", "modifie", "revient", "2 500", "1 000", "bacheur", "deja dans un lot", "renvoyer", "annuler", "ration"], cible: { module: "pointage", vue: "rations" },
     etapes: [
       { t: "Non. Une fois la demande envoyée, le montant que vous avez mis est celui de la demande en Caisse. Dans « Déjà dans un lot », le montant envoyé s'affiche en orange, le montant calculé barré à côté, avec le numéro de la demande.",
@@ -1787,6 +1798,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-31", version: 634, titre: "Stock : articles reliés à un camion, un logement ou une personne", texte: "Chaque article du stock peut être affilié à un ou plusieurs camions ou engins, à un logement d'un site ou à une personne, toujours en le choisissant dans une liste. Après un inventaire, on affilie plusieurs articles d'un coup. Les articles réservés à un camion arrivent en tête quand on enregistre une pièce changée sur ce camion.", question: "affilier-article-stock" },
   { date: "2026-12-31", version: 633, titre: "Rations : le montant modifié reste affiché", texte: "Après l'envoi d'une demande de rations, la liste « Déjà dans un lot » montrait le montant du barème (ex. 2 500 F) au lieu du montant mis par le superviseur (ex. 1 000 F), ce qui faisait croire que le changement n'avait pas été pris. Elle montre maintenant le montant envoyé et le numéro de la demande : inutile d'annuler et de renvoyer.", question: "ration-montant-envoye" },
   { date: "2026-12-31", version: 632, titre: "Photos en direct, maladie, ordres de mission, démissions", texte: "Plus aucune photo de la galerie pour un pointage, quel que soit le lieu. « Malade » : certificat à joindre dans les 48 heures, et aucune validation ce jour-là. Au siège, arrivée à 8 h (retard marqué), et « Mission » ou « Mixte » seulement avec un ordre de mission. RH : démission avec compte à rebours, droits retirés la veille de la fin et sortie faite d'office.", question: "certificat-maladie" },
   { date: "2026-12-31", version: 631, titre: "Agents de suivi des convois : leur module à l'ouverture", texte: "Un agent de suivi des convois inscrit comme chauffeur ou opérateur dans la liste du personnel arrivait sur l'espace chauffeur (Pointage, Mon dossier) et ne trouvait pas son module. Il arrive maintenant directement sur « Rapport caméras », avec l'accueil général.", question: "rapport-cameras" },
