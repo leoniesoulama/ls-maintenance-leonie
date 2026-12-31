@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { espaceDe, estEncadrement, cartesAutorisees, rechercherAccueil, prochaineMontee, peutDemanderPaiement } from "./espaces.js";
+import { espaceDe, estEncadrement, cartesAutorisees, rechercherAccueil, prochaineMontee, peutDemanderPaiement, agentSuiviCompte } from "./espaces.js";
 
 const cfgs = { cfgOps: { acteurUids: ["sup1"] }, cfgRH: { habiliteUids: ["rh1"] }, cfgParametres: { gestionnaire: { uid: "par1" } }, cfgPointage: { superviseurUids: ["pt1"] } };
 
@@ -178,5 +178,22 @@ describe("cartes de l'accueil général : directement le tableau de bord (v527)"
   it("Administration et Tâches gardent leur liste (pas de tableau de bord commun)", () => {
     expect(premiere("administration").direct).toBeFalsy();
     expect(premiere("taches").direct).toBeFalsy();
+  });
+});
+
+describe("v631 : agent de suivi des convois sur un compte de chauffeur ou d'opérateur", () => {
+  const cfgOps = { agentsSuivi: [{ uid: "a1", nom: "AGENT DE SUIVI" }], acteurUids: ["a1"] };
+  const u = { uid: "a1", terrain: true };
+  const compte = { categorie: "CONDUITE D'ENGINS", poste: "OPERATEUR DE PELLE" };
+  it("n'est plus envoyé sur l'espace chauffeur", () => {
+    expect(agentSuiviCompte(u, { cfgOps })).toBe(true);
+    expect(espaceDe(u, compte, { cfgOps })).toBe("general");
+  });
+  it("arrive sur son module « Rapport caméras »", () => {
+    expect(premierePageService(u, compte, { cfgOps }, ["suivi_camera", "operations", "pointage"])).toEqual({ module: "suivi_camera" });
+  });
+  it("un chauffeur qui n'est pas agent de suivi reste sur son espace", () => {
+    expect(agentSuiviCompte({ uid: "c9", terrain: true }, { cfgOps })).toBe(false);
+    expect(espaceDe({ uid: "c9", terrain: true }, compte, { cfgOps })).toBe("terrain");
   });
 });

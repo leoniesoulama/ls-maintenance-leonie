@@ -45,11 +45,15 @@ export function estEncadrement(u, { cfgOps, cfgRH, cfgParametres, cfgPointage } 
  * Accueil d'une personne connectée : « terrain », « coursier », « atelier » ou « general » ; null sans session.
  * `compte` = profil `utilisateurs/{uid}` (catégorie, poste).
  */
+/** Agent de suivi des convois désigné dans Opérations › Paramètres (v631) */
+export const agentSuiviCompte = (u, cfgs = {}) => !!u?.uid && (Array.isArray(cfgs?.cfgOps?.agentsSuivi) ? cfgs.cfgOps.agentsSuivi : []).some((x) => x?.uid === u.uid);
+
 export function espaceDe(u, compte = {}, cfgs = {}) {
   if (!u?.uid) return null;
   // Benneur (poste « Benneur », 16/12/2026) : son pointage, ses bennages, son dossier administratif
   if (!u.support && /BENN/.test(majuscules(compte?.poste)) && !estEncadrement(u, cfgs)) return "benneur";
-  if (u.terrain === true && !u.roleMaintenance && !u.roleCaisse) return "terrain";
+  // Agent de suivi des convois sur un compte de chauffeur ou d'opérateur (v631) : son module « Rapport caméras » et l'accueil général
+  if (u.terrain === true && !u.roleMaintenance && !u.roleCaisse && !agentSuiviCompte(u, cfgs)) return "terrain";
   // Coursier (rôle COURSIER ou poste « Coursier », même classé en Maintenance) : comme les chauffeurs, son menu seulement :
   // ses courses, la Caisse, son dossier administratif (Mme SOULAMA, 16/12/2026)
   if (!u.support && estCoursier({ ...u, poste: compte?.poste })) return "coursier";

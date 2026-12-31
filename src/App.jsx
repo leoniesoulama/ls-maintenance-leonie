@@ -38,7 +38,7 @@ import BandeauReparations from "./maintenance/BandeauReparations";
 import { definirProfilVoix, direReussite } from "./voixClic";
 import { voixPourEspace } from "../functions/shared/voix-clic.js";
 import DossierAdministratif from "./accueils/DossierAdministratif";
-import { espaceDe, estEncadrement, premierePageService } from "../functions/shared/espaces.js";
+import { espaceDe, estEncadrement, premierePageService, agentSuiviCompte } from "../functions/shared/espaces.js";
 import { arreterDemo } from "./demo/demo";
 import { cibleVoirComme, surChangementVoirComme, arreterVoirComme, voirCommeActif } from "./voirComme";
 import { peutVoirComme, sessionDuCompte } from "../functions/shared/voir-comme.js";
@@ -1482,7 +1482,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 630 — 30/12/2026`;
+  const VERSION = `VERSION 631 — 31/12/2026`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1555,7 +1555,8 @@ export default function App() {
     );
   }
   // Compte terrain (chauffeur, opérateur, débâcheur) : son espace seulement, le pointage y est intégré
-  const terrainSeul = modeComptes && !!session?.terrain && !session.roleMaintenance && !session.roleCaisse;
+  // v631 : un agent de suivi des convois (Opérations › Paramètres) garde ses modules même sur un compte de chauffeur ou d'opérateur
+  const terrainSeul = modeComptes && !!session?.terrain && !session.roleMaintenance && !session.roleCaisse && !agentSuiviCompte(session, { cfgOps: configOps });
   // Portail : choix du module (Maintenance, Caisse, Pointage) selon les accès de la personne
   const modulesCalcules = terrainSeul ? ["terrain", "coursiers", "regularisation", "reparations_conf"] : modeComptes
     ? [(session.roleMaintenance || ["CAISSE", "RAF"].includes(session.roleCaisse)) && "maintenance", session.roleCaisse && "caisse",

@@ -215,6 +215,8 @@ describe("Rattrapage des bons (Direction)", () => {
     expect(dansCollection("bons")).toEqual(["bons/AA721FZ01_2026-12-13_jour"]);
   });
   it("règle du soir (16/12/2026) : bon attendu à la confirmation du chauffeur, grisé avec le motif si la journée n'est pas complète", async () => {
+    // La liste des bons ne remonte que sur les dernières semaines : horloge fixée près des journées du test
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(Date.parse("2026-12-20T12:00:00Z"));
     const soir = (journeeSoir, recuLe = confirme + 5 * JOUR) => journee({ date: "2026-12-16", etat: "declaree", decision: null, soir: { etat: "declaree", journee: journeeSoir, declaration: { recuLe } } });
     // Pas encore de fin de journée : pas de bon
     await appliquerJourneeAuxBons("m", null, journee({ date: "2026-12-16", etat: "declaree", decision: null }));
@@ -230,5 +232,6 @@ describe("Rattrapage des bons (Direction)", () => {
     // Il est retourné par le superviseur : le bon repasse en grisé
     await appliquerJourneeAuxBons("n", { ...soir({ reponse: "oui", complete: true }), nom: "YAO" }, { ...soir({ reponse: "oui", complete: true }), nom: "YAO", etat: "retournee" });
     expect(base.get("bons/AA721FZ01_2026-12-16_jour").data.statut).toBe("non_produit");
+    vi.useRealTimers();
   });
 });
