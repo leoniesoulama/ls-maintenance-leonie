@@ -1178,6 +1178,40 @@ export const QUESTIONS = [
       { t: "Pas d'annulation après une confirmation par le superviseur, après la fin de journée, au-delà de 2 heures, ou si la journée est déjà dans une demande de rations : demandez au superviseur de retourner la journée, ou à la gestion des pointages de la corriger. Un superviseur qui a pointé pour quelqu'un peut aussi annuler ce pointage dans les 2 heures.",
         img: { e: "POINTAGE", t: "Équipe du jour", b: [["carte", "Nom fictif", "Pointé par le superviseur"], ["bouton", "Annuler ce pointage", "rouge"]], f: 1 } },
     ] },
+  { id: "photo-pointage-direct", module: "pointage", q: "Puis-je envoyer une photo de ma galerie pour le pointage ?", mots: ["photo", "galerie", "pointage", "appareil photo", "direct", "refusee", "importer", "image"], cible: { module: "pointage", vue: "jour" },
+    etapes: [
+      { t: "Non. Depuis le 31/12/2026, toute photo du pointage (arrivée, fin de service, compteur, immatriculation, photo de vous) se prend en direct avec l'appareil photo de l'application, au moment du pointage, quel que soit le lieu. Le bouton « Galerie » n'existe plus.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["photo", "Prendre une photo"], ["alerte", "Photo de la galerie refusée"]], f: 0 } },
+      { t: "Si l'appareil photo ne s'ouvre pas, autorisez l'accès à la caméra pour l'application dans les réglages du téléphone, puis recommencez. Un pointage gardé hors connexion avec une photo de la galerie n'est pas retenu.",
+        img: { e: "POINTAGE", t: "Ma journée", b: [["alerte", "Autorisez la caméra dans les réglages"], ["bouton", "Prendre une photo", "orange"]], f: 1 } },
+    ] },
+  { id: "certificat-maladie", module: "pointage", q: "Je suis malade : que dois-je faire dans l'application ?", mots: ["malade", "maladie", "certificat", "medical", "arret", "absence", "48 heures", "justificatif"], cible: { module: "pointage", vue: "jour" },
+    etapes: [
+      { t: "Prévenez votre responsable et la RH avant 8 h, puis pointez « Malade » dans Ma journée. Pas de photo à prendre ce jour-là.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["choix", ["Au bureau", "Malade", "Congé"], 1]], f: 0 } },
+      { t: "Dans les 48 heures, touchez « Joindre mon certificat » dans Ma journée : recopiez les dates de l'arrêt et photographiez le certificat. La RH le reçoit tout de suite ; remettez l'original à votre retour. Sans certificat, la journée est une absence non justifiée.",
+        img: { e: "POINTAGE", t: "Ma journée", b: [["alerte", "Certificat médical à joindre"], ["champ", "Arrêt du 28/12 au 29/12"], ["photo", "Photo du certificat"], ["bouton", "Envoyer le certificat", "bleu"]], f: 3 } },
+      { t: "Un jour où vous êtes déclaré malade, l'application refuse toute validation, tout visa et tout paiement à votre nom : votre responsable désigne un remplaçant.",
+        img: { e: "CAISSE", t: "Valider", b: [["alerte", "Vous êtes déclaré(e) malade aujourd'hui"]], f: 0 } },
+    ] },
+  { id: "ordre-de-mission", module: "pointage", q: "Au siège, comment pointer « Mission » ou « Mixte » ?", mots: ["mission", "mixte", "ordre de mission", "siege", "exterieur", "deplacement", "retard", "8 h", "bureau"], cible: { module: "pointage", vue: "jour" },
+    etapes: [
+      { t: "Au siège et à l'atelier d'Abidjan, la journée commence à 8 h 00. Un pointage d'arrivée après 8 h est marqué « en retard » sur votre journée.",
+        img: { e: "POINTAGE", t: "Équipe du jour", b: [["carte", "Nom fictif", "Au bureau · Siège LS"], ["etat", "Arrivée à 8 h 40 : 40 min de retard", "orange"]], f: 1 } },
+      { t: "« Mission » et « Mixte » ne sont acceptés que si votre responsable a enregistré un ordre de mission avant votre pointage. Sinon, pointez votre arrivée au bureau.",
+        img: { e: "POINTAGE", t: "Déclarer ma situation", b: [["choix", ["Au bureau", "Mixte", "Mission"], 1], ["alerte", "Pas d'ordre de mission pour aujourd'hui"]], f: 1 } },
+      { t: "Responsable (Direction, RAF, responsable technique ou des opérations) : dans Ma journée, carte « Ordres de mission », touchez « Donner un ordre de mission » : personne, dates, lieu, objet. La personne est prévenue. Un ordre ne se donne pas pour un jour passé.",
+        img: { e: "POINTAGE", t: "Ordres de mission", b: [["liste", ["Nom fictif"], "Personne"], ["champ", "Du 05/01 au 05/01"], ["champ", "Lieu : Yopougon"], ["bouton", "Enregistrer l'ordre", "bleu"]], f: 3 } },
+    ] },
+  { id: "demission-preavis", module: "rh", q: "Un salarié démissionne : que doit faire la RH ?", mots: ["demission", "preavis", "depart", "fin de contrat", "dispense", "sortie", "restitution", "passation", "materiel"], cible: { module: "rh", vue: "dossiers" },
+    etapes: [
+      { t: "Répondez par écrit dans les 5 jours avec la lettre type (préavis complet ou dispense), faites-la signer « lu et approuvé ». Puis, dans RH › Dossiers, ouvrez la fiche et touchez « Enregistrer une démission » : date de réception, préavis du contrat, option et date de fin.",
+        img: { e: "RH", t: "Fiche salarié", b: [["bouton", "Enregistrer une démission", "rouge"], ["choix", ["Préavis complet", "Dispense de préavis"], 0], ["champ", "Fin du contrat : 15/02/2027"]], f: 0 } },
+      { t: "La Direction et la RH sont prévenues à J-15, J-7, J-3, J-1 et le dernier jour. La veille de la fin, les droits de validation du salarié sont retirés. Le lendemain de la fin, la sortie de l'entreprise se fait d'office.",
+        img: { e: "RH", t: "Départs en cours", b: [["carte", "Nom fictif", "Fin du contrat dans 7 jours · 4/8"]], f: 0 } },
+      { t: "Cochez la liste de sortie au fur et à mesure : lettre signée, passation, véhicule, carte carburant, ordinateur, téléphone, clés, documents, accès fermés, bon de restitution, solde de tout compte.",
+        img: { e: "RH", t: "Démission", b: [["case", "Fiche de passation remise"], ["case", "Ordinateur et chargeur rendus"], ["case", "Bon de restitution signé"]], f: 0 } },
+    ] },
   { id: "suivi-demande-paiement", module: "caisse", q: "Comment suis-je prévenu de l'avancement de ma demande de paiement ?", mots: ["notification", "suivi", "demande", "paiement", "validation", "etape", "payeur", "urgent", "payee", "refusee"], cible: { module: "caisse", vue: "liste" },
     etapes: [
       { t: "Après l'envoi de votre demande, vous n'êtes pas prévenu à chaque validation : vous recevez une notification quand elle est entièrement validée (il ne reste que le paiement par la caisse), puis quand elle est payée. Vous êtes aussi prévenu si elle est refusée (avec le motif) ou annulée. L'avancement étape par étape se voit dans la fiche de la demande.",
@@ -1746,6 +1780,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-31", version: 632, titre: "Photos en direct, maladie, ordres de mission, démissions", texte: "Plus aucune photo de la galerie pour un pointage, quel que soit le lieu. « Malade » : certificat à joindre dans les 48 heures, et aucune validation ce jour-là. Au siège, arrivée à 8 h (retard marqué), et « Mission » ou « Mixte » seulement avec un ordre de mission. RH : démission avec compte à rebours, droits retirés la veille de la fin et sortie faite d'office.", question: "certificat-maladie" },
   { date: "2026-12-31", version: 631, titre: "Agents de suivi des convois : leur module à l'ouverture", texte: "Un agent de suivi des convois inscrit comme chauffeur ou opérateur dans la liste du personnel arrivait sur l'espace chauffeur (Pointage, Mon dossier) et ne trouvait pas son module. Il arrive maintenant directement sur « Rapport caméras », avec l'accueil général.", question: "rapport-cameras" },
   { date: "2026-12-30", version: 630, titre: "Réparation à confirmer par le chauffeur et le superviseur", texte: "Quand une panne est fermée, le chauffeur confirme si le camion est bien réparé (oui ou non) : pas de ration tant qu'il n'a pas répondu. Le superviseur du site a 72 heures, sinon sa ration est bloquée. M. Ankra (HSE) reçoit toutes les pannes et confirme aussi les réparations à Tongon et Fonondara.", question: "confirmer-reparation" },
   { date: "2026-12-30", version: 629, titre: "Avance et prêt sans pointage, même hors site", texte: "L'avance sur salaire et le prêt se demandent maintenant même sans avoir pointé ce jour-là, et où que l'on soit (repos, congé, chez soi, hors site). Les autres demandes de paiement demandent toujours le pointage du jour.", question: "pointer-avant-demande" },

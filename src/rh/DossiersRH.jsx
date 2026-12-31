@@ -28,6 +28,7 @@ import {
 } from "./rh-service";
 import { TracabiliteSalarie, SignauxRouges, PointagesARegulariser } from "./TracabiliteRH";
 import { HistoriqueSalarie } from "./HistoriqueRH";
+import { BlocDemission, DepartsEnCours } from "./DemissionRH";
 import { MaterielRemis } from "./MaterielRemis";
 import { ComportementRH } from "./ComportementRH";
 import { JoursTravaillesPersonne } from "../JoursTravailles";
@@ -156,6 +157,7 @@ export function Dossiers({ u, dossiers, onToast, ouvert, setOuvert, personnes })
           <button disabled={envoi} onClick={initialiser} className="w-full py-3 rounded-full bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white font-black shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-sm">{envoi ? "Création…" : "Créer les fiches depuis la liste du personnel"}</button>
         </Carte>
       ) : (<>
+        <DepartsEnCours onOuvrir={setOuvert} />
         <div className="flex gap-2">
           <div className="flex-1 min-w-0"><Select value={recherche} onChange={(e) => setRecherche(e.target.value)} className={classeChamp} recherche aria-label="Salarié">
             <option value="">Tous les salariés</option>
@@ -635,6 +637,7 @@ function FicheSalarie({ u, salarie: s, pieces, referentiel, personnes, onToast, 
         </div>
       </EnTeteFiche>
       {s.statut === "sorti" && <BlocSortie s={s} onToast={onToast} />}
+      <BlocDemission s={s} onToast={onToast} />
       <BlocContrat s={s} onToast={onToast} />
       <Carte titre={`Pièces obligatoires : ${c.ok} / ${c.obligatoires}`} Icone={ClipboardCheck} classe={c.complet ? TEINTE.vert : TEINTE.orange}>
         <div className="flex items-center gap-3">

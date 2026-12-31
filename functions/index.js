@@ -225,6 +225,8 @@ export { objectifsRHQuotidiens } from "./rh-objectifs.js";
 export { rapportsMaintenanceQuotidiens } from "./rapports-maintenance.js";
 export { zonesPointage } from "./pointage-zones.js";
 export { syntheseEpiPointage } from "./pointage-epi.js";
+export { disciplinePointageQuotidien } from "./pointage-discipline.js";
+export { demissionsQuotidiennes } from "./rh-demissions.js";
 export { questionsFreinageQuotidiennes } from "./pointage-securite.js";
 // Suivi des pièces (20/12/2026) : questions du jour (à acheter, à déposer, arrivée ?, posée ?) et alerte au-delà de 3 jours
 export { relancesSuiviPieces } from "./suivi-pieces.js";

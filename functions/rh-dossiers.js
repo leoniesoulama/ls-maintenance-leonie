@@ -242,7 +242,10 @@ async function changerActifCompte(c, actif, u, motif) {
  */
 async function sortieSalarieRH(request) {
   const { u } = await gestionnaire(request);
-  const v = request.data || {};
+  return executerSortie(u, request.data || {});
+}
+/** Sortie de l'entreprise (aussi faite d'office le lendemain de la fin d'un contrat après démission : rh-demissions.js) */
+export async function executerSortie(u, v = {}) {
   const ref = db().doc(`rh_salaries/${texte(v.matricule, 20)}`);
   const snap = await ref.get();
   if (!snap.exists) refus("Fiche introuvable.", "not-found");

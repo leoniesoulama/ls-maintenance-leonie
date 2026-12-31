@@ -4,6 +4,7 @@
 // alerte en cas d'absences répétées, fiche par agent, filtres et export PDF.
 // Logique : functions/shared/rh/index.js ; écritures : functions/rh.js (commandes serveur).
 // =============================================================
+import { CertificatsMedicaux } from "./DemissionRH";
 import { useVuePersistante } from "../vuePersistante";
 import Select from "../Select";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -194,7 +195,7 @@ export default function RhApp({ session, onMenu, onToast, onCloche, onOuvrirDema
         {vueAffichee === "chauffeurs" && <GestionChauffeurs onToast={onToast} ongletInitial={ongletGestion} />}
         {vue === "jours" && <JoursPeriodeRH onToast={onToast} />}
         {vue === "pointage" && <Pointage {...ctx} />}
-        {vue === "conges" && <Conges {...ctx} />}
+        {vue === "conges" && <div className="space-y-3"><CertificatsMedicaux onToast={onToast} /><Conges {...ctx} /></div>}
         {vue === "agents" && (ficheAgent
           ? <FicheAgent {...ctx} cle={ficheAgent} onRetour={() => setFicheAgent(null)} />
           : <ListeAgents {...ctx} />)}

@@ -16,6 +16,8 @@ import EntreesSite from "../planning/EntreesSite";
 import { peutFaireEntree, estCoordinateur, estRh } from "../../functions/shared/planning/circuit-entrees.js";
 import Select from "../Select";
 import BoutonsPhoto from "./BoutonsPhoto";
+import { CertificatMaladie, OrdresMission, EtiquettesDiscipline } from "./DisciplinePointage";
+import { texteRetard } from "../../functions/shared/pointage/discipline.js";
 import { montrerMessagePointage } from "./MessagePointage";
 import { confirmer, avertir } from "../Dialogues";
 import { estAutonome, MOTIF_CAMION_PARTAGE, MESSAGE_SEUL } from "../../functions/shared/pointage/autonome.js";
@@ -461,6 +463,10 @@ export function MaJournee({ session, config, sites, administratif = false, super
               {autreService(jour) === "nuit" ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />} Déclarer mon second service ({autreService(jour) === "nuit" ? "nuit" : "jour"}, porte-char)
             </button>
       ))}
+      {/* Maladie (31/12/2026) : certificat médical à joindre dans les 48 heures */}
+      <CertificatMaladie jours={jours || []} onToast={onToast} />
+      {/* Ordres de mission du siège (31/12/2026) : les miens, et « Donner un ordre » pour un responsable */}
+      <OrdresMission onToast={onToast} />
       {/* Avenant V94 (§2, T01) : la panne déclarée ici crée le ticket unique dans la Maintenance */}
       <button onClick={() => setPanne(true)} className="w-full py-3 rounded-xl border-2 border-red-300 bg-red-50 text-red-800 font-bold text-sm flex items-center justify-center gap-2">
         <AlertTriangle className="w-5 h-5" /> Déclarer une panne / un problème
@@ -702,7 +708,7 @@ export function FormFinDeJournee({ uid, jour, donnees, regularisation = false, a
       {/* Siège = administratif (14/12/2026) : pas de photo sans camion */}
       {(autonomeSoir || !(!s?.vehicule && (estSiege(jour?.site) || estSuperviseurFonction(jour?.fonction)))) && (
       <Etape n={s?.vehicule ? 3 : 1} titre={autonomeSoir ? "Photo en direct (obligatoire à Tongon)" : s?.vehicule ? "Photo du compteur" : "Photo sur place"} fait={!!photo}>
-        <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} cameraSeule={autonomeSoir} />
+        <BoutonsPhoto photo={photo} galerie={false} onChoix={choisirPhoto} cameraSeule />
         {apercu && <img src={apercu} alt="" className="w-full max-h-48 object-contain rounded-2xl bg-slate-100 border border-slate-200" />}
       </Etape>
       )}
@@ -928,7 +934,8 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
       // Message de confirmation avec la pensée du jour (v495, demande de Mme SOULAMA du 18/12/2026)
       if (!assiste && !second && !corriger) {
         montrerMessagePointage({ sorte: "matin", horsLigne: !!enAttente, ...(maintenance ? { rappel: <>Ration du jour : entrez <b>vous-même vos travaux</b> dans l'application pendant la journée, puis pointez votre <b>fin de journée</b> ce soir. Sans saisie ou sans fin de journée, pas de ration.</> } : {}), lignes: [["Site", v.site === "Hors site" && v.precisionSite ? `Hors site (${v.precisionSite})` : v.site],
-          ["Situation", situationDe(v.situation)?.libelle], ["Camion", v.vehicule || ""], ...(v.service === "nuit" ? [["Service", "Travail de nuit"]] : [])] });
+          ["Situation", situationDe(v.situation)?.libelle], ["Camion", v.vehicule || ""], ...(v.service === "nuit" ? [["Service", "Travail de nuit"]] : []),
+          ...(resultat?.retard ? [["Retard", texteRetard(resultat.retard)]] : [])] });
       }
       if (resultat?.vehiculeEnPanne) await avertir(resultat.message, { titre: "Véhicule en panne" });
       onFini?.({ site: v.site, date: datePassee || horloge().date, nuit: v.service === "nuit" });
@@ -1124,7 +1131,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
       {siege && s && !avecPhotoAgent && (
         <div className="space-y-2">
           <span className="block text-xs font-bold text-slate-600">Photo ou localisation <span className="font-normal text-slate-500">(l’un des deux suffit au siège)</span></span>
-          <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />
+          <BoutonsPhoto photo={photo} galerie={false} onChoix={choisirPhoto} cameraSeule />
           {apercu && <img src={apercu} alt="" className="w-full max-h-56 object-contain rounded-lg bg-slate-100" />}
         </div>
       )}
@@ -1146,7 +1153,7 @@ export function FormSituation({ uid, donnees, regularisation = false, assisteAut
       {!autonome && !siege && !sup && s?.photo && (s.vehicule || !administratif) && (
         <div className="space-y-2">
           <span className="block text-xs font-bold text-slate-600">{s.vehicule ? "Photo du compteur" : "Photo sur place"}<span className="text-red-600"> *</span></span>
-          <BoutonsPhoto photo={photo} galerie={galerie} onChoix={choisirPhoto} />
+          <BoutonsPhoto photo={photo} galerie={false} onChoix={choisirPhoto} cameraSeule />
           {apercu && <img src={apercu} alt="" className="w-full max-h-56 object-contain rounded-lg bg-slate-100" />}
         </div>
       )}
@@ -1379,6 +1386,7 @@ function EquipeDuJour({ config = null, session, admin, lecture = false, peutVali
                         {j.declaration?.horsLigne && <span>saisi hors connexion le {formatDateHeure(j.declaration.heureAppareil)}</span>}
                       </span>
                       {j.photo?.galerie && <span className="flex items-center gap-1 text-[11px] font-bold text-amber-800"><ImageIcon className="w-3 h-3" />Photo importée de la galerie</span>}
+                      <span className="flex flex-wrap gap-1 mt-0.5"><EtiquettesDiscipline j={j} /></span>
                       {j.declaration?.horlogeSuspecte && <span className="block text-[11px] font-bold text-amber-800">⚠ Heure du téléphone incohérente : à vérifier</span>}
                     </span>
                   </div>

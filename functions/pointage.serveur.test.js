@@ -929,3 +929,37 @@ describe("sécurité HSE avant départ (20/12/2026)", () => {
     expect(base.get("pointage_securite/2026-12-20_u:ch1")).toBeUndefined();
   });
 });
+
+describe("règles du 31/12/2026 : galerie, retard au siège, ordre de mission, validations", () => {
+  const AGENT = { id: "a", path: "photos/pointage/a.jpg", url: "https://firebasestorage.googleapis.com/a" };
+  const siege = (x = {}) => ({ site: "Siège LS", situation: "sans_camion", service: "jour", photoAgent: AGENT, ...x });
+  it("arrivée au siège après 8 h : marquée en retard", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 31, 8, 55)));
+    const r = await COMMANDES_POINTAGE.declarerSituation(req("ch1", siege()));
+    expect(r.retard).toBe(55);
+    expect(base.get("pointage_jours/2026-12-31_u:ch1").retard).toBe(55);
+  });
+  it("Mixte au siège : refusé sans ordre de mission, accepté avec", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 31, 7, 50)));
+    const d = siege({ situation: "mixte", lieu: "Abidjan Yopougon", photo: PHOTO });
+    await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", d))).rejects.toThrow(/ordre de mission/);
+    const { COMMANDES_DISCIPLINE } = await import("./pointage-discipline.js");
+    await expect(COMMANDES_DISCIPLINE.donnerOrdreMission(req("sup1", { nom: "KOUASSI JEAN", du: "2026-12-31", lieu: "Yopougon", objet: "Visite du garage" }))).rejects.toThrow(/responsable/);
+    const om = await COMMANDES_DISCIPLINE.donnerOrdreMission(req("raf1", { nom: "KOUASSI JEAN", du: "2026-12-31", lieu: "Yopougon", objet: "Visite du garage" }, "RAF"));
+    expect(om.numero).toBe("OM-2026-001");
+    await COMMANDES_POINTAGE.declarerSituation(req("ch1", d));
+    expect(base.get("pointage_jours/2026-12-31_u:ch1")).toMatchObject({ situation: "mixte", ordreMission: { numero: "OM-2026-001" }, retard: null });
+  });
+  it("malade aujourd'hui ou veille de la fin du contrat : validation refusée", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 31, 9, 0)));
+    const { controlerValidation } = await import("./pointage-discipline.js");
+    const auth = { uid: "ch1", nom: "KOUASSI JEAN", token: { actif: true, c: "TECH" } };
+    await controlerValidation("validerDemande", auth);
+    base.set("pointage_jours/2026-12-31_u:ch1", { date: "2026-12-31", uid: "ch1", nom: "KOUASSI JEAN", situation: "malade", etat: "declaree" });
+    await expect(controlerValidation("validerDemande", auth)).rejects.toThrow(/malade/);
+    await controlerValidation("declarerSituation", auth);
+    base.delete("pointage_jours/2026-12-31_u:ch1");
+    base.set("utilisateurs/ch1", { finContrat: { statut: "en_cours", dateFin: "2027-01-01" } });
+    await expect(controlerValidation("deciderDemandePieces", auth)).rejects.toThrow(/droits de validation/);
+  });
+});

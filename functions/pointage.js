@@ -71,6 +71,8 @@ import { reclamationDe, deposerAuPointage } from "./pieces-pointage.js";
 import { controlerEpiPointage, enregistrerEpiPointage, etatEpi } from "./pointage-epi.js";
 import { controlerSecuritePointage, enregistrerSecuritePointage, etatSecurite } from "./pointage-securite.js";
 import { messageRappelPieces, messageBlocagePieces } from "./shared/rh/pieces-pointage.js";
+import { photoDeGalerie, MESSAGE_PHOTO_GALERIE, retardBureau } from "./shared/pointage/discipline.js";
+import { controlerOrdreMission } from "./pointage-discipline.js";
 import { estJourneeCoursier, memeNomCoursier, MESSAGE_COURSIER_SIEGE, MESSAGE_CONFIRMATION_COURSIER, peutConfirmerPresenceCoursier } from "./shared/coursiers/index.js";
 
 const db = () => getFirestore();
@@ -294,6 +296,8 @@ async function declarerSituation(request) {
   if (corriger && (v.depuisFile || passe)) refus("La correction d'un pointage demande le réseau et se fait le jour même.");
   if (!config.actif) refus("Le pointage n'est pas encore en service.");
   if (tropAncienne) refus("Déclaration trop ancienne : à régulariser avec les RH.");
+  // Aucune photo de la galerie pour un pointage, quel que soit le lieu (Mme SOULAMA, 31/12/2026)
+  if (photoDeGalerie(v)) refus(MESSAGE_PHOTO_GALERIE, "invalid-argument");
   // Service de nuit : seulement à Tongon et Fonondara, sur une situation de travail
   // « Travail de jour » ou « Travail de nuit » obligatoire (13/12/2026) ; une déclaration gardée hors connexion par une
   // ancienne version passe en jour
@@ -305,10 +309,12 @@ async function declarerSituation(request) {
   const erreurService = controlerService({ service, site: texte(v.site, 80), situation: texte(v.situation, 40), famille });
   if (erreurService) refus(erreurService, "invalid-argument");
   // Heures de service du site (Tongon Machine, 15/12/2026) : une nuit pointée entre minuit et 6 h compte pour la veille
+  let minutesArrivee = null;
   if (!passe) {
     const heure = Number(v.heureAppareil);
     const quand = v.horsLigneId && Number.isFinite(heure) && heure > 0 && !horlogeSuspecte ? heure : Date.now();
-    date = dateDuService({ date, minutes: horloge(quand).minutes, service, site: texte(v.site, 80) });
+    minutesArrivee = horloge(quand).minutes;
+    date = dateDuService({ date, minutes: minutesArrivee, service, site: texte(v.site, 80) });
   }
   const membre = moi || participants.find((m) => m.cle === cle);
   if (!membre) refus("Cette personne n'est pas dans la liste des personnes attendues au pointage.");
@@ -366,6 +372,12 @@ async function declarerSituation(request) {
   }
   if (assiste) await exigerDeverrouillage(u.uid, "pointage", u.support || u.c === "DG");
   const s = situationDe(v.situation);
+  // Ordre de mission (31/12/2026) : au siège, « Mission » et « Mixte » seulement avec un ordre donné avant par un responsable
+  const membreSiege = { ...membre, administratif: estAdministratif(membre) };
+  const om = second ? { ordre: null, erreur: null } : await controlerOrdreMission({ site, situation: s?.k, membre: membreSiege, date, assiste, passe, depuisFile: !!v.depuisFile });
+  if (om.erreur) refus(om.erreur, "failed-precondition");
+  // Arrivée aux bureaux d'Abidjan après 8 h 00 : marquée « en retard » (sans bloquer)
+  const retard = second || corriger ? 0 : retardBureau({ site, situation: s?.k, minutes: minutesArrivee, assiste, passe, membre: membreSiege });
   // Réparation à confirmer (Mme SOULAMA, 16/12/2026) : le chauffeur qui pointe sur un camion déclaré réparé dit s'il est bien
   // réparé (obligatoire) ; le dernier chauffeur du camion peut aussi répondre. Pas pour un jour passé ni la file hors connexion.
   const repar = !second && !passe && !v.depuisFile && s ? await import("./reparations.js") : null;
@@ -504,6 +516,8 @@ async function declarerSituation(request) {
       ...(controleAuto ? { autonome: { auto: !!controleAuto.auto, raison: controleAuto.raison, km: controleAuto.controle?.km ?? null } } : {}),
       ...(photoImmat ? { photoImmat } : {}),
       ...(photoAgent ? { photoAgent } : {}),
+      ...(corriger ? {} : { retard: retard || null }),
+      ...(om.ordre ? { ordreMission: { id: om.ordre.id, numero: om.ordre.numero || "", lieu: om.ordre.lieu || "", par: om.ordre.par?.nom || "" } } : {}),
       ...(superviseur ? { superviseur: true, confirmationAuto: confirmation ? { auto, raison: confirmation.raison, statut: confirmation.controle?.statut || null } : null } : {}),
       histo, majLe: FieldValue.serverTimestamp(),
       ...(corriger ? {
@@ -540,7 +554,7 @@ async function declarerSituation(request) {
     await repar.alerterCamionEnPanne({ immat: panneConduite.immat, personne: membre.nom, site: texte(v.site, 80), motif: panneConduite.motif, contexte: "pointage", date });
     await refJour.set({ vehiculeEnPanne: { immat: panneConduite.immat, motif: panneConduite.motif, at: Date.now() } }, { merge: true }).catch(() => null);
   }
-  return { ok: true, date, ...(panneConduite ? { vehiculeEnPanne: true, message: panneConduite.message } : {}), ...(controleAuto ? { confirmee: !!controleAuto.auto, raison: controleAuto.raison } : confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}), ...(reparations.length ? { reparations } : {}), ...(epiEnregistre ? { epi: epiEnregistre } : {}), ...(securiteEnregistree ? { securite: securiteEnregistree } : {}) };
+  return { ok: true, date, ...(retard ? { retard } : {}), ...(panneConduite ? { vehiculeEnPanne: true, message: panneConduite.message } : {}), ...(controleAuto ? { confirmee: !!controleAuto.auto, raison: controleAuto.raison } : confirmation ? { confirmee: confirmation.auto, raison: confirmation.raison } : {}), ...(ration ? { ration } : {}), ...(reparations.length ? { reparations } : {}), ...(epiEnregistre ? { epi: epiEnregistre } : {}), ...(securiteEnregistree ? { securite: securiteEnregistree } : {}) };
 }
 
 /** Second service d'un porte-char : contrôles, compteur, écriture dans `second` (transaction en cours) */
@@ -603,6 +617,7 @@ async function declarerFinDeJournee(request) {
   }
   const idHorsLigne = texte(v.horsLigneId, 60);
   if (tropAncienne && !v.datePassee) refus("Déclaration trop ancienne : à régulariser avec les RH.");
+  if (photoDeGalerie(v)) refus(MESSAGE_PHOTO_GALERIE, "invalid-argument");
   // Régularisation d'un jour passé à Tongon (19/12/2026) : Direction, support, gestionnaires des pointages
   const regulTongonSoir = (!!v.datePassee && !veille && assiste && (u.admin || estGestionnairePointage(u, config))) || (assiste && (config.assistesAutonomeUids || []).includes(u.uid));
   if (assiste && !estResponsable(u, config) && !regulTongonSoir) refus("Seul un responsable peut pointer pour une autre personne.", "permission-denied");
