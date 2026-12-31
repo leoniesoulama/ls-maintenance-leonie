@@ -80,12 +80,17 @@ async function etatDroits(du, au) {
   const snap = await db().collection("rations_droits").where("date", ">=", du).where("date", "<=", au).get();
   const engages = new Set();
   const corriges = new Map();
+  const envoyes = new Map();
   for (const d of snap.docs) {
     if (typeof d.data().montantCorrige === "number") corriges.set(d.id, d.data().montantCorrige);
     const dem = d.data().demande ? (await db().doc(`demandes/${d.data().demande}`).get()).data() : null;
-    if (droitEngage(d.data(), dem)) engages.add(d.id);
+    if (droitEngage(d.data(), dem)) {
+      engages.add(d.id);
+      // v633 : montant réellement envoyé et n° de la demande, affichés dans « Déjà dans un lot »
+      if (typeof d.data().montant === "number") envoyes.set(d.id, { montant: d.data().montant, num: dem?.num || "" });
+    }
   }
-  return { engages, corriges };
+  return { engages, corriges, envoyes };
 }
 
 const refBaremes = () => db().doc("pointage_config/baremes");

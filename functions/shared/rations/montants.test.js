@@ -36,3 +36,18 @@ describe("montants confirmés ou modifiés par le superviseur", () => {
     expect(d.montant).toBe(9000);
   });
 });
+
+// v633 (31/12/2026) : un débâcheur envoyé à 1 000 F apparaissait à 2 500 F dans « Déjà dans un lot » ; le superviseur annulait et renvoyait
+import { calculerRations } from "./index.js";
+describe("journée déjà envoyée : montant réellement envoyé", () => {
+  const jours = [{ id: "j1", date: "2026-12-30", cle: "n:X", nom: "SORO OUONVIGUE", fonction: "DEBACHEUR", site: "Tongon", etat: "validee", situation: "repos" }];
+  it("affiche le montant envoyé et le numéro de la demande, plus le barème", () => {
+    const r = calculerRations(jours, { site: "Tongon", du: "2026-12-30", au: "2026-12-30", engages: new Set(["2026-12-30_n:X"]), envoyes: new Map([["2026-12-30_n:X", { montant: 1000, num: "LS-2612-1064" }]]) });
+    expect(r.droits).toHaveLength(0);
+    expect(r.dejaEngages[0]).toMatchObject({ montant: 1000, montantCalcule: 2500, demandeNum: "LS-2612-1064" });
+  });
+  it("sans information d'envoi, rien ne change", () => {
+    const r = calculerRations(jours, { site: "Tongon", du: "2026-12-30", au: "2026-12-30", engages: new Set(["2026-12-30_n:X"]) });
+    expect(r.dejaEngages[0].montant).toBe(2500);
+  });
+});

@@ -189,6 +189,13 @@ export const QUESTIONS = [
       { t: "Validez : les bons sont mis à jour et la Direction, la finance et la RH sont prévenues.",
         img: { e: "POINTAGE", t: "Clôture", b: [["bouton", "Clôturer", "orange"], ["etat", "Journée clôturée", "vert"]], f: 0 } },
     ] },
+  { id: "ration-montant-envoye", module: "pointage", q: "J'ai modifié un montant de ration : il réapparaît au montant du barème, faut-il renvoyer ?", mots: ["montant", "modifie", "revient", "2 500", "1 000", "bacheur", "deja dans un lot", "renvoyer", "annuler", "ration"], cible: { module: "pointage", vue: "rations" },
+    etapes: [
+      { t: "Non. Une fois la demande envoyée, le montant que vous avez mis est celui de la demande en Caisse. Dans « Déjà dans un lot », le montant envoyé s'affiche en orange, le montant calculé barré à côté, avec le numéro de la demande.",
+        img: { e: "POINTAGE", t: "Déjà dans un lot", b: [["liste", ["DÉBÂCHEUR EXEMPLE  2 500 F → 1 000 F  LS-2612-001"], ""], ["alerte", "Montant envoyé : inutile de renvoyer", "bleu"]], f: 0 } },
+      { t: "N'annulez pas la demande pour la renvoyer : cela retarde le paiement de tout le site. Pour vérifier, ouvrez la demande dans la Caisse : chaque ligne montre son montant et les montants modifiés sont écrits dans les observations.",
+        img: { e: "CAISSE", t: "Demande de rations", b: [["carte", "Observations", "1 modifié : 2 500 F → 1 000 F : Bâcheur"]], f: 0 } },
+    ] },
   { id: "rations-envoyer", module: "pointage", q: "Comment envoyer les rations du site en Caisse ?", mots: ["ration", "rations", "envoyer", "caisse", "lot", "oui non", "montant"], cible: { module: "pointage", vue: "rations" },
     etapes: [
       { t: "Ouvrez « Rations », choisissez le site et le jour, puis lancez le calcul. Seules les journées pointées et confirmées sont proposées.",
@@ -1780,6 +1787,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-31", version: 633, titre: "Rations : le montant modifié reste affiché", texte: "Après l'envoi d'une demande de rations, la liste « Déjà dans un lot » montrait le montant du barème (ex. 2 500 F) au lieu du montant mis par le superviseur (ex. 1 000 F), ce qui faisait croire que le changement n'avait pas été pris. Elle montre maintenant le montant envoyé et le numéro de la demande : inutile d'annuler et de renvoyer.", question: "ration-montant-envoye" },
   { date: "2026-12-31", version: 632, titre: "Photos en direct, maladie, ordres de mission, démissions", texte: "Plus aucune photo de la galerie pour un pointage, quel que soit le lieu. « Malade » : certificat à joindre dans les 48 heures, et aucune validation ce jour-là. Au siège, arrivée à 8 h (retard marqué), et « Mission » ou « Mixte » seulement avec un ordre de mission. RH : démission avec compte à rebours, droits retirés la veille de la fin et sortie faite d'office.", question: "certificat-maladie" },
   { date: "2026-12-31", version: 631, titre: "Agents de suivi des convois : leur module à l'ouverture", texte: "Un agent de suivi des convois inscrit comme chauffeur ou opérateur dans la liste du personnel arrivait sur l'espace chauffeur (Pointage, Mon dossier) et ne trouvait pas son module. Il arrive maintenant directement sur « Rapport caméras », avec l'accueil général.", question: "rapport-cameras" },
   { date: "2026-12-30", version: 630, titre: "Réparation à confirmer par le chauffeur et le superviseur", texte: "Quand une panne est fermée, le chauffeur confirme si le camion est bien réparé (oui ou non) : pas de ration tant qu'il n'a pas répondu. Le superviseur du site a 72 heures, sinon sa ration est bloquée. M. Ankra (HSE) reçoit toutes les pannes et confirme aussi les réparations à Tongon et Fonondara.", question: "confirmer-reparation" },

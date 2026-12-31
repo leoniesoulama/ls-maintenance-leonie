@@ -27,7 +27,13 @@ function Lignes({ titre, lignes, montant, baremes, onAction }) {
   if (!lignes.length) return null;
   const colonnes = [
     { titre: "Date", rendu: (l) => jourFr(l.date) }, { titre: "Nom", rendu: (l) => l.nom }, { titre: "Camion", rendu: (l) => l.engin },
-    { titre: montant ? "Montant" : "Raison", rendu: (l) => (montant ? f(l.montant) : l.raison) },
+    { titre: montant ? "Montant" : "Raison", rendu: (l) => (montant ? (
+      <span className="whitespace-nowrap">
+        {l.montantCalcule != null && <span className="block text-[11px] text-slate-400 line-through font-chiffres">{f(l.montantCalcule)}</span>}
+        <b className={`font-chiffres ${l.montantCalcule != null ? "text-ls-orange-700" : ""}`}>{f(l.montant)}</b>
+      </span>
+    ) : l.raison) },
+    ...(lignes.some((l) => l.demandeNum) ? [{ titre: "Demande", rendu: (l) => l.demandeNum || "" }] : []),
   ];
   return (
     <Carte titre={`${titre} (${lignes.length})`}>
@@ -252,7 +258,8 @@ export default function Rations({ session, sites, sitesPilotes, preset = null, o
               </button>
             );
           })()}
-          <Lignes titre="Déjà dans un lot" lignes={r.dejaEngages} montant baremes={r.baremes} onAction={avecMotif} />
+          <Lignes titre="Déjà dans un lot (montant envoyé)" lignes={r.dejaEngages} montant baremes={r.baremes} onAction={avecMotif} />
+          {(r.dejaEngages || []).length > 0 && <p className="-mt-1 text-[11.5px] text-slate-500 px-1">Ces journées sont déjà parties en Caisse avec le montant affiché. Un montant modifié (barré = montant calculé) reste celui envoyé : inutile d'annuler et de renvoyer.</p>}
           {!r.peutEnvoyer && (r.valideurs || []).length > 0 && gardees.length > 0 && (
             <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">À <b>{site}</b>, les rations sont envoyées en Caisse par <b>{r.valideurs.join(" ou ")}</b>, valideur du site (la Direction peut le suppléer).</p>
           )}

@@ -94,7 +94,7 @@ export function droitJour(j, { chauffeur = false, baremes = BAREMES } = {}) {
 const enginDe = (j) => j.details?.vehicule || (j.situation === "malade" ? "Malade" : "Pas de camion");
 
 /** Calcul d'un site sur une période ; `posteDe(nom)` : poste du planning ; `engages` : clés date_cle déjà dans un lot actif ; `corriges` : clé → montant */
-export function calculerRations(jours, { site, du, au, posteDe = () => "", engages = new Set(), baremes = BAREMES, corriges = new Map(), sanctionDe = () => null, finRotation = () => false, maintenanceDe = () => null, reparationDe = () => null, aujourdhui = "" }) {
+export function calculerRations(jours, { site, du, au, posteDe = () => "", engages = new Set(), baremes = BAREMES, corriges = new Map(), envoyes = new Map(), sanctionDe = () => null, finRotation = () => false, maintenanceDe = () => null, reparationDe = () => null, aujourdhui = "" }) {
   const r = { droits: [], aConfirmer: [], sansDroit: [], dejaEngages: [], total: 0 };
   // Courses pour un superviseur : au-delà de 2 jours sur 14 jours glissants, pas de ration (16/12/2026)
   const parCle = new Map();
@@ -125,7 +125,14 @@ export function calculerRations(jours, { site, du, au, posteDe = () => "", engag
     const l = { id: j.id, date: j.date, cle: j.cle, nom: j.nom, poste: j.fonction || poste, engin: enginDe(j), situation: j.situation || "", ...d,
       exceptionPossible: chauffeur && j.situation === "sans_camion" && j.etat === "validee", exception: j.exception || null };
     // Une journée déjà engagée (lot actif, ou payée en dehors de l'application : v605) ne repart jamais, même « à confirmer »
-    if ((d.sorte === "droit" || d.sorte === "a_confirmer") && engages.has(`${j.date}_${j.cle}`)) r.dejaEngages.push(l);
+    // v633 (31/12/2026) : une journée déjà envoyée affiche le montant réellement envoyé (modifié par le superviseur) et le n° de
+    // la demande, plus le montant du barème (le superviseur croyait que son 1 000 F était revenu à 2 500 F et renvoyait le lot)
+    if ((d.sorte === "droit" || d.sorte === "a_confirmer") && engages.has(`${j.date}_${j.cle}`)) {
+      const e = envoyes.get(`${j.date}_${j.cle}`);
+      r.dejaEngages.push(e && typeof e.montant === "number"
+        ? { ...l, montant: e.montant, ...(e.num ? { demandeNum: e.num } : {}), ...(e.montant !== d.montant ? { montantCalcule: d.montant, raison: `${l.raison || ""} · montant envoyé ${e.montant.toLocaleString("fr-FR")} F (calculé ${Number(d.montant || 0).toLocaleString("fr-FR")} F)`.replace(/^ · /, "") } : {}) }
+        : l);
+    }
     else if (d.sorte === "droit") { r.droits.push(l); r.total += d.montant; }
     else if (d.sorte === "a_confirmer") r.aConfirmer.push(l);
     else r.sansDroit.push(l);
