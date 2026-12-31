@@ -6,3 +6,12 @@ export const NOMS_PILOTAGE = ["ZIGRE SAHIE", "OUATTARA MAGA KOFFI PATRICK"];
 
 /** Rapport du soir (26/12/2026) : « envoie-moi chaque jour un PDF » — Mme SOULAMA seule */
 export const NOMS_RAPPORT_SOIR = ["SOULAMA LEONIE"];
+
+/**
+ * Toujours ses droits habituels (Mme SOULAMA, 31/12/2026 : « Mme TANO doit toujours pouvoir faire ses validations et
+ * ses accès, les mêmes qu'elle a quand elle est sur place, même en cas d'arrêt maladie ») : ni le blocage des
+ * validations un jour déclaré malade, ni l'obligation d'avoir pointé pour créer une demande de paiement.
+ */
+export const NOMS_TOUJOURS_AUTORISES = ["TANO AXELLE MARIE-ANDREE"];
+const motsNom = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).sort().join(" ");
+export const toujoursAutorise = (nom) => !!motsNom(nom) && NOMS_TOUJOURS_AUTORISES.some((n) => motsNom(n) === motsNom(nom));

@@ -18,6 +18,7 @@ import {
 } from "./shared/pointage/discipline.js";
 import { horloge } from "./shared/pointage/index.js";
 import { cleMots } from "./shared/rh/sortie.js";
+import { toujoursAutorise } from "./noms-acces.js";
 import { fusionnerConfigOps } from "./shared/operations/index.js";
 import { prevenir, destinataires } from "./arrivees.js";
 
@@ -67,6 +68,7 @@ async function journeesDuJour(auth, date) {
  */
 export async function controlerValidation(type, auth) {
   if (!estCommandeValidation(type) || !auth?.uid || auth.token?.t === true) return;
+  if (toujoursAutorise(auth.nom)) return; // Mme TANO : toujours ses validations, même en arrêt maladie (31/12/2026)
   const date = aujourdhui();
   let malade = false;
   let fin = null;

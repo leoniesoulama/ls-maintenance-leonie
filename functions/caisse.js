@@ -28,6 +28,7 @@ import { estDemandeEntrainement, PREFIXE_ENTRAINEMENT } from "./shared/caisse/en
 import { lireIndexRotations } from "./rotations.js";
 import { auDelaDeLaRotation, clePersonne as clePersonneRotation } from "./shared/pointage/rotation.js";
 import { fusionnerConfigPointage, horloge as horlogePointage } from "./shared/pointage/index.js";
+import { toujoursAutorise } from "./noms-acces.js";
 import { aPointeLe, exempteDePointage, MESSAGE_POINTAGE_DEMANDE } from "./shared/pointage/demande-pointage.js";
 import { estChauffeur } from "./shared/rations/index.js";
 import { plafondAvance, textePlafondAvance, ancienneteInsuffisante, texteAnciennete } from "./shared/caisse/avances.js";
@@ -167,6 +168,7 @@ async function demandesRecentes(date) {
 /** Pas de demande de paiement sans pointage du jour (Mme SOULAMA, 26/12/2026), sauf exceptions (exempteDePointage) */
 export async function controlerPointageDemande(u, v, now = Date.now(), automatique = false) {
   if (exempteDePointage(u, v, { automatique })) return;
+  if (toujoursAutorise(u.nom)) return; // Mme TANO : demandes possibles même sans pointage (31/12/2026)
   const cfg = fusionnerConfigPointage((await db().doc("pointage_config/config").get()).data() || null);
   if (!cfg.actif) return;
   const jour = horlogePointage(now).date;

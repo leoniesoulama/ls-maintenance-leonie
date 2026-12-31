@@ -200,6 +200,13 @@ export const QUESTIONS = [
       { t: "Quand un mécanicien enregistre une « Pièce changée » sur un camion, les articles réservés à ce camion arrivent en tête de la liste du stock, marqués « Pour ce camion ».",
         img: { e: "MAINTENANCE", t: "Article du stock", b: [["liste", ["Filtre à huile · ✓ Pour ce camion", "Filtre à air · libre"], ""]], f: 0 } },
     ] },
+  { id: "validations-arret-maladie", module: "pointage", q: "Puis-je encore valider pendant un arrêt maladie ?", mots: ["malade", "arret maladie", "valider", "validation", "payer", "bloque", "absent", "chez moi", "pointage", "demande"],
+    etapes: [
+      { t: "En règle générale, non : un jour pointé « Malade », l'application refuse les validations, les visas et les paiements, et votre responsable désigne un remplaçant.",
+        img: { e: "CAISSE", t: "Valider", b: [["alerte", "Déclaré(e) malade aujourd'hui : pas de validation", "rouge"]] } },
+      { t: "La Direction peut garder ses droits habituels à une personne précise (par exemple la responsable administrative et financière) : elle valide, paie et fait ses demandes comme au bureau, même en arrêt maladie et sans avoir pointé.",
+        img: { e: "CAISSE", t: "Demande à valider", b: [["carte", "Validation", "Possible, même en arrêt maladie"], ["bouton", "Valider", "vert"]], f: 1 } },
+    ] },
   { id: "ration-montant-envoye", module: "pointage", q: "J'ai modifié un montant de ration : il réapparaît au montant du barème, faut-il renvoyer ?", mots: ["montant", "modifie", "revient", "2 500", "1 000", "bacheur", "deja dans un lot", "renvoyer", "annuler", "ration"], cible: { module: "pointage", vue: "rations" },
     etapes: [
       { t: "Non. Une fois la demande envoyée, le montant que vous avez mis est celui de la demande en Caisse. Dans « Déjà dans un lot », le montant envoyé s'affiche en orange, le montant calculé barré à côté, avec le numéro de la demande.",
@@ -1798,6 +1805,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2026-12-31", version: 635, titre: "Mme TANO garde tous ses droits, même en arrêt maladie", texte: "La responsable administrative et financière valide, paie, vise et fait ses demandes de paiement comme au bureau, même un jour déclarée malade et même sans avoir pointé. Les autres restent soumis à la règle de l'arrêt maladie.", question: "validations-arret-maladie" },
   { date: "2026-12-31", version: 634, titre: "Stock : articles reliés à un camion, un logement ou une personne", texte: "Chaque article du stock peut être affilié à un ou plusieurs camions ou engins, à un logement d'un site ou à une personne, toujours en le choisissant dans une liste. Après un inventaire, on affilie plusieurs articles d'un coup. Les articles réservés à un camion arrivent en tête quand on enregistre une pièce changée sur ce camion.", question: "affilier-article-stock" },
   { date: "2026-12-31", version: 633, titre: "Rations : le montant modifié reste affiché", texte: "Après l'envoi d'une demande de rations, la liste « Déjà dans un lot » montrait le montant du barème (ex. 2 500 F) au lieu du montant mis par le superviseur (ex. 1 000 F), ce qui faisait croire que le changement n'avait pas été pris. Elle montre maintenant le montant envoyé et le numéro de la demande : inutile d'annuler et de renvoyer.", question: "ration-montant-envoye" },
   { date: "2026-12-31", version: 632, titre: "Photos en direct, maladie, ordres de mission, démissions", texte: "Plus aucune photo de la galerie pour un pointage, quel que soit le lieu. « Malade » : certificat à joindre dans les 48 heures, et aucune validation ce jour-là. Au siège, arrivée à 8 h (retard marqué), et « Mission » ou « Mixte » seulement avec un ordre de mission. RH : démission avec compte à rebours, droits retirés la veille de la fin et sortie faite d'office.", question: "certificat-maladie" },

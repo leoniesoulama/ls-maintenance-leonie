@@ -962,4 +962,12 @@ describe("règles du 31/12/2026 : galerie, retard au siège, ordre de mission, v
     base.set("utilisateurs/ch1", { finContrat: { statut: "en_cours", dateFin: "2027-01-01" } });
     await expect(controlerValidation("deciderDemandePieces", auth)).rejects.toThrow(/droits de validation/);
   });
+  it("Mme TANO : ses validations restent possibles même déclarée malade (31/12/2026)", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 31, 9, 0)));
+    const { controlerValidation } = await import("./pointage-discipline.js");
+    const auth = { uid: "raf1", nom: "TANO AXELLE MARIE-ANDREE", token: { actif: true, c: "RAF" } };
+    base.set("pointage_jours/2026-12-31_u:raf1", { date: "2026-12-31", uid: "raf1", nom: "TANO AXELLE MARIE-ANDREE", situation: "malade", etat: "validee" });
+    await controlerValidation("validerDemande", auth);
+    await controlerValidation("payerDemande", { ...auth, nom: "AXELLE TANO MARIE-ANDREE" });
+  });
 });

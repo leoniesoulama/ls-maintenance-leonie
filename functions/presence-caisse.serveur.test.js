@@ -77,6 +77,9 @@ describe("Pas de demande de paiement sans pointage du jour (26/12/2026)", () => 
     expect(String(err?.message || "")).not.toMatch(/pas pointé/);
     const errDg = await COMMANDES_CAISSE.creerDemande(reqU("z", "OUATTARA MOUSSA", "DG", { v })).then(() => null, (e) => e);
     expect(String(errDg?.message || "")).not.toMatch(/pas pointé/);
+    // Mme TANO (31/12/2026) : ses demandes passent même sans pointage (arrêt maladie, hors du bureau)
+    const errTano = await COMMANDES_CAISSE.creerDemande(reqU("t", "TANO AXELLE MARIE-ANDREE", "RAF", { v })).then(() => null, (e) => e);
+    expect(String(errTano?.message || "")).not.toMatch(/pas pointé/);
     base.delete("pointage_config/config");
     vi.useRealTimers();
   });
