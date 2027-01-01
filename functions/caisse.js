@@ -44,7 +44,7 @@ import {
   normaliserSerie, cleSerie, controlerReception, pneusDeReception, transfererVersSite, retourAuDepot,
   ligneJournalCaisse, MAX_PNEUS_OPERATION, aujourdhui, MAX_PROFORMAS,
   achatMaintenanceHorsCouloir, MESSAGE_ACHAT_PAR_LA_MAINTENANCE, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
-  sortieDuPaiement, ajusterFrais, peutAjusterFrais, validerDirection, sansJustificatif,
+  sortieDuPaiement, ajusterFrais, peutAjusterFrais, validerDirection, sansJustificatif, dispenserJustificatif,
 } from "./shared/caisse/index.js";
 import { planningSiBlocage, casesDesMois } from "./planning.js";
 import { bloquerSiSanction } from "./sanctions-blocage.js";
@@ -678,6 +678,10 @@ const joindreJustificatifPdr = (request) => {
   }, null, u);
 };
 /** Opération sans reçu validée ou refusée par la Direction (formation du 19/10/2026, point 15) */
+// v642 : ration ou transport saisi sous une autre nature : dispensé de justificatif (caisse, RAF, Direction, support)
+const dispenserJustificatifDemande = (request) => agir(request, (d, u, config, now) =>
+  dispenserJustificatif(d, u, config, { now, motif: String(request.data?.motif || ""), note: texte(request.data?.note) }));
+
 const deciderSansRecuDemande = (request) => agir(request, (d, u, config, now) =>
   deciderSansRecu(d, u, config, { now, decision: request.data?.decision === "valider" ? "valider" : "refuser", note: texte(request.data?.note) }));
 
@@ -1099,7 +1103,7 @@ const retournerPneusAuDepot = (request) => deplacerPneus(request, (pneu, config)
   retourAuDepot(pneu, { depot: config.depot, motif: texte(request.data?.motif) }));
 
 export const COMMANDES_CAISSE = {
-  creerDemande, relevesCarburant, ajusterFraisDemande, validerDirectionDemande, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreJustificatifBloc, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
+  creerDemande, relevesCarburant, ajusterFraisDemande, validerDirectionDemande, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, dispenserJustificatifDemande, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreJustificatifBloc, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
   recalculerEtatsDemandes, completerMouvements, migrerValidationFinale, ajusterCircuitsN1Rh, definirCodeCaisse: definirCodePersonnel, reinitialiserCodeCaisse, habiliterPayeur,
   modifierDemande, annulerDemande, enregistrerConfigCaisse, enregistrerPersonnel, ajouterPersonne: ajouterPersonneCaisse, modifierPersonne: modifierPersonneCaisse,
   approvisionnerCaisse, definirSoldeCaisse, modifierSites, presencesNourriture,

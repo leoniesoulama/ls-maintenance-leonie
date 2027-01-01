@@ -11,7 +11,7 @@ import { peutEtreGroupe, nettoyerGroupe, lignesDuGroupe, libelleGroupe } from ".
 import {
   peutValider, peutRefuser, peutPayer, peutRefuserPaiement, peutJoindreRecuPaiement, peutJoindreJustificatif, peutModifier, peutAnnuler,
   fournisseurManquant, exigePhotoArticles, annulationParDemandeur, infosEnAttente, peutDemanderInfos, peutRepondreInfos,
-  sansJustificatif, MESSAGE_ENVOI_RATION,
+  sansJustificatif, MESSAGE_ENVOI_RATION, peutDispenserJustificatif, MOTIFS_DISPENSE,
 } from "./permissions.js";
 import { etatDe } from "./etat.js";
 import { estDemandeMaintenance, nettoyerProformas } from "./proformas.js";
@@ -327,6 +327,19 @@ export function deciderSansRecu(d, u, config, { now, decision, note = "" }) {
   if (decision === "valider") c.justificatif = { ...c.justificatif, validation: "validee", validePar: signature(u), valideLe: now, noteDirection: n };
   else c.justificatif = null;
   c.histo.push(histo(u, now, decision === "valider" ? "Opération sans reçu validée par la Direction" : "Opération sans reçu refusée : justificatif attendu", n));
+  c.updatedAt = now;
+  return c;
+}
+
+/** v642 : ration ou transport saisi sous une autre nature : plus aucun reçu ni justificatif demandé */
+export function dispenserJustificatif(d, u, config, { now, motif, note = "" }) {
+  if (!peutDispenserJustificatif(d, u)) refus("Vous ne pouvez pas dispenser cette demande de justificatif.");
+  if (!MOTIFS_DISPENSE.includes(motif)) refus("Indiquez s'il s'agit d'une ration ou d'un transport.");
+  const c = copie(d);
+  const n = String(note || "").trim().slice(0, 300);
+  c.dispenseJustificatif = { at: now, by: signature(u), motif, ...(n ? { note: n } : {}) };
+  if (c.justificatif?.sansRecu && c.justificatif.validation === "attente") c.justificatif = null;
+  c.histo.push(histo(u, now, `Pas de justificatif demandé : ${motif.toLowerCase()}`, n));
   c.updatedAt = now;
   return c;
 }

@@ -1,3 +1,4 @@
+import { parleDeRationTransport } from "./permissions.js";
 // Contrôles à la saisie d'une demande : « ok », « warn » (avertit) ou « ko » (bloque l'envoi).
 // Repris à l'identique du prototype (caisse-ls-original.html, checksFor).
 import { estDemandeFinance } from "./finance.js";
@@ -168,6 +169,9 @@ export function exigencesFamille(fam) {
  * @param ctx      { config, photos: [{label}], autres: demandes existantes (hors celle modifiée), aujourdhui }
  * @returns {{ checks: Array<{s: "ok"|"warn"|"ko", m: string}>, bloquant: boolean, circuit }}
  */
+export const NATURES_HORS_RATION = ["admin", "autre", "repas", "mission"];
+export const MESSAGE_NATURE_RATION = "Ration ou transport ? Choisissez la nature « Ration », « Transport du personnel » ou « Transport / Ration – Personnel administratif » : aucun reçu ne sera demandé après le paiement.";
+
 export function controlerDemande(v, ctx) {
   const { config } = ctx;
   const photos = ctx.photos || [];
@@ -189,6 +193,8 @@ export function controlerDemande(v, ctx) {
   if (chauffeurExige(v)) String(v.chauffeur || "").trim() ? ok(`${estServiceHse(v) ? "Personne(s) concernée(s)" : "Chauffeur"} : ${v.chauffeur}`) : ko(estServiceHse(v) ? MESSAGE_CHAUFFEUR_HSE : MESSAGE_CHAUFFEUR_CAISSE);
   if (estServiceHse(v)) String(v.posteHse || "").trim() ? ok(`Poste HSE : ${v.posteHse}`) : ko(MESSAGE_POSTE_HSE);
   (v.objet || "").length >= 8 ? ok("Objet clair") : ko("Décrire l’objet / le motif (8 caractères minimum)");
+  // v642 : ration ou transport saisi sous une autre nature : un justificatif serait demandé après le paiement
+  if (NATURES_HORS_RATION.includes(v.type) && parleDeRationTransport(v)) warn(MESSAGE_NATURE_RATION);
   lignes.length && v.montant > 0 ? ok(`${lignes.length} ligne(s) · total ${formatF(v.total)}`) : ko("Saisir au moins une ligne avec un montant");
   // Rations et transport administratif : libellé fabriqué à partir de la date, du nom et de la nature
   if (!["ration", "route", "admin"].includes(sorteLignes(v)) && lignes.some((l) => l.mt > 0 && !l.lib)) ko("Chaque montant doit avoir un libellé");

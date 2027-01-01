@@ -15,7 +15,7 @@ import {
   estConfidentielle, annulationParDemandeur, codeCaisseValide, texteRepetition, compteDuMode, soldeWaveInsuffisant, enginDeLigne, doublonsRations,
   acomptesDe, montantPaye, resteAPayer, recusDe, montantSaisi, controlerAcompte, chauffeursDemande, libelleConcernes, nomAvecFonction,
   modesPermis, modeImpose,
-  sensDe, sansJustificatif,
+  sensDe, sansJustificatif, peutDispenserJustificatif, MOTIFS_DISPENSE,
 } from "../../functions/shared/caisse/index.js";
 import { ChampCode } from "./CodeCaisse";
 import { messageErreur } from "../session";
@@ -39,6 +39,37 @@ import { estPayee, chiffresWave } from "../../functions/shared/caisse/waves.js";
 import { peutValiderDirection } from "../../functions/shared/caisse/transitions.js";
 import { peutAjusterFrais, fraisEnvoi, controlerFrais, MOTIF_FRAIS_DEFAUT } from "../../functions/shared/caisse/frais.js";
 import FenetreValidationDirection from "./ValidationDirection";
+
+/** v642 : ration ou transport saisi sous une autre nature (« Administratif », « Autre »…) : aucun justificatif demandé */
+function FenetreDispense({ d, onToast, onClose }) {
+  const [motif, setMotif] = useState("");
+  const [note, setNote] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  const envoyer = async () => {
+    setEnvoi(true);
+    try {
+      await commandeCaisse("dispenserJustificatifDemande", { id: d.id, motif, note });
+      onToast("✅ Plus aucun justificatif demandé pour cette demande");
+      onClose();
+    } catch (e) { onToast("❌ " + messageErreur(e), "err"); setEnvoi(false); }
+  };
+  return (
+    <Fenetre titre={`Pas de justificatif — ${d.num}`} Icone={Receipt} onClose={onClose}>
+      <p className="text-sm text-slate-600">Cette demande a été saisie avec la nature « {d.typeNom || d.type} ». S'il s'agit d'une ration ou d'un transport, aucun reçu ni justificatif n'est demandé.</p>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        {MOTIFS_DISPENSE.map((m) => (
+          <button key={m} type="button" onClick={() => setMotif(m)}
+            className={`px-3 py-2.5 rounded-xl border-2 text-sm font-bold ${motif === m ? "border-emerald-500 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-700"}`}>{m}</button>
+        ))}
+      </div>
+      <Champ label="Précision (facultatif)"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} className={classeChamp} placeholder="Ex. : ration du jour de M. …" /></Champ>
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={onClose} className="px-4 py-3 rounded-2xl border border-slate-300 bg-white font-bold text-slate-700">Annuler</button>
+        <button onClick={envoyer} disabled={!motif || envoi} className="px-4 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-black disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">{envoi ? "Envoi…" : "Confirmer"}</button>
+      </div>
+    </Fenetre>
+  );
+}
 
 /** Correction du numéro Wave d'une personne, tant que la demande n'est pas payée (v580) */
 function FenetreCorrWave({ d, c, onToast, onClose }) {
@@ -79,6 +110,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
   const [action, setAction] = useState(null);
   const [zoom, setZoom] = useState(null);
   const [corrWave, setCorrWave] = useState(null);
+  const [dispense, setDispense] = useState(false);
   // v638 : fiche en onglets (maquette validée le 01/01/2027) ; choix gardé pendant la session
   const [onglet, setOngletBrut] = useState(() => { try { return sessionStorage.getItem("ls-caisse-fiche-onglet") || "resume"; } catch { return "resume"; } });
   const setOnglet = (o) => { setOngletBrut(o); try { sessionStorage.setItem("ls-caisse-fiche-onglet", o); } catch { /* rien */ } };
@@ -124,6 +156,8 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
     // v642 : rations, transport du personnel… : aucun reçu à joindre (bouton retiré, pour ne pas laisser croire qu'il en faut un)
     peutJoindreRecuPaiement(d, utilisateur) && !sansJustificatif(d) && { k: "recuPaiement", label: aRecuPaiement(d) ? "Joindre un autre reçu de paiement" : "Joindre le reçu de paiement", icone: Receipt, cls: "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow-md" },
     peutJoindreJustificatif(d, utilisateur) && { k: "justificatif", label: "Joindre la pièce justificative", icone: Receipt, cls: "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow-md" },
+    // v642 : ration ou transport saisi sous une autre nature
+    peutDispenserJustificatif(d, utilisateur) && { k: "dispense", label: "C'est une ration / un transport : pas de justificatif", icone: Check, cls: "bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-md" },
     peutModifier(d, utilisateur) && { k: "modifier", label: d.statut === "refuse" ? "Corriger et renvoyer" : infosEnAttente(d) ? "Modifier la demande" : "Modifier", icone: Pencil, cls: "bg-white border border-slate-200 text-slate-700 shadow-sm" },
     peutAnnuler(d, utilisateur) && { k: "annuler", label: "Annuler la demande", icone: Trash2, cls: "bg-white border border-slate-200 text-slate-700 shadow-sm" },
   ].filter(Boolean);
@@ -305,9 +339,9 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
       {boutons.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {boutons.filter((b) => !(boutons.some((x) => ["valider", "validerPdr"].includes(x.k)) && ["valider", "validerPdr", "refuser", "infos"].includes(b.k))).map((b) => (
-            <button key={b.k} disabled={!online} onClick={() => (b.k === "modifier" ? onModifier(d) : b.k === "direction" ? setDirectionOuvert(true) : setAction(b.k))}
+            <button key={b.k} disabled={!online} onClick={() => (b.k === "modifier" ? onModifier(d) : b.k === "direction" ? setDirectionOuvert(true) : b.k === "dispense" ? setDispense(true) : setAction(b.k))}
               className={`flex items-center justify-center gap-2 py-3 px-3 rounded-xl font-bold text-sm disabled:opacity-40 ${b.cls}`}>
-              <b.icone className="w-4 h-4 shrink-0" /> <span className="truncate">{b.label}</span>
+              <b.icone className="w-4 h-4 shrink-0" /> <span className="mot-entier text-center">{b.label}</span>
             </button>
           ))}
           {!online && <p className="text-xs text-ls-orange-700 font-bold sm:col-span-2 rounded-xl bg-ls-orange-50 border border-ls-orange-200 px-3 py-2">Connexion Internet requise pour agir sur une demande.</p>}
@@ -503,6 +537,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
       {action && <FenetreAction action={action} d={d} config={config} utilisateur={utilisateur} onToast={onToast} onClose={() => setAction(null)} />}
       {fraisOuvert && <FenetreFrais d={d} config={config} onToast={onToast} onClose={() => setFraisOuvert(false)} />}
       {directionOuvert && <FenetreValidationDirection d={d} utilisateurs={utilisateurs} onToast={onToast} onClose={() => setDirectionOuvert(false)} onFini={() => setDirectionOuvert(false)} />}
+      {dispense && <FenetreDispense d={d} onToast={onToast} onClose={() => setDispense(false)} />}
       {corrWave && <FenetreCorrWave d={d} c={corrWave} onToast={onToast} onClose={() => setCorrWave(null)} />}
       {zoom && <Visionneuse url={zoom} onClose={() => setZoom(null)} />}
     </div>

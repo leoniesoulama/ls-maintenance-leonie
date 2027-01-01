@@ -160,7 +160,17 @@ export const paiementRefuse = (d) => d?.statut === "refuse" && d?.refus?.paiemen
 // l'envoi coché par la caisse vaut preuve, comme pour les rations (16/12/2026)
 // Transport du personnel ajouté le 25/12/2026 (Mme SOULAMA : « plus la peine de demander le ticket »)
 export const TYPES_SANS_JUSTIFICATIF = ["ration", "avance", "pret", "salaire", "heures_sup", "sante", "transport", "transport_admin"];
-export const sansJustificatif = (d) => TYPES_SANS_JUSTIFICATIF.includes(d?.type);
+// v642 : une ration ou un transport saisi sous une autre nature (« Administratif », « Autre »…) peut être dispensé
+// de justificatif par la caisse, la RAF ou la Direction (dispenseJustificatif { at, by, motif })
+export const sansJustificatif = (d) => TYPES_SANS_JUSTIFICATIF.includes(d?.type) || !!d?.dispenseJustificatif;
+export const MOTIFS_DISPENSE = ["Ration", "Transport", "Ration et transport"];
+export const MOTS_RATION_TRANSPORT = /\b(rations?|transports?)\b/i;
+export const parleDeRationTransport = (d) => MOTS_RATION_TRANSPORT.test([d?.objet, ...(d?.lignes || []).map((l) => l?.lib)].filter(Boolean).join(" "));
+export function peutDispenserJustificatif(d, u) {
+  if (!d || sansJustificatif(d) || ["refuse", "annule"].includes(d.statut) || !parleDeRationTransport(d)) return false;
+  if (d.justificatif && !(d.justificatif.sansRecu && d.justificatif.validation === "attente")) return false;
+  return !!u?.support || a(u, "DG") || a(u, "RAF") || a(u, "CAISSE");
+}
 export const MESSAGE_ENVOI_RATION = "Cochez « J'ai envoyé l'argent » pour confirmer l'envoi. Aucun justificatif n'est demandé pour les rations, le transport du personnel, les avances, prêts, salaires, heures supplémentaires et frais de santé.";
 export const aRecuPaiement = (d) => !!(d?.paiement?.photo || d?.recuPaiement || d?.recu || (d?.recusPaiement || []).length || (sansJustificatif(d) && d?.paiement));
 const avecAcomptes = (d) => Array.isArray(d?.acomptes) && d.acomptes.length > 0;
