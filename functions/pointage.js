@@ -907,6 +907,29 @@ async function dernierCompteurPointage(request) {
   return { releve: { valeur: Number(x.valeur), unite: x.unite || "km", date: x.date || "", fin: !!x.fin, nom: jour?.nom || "", corrige: x.corrige || null } };
 }
 
+/** Derniers relevés de plusieurs engins (saisie de la Maintenance, 01/01/2027) : le compteur relevé par le chauffeur
+ *  est proposé ; chaque engin peut porter ses anciennes plaques (`alias`) : le relevé le plus récent est gardé */
+async function derniersCompteursEngins(request) {
+  utilisateur(request);
+  const liste = (Array.isArray(request.data?.vehicules) ? request.data.vehicules : []).slice(0, 60);
+  const releves = {};
+  for (const x of liste) {
+    const id = texte(typeof x === "string" ? x : x?.id, 40).toUpperCase();
+    if (!id) continue;
+    const plaques = [id, ...(Array.isArray(x?.alias) ? x.alias : []).map((a) => texte(a, 40).toUpperCase()).filter(Boolean)].slice(0, 5);
+    let best = null;
+    for (const pl of [...new Set(plaques)]) {
+      const c = (await db().doc(`pointage_compteurs/${cleVehicule(pl)}`).get()).data();
+      if (!c || c.valeur === "" || c.valeur == null || !Number.isFinite(Number(c.valeur))) continue;
+      if (!best || String(c.date || "") > String(best.date || "")) best = c;
+    }
+    if (!best) continue;
+    const jour = best.cle && best.date ? (await db().doc(`pointage_jours/${idJour(best.date, best.cle)}`).get()).data() : null;
+    releves[id] = { valeur: Number(best.valeur), unite: best.unite || "km", date: best.date || "", fin: !!best.fin, nom: jour?.nom || "" };
+  }
+  return { releves };
+}
+
 /**
  * Correction d'un relevé de compteur mal saisi (demande d'un superviseur du 08/11/2026) : un responsable, avec son code
  * personnel, remplace la dernière valeur connue du véhicule par la bonne, avec un motif. La journée du relevé est corrigée
@@ -1127,7 +1150,7 @@ async function deposerPiecePointage(request) {
   }
 }
 
-export const COMMANDES_POINTAGE = { piecesPointage, epiPointage, securitePointage, deposerPiecePointage, corrigerPointage, supprimerPointage, annulerMonPointage, declarerSituation: avecTentative(declarerSituation), declarerFinDeJournee: avecTentative(declarerFinDeJournee), decisionPointage, enregistrerEquipePointage, enregistrerConfigPointage, congesDuJourPointage, syntheseJourRH, dernierCompteurPointage, corrigerDernierCompteur };
+export const COMMANDES_POINTAGE = { piecesPointage, epiPointage, securitePointage, deposerPiecePointage, corrigerPointage, supprimerPointage, annulerMonPointage, declarerSituation: avecTentative(declarerSituation), declarerFinDeJournee: avecTentative(declarerFinDeJournee), decisionPointage, enregistrerEquipePointage, enregistrerConfigPointage, congesDuJourPointage, syntheseJourRH, dernierCompteurPointage, derniersCompteursEngins, corrigerDernierCompteur };
 
 // ---------------------------------------------------------------
 // Rappels (sections 21 à 23) : une sollicitation par personne attendue et par jour ; rappels selon la

@@ -53,7 +53,8 @@ const PointageApp = lazy(() => import("./pointage/PointageApp"));
 import { accesPointage } from "./pointage/acces.js";
 import { avecCoordinateurs } from "../functions/shared/pointage/index.js";
 import { synchroniserPointage } from "./pointage/attente-service";
-import { suivreConfigPointage, suivreEquipes, suivreMonCompte } from "./pointage/pointage-service";
+import { suivreConfigPointage, suivreEquipes, suivreMonCompte, commandePointage } from "./pointage/pointage-service";
+import { dernierReleveConnu, controleCompteur, texteReleve } from "../functions/shared/maintenance/compteurs-proposes.js";
 const RhApp = lazy(() => import("./rh/RhApp"));
 import { accesRH } from "../functions/shared/rh/index.js";
 import { accesRhAujourdhui, ouvreRhAujourdhui } from "../functions/shared/rh/aujourdhui.js";
@@ -1488,7 +1489,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 644 — 01/01/2027`;
+  const VERSION = `VERSION 645 — 01/01/2027`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1978,12 +1979,12 @@ export default function App() {
               const liste = entry.camions_groupe;
               if (liste?.length) {
                 const faits = []; const groupe = newId();
-                const { compteurs_groupe: cg = {}, chauffeurs_groupe: chg = null, ...commun } = entry;
+                const { compteurs_groupe: cg = {}, chauffeurs_groupe: chg = null, compteurs_alertes: cal = {}, ...commun } = entry;
                 for (const c of liste) {
                   const u = uniteCompteurEngin(c); const v = cg[c] ? Number(cg[c]) : null;
                   await handleSave({ ...commun, camion: c, camions_groupe: undefined, groupe_saisie: groupe, groupe_engins: liste,
                     km: u === "km" ? v : null, heures: u === "heures" ? v : null,
-                    ...(chg ? { chauffeur_nom: String(chg[c] || "").trim() } : {}) }, photoFile, faits);
+                    ...(chg ? { chauffeur_nom: String(chg[c] || "").trim() } : {}), ...(cal[c] ? { compteur_alerte: cal[c] } : {}) }, photoFile, faits);
                 }
                 showToast(`✅ ${liste.length} fiches enregistrées (saisie groupée)`);
               } else await handleSave(entry, photoFile);
@@ -3177,6 +3178,22 @@ function EntryCard({ entry, compact, onDelete, onCloseTask, isAdmin, onOpenOt, o
 const needsMontantAchat = (type, provenance) =>
   type === "achat" || (type === "piece_changee" && provenance === "achat_direct");
 
+/** Derniers relevés des chauffeurs (pointage) pour les engins choisis ; relus quand la liste change (01/01/2027) */
+function useRelevesChauffeurs(ids) {
+  const [releves, setReleves] = useState({});
+  const cle = [...new Set(ids.filter(Boolean).map((c) => getEngin(c)?.id || c))].sort().join("|");
+  useEffect(() => {
+    if (!cle) return;
+    let fini = false;
+    const vehicules = cle.split("|").map((id) => ({ id, alias: getEngin(id)?.alias || [] }));
+    commandePointage("derniersCompteursEngins", { vehicules })
+      .then((r) => { if (!fini) setReleves((m) => ({ ...m, ...(r?.releves || {}) })); })
+      .catch(() => {});
+    return () => { fini = true; };
+  }, [cle]);
+  return releves;
+}
+
 function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat, chauffeurs = [], encadrement = [] }) {
   const [type, setType] = useState(preset?.type || "");
   const [camion, setCamion] = useState(preset?.camion || "");
@@ -3356,8 +3373,26 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   const chauffeursGroupeManquants = enGroupe && type === "panne" ? camionsGroupe.filter((c) => !String(chauffeursGroupe[c] || "").trim()) : [];
   const chauffeurPanneManque = type === "panne" && (enGroupe ? chauffeursGroupeManquants.length > 0 : !chauffeurPneu.trim());
   const compteurManque = counterRequired && (enGroupe ? compteursGroupeManquants.length > 0 : !km && !heures);
-  const lastKm = lastCounter(entries, camion, "km");
-  const lastHeures = lastCounter(entries, camion, "heures");
+  // Dernier relevé connu : le plus récent entre la saisie de la Maintenance et le pointage du chauffeur (proposé)
+  const relevesChauffeurs = useRelevesChauffeurs(COUNTER_TYPES.includes(type) ? (enGroupe ? camionsGroupe : [camion]) : []);
+  const releveDe = (c, u) => c ? dernierReleveConnu(lastCounter(entries, c, u), relevesChauffeurs[getEngin(c)?.id || c], u) : null;
+  const lastKm = releveDe(camion, "km");
+  const lastHeures = releveDe(camion, "heures");
+  // Le relevé du chauffeur est proposé dans la case vide (à vérifier) ; la cohérence est signalée sans bloquer
+  useEffect(() => {
+    if (enGroupe || !COUNTER_TYPES.includes(type)) return;
+    if (lastKm?.propose && !km && (!engin || engin.compteur === "km")) setKm(String(lastKm.valeur));
+    if (lastHeures?.propose && !heures && (!engin || engin.compteur === "h")) setHeures(String(lastHeures.valeur));
+  }, [lastKm?.valeur, lastHeures?.valeur, camion, type, enGroupe]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!enGroupe || !COUNTER_TYPES.includes(type)) return;
+    const ajout = {};
+    for (const c of camionsGroupe) { const u = uniteCompteurEngin(c); const r = u && releveDe(c, u); if (r?.propose && !compteursGroupe[c]) ajout[c] = String(r.valeur); }
+    if (Object.keys(ajout).length) setCompteursGroupe((m) => ({ ...ajout, ...m }));
+  }, [relevesChauffeurs, camionsGroupe.join("|"), type, enGroupe]); // eslint-disable-line react-hooks/exhaustive-deps
+  const alerteCompteur = enGroupe ? null
+    : (km && controleCompteur(km, lastKm, "km")) || (heures && controleCompteur(heures, lastHeures, "heures")) || null;
+  const alertesGroupe = enGroupe ? Object.fromEntries(camionsGroupe.map((c) => { const u = uniteCompteurEngin(c); const a = u && controleCompteur(compteursGroupe[c], releveDe(c, u), u); return [c, a?.message || null]; }).filter(([, m]) => m)) : {};
   const stockDispo = Number(stockItem?.quantity) || 0;
   const qteTooHigh = pickFromStock && stockItem && Number(quantite) > stockDispo;
   // OT récents du camion, pour rattacher une pièce changée à une intervention
@@ -3519,6 +3554,8 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
       camion: (enGroupe ? camionsGroupe[0] : camion) || null,
       camions_groupe: enGroupe ? camionsGroupe : undefined,
       compteurs_groupe: enGroupe && COUNTER_TYPES.includes(type) ? compteursGroupe : undefined,
+      compteurs_alertes: enGroupe && Object.keys(alertesGroupe).length ? alertesGroupe : undefined,
+      compteur_alerte: !enGroupe && showCounters && alerteCompteur ? alerteCompteur.message : undefined,
       chauffeurs_groupe: enGroupe && type === "panne" ? chauffeursGroupe : undefined,
       site: site || null,
       ...(site === "Hors site" && lieuHorsSite.trim() ? { lieu: lieuHorsSite.trim() } : {}),
@@ -3740,7 +3777,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
                     <span className="font-mono text-xs font-bold text-[#0B1E45] pb-3">{c}</span>
                     {u ? (
                       <CounterInput value={compteursGroupe[c] || ""} onChange={(v) => setCompteursGroupe((m) => ({ ...m, [c]: v }))}
-                        unit={u === "heures" ? "h" : "km"} label={u === "heures" ? "Heures moteur" : "Kilométrage"} last={lastCounter(entries, c, u)}
+                        unit={u === "heures" ? "h" : "km"} unite={u} label={u === "heures" ? "Heures moteur" : "Kilométrage"} last={releveDe(c, u)}
                         required={counterRequired && !compteursGroupe[c]} />
                     ) : <span className="text-xs text-slate-500 pb-3">Attelage : pas de compteur</span>}
                   </div>
@@ -3757,11 +3794,11 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
               </SectionLabel>
               <div className={`grid gap-2 ${showKm && showHeures ? "grid-cols-2" : "grid-cols-1"}`}>
                 {showKm && (
-                  <CounterInput value={km} onChange={setKm} unit="km" label="Kilométrage" last={lastKm}
+                  <CounterInput value={km} onChange={setKm} unit="km" unite="km" label="Kilométrage" last={lastKm}
                     required={counterRequired && !km && !heures} />
                 )}
                 {showHeures && (
-                  <CounterInput value={heures} onChange={setHeures} unit="h" label="Heures moteur" last={lastHeures}
+                  <CounterInput value={heures} onChange={setHeures} unit="h" unite="heures" label="Heures moteur" last={lastHeures}
                     required={counterRequired && !km && !heures} />
                 )}
               </div>
@@ -4517,9 +4554,13 @@ function ChoixChauffeur({ value, onChange, chauffeurs, className, engin = "", en
 }
 
 /** Saisie d'un compteur (km ou heures) avec rappel du dernier relevé du camion */
-function CounterInput({ value, onChange, unit, label, last, required }) {
+function CounterInput({ value, onChange, unit, unite, label, last, required }) {
   const n = toNum(value);
-  const lower = n != null && last && n < last.value;
+  // `last` : { valeur, date, source, nom, propose } (dernierReleveConnu) ou ancien { value, ts }
+  const dernier = last ? (last.valeur != null ? last : { valeur: last.value, date: String(last.ts || "").slice(0, 10), source: "saisie" }) : null;
+  const u = unite || (unit === "h" ? "heures" : "km");
+  const alerte = n != null ? controleCompteur(n, dernier, u) : null;
+  const propose = dernier?.propose && n === dernier.valeur;
   return (
     <div>
       <div className="text-[11px] font-bold text-slate-500 mb-1 px-1">{label}</div>
@@ -4527,17 +4568,19 @@ function CounterInput({ value, onChange, unit, label, last, required }) {
         <input type="text" inputMode="numeric"
           value={n != null ? fmtNum(n) : ""}
           onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))}
-          placeholder={last ? fmtNum(last.value) : "0"}
+          placeholder={dernier ? fmtNum(dernier.valeur) : "0"}
           className={`w-full px-3 py-2.5 rounded-xl border bg-white text-sm font-bold text-slate-900 shadow-sm pr-10 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none ${
-            required ? "border-red-300" : lower ? "border-amber-400" : "border-slate-200"
+            required ? "border-red-300" : alerte ? "border-red-400 bg-red-50" : propose ? "border-sky-300 bg-sky-50" : "border-slate-200"
           }`} />
         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 text-sm font-mono pointer-events-none">{unit}</span>
       </div>
-      {last && (
-        <div className={`text-[11px] mt-1 px-1 ${lower ? "text-amber-700 font-bold" : "text-slate-500"}`}>
-          {lower ? "⚠ Inférieur au " : ""}dernier relevé : {fmtNum(last.value)} {unit} ({fmtDateShort(last.ts)})
-        </div>
-      )}
+      {alerte ? (
+        <div className="text-[11px] mt-1 px-1 text-red-700 font-bold">⚠ {alerte.message}</div>
+      ) : propose ? (
+        <div className="text-[11px] mt-1 px-1 text-sky-800">Proposé d'après le chauffeur : {texteReleve(dernier, u)}. Vérifiez le compteur et corrigez si besoin.</div>
+      ) : dernier ? (
+        <div className="text-[11px] mt-1 px-1 text-slate-500">Dernier relevé : {texteReleve(dernier, u)}</div>
+      ) : null}
     </div>
   );
 }

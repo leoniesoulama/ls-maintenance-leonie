@@ -379,6 +379,16 @@ describe("site déclaré chaque matin", () => {
     await expect(COMMANDES_POINTAGE.declarerSituation(req("ch1", { site: "Nassian", situation: "repos", photo: PHOTO }))).rejects.toThrow(/pas encore en service/);
   });
 });
+describe("derniers relevés de plusieurs engins (saisie Maintenance, 01/01/2027)", () => {
+  it("le relevé le plus récent de la plaque ou d'une ancienne plaque, avec le nom du chauffeur", async () => {
+    base.set("pointage_jours/2026-12-30_u:ch1", { date: "2026-12-30", cle: "u:ch1", nom: "KOUASSI JEAN", histo: [] });
+    base.set("pointage_compteurs/AA721FZ01", { valeur: 152300, unite: "km", date: "2026-12-30", cle: "u:ch1", fin: true });
+    base.set("pointage_compteurs/WW1234", { valeur: 140000, unite: "km", date: "2026-11-02" });
+    const r = await COMMANDES_POINTAGE.derniersCompteursEngins(req("sup1", { vehicules: [{ id: "AA-721-FZ01", alias: ["WW1234"] }, "INCONNU"] }));
+    expect(r.releves["AA-721-FZ01"]).toMatchObject({ valeur: 152300, date: "2026-12-30", nom: "KOUASSI JEAN", fin: true });
+    expect(r.releves.INCONNU).toBeUndefined();
+  });
+});
 describe("correction d'un relevé de compteur mal saisi (08/11/2026)", () => {
   const releve = () => {
     base.set("pointage_jours/2026-10-12_u:ch1", { date: "2026-10-12", cle: "u:ch1", nom: "KOUASSI JEAN", etat: "validee", situation: "en_fonction_camion", details: { vehicule: "1791LR01", compteur: 912000, unite: "km" }, histo: [] });
