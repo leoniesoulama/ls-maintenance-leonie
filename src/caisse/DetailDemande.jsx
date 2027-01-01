@@ -121,7 +121,8 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
     peutPayer(d, utilisateur) && { k: "acompte", label: "Enregistrer un acompte", icone: Banknote, cls: "bg-gradient-to-r from-purple-600 to-fuchsia-500 text-white shadow-md" },
     // Formation du 19/10/2026 (point 19) : juste à côté de « Marquer payé » ; la demande revient au demandeur
     peutRefuserPaiement(d, utilisateur) && { k: "refusPaiement", label: "Refuser le paiement", icone: X, cls: "bg-gradient-to-r from-red-600 to-red-500 text-white shadow-md" },
-    peutJoindreRecuPaiement(d, utilisateur) && { k: "recuPaiement", label: aRecuPaiement(d) ? "Joindre un autre reçu de paiement" : "Joindre le reçu de paiement", icone: Receipt, cls: "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow-md" },
+    // v642 : rations, transport du personnel… : aucun reçu à joindre (bouton retiré, pour ne pas laisser croire qu'il en faut un)
+    peutJoindreRecuPaiement(d, utilisateur) && !sansJustificatif(d) && { k: "recuPaiement", label: aRecuPaiement(d) ? "Joindre un autre reçu de paiement" : "Joindre le reçu de paiement", icone: Receipt, cls: "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow-md" },
     peutJoindreJustificatif(d, utilisateur) && { k: "justificatif", label: "Joindre la pièce justificative", icone: Receipt, cls: "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow-md" },
     peutModifier(d, utilisateur) && { k: "modifier", label: d.statut === "refuse" ? "Corriger et renvoyer" : infosEnAttente(d) ? "Modifier la demande" : "Modifier", icone: Pencil, cls: "bg-white border border-slate-200 text-slate-700 shadow-sm" },
     peutAnnuler(d, utilisateur) && { k: "annuler", label: "Annuler la demande", icone: Trash2, cls: "bg-white border border-slate-200 text-slate-700 shadow-sm" },

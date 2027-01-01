@@ -44,7 +44,7 @@ import {
   normaliserSerie, cleSerie, controlerReception, pneusDeReception, transfererVersSite, retourAuDepot,
   ligneJournalCaisse, MAX_PNEUS_OPERATION, aujourdhui, MAX_PROFORMAS,
   achatMaintenanceHorsCouloir, MESSAGE_ACHAT_PAR_LA_MAINTENANCE, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
-  sortieDuPaiement, ajusterFrais, peutAjusterFrais, validerDirection,
+  sortieDuPaiement, ajusterFrais, peutAjusterFrais, validerDirection, sansJustificatif,
 } from "./shared/caisse/index.js";
 import { planningSiBlocage, casesDesMois } from "./planning.js";
 import { bloquerSiSanction } from "./sanctions-blocage.js";
@@ -510,6 +510,8 @@ async function payerBlocDemandes(request) {
   const total = payees.reduce((t, p) => t + (Number(p.total) || 0), 0);
   await db().doc(`blocs_paiement/${num}`).set({
     statut: payees.length ? (erreurs.length ? "partiel" : "paye") : "echec", payees, erreurs, total, ref: texte(request.data?.ref, 120),
+    // v642 : rations, transport du personnel… seuls dans le bloc = aucun justificatif demandé
+    sansJustificatif: aPayerIci.every((d) => sansJustificatif(d)),
     photo: justifs[0] || null, photos: justifs, finLe: Date.now(),
   }, { merge: true });
   return { num, payees, erreurs, total };

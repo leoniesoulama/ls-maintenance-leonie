@@ -4,6 +4,8 @@
 // Logique pure : aucune dépendance Firebase.
 // =============================================================
 
+import { sansJustificatif } from "../caisse/permissions.js";
+
 const somme = (l, f) => l.reduce((s, x) => s + (Number(f(x)) || 0), 0);
 
 /**
@@ -12,8 +14,10 @@ const somme = (l, f) => l.reduce((s, x) => s + (Number(f(x)) || 0), 0);
  * mouvements du mois (caisse_mouvements), banques (tableauBanque de chaque banque active), recouvrement
  * (syntheseRecouvrement), echeancier (syntheseEngagements), bons (compteBons), outils { resteAPayer, totalDemande }.
  */
-export function syntheseTresorerieDe({ jour, soldes = {}, seuil = 1500000, attente = [], aPayer = [], sansJustif = [], mouvements = [],
+export function syntheseTresorerieDe({ jour, soldes = {}, seuil = 1500000, attente = [], aPayer = [], sansJustif: sansJustif0 = [], mouvements = [],
   banques = [], recouvrement = null, echeancier = null, bons = null, cheques = null, outils }) {
+  // v642 : rations, transport du personnel… n'ont jamais de justificatif à fournir (anciennes demandes encore marquées « en attente » en base)
+  const sansJustif = sansJustif0.filter((d) => !sansJustificatif(d));
   const reste = outils?.resteAPayer || ((d) => Number(d.total) || 0);
   const total = outils?.totalDemande || ((d) => Number(d.total) || 0);
   const paiements = mouvements.filter((m) => m.type === "paiement");

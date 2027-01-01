@@ -95,3 +95,10 @@ describe("Comptabilité et trésorerie : onglets", () => {
     expect(sans.rubriques[0].module).toBe("caisse");
   });
 });
+
+describe("v642 : rations et transport jamais comptés « sans justificatif »", () => {
+  it("retire les anciennes rations et le transport du compteur", () => {
+    const s = syntheseTresorerieDe({ jour: "2027-01-01", sansJustif: [{ type: "ration", total: 5000 }, { type: "transport", total: 20000 }, { type: "transport_admin", total: 3000 }, { type: "pieces", total: 80000 }] });
+    expect(s.caisse.sansJustificatif).toEqual({ nb: 1, total: 80000 });
+  });
+});

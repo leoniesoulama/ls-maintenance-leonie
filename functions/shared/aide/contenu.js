@@ -583,6 +583,8 @@ export const QUESTIONS = [
         img: { e: "CAISSE", t: "Pièce justificative", b: [["choix", ["Facture", "Reçu d'achat", "Reçu de prestation"], 0], ["photo", "Photo de la pièce"]], f: 1 } },
       { t: "La preuve de transfert Wave n'est pas une pièce justificative. Les rations, le transport du personnel, les avances, prêts, salaires, heures supplémentaires et frais de santé n'en demandent pas : la caisse coche « J'ai envoyé l'argent ».",
         img: { e: "CAISSE", t: "Attention", b: [["alerte", "Preuve Wave refusée comme justificatif", "rouge"]] } },
+      { t: "Rations et transport du personnel : aucun reçu ni justificatif. Dans un bloc qui n'en contient que, le bouton s'appelle « Payer le bloc », sans fichier à joindre.",
+        img: { e: "CAISSE", t: "Bloc de paiement", b: [["bouton", "Payer le bloc"], ["alerte", "Rations et transport : aucun reçu à joindre", "vert"]], f: 0 } },
       { t: "Une pièce justificative en retard de plus de 48 h bloque les nouvelles demandes de la même personne. Le transport du personnel n'en demande plus : aucun ticket à photographier.",
         img: { e: "CAISSE", t: "Nouvelle demande", b: [["alerte", "Pièce justificative en retard (plus de 48 h)", "rouge"], ["carte", "Transport du personnel", "Plus de ticket demandé"]], f: 0 } },
     ] },
@@ -1855,6 +1857,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-01", version: 642, titre: "Rations et transport : plus aucun reçu demandé", texte: "Pour les rations et le transport du personnel, l'application ne demande plus de reçu : le bouton « Joindre le reçu de paiement » disparaît de la fiche, un bloc fait seulement de rations et de transport se paie avec « Payer le bloc » sans fichier, et ces demandes ne comptent plus parmi les « payées sans justificatif ».", question: "justificatif" },
   { date: "2027-01-01", version: 641, titre: "Rotations : chauffeurs prévenus, liste envoyée depuis l'application", texte: "Quand le superviseur valide une rotation préparée, chaque personne reçoit une notification « Votre transport est prévu, ne faites pas de demande », et voit la date dans son dossier. Une personne retirée ou une rotation annulée est aussi prévenue. La liste s'envoie dans le groupe WhatsApp depuis la rotation, sans numéro Wave ni montant.", question: "rotations-a-l-avance" },
   { date: "2027-01-01", version: 640, titre: "Bloc de paiement : choisir les types de paiement", texte: "Dans le bloc de paiement, une liste à cocher « Types de paiement » (ration, transport, carburant…) n'affiche que les demandes des types choisis. Le fichier Wave et le paiement du bloc ne prennent que celles-là.", question: "bloc-paiement" },
   { date: "2027-01-01", version: 639, titre: "Bloc Wave : fichier, paiement et justificatif sur la même page", texte: "Dans le bloc de paiement Wave, le bouton « Fichier Wave » et le bouton « Payer et joindre le justificatif » sont côte à côte. Le rapport ou le reçu du paiement groupé (PDF ou capture) est joint à chaque demande du bloc, au paiement ou plus tard depuis « Blocs déjà payés ».", question: "bloc-paiement" },

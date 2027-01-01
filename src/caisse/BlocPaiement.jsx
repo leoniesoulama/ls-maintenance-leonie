@@ -62,6 +62,8 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
   const typeActif = types.some((t) => t.type === type) ? type : (types[0]?.type || type);
   const visibles = tout.demandes.filter((d) => typePaiement(d.mode) === typeActif && siteDans(d, site) && natureDans(d));
   const choisies = visibles.filter((d) => !exclus.has(d.id));
+  // v642 : bloc fait seulement de rations, transport du personnel… : ni reçu ni justificatif à joindre
+  const sansPiece = choisies.length > 0 && choisies.every((d) => sansJustificatif(d));
   const bloc = useMemo(() => blocPaiement(choisies), [choisies.map((d) => d.id).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const lignes = regroupe ? regrouperParNumero(bloc.lignes) : bloc.lignes;
   const totaux = totauxBloc(lignes, bloc.frais);
@@ -237,7 +239,8 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
         )}
         {typeActif === "wave" && (
           <div className="rounded-2xl border-2 border-sky-200 bg-sky-50/60 p-3 space-y-2">
-            {/* v639 (Mme SOULAMA, 01/01/2027) : fichier Wave, paiement et justificatif du paiement de masse sur la même page */}
+            {/* v639 (Mme SOULAMA, 01/01/2027) : fichier Wave, paiement et justificatif du paiement de masse sur la même page
+                v642 : rations, transport du personnel… seuls dans le bloc = aucun justificatif demandé */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button disabled={!lignes.length} onClick={fichierWaveDuBloc}
                 style={lignes.length ? { background: "linear-gradient(90deg, #0369a1, #0ea5e9)" } : undefined}
@@ -247,11 +250,14 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
               {peutPayerBloc && (
                 <button disabled={!choisies.length || choisies.length > MAX_BLOC} onClick={() => setPayer(true)}
                   className={`flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none ${fichierFait ? "ring-4 ring-ls-orange-200 animate-pulse" : ""}`}>
-                  <span className="w-6 h-6 rounded-full bg-white/25 grid place-items-center text-xs shrink-0">2</span><CheckCircle2 className="w-5 h-5 shrink-0" /> Payer et joindre le justificatif
+                  <span className="w-6 h-6 rounded-full bg-white/25 grid place-items-center text-xs shrink-0">2</span><CheckCircle2 className="w-5 h-5 shrink-0" /> {sansPiece ? "Payer le bloc" : "Payer et joindre le justificatif"}
                 </button>
               )}
             </div>
-            <p className="text-[11px] text-slate-600">{fichierFait
+            <p className="text-[11px] text-slate-600">{sansPiece
+              ? (fichierFait ? "Fichier téléchargé : faites l'envoi groupé dans Wave Business, puis touchez « Payer le bloc ». Rations et transport : aucun reçu ni justificatif à joindre."
+                : peutPayerBloc ? "1. Téléchargez le fichier et importez-le dans Wave Business. 2. Après l'envoi, payez le bloc ici. Rations et transport : aucun reçu ni justificatif à joindre." : "Téléchargez le fichier et importez-le dans Wave Business.")
+              : fichierFait
               ? "Fichier téléchargé : faites l'envoi groupé dans Wave Business, puis touchez « Payer et joindre le justificatif » avec le rapport ou le reçu Wave (PDF ou capture)."
               : peutPayerBloc ? "1. Téléchargez le fichier et importez-le dans Wave Business. 2. Après l'envoi, payez le bloc ici en joignant le justificatif du paiement de masse." : "Téléchargez le fichier et importez-le dans Wave Business."}</p>
           </div>
@@ -266,7 +272,7 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
           <>
             {typeActif !== "wave" && <button disabled={!choisies.length || choisies.length > MAX_BLOC} onClick={() => setPayer(true)}
               className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 hover:from-ls-orange-600 text-white font-black shadow disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
-              <CheckCircle2 className="w-5 h-5" /> Payer et joindre le justificatif : {libelleType(typeActif)} ({choisies.length} demande{choisies.length > 1 ? "s" : ""} · {formatF(choisies.reduce((t, d) => t + sortieDemande(d), 0))})
+              <CheckCircle2 className="w-5 h-5" /> {sansPiece ? "Payer le bloc" : "Payer et joindre le justificatif"} : {libelleType(typeActif)} ({choisies.length} demande{choisies.length > 1 ? "s" : ""} · {formatF(choisies.reduce((t, d) => t + sortieDemande(d), 0))})
             </button>}
             {choisies.length > MAX_BLOC && <p className="text-xs font-bold text-red-700 text-center">{MAX_BLOC} demandes au plus par bloc : décochez-en {choisies.length - MAX_BLOC}.</p>}
             {typeActif === "wave" && <p className="text-xs text-slate-600 flex items-start gap-1.5"><Info className="w-4 h-4 shrink-0 text-sky-600" />
@@ -305,6 +311,8 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
   const [enCours, setEnCours] = useState("");
   // Rations (16/12/2026) : « J'ai envoyé l'argent » suffit, sans justificatif ni reçu
   const avecRations = demandes.some((d) => sansJustificatif(d));
+  // v642 : un bloc fait seulement de rations, transport du personnel… : ni reçu ni justificatif à joindre
+  const sansPiece = demandes.length > 0 && demandes.every((d) => sansJustificatif(d));
   const [envoye, setEnvoye] = useState(false);
   const total = demandes.reduce((t, d) => t + sortieDemande(d), 0);
   const valider = async () => {
@@ -321,7 +329,7 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
     } finally { setEnCours(""); }
   };
   return (
-    <Fenetre titre={`Payer le bloc ${libelleType(type)} et joindre le justificatif`} Icone={CheckCircle2} sous={`${demandes.length} demande(s)`} onClose={onClose}>
+    <Fenetre titre={sansPiece ? `Payer le bloc ${libelleType(type)}` : `Payer le bloc ${libelleType(type)} et joindre le justificatif`} Icone={CheckCircle2} sous={`${demandes.length} demande(s)`} onClose={onClose}>
       <div className="space-y-3">
         <div className="rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white p-4 text-center">
           <p className="text-xs font-bold opacity-90">Sortie de la caisse ({libelleType(type)})</p>
@@ -338,12 +346,12 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
           ))}
         </ul>
         <Champ label="Référence du paiement (facultatif)"><input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={120} className={classeChamp} placeholder={type === "wave" ? "Ex. : envoi Wave groupé du 14/12" : type === "cheque" ? "Ex. : chèque n° 1234567" : "Ex. : référence du paiement"} /></Champ>
-        <ChoixJustificatifs fichiers={fichiers} setFichiers={setFichiers} type={type} />
+        {!sansPiece && <ChoixJustificatifs fichiers={fichiers} setFichiers={setFichiers} type={type} />}
         {avecRations && (
           <label className={`flex items-start gap-2.5 rounded-xl border-2 p-3 text-sm cursor-pointer ${envoye ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
             <input type="checkbox" checked={envoye} onChange={(e) => setEnvoye(e.target.checked)} className="mt-0.5 w-5 h-5" />
             <span><b className="text-[#0B1E45]">J'ai envoyé l'argent</b> sur le numéro Wave de chaque personne.
-              <span className="block text-xs text-slate-600 mt-0.5">Rations, transport du personnel, avances, prêts, salaires, santé : aucun justificatif n'est demandé.</span></span>
+              <span className="block text-xs text-slate-600 mt-0.5">Rations, transport du personnel, avances, prêts, salaires, santé : aucun reçu ni justificatif n'est demandé.</span></span>
           </label>
         )}
         {utilisateur?.codeCaisse === false
@@ -461,8 +469,9 @@ function BlocsPayes({ blocs, onOuvrir, onToast, peutJustifier, onRecharger }) {
                   {(b.photos?.length ? b.photos : b.photo ? [b.photo] : []).length > 0 ? (
                     <div className="flex flex-wrap gap-2">{(b.photos?.length ? b.photos : [b.photo]).map((p, k) => (
                       <a key={p.path || k} href={p.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-ls-blue-700 underline"><FileText className="w-3.5 h-3.5" />{p.nom || `Justificatif ${k + 1}`}</a>))}</div>
-                  ) : <p className="text-xs font-bold text-amber-700">Pas encore de justificatif du paiement de masse.</p>}
-                  {peutJustifier && (b.payees || []).length > 0 && (
+                  ) : b.sansJustificatif ? <p className="text-xs font-bold text-emerald-700">Aucun justificatif demandé (rations, transport du personnel…).</p>
+                    : <p className="text-xs font-bold text-amber-700">Pas encore de justificatif du paiement de masse.</p>}
+                  {peutJustifier && !b.sansJustificatif && (b.payees || []).length > 0 && (
                     <button onClick={() => setJustifier(b)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-50 border border-sky-300 text-xs font-bold text-sky-800"><Paperclip className="w-3.5 h-3.5" /> Joindre le justificatif</button>
                   )}
                   <div className="flex flex-wrap gap-1.5">

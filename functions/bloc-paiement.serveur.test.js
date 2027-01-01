@@ -54,7 +54,7 @@ describe("paiement d'un bloc", () => {
     expect(base.get("demandes/a").paiement).toMatchObject({ bloc: r.num, ref: "Envoi groupé" });
     expect(base.get("demandes/c").paiement).toBeUndefined();
     expect(base.get("caisse_solde/actuel").montant).toBe(100000 - 20200);
-    expect(base.get(`blocs_paiement/${r.num}`)).toMatchObject({ statut: "partiel", total: 20200, type: "wave" });
+    expect(base.get(`blocs_paiement/${r.num}`)).toMatchObject({ statut: "partiel", total: 20200, type: "wave", sansJustificatif: false });
     expect((await COMMANDES_CAISSE.listerBlocsPaiement(req({}))).blocs).toHaveLength(1);
   });
   it("code faux, solde Wave insuffisant ou compte non habilité : rien n'est payé", async () => {
