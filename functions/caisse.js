@@ -44,7 +44,7 @@ import {
   normaliserSerie, cleSerie, controlerReception, pneusDeReception, transfererVersSite, retourAuDepot,
   ligneJournalCaisse, MAX_PNEUS_OPERATION, aujourdhui, MAX_PROFORMAS,
   achatMaintenanceHorsCouloir, MESSAGE_ACHAT_PAR_LA_MAINTENANCE, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
-  sortieDuPaiement, ajusterFrais, peutAjusterFrais, validerDirection, sansJustificatif, dispenserJustificatif,
+  sortieDuPaiement, ajusterFrais, peutAjusterFrais, validerDirection, sansJustificatif, dispenserJustificatif, motifDispenseDevine,
 } from "./shared/caisse/index.js";
 import { planningSiBlocage, casesDesMois } from "./planning.js";
 import { bloquerSiSanction } from "./sanctions-blocage.js";
@@ -682,6 +682,28 @@ const joindreJustificatifPdr = (request) => {
 const dispenserJustificatifDemande = (request) => agir(request, (d, u, config, now) =>
   dispenserJustificatif(d, u, config, { now, motif: String(request.data?.motif || ""), note: texte(request.data?.note) }));
 
+/** Dispense en groupe (Mme SOULAMA, 01/01/2027) : anciennes rations / transports saisis sous une autre nature,
+ *  100 au plus ; chacune dans sa transaction, motif deviné de l'objet ; une refusée n'empêche pas les autres */
+export const MAX_DISPENSE_GROUPEE = 100;
+async function dispenserJustificatifsGroupe(request) {
+  const ids = [...new Set((Array.isArray(request.data?.ids) ? request.data.ids : []).map(String).filter(Boolean))];
+  if (!ids.length) throw new ErreurCaisse("invalid-argument", "Aucune demande choisie.");
+  if (ids.length > MAX_DISPENSE_GROUPEE) throw new ErreurCaisse("invalid-argument", `${MAX_DISPENSE_GROUPEE} demandes au plus à la fois.`);
+  const u = utilisateurCaisse(request);
+  const faites = [];
+  const erreurs = [];
+  for (const id of ids) {
+    try {
+      const r = await agir({ ...request, data: { id } }, (d, x, config, now) =>
+        dispenserJustificatif(d, x, config, { now, motif: motifDispenseDevine(d), note: "Réglé en groupe" }), null, u);
+      faites.push(r.num);
+    } catch (e) {
+      erreurs.push({ id, message: e.message || "Erreur" });
+    }
+  }
+  return { faites, erreurs };
+}
+
 const deciderSansRecuDemande = (request) => agir(request, (d, u, config, now) =>
   deciderSansRecu(d, u, config, { now, decision: request.data?.decision === "valider" ? "valider" : "refuser", note: texte(request.data?.note) }));
 
@@ -1103,7 +1125,7 @@ const retournerPneusAuDepot = (request) => deplacerPneus(request, (pneu, config)
   retourAuDepot(pneu, { depot: config.depot, motif: texte(request.data?.motif) }));
 
 export const COMMANDES_CAISSE = {
-  creerDemande, relevesCarburant, ajusterFraisDemande, validerDirectionDemande, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, dispenserJustificatifDemande, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreJustificatifBloc, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
+  creerDemande, relevesCarburant, ajusterFraisDemande, validerDirectionDemande, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, dispenserJustificatifDemande, dispenserJustificatifsGroupe, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreJustificatifBloc, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
   recalculerEtatsDemandes, completerMouvements, migrerValidationFinale, ajusterCircuitsN1Rh, definirCodeCaisse: definirCodePersonnel, reinitialiserCodeCaisse, habiliterPayeur,
   modifierDemande, annulerDemande, enregistrerConfigCaisse, enregistrerPersonnel, ajouterPersonne: ajouterPersonneCaisse, modifierPersonne: modifierPersonneCaisse,
   approvisionnerCaisse, definirSoldeCaisse, modifierSites, presencesNourriture,

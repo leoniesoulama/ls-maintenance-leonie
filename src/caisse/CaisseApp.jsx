@@ -25,7 +25,7 @@ import {
   groupeAffichage, actionAttendue, classerParPriorite, peutValiderDirection, titresGroupes, peutValider, peutValiderPdrEnCaisse, fournisseurManquant, infosEnAttente, peutRepondreInfos, sansRecuEnAttente,
   estDemandeMaintenance, estRepriseMaintenance, alerteAchatMaintenance, TEXTE_ALERTE_MAINTENANCE, COULEUR_ALERTE_MAINTENANCE,
   voitToutesLesDemandes, TYPES_N1, estValideurRations, TYPES_VALIDEUR_RATIONS, FILTRE_DATE_VIDE, plageDuFiltre, filtreActif, filtrerParDateEtMontant, resumeFiltre, montantPaye, resteAPayer, acomptesDe,
-  droitAjoutPersonne, chauffeursDemande, libelleConcernes, payeurDirection,
+  droitAjoutPersonne, chauffeursDemande, libelleConcernes, payeurDirection, peutDispenserJustificatif, motifDispenseDevine,
 } from "../../functions/shared/caisse/index.js";
 import MonCodeCaisse from "./CodeCaisse";
 import {
@@ -535,6 +535,55 @@ function ValidationGroupee({ demandes, onClose, onFini, onToast }) {
   );
 }
 
+/** Dispense en groupe : chaque demande garde son motif deviné (Ration, Transport, Ration et transport) ; décocher possible */
+function DispenseGroupee({ demandes, onClose, onFini, onToast }) {
+  const [exclues, setExclues] = useState([]);
+  const [enCours, setEnCours] = useState(false);
+  const choisies = demandes.filter((d) => !exclues.includes(d.id));
+  const basculer = (id) => setExclues((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
+  const regler = async () => {
+    setEnCours(true);
+    try {
+      const faites = [], erreurs = [];
+      for (let i = 0; i < choisies.length; i += 100) {
+        const r = await commandeCaisse("dispenserJustificatifsGroupe", { ids: choisies.slice(i, i + 100).map((d) => d.id) });
+        faites.push(...(r.faites || [])); erreurs.push(...(r.erreurs || []));
+      }
+      const num = (id) => demandes.find((d) => d.id === id)?.num || id;
+      if (erreurs.length) onToast(`✅ ${faites.length} réglée(s) · ❌ ${erreurs.length} non réglée(s) : ${erreurs.map((e) => `${num(e.id)} (${e.message})`).join(" ; ")}`, "err");
+      else onToast(`✅ ${faites.length} demande${faites.length > 1 ? "s" : ""} : plus aucun justificatif demandé`);
+      onFini();
+    } catch (e) {
+      onToast("❌ " + messageErreur(e), "err");
+      setEnCours(false);
+    }
+  };
+  return (
+    <Fenetre titre="Pas de justificatif : régler en groupe" Icone={CheckCircle2} onClose={onClose}>
+      <p className="text-xs text-slate-600">Décochez une demande qui n’est pas vraiment une ration ou un transport : elle gardera son justificatif.</p>
+      <ul className="max-h-72 overflow-y-auto divide-y divide-slate-100 text-sm">
+        {demandes.map((d) => { const ok = !exclues.includes(d.id); return (
+          <li key={d.id}>
+            <button onClick={() => basculer(d.id)} className="w-full py-2 flex items-start gap-2 text-left">
+              {ok ? <CheckSquare className="w-5 h-5 text-emerald-600 shrink-0" /> : <Square className="w-5 h-5 text-slate-400 shrink-0" />}
+              <span className="flex-1 min-w-0">
+                <span className="block mot-entier"><span className="font-mono text-xs text-slate-500">{d.num}</span> {d.objet}</span>
+                <span className="block text-[11px] text-slate-500">{d.typeNom} · {d.site || "—"} · <b className="text-emerald-700">{motifDispenseDevine(d)}</b></span>
+              </span>
+              <b className="whitespace-nowrap">{formatF(d.total)}</b>
+            </button>
+          </li>
+        ); })}
+      </ul>
+      <p className="text-xs text-slate-500">Chaque demande passe en « Payée – justifiée » (ou n’aura pas de justificatif après son paiement). Votre nom est gardé dans son historique.</p>
+      <button onClick={regler} disabled={enCours || !choisies.length}
+        className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-bold text-sm flex items-center justify-center gap-2">
+        {enCours ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} {enCours ? "En cours…" : `Régler les ${choisies.length} demande${choisies.length > 1 ? "s" : ""}`}
+      </button>
+    </Fenetre>
+  );
+}
+
 /** Carte d'une demande dans les listes : bordure et étiquette à la couleur de l'état */
 /** Nom court d'une étape du circuit (tuiles de la carte) */
 function nomEtapeCircuit(x, utilisateurs) {
@@ -729,6 +778,9 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
   const nbAFaire = (groupes.find((x) => x.g === 1)?.l.length || 0) + aCompleter.length;
   // Un bouton choisi : en tête, seulement les demandes concernées (pas d'encadré au-dessus)
   const sansFiltre = filtre.statut === "tous" || filtre.statut === "afaire";
+  // Dispense en groupe (01/01/2027) : rations / transports saisis sous une autre nature, onglet « Justificatif »
+  const dispensables = filtre.statut === "paye_attente" ? items.filter((d) => peutDispenserJustificatif(d, utilisateur)) : [];
+  const [dispenseGroupe, setDispenseGroupe] = useState(false);
   const basculer = (id) => setChoix((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const filtrer = (statut) => setFiltre((f) => ({ ...f, statut: f.statut === statut && statut !== "tous" ? "tous" : statut }));
 
@@ -810,6 +862,26 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
             onChange={(dm) => setFiltre((f) => ({ ...f, dm }))}
             onReinitialiser={() => setFiltre((f) => ({ ...f, site: "", service: "", q: "", dm: FILTRE_DATE_VIDE }))} />
         </section>
+      )}
+
+      {dispensables.length > 0 && (
+        <section className="rounded-3xl border-2 border-emerald-300 bg-emerald-50 p-3 space-y-2">
+          <div className="flex items-start gap-3">
+            <span className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0"><CheckCircle2 className="w-5 h-5" /></span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-black text-emerald-900"><span>{dispensables.length} ration{dispensables.length > 1 ? "s" : ""} ou transport{dispensables.length > 1 ? "s" : ""} saisi{dispensables.length > 1 ? "s" : ""} sous une autre nature</span></h3>
+              <p className="text-xs text-emerald-800">L’objet parle de ration ou de transport, mais la nature choisie était « Administratif », « Autre »… Aucun justificatif n’est demandé pour ces paiements.</p>
+            </div>
+          </div>
+          <button onClick={() => setDispenseGroupe(true)} disabled={!navigator.onLine}
+            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm">
+            <Check className="w-4 h-4" /> Les régler toutes d’un coup ({dispensables.length})
+          </button>
+        </section>
+      )}
+      {dispenseGroupe && (
+        <DispenseGroupee demandes={dispensables} onToast={onToast}
+          onClose={() => setDispenseGroupe(false)} onFini={() => setDispenseGroupe(false)} />
       )}
 
       <div id="a-faire" className="scroll-mt-20" />

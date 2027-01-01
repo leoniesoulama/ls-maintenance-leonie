@@ -160,3 +160,19 @@ describe("v639 : justificatif du paiement de masse", () => {
     expect(base.get(`blocs_paiement/${r.num}`).photo).toMatchObject({ path: "photos/caisse/tard.pdf" });
   });
 });
+
+// Mme SOULAMA, 01/01/2027 : anciennes rations / transports saisis sous une autre nature, réglés d'un coup
+describe("dispense de justificatif en groupe", () => {
+  it("chaque demande qui parle de ration ou de transport est réglée avec son motif ; une vidange est refusée sans bloquer", async () => {
+    const payee = { statut: "valide", paiement: { at: 1, mode: W }, type: "admin", typeNom: "Administratif" };
+    base.set("demandes/r1", demande("101", { ...payee, objet: "Ration du jour" }));
+    base.set("demandes/r2", demande("102", { ...payee, objet: "Remboursement de transport et ration du jour" }));
+    base.set("demandes/v", demande("103", { ...payee, type: "autre", objet: "Demande de la vidange" }));
+    const r = await COMMANDES_CAISSE.dispenserJustificatifsGroupe(req({ ids: ["r1", "r2", "v"] }));
+    expect(r.faites).toEqual(["LS-2612-101", "LS-2612-102"]);
+    expect(r.erreurs).toEqual([expect.objectContaining({ id: "v" })]);
+    expect(base.get("demandes/r1")).toMatchObject({ etat: "justifiee", dispenseJustificatif: { motif: "Ration" } });
+    expect(base.get("demandes/r2").dispenseJustificatif.motif).toBe("Ration et transport");
+    expect(base.get("demandes/v").dispenseJustificatif).toBeUndefined();
+  });
+});

@@ -159,19 +159,27 @@ export const paiementRefuse = (d) => d?.statut === "refuse" && d?.refus?.paiemen
 // Paiements faits directement au salarié (accord de Mme SOULAMA du 25/12/2026, chauffeurs bloqués par le délai de 48 h) :
 // l'envoi coché par la caisse vaut preuve, comme pour les rations (16/12/2026)
 // Transport du personnel ajouté le 25/12/2026 (Mme SOULAMA : « plus la peine de demander le ticket »)
-export const TYPES_SANS_JUSTIFICATIF = ["ration", "avance", "pret", "salaire", "heures_sup", "sante", "transport", "transport_admin"];
+// Frais de route ajoutés le 01/01/2027 (Mme SOULAMA : « comme les rations »)
+export const TYPES_SANS_JUSTIFICATIF = ["ration", "avance", "pret", "salaire", "heures_sup", "sante", "transport", "transport_admin", "route"];
 // v642 : une ration ou un transport saisi sous une autre nature (« Administratif », « Autre »…) peut être dispensé
 // de justificatif par la caisse, la RAF ou la Direction (dispenseJustificatif { at, by, motif })
 export const sansJustificatif = (d) => TYPES_SANS_JUSTIFICATIF.includes(d?.type) || !!d?.dispenseJustificatif;
 export const MOTIFS_DISPENSE = ["Ration", "Transport", "Ration et transport"];
 export const MOTS_RATION_TRANSPORT = /\b(rations?|transports?)\b/i;
-export const parleDeRationTransport = (d) => MOTS_RATION_TRANSPORT.test([d?.objet, ...(d?.lignes || []).map((l) => l?.lib)].filter(Boolean).join(" "));
+const texteDispense = (d) => [d?.objet, ...(d?.lignes || []).map((l) => l?.lib)].filter(Boolean).join(" ");
+export const parleDeRationTransport = (d) => MOTS_RATION_TRANSPORT.test(texteDispense(d));
+/** Motif proposé d'après l'objet et les lignes (dispense en groupe, 01/01/2027) */
+export function motifDispenseDevine(d) {
+  const t = texteDispense(d);
+  const r = /\brations?\b/i.test(t), tr = /\btransports?\b/i.test(t);
+  return r && tr ? "Ration et transport" : r ? "Ration" : "Transport";
+}
 export function peutDispenserJustificatif(d, u) {
   if (!d || sansJustificatif(d) || ["refuse", "annule"].includes(d.statut) || !parleDeRationTransport(d)) return false;
   if (d.justificatif && !(d.justificatif.sansRecu && d.justificatif.validation === "attente")) return false;
   return !!u?.support || a(u, "DG") || a(u, "RAF") || a(u, "CAISSE");
 }
-export const MESSAGE_ENVOI_RATION = "Cochez « J'ai envoyé l'argent » pour confirmer l'envoi. Aucun justificatif n'est demandé pour les rations, le transport du personnel, les avances, prêts, salaires, heures supplémentaires et frais de santé.";
+export const MESSAGE_ENVOI_RATION = "Cochez « J'ai envoyé l'argent » pour confirmer l'envoi. Aucun justificatif n'est demandé pour les rations, le transport du personnel, les frais de route, les avances, prêts, salaires, heures supplémentaires et frais de santé.";
 export const aRecuPaiement = (d) => !!(d?.paiement?.photo || d?.recuPaiement || d?.recu || (d?.recusPaiement || []).length || (sansJustificatif(d) && d?.paiement));
 const avecAcomptes = (d) => Array.isArray(d?.acomptes) && d.acomptes.length > 0;
 /** Justificatif accepté : pièce jointe, ou « sans reçu » validé par la Direction (formation du 19/10/2026, point 15) */
