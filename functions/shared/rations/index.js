@@ -325,6 +325,28 @@ export function demandePourJournee(demandes = [], lots = {}, { site, date }) {
 }
 
 /** Lot après ajout de nouvelles lignes (journées pas encore engagées) */
+/**
+ * « Non » du superviseur gardé (signalement de Tongon, 01/01/2027 : « lorsque je décoche pour ne pas leur attribuer de
+ * ration, au moment de lancer la demande, leurs noms se recochent automatiquement ») : les journées répondues « Non » à
+ * l'envoi d'un lot (`lot.exclus`) restent « Non » au calcul suivant et ne sont jamais ajoutées d'office à une demande.
+ * Le superviseur peut toujours les repasser à « Oui » lui-même.
+ */
+export function indexExclus(lots = []) {
+  const idx = new Map();
+  for (const lot of lots || []) {
+    for (const x of lot?.exclus || []) {
+      const info = { num: lot.num || "", at: lot.at || 0 };
+      if (x?.id) idx.set(`id:${x.id}`, info);
+      if (x?.date && x?.cle) idx.set(`j:${x.date}|${x.cle}`, info);
+    }
+  }
+  return idx;
+}
+export const exclusDe = (idx, l) => (idx && l ? idx.get(`id:${l.id}`) || idx.get(`j:${l.date}|${l.cle}`) || null : null);
+/** Lignes du calcul marquées `exclu` (n° de la demande où le « Non » a été donné) */
+export function marquerExclus(droits = [], idx) {
+  return (droits || []).map((l) => { const e = exclusDe(idx, l); return e ? { ...l, exclu: e.num || true } : l; });
+}
 export function lotAvecAjout(lot, nouvelles, { now, par, exclus = [] }) {
   const lignes = [...(lot.lignes || []), ...nouvelles];
   const dates = lignes.map((l) => l.date).filter(Boolean).sort();

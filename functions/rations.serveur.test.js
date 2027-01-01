@@ -394,6 +394,20 @@ describe("montants confirmés par le superviseur avant l'envoi (13/12/2026)", ()
   });
 });
 
+describe("« Non » du superviseur gardé (01/01/2027)", () => {
+  it("une journée répondue « Non » reste à « Non » au calcul suivant et n'est jamais ajoutée d'office", async () => {
+    const a0 = await C.apercuRations(req("sup", "SUP", periode));
+    const b = a0.droits.find((l) => l.cle === "b");
+    const r1 = await C.soumettreLotRations(req("sup", "SUP", { ...periode, exclus: [b.id] }));
+    const a1 = await C.apercuRations(req("sup", "SUP", periode));
+    expect(a1.droits.find((l) => l.cle === "b")?.exclu).toBe(base.get(`demandes/${r1.id}`).num);
+    // confirmée à nouveau (correction, valideur) : pas d'ajout automatique à la demande
+    expect(await ajouterRationApresConfirmation({ uid: "sup", nom: "SUP" }, "2")).toBeNull();
+    const lot = base.get(`rations_lots/${base.get(`demandes/${r1.id}`).origine.id}`);
+    expect(lot.lignes.map((l) => l.cle)).not.toContain("b");
+  });
+});
+
 describe("journée confirmée après l'envoi : ajoutée directement à la demande du jour (13/12/2026)", () => {
   it("ajoute la ration de la journée confirmée à la demande du site et du jour, une seule fois ; refuse un doublon au regroupement", async () => {
     const a0 = await C.apercuRations(req("sup", "SUP", periode));

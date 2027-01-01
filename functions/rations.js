@@ -22,7 +22,7 @@ import { auDelaDeLaRotation, clePersonne as clePersonneRotation } from "./shared
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { siteActuel } from "./shared/sites.js";
 import { calculerRations, demandeDuLot, actionsException, avancerException, MAX_LIGNES_LOT, baremesDe, ajouterBareme, annulerBareme, retirerDuLot, appliquerMontants, ligneDuLot, annuaireWaves, avecWavesConnus, appliquerWaves, MESSAGE_CONFIRMER_MONTANTS, doublonsAvecLot, texteDoublonsLot, demandePourJournee,
-  demandeRegroupable, lotAvecAjout, demandeAvecAjout, MESSAGE_DEJA_VALIDEE } from "./shared/rations/index.js";
+  demandeRegroupable, lotAvecAjout, demandeAvecAjout, MESSAGE_DEJA_VALIDEE, indexExclus, exclusDe, marquerExclus } from "./shared/rations/index.js";
 import { fusionnerConfig, avecEtat, estMobileMoney, cleCompteur, formaterNumero, modesPermis, MESSAGE_RATION_WAVE } from "./shared/caisse/index.js";
 import { fusionnerConfigPointage, estResponsableNomme, horloge } from "./shared/pointage/index.js";
 import { peutValiderSite, messageValidateur, validateursDuSite, mobilesDuSite, suppleantsDuSite } from "./shared/pointage/validateurs.js";
@@ -140,9 +140,19 @@ async function apercuRations(request) {
   // Une personne, une ration par jour (25/12/2026) : déjà dans une autre demande de ration (faite à la main dans la Caisse)
   const deja = droits.preparer ? await dejaDemandees(r.droits) : new Map();
   const avecDeja = (l) => (deja.has(`${cleDoublon(l.nom)}|${l.date}`) ? { ...l, dejaDemande: deja.get(`${cleDoublon(l.nom)}|${l.date}`) } : l);
-  return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: avecWavesConnus(r.droits, annuaire).map(avecActions).map(avecDeja), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparerSite(r.site || request.data?.site), baremes,
+  // « Non » déjà donné à un envoi précédent : la personne reste à « Non » (01/01/2027)
+  const exclus = await exclusDuSite(r.site || request.data?.site).catch(() => new Map());
+  return { ...r, aConfirmer: r.aConfirmer.map(avecActions), sansDroit: r.sansDroit.map(avecActions), droits: marquerExclus(avecWavesConnus(r.droits, annuaire).map(avecActions).map(avecDeja), exclus), modes: modesPermis("ration", config.modes), peutEnvoyer: droits.preparerSite(r.site || request.data?.site), baremes,
     valideurs: (() => { const p = droits.pointage; const s = r.site || request.data?.site; return [...validateursDuSite(p, s), ...mobilesDuSite(p, s), ...suppleantsDuSite(p, s)].map((x) => x.nom); })(),
     regroupables: droits.preparerSite(r.site || request.data?.site) ? await demandesRegroupables(r.site || request.data?.site) : [] };
+}
+
+/** Journées répondues « Non » par le superviseur dans les lots du site (01/01/2027) */
+async function exclusDuSite(site) {
+  if (!site) return new Map();
+  let q = db().collection("rations_lots").where("site", "==", site);
+  if (typeof q.select === "function") q = q.select("exclus", "num", "at");
+  return indexExclus((await q.get()).docs.map((d) => d.data()));
 }
 
 /** Personnes du calcul qui ont déjà une ration ce jour-là dans une autre demande : clé « nom|date » → où en est cette demande */
@@ -300,7 +310,9 @@ export async function ajouterRationApresConfirmation(u, jourId) {
     const cible = demandePourJournee(demandes, lots, { site, date: j.date });
     if (!cible) return null;
     const { r } = await calcul({ site, du: j.date, au: j.date });
-    const trouvees = r.droits.filter((l) => l.cle === j.cle && l.date === j.date);
+    const exclus = await exclusDuSite(site);
+    // Jamais d'ajout d'office d'une journée répondue « Non » par le superviseur (01/01/2027)
+    const trouvees = r.droits.filter((l) => l.cle === j.cle && l.date === j.date && !exclusDe(exclus, l));
     if (!trouvees.length) return null;
     // Pas d'ajout sans numéro Wave connu pour la personne (sinon la journée reste au calcul du superviseur)
     const droits = appliquerWaves(trouvees, {}, await lireAnnuaireWaves());

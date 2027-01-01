@@ -61,7 +61,7 @@ const chiffres = (x) => String(x ?? "").replace(/\D/g, "");
 export const waveDe = (l, waves) => { if (l.waveConfirme) return chiffres(l.wave); const c = cleSansOrdre(l.nom); return c in waves ? chiffres(waves[c]) : chiffres(l.wave); };
 
 // Une personne, une ration par jour (25/12/2026) : déjà demandée ailleurs → « Non » d'office, « Oui » impossible
-const dejaNon = (x) => new Set((x?.droits || []).filter((l) => l.dejaDemande).map((l) => String(l.id)));
+const dejaNon = (x) => new Set((x?.droits || []).filter((l) => l.dejaDemande || l.exclu).map((l) => String(l.id)));
 
 function ChoixOuiNon({ lignes, non, basculer, toutOui, montants, changerMontant, waves, changerWave }) {
   const [ouvert, setOuvert] = useState("");
@@ -86,6 +86,7 @@ function ChoixOuiNon({ lignes, non, basculer, toutOui, montants, changerMontant,
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-bold mot-entier">{l.nom}</div>
                   <div className="text-xs text-slate-500">{jourFr(l.date)}{l.poste ? ` · ${l.poste}` : ""}{l.engin ? ` · ${l.engin}` : ""}</div>
+                  {l.exclu && !l.dejaDemande && <div className="text-[11px] font-bold text-amber-700">Vous avez répondu « Non » pour cette journée{typeof l.exclu === "string" && l.exclu ? ` (envoi ${l.exclu})` : ""}. Elle reste à « Non » : touchez « Oui » seulement si vous changez d'avis.</div>}
                   {l.dejaDemande && <div className="text-[11px] font-bold text-red-700">Déjà une ration ce jour-là : {l.dejaDemande}. Une seule par personne et par jour.</div>}
                 </div>
                 <div className="text-right shrink-0">

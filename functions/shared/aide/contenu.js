@@ -200,6 +200,13 @@ export const QUESTIONS = [
       { t: "Quand un mécanicien enregistre une « Pièce changée » sur un camion, les articles réservés à ce camion arrivent en tête de la liste du stock, marqués « Pour ce camion ».",
         img: { e: "MAINTENANCE", t: "Article du stock", b: [["liste", ["Filtre à huile · ✓ Pour ce camion", "Filtre à air · libre"], ""]], f: 0 } },
     ] },
+  { id: "ration-non-garde", module: "pointage", q: "J'ai répondu « Non » pour une personne : pourquoi revient-elle à « Oui » ?", mots: ["non", "oui", "ration", "decoche", "recoche", "lot", "exclu", "superviseur", "envoi"],
+    etapes: [
+      { t: "Depuis la version 636, un « Non » donné à l'envoi des rations est gardé : au calcul suivant, la personne reste à « Non », avec la mention « Vous avez répondu Non pour cette journée ».",
+        img: { e: "POINTAGE", t: "Rations", b: [["carte", "DUPONT JEAN · 31/12", "Vous avez répondu « Non » : elle reste à « Non »"], ["choix", "Oui | Non", "Non"]], f: 1 } },
+      { t: "Une journée répondue « Non » n'est jamais ajoutée d'office à une demande, même si son pointage est confirmé ou corrigé plus tard. Pour la payer, touchez vous-même « Oui » et renvoyez.",
+        img: { e: "POINTAGE", t: "Rations", b: [["bouton", "Oui", "vert"], ["bouton", "Envoyer à la Caisse", "orange"]], f: 0 } },
+    ] },
   { id: "validations-arret-maladie", module: "pointage", q: "Puis-je encore valider pendant un arrêt maladie ?", mots: ["malade", "arret maladie", "valider", "validation", "payer", "bloque", "absent", "chez moi", "pointage", "demande"],
     etapes: [
       { t: "En règle générale, non : un jour pointé « Malade », l'application refuse les validations, les visas et les paiements, et votre responsable désigne un remplaçant.",
@@ -1805,6 +1812,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-01", version: 636, titre: "Rations : un « Non » reste un « Non »", texte: "Une personne répondue « Non » à l'envoi des rations reste à « Non » au calcul suivant et n'est plus jamais ajoutée d'office à une demande.", question: "ration-non-garde" },
   { date: "2026-12-31", version: 635, titre: "Mme TANO garde tous ses droits, même en arrêt maladie", texte: "La responsable administrative et financière valide, paie, vise et fait ses demandes de paiement comme au bureau, même un jour déclarée malade et même sans avoir pointé. Les autres restent soumis à la règle de l'arrêt maladie.", question: "validations-arret-maladie" },
   { date: "2026-12-31", version: 634, titre: "Stock : articles reliés à un camion, un logement ou une personne", texte: "Chaque article du stock peut être affilié à un ou plusieurs camions ou engins, à un logement d'un site ou à une personne, toujours en le choisissant dans une liste. Après un inventaire, on affilie plusieurs articles d'un coup. Les articles réservés à un camion arrivent en tête quand on enregistre une pièce changée sur ce camion.", question: "affilier-article-stock" },
   { date: "2026-12-31", version: 633, titre: "Rations : le montant modifié reste affiché", texte: "Après l'envoi d'une demande de rations, la liste « Déjà dans un lot » montrait le montant du barème (ex. 2 500 F) au lieu du montant mis par le superviseur (ex. 1 000 F), ce qui faisait croire que le changement n'avait pas été pris. Elle montre maintenant le montant envoyé et le numéro de la demande : inutile d'annuler et de renvoyer.", question: "ration-montant-envoye" },
