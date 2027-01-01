@@ -8,6 +8,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Layers, Copy, Download, CheckSquare, Square, AlertTriangle, Users, Wallet, Receipt, Info, Banknote, FileText, ArrowLeftRight, CircleDollarSign, CheckCircle2, History, ChevronDown, ChevronUp, Camera, Paperclip, Upload, X } from "lucide-react";
 import Select from "../Select";
+import ListeCoches from "../ListeCoches";
 import Tableau from "../Tableau";
 import { EnTetePage, BoutonRetour, Bandeau, ChiffreBandeau } from "../habillage";
 import { useDetail } from "../DetailChiffre";
@@ -27,12 +28,16 @@ const estWave = (m) => /mobile|wave/i.test(String(m || ""));
 const ICONES_TYPE = { wave: IconeWave, especes: Banknote, cheque: FileText, virement: ArrowLeftRight };
 const COULEURS_TYPE = { wave: "from-sky-500 to-sky-400", especes: "from-emerald-600 to-emerald-500", cheque: "from-purple-700 to-purple-500", virement: "from-ls-blue-700 to-ls-blue-500" };
 const siteDans = (d, site) => site === TOUS || String(d.site || "").split(",").map((x) => x.trim()).includes(site);
+// v640 : nature de la demande (ration, transport, carburant…), pour ne voir que les types choisis
+const cleNature = (d) => String(d.type || d.typeNom || "autre");
+const libelleNature = (d) => String(d.typeNom || d.type || "Autre");
 const dateHeure = (t) => (t ? new Date(t).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
 
 export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, onToast }) {
   const tout = useMemo(() => blocPaiement(toutes || []), [toutes]);
   const [type, setType] = useState("wave");
   const [site, setSite] = useState(TOUS);
+  const [natures, setNatures] = useState([]); // vide = tous les types de paiement
   const [exclus, setExclus] = useState(() => new Set());
   const [regroupe, setRegroupe] = useState(false);
   const [payer, setPayer] = useState(false);
@@ -42,10 +47,20 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
   useEffect(() => { chargerBlocs(); }, []);
 
   const sites = useMemo(() => [...new Set(tout.demandes.flatMap((d) => String(d.site || "").split(",").map((s) => s.trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [tout.demandes]);
-  // Un bloc par type de paiement (sur le site choisi)
-  const types = blocsParType(tout.demandes.filter((d) => siteDans(d, site)));
+  // Types de paiement (natures) présents sur le site choisi, avec leur nombre
+  const optionsNatures = useMemo(() => {
+    const m = new Map();
+    for (const d of tout.demandes.filter((x) => siteDans(x, site))) {
+      const k = cleNature(d); const o = m.get(k) || { valeur: k, nom: libelleNature(d), n: 0 }; o.n += 1; m.set(k, o);
+    }
+    return [...m.values()].sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map((o) => ({ valeur: o.valeur, libelle: `${o.nom} (${o.n})` }));
+  }, [tout.demandes, site]);
+  const naturesActives = natures.filter((k) => optionsNatures.some((o) => o.valeur === k));
+  const natureDans = (d) => !naturesActives.length || naturesActives.includes(cleNature(d));
+  // Un bloc par type de paiement (sur le site et les natures choisis)
+  const types = blocsParType(tout.demandes.filter((d) => siteDans(d, site) && natureDans(d)));
   const typeActif = types.some((t) => t.type === type) ? type : (types[0]?.type || type);
-  const visibles = tout.demandes.filter((d) => typePaiement(d.mode) === typeActif && siteDans(d, site));
+  const visibles = tout.demandes.filter((d) => typePaiement(d.mode) === typeActif && siteDans(d, site) && natureDans(d));
   const choisies = visibles.filter((d) => !exclus.has(d.id));
   const bloc = useMemo(() => blocPaiement(choisies), [choisies.map((d) => d.id).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const lignes = regroupe ? regrouperParNumero(bloc.lignes) : bloc.lignes;
@@ -55,7 +70,8 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
     sous: [l.intitule, l.wave ? `Wave ${l.wave}` : "Sans numéro Wave"].filter(Boolean).join(" · "), valeur: formatF(l.montant), alerte: !l.wave && typeActif === "wave", onClick: regroupe ? undefined : () => onOuvrir(l.id) })) });
   const basculer = (id) => setExclus((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const toutCocher = (oui) => setExclus(oui ? new Set() : new Set(visibles.map((d) => d.id)));
-  const filtres = [libelleType(typeActif), site || "Tous les sites"].join(" · ");
+  const nomsNatures = naturesActives.map((k) => (optionsNatures.find((o) => o.valeur === k)?.libelle || k).replace(/ \(\d+\)$/, ""));
+  const filtres = [libelleType(typeActif), site || "Tous les sites", nomsNatures.length ? nomsNatures.join(", ") : ""].filter(Boolean).join(" · ");
 
   const [fichierFait, setFichierFait] = useState(false);
   const peutPayerBloc = !!(utilisateur?.payeur || payeurDirection(utilisateur));
@@ -95,6 +111,17 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
           <option value={TOUS}>Tous les sites</option>
           {sites.map((x) => <option key={x} value={x}>{x}</option>)}
         </Select>
+        <ListeCoches options={optionsNatures} valeurs={naturesActives} onChange={(v) => { setNatures(v); setExclus(new Set()); setFichierFait(false); }}
+          vide="Tous les types de paiement" unite="type(s) de paiement choisi(s)" titre="Types de paiement" rechercheTexte="Rechercher (ration, transport…)" className={classeChamp} />
+        {naturesActives.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {naturesActives.map((k, i) => (
+              <button key={k} type="button" onClick={() => { setNatures(naturesActives.filter((x) => x !== k)); setExclus(new Set()); setFichierFait(false); }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-xs font-bold text-sky-800">{nomsNatures[i]} <X className="w-3 h-3" /></button>
+            ))}
+            <button type="button" onClick={() => { setNatures([]); setExclus(new Set()); setFichierFait(false); }} className="text-xs font-bold text-slate-600 underline">Tout afficher</button>
+          </div>
+        )}
         <p className="text-xs text-slate-600 flex items-start gap-1.5"><CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
           Seules les demandes dont toutes les validations sont faites, validation finale comprise, entrent dans un bloc. Une demande encore dans le circuit n'y apparaît pas.</p>
         {!types.length && <p className="rounded-2xl border-2 border-dashed border-slate-200 p-5 text-center text-sm text-slate-500">Aucune demande entièrement validée à payer.</p>}
