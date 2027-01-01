@@ -608,7 +608,7 @@ export const QUESTIONS = [
       { t: "Touchez « Marquer comme payées ». Ces journées ne peuvent plus être envoyées en Caisse, ni par un superviseur, ni par l'application. En cas d'erreur, la RAF ou la Direction annule le marquage avec un motif.",
         img: { e: "CAISSE", t: "Rations payées hors application", b: [["carte", "Tongon · 14/12 au 20/12", "461 journées · Reçu Wave"], ["bouton", "Annuler (erreur)"]], f: 0 } },
     ] },
-  { id: "rotations-a-l-avance", module: "caisse", q: "Comment préparer une rotation (transport) à l'avance ?", mots: ["rotation", "a l'avance", "avance", "transport", "depart sur site", "depart en repos", "preparer", "deux semaines", "validation detaillee", "validation globale"],
+  { id: "rotations-a-l-avance", module: "caisse", q: "Comment préparer une rotation (transport) à l'avance ?", mots: ["rotation", "a l'avance", "avance", "transport", "depart sur site", "depart en repos", "preparer", "deux semaines", "validation detaillee", "validation globale", "whatsapp", "liste", "prevenir", "ne pas faire de demande"],
     etapes: [
       { t: "Caisse › « Rotations à l'avance » › « Préparer une rotation » : type (départ sur site, départ en repos), site, date du départ (de demain à 14 jours), puis une ligne par personne : nom, trajet, numéro Wave, montant.",
         img: { e: "CAISSE", t: "Préparer une rotation", b: [["choix", ["Départ sur site", "Départ en repos", "Autre"], 0], ["champ", "Date du départ", "02/01/2027"], ["carte", "KONE ALI", "Abidjan → Tongon · 15 000 F"], ["bouton", "Enregistrer la rotation", "bleu"]], f: 3 } },
@@ -616,7 +616,11 @@ export const QUESTIONS = [
         img: { e: "CAISSE", t: "Départ le 02/01/2027", b: [["carte", "KONE ALI", "Abidjan → Tongon · 15 000 F"], ["bouton", "Valider cette ligne", "vert"]], f: 1 } },
       { t: "Validation globale : quand toutes les lignes sont validées, touchez « Validation globale de la rotation ».",
         img: { e: "CAISSE", t: "Départ le 02/01/2027", b: [["etat", "Lignes validées : 2 sur 2", "vert"], ["bouton", "Validation globale de la rotation", "bleu"]], f: 1 } },
-      { t: "La veille du départ (24 heures avant), la demande entre toute seule dans la Caisse et suit le circuit habituel. Aucun paiement n'est possible avant. Une modification remet les deux validations à zéro.",
+      { t: "À la validation globale, chaque personne de la rotation reçoit une notification : « Votre transport est prévu, ne faites pas de demande ». Sa date s'affiche aussi dans « Mon dossier administratif ». Les personnes sans compte sont listées : prévenez-les vous-même.",
+        img: { e: "CAISSE", t: "Personnes prévenues (1 sur 2)", b: [["carte", "KONE ALI", "prévenu le 01/01/2027"], ["alerte", "YAO PAUL : pas de compte, à prévenir vous-même"]], f: 0 } },
+      { t: "Pour le groupe WhatsApp, n'écrivez plus la liste à la main : dans la rotation, touchez « Envoyer sur WhatsApp ». La liste vient de l'application, sans numéro Wave ni montant.",
+        img: { e: "CAISSE", t: "Envoyer la liste", b: [["bouton", "Télécharger en PDF", "rouge"], ["bouton", "Envoyer sur WhatsApp", "vert"]], f: 1 } },
+      { t: "La veille du départ (24 heures avant), la demande entre toute seule dans la Caisse et suit le circuit habituel. Aucun paiement n'est possible avant. Une modification remet les deux validations à zéro ; une personne retirée, ou une rotation annulée, est prévenue.",
         img: { e: "CAISSE", t: "Rotations à l'avance", b: [["tuiles", ["À valider", "Validées", "Dans la Caisse"]], ["carte", "Départ sur site — 02/01/2027", "Entre dans la Caisse le 01/01/2027"]], f: 1 } },
     ] },
   { id: "rations-veille", module: "caisse", q: "Comment reprendre les rations de la veille ?", mots: ["rations de la veille", "repeter", "reprendre", "hier", "ration", "meme demande", "confirmer chaque ligne"],
@@ -1851,6 +1855,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-01", version: 641, titre: "Rotations : chauffeurs prévenus, liste envoyée depuis l'application", texte: "Quand le superviseur valide une rotation préparée, chaque personne reçoit une notification « Votre transport est prévu, ne faites pas de demande », et voit la date dans son dossier. Une personne retirée ou une rotation annulée est aussi prévenue. La liste s'envoie dans le groupe WhatsApp depuis la rotation, sans numéro Wave ni montant.", question: "rotations-a-l-avance" },
   { date: "2027-01-01", version: 640, titre: "Bloc de paiement : choisir les types de paiement", texte: "Dans le bloc de paiement, une liste à cocher « Types de paiement » (ration, transport, carburant…) n'affiche que les demandes des types choisis. Le fichier Wave et le paiement du bloc ne prennent que celles-là.", question: "bloc-paiement" },
   { date: "2027-01-01", version: 639, titre: "Bloc Wave : fichier, paiement et justificatif sur la même page", texte: "Dans le bloc de paiement Wave, le bouton « Fichier Wave » et le bouton « Payer et joindre le justificatif » sont côte à côte. Le rapport ou le reçu du paiement groupé (PDF ou capture) est joint à chaque demande du bloc, au paiement ou plus tard depuis « Blocs déjà payés ».", question: "bloc-paiement" },
   { date: "2027-01-01", version: 638, titre: "Nouvelle Caisse : onglets, recherche, frais Wave justes", texte: "La Caisse est rangée en onglets (À faire, À valider, À payer…), les outils passent dans l'onglet « Outils », la barre « Rechercher une demande » cherche dans toutes les demandes. Les frais Wave sont plafonnés à 5 000 F par envoi et se corrigent avant le paiement. La Direction valide une demande qui attend encore d'autres valideurs, au choix tout de suite au paiement ou en donnant son accord d'avance.", question: "nouvelle-caisse" },

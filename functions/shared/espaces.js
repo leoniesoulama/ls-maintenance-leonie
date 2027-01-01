@@ -247,7 +247,7 @@ const premierSite = (d) => (Array.isArray(d?.sites) && d.sites[0]) || String(d?.
  *   - sinon, si elle est au travail sur un site : « sur site ».
  * Retour : { statut: "confirmee" | "a_confirmer" | "sur_site" | "inconnue", date, site, source, detail }.
  */
-export function prochaineMontee({ nom, aujourdhui, demandes = [], remplacements = [], cases = {}, pointages = [] }) {
+export function prochaineMontee({ nom, aujourdhui, demandes = [], remplacements = [], cases = {}, pointages = [], rotations = [] }) {
   const cle = cleMotsTries(nom);
   if (!cle) return { statut: "inconnue", date: null, site: "", source: "" };
   const lim = (j, n) => { const d = new Date(`${j}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -263,8 +263,17 @@ export function prochaineMontee({ nom, aujourdhui, demandes = [], remplacements 
       transports.push({ date, site: siteDuLibelle(g.lib) || premierSite(d), payee: payee(d), num: d.num || d.id });
     }
   }
+  // Rotation préparée et validée par le superviseur (v641) : transport prévu, pas encore dans la Caisse
+  for (const r of rotations) {
+    if (r?.statut !== "validee" || r?.sens !== "remontee" || !r?.dateDepart || r.dateDepart < aujourdhui) continue;
+    if (!(r.lignes || []).some((l) => cleMotsTries(l?.nom) === cle)) continue;
+    transports.push({ date: r.dateDepart, site: r.site || "", prevue: true, num: `rotation préparée par ${r.par?.nom || "le superviseur"}` });
+  }
   transports.sort((x, y) => (x.date < y.date ? 1 : -1));
   const t = transports[0];
+  if (t?.prevue) {
+    return { statut: "confirmee", date: t.date, site: t.site, source: "rotation", detail: `Transport prévu (${t.num}) : ne faites pas de demande de transport` };
+  }
   const surSiteDepuis = (date) => derniere && derniere.date >= date && derniere.site && !["Siège LS", "Hors site"].includes(derniere.site)
     && !["conge", "malade", "mission"].includes(derniere.situation);
   if (t && !surSiteDepuis(t.date)) {

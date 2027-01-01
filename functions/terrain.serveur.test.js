@@ -188,3 +188,38 @@ describe("rotations préparées à l'avance (25/12/2026)", () => {
     expect(base.get(`rotations_preparees/${id}`).data.statut).toBe("annulee");
   });
 });
+
+describe("rotation : les personnes sont prévenues (v641)", () => {
+  const sup = (data) => req("superv", data, { actif: true, c: "SUP" });
+  const jour = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const rotation = (lignes) => ({ sens: "remontee", site: "Tongon", dateDepart: jour(5), lignes });
+  const l = (nom, n) => ({ nom, trajet: "Abidjan → Tongon", wave: `070000000${n}`, montant: 15000 });
+  const valider = async (id, n) => {
+    for (let i = 0; i < n; i++) await R.COMMANDES_ROTATIONS_PREPAREES.validerLigneRotation(sup({ id, index: i }));
+    return R.COMMANDES_ROTATIONS_PREPAREES.validerRotationGlobale(sup({ id }));
+  };
+  const notes = (uid) => docs("notifications").filter((n) => (n.uids || []).includes(uid));
+
+  it("validation globale : une notification par personne avec compte ; retirée et annulée prévenues", async () => {
+    ecrire("utilisateurs/superv", { nom: "SUPERV", roleCaisse: "SUP", actif: true });
+    ecrire("utilisateurs/c1", { nom: "YAO KOUAME", terrain: true, actif: true });
+    const { id } = await R.COMMANDES_ROTATIONS_PREPAREES.enregistrerRotationPreparee(sup({ r: rotation([l("KOUAME YAO", 1), l("TRAORE ALI", 2)]) }));
+    const g = await valider(id, 2);
+    expect(g).toMatchObject({ statut: "validee", prevenus: 1, sansCompte: ["TRAORE ALI"] });
+    expect(notes("c1").map((n) => n.corps).join(" ")).toMatch(/Ne faites pas de demande de transport/);
+    expect(base.get(`rotations_preparees/${id}`).data.prevenus.map((p) => [p.nom, p.ok])).toEqual([["KOUAME YAO", true], ["TRAORE ALI", false]]);
+    // Revalidée sans changement pour lui : pas de seconde notification
+    await R.COMMANDES_ROTATIONS_PREPAREES.enregistrerRotationPreparee(sup({ id, r: rotation([l("KOUAME YAO", 1), l("TRAORE ALI", 2)]) }));
+    await valider(id, 2);
+    expect(notes("c1")).toHaveLength(1);
+    // Retiré de la rotation : prévenu tout de suite
+    await R.COMMANDES_ROTATIONS_PREPAREES.enregistrerRotationPreparee(sup({ id, r: rotation([l("TRAORE ALI", 2)]) }));
+    expect(notes("c1").at(-1).titre).toMatch(/vous n'y êtes plus/);
+    // Annulation : les personnes encore prévenues l'apprennent
+    ecrire("utilisateurs/c2", { nom: "TRAORE ALI", terrain: true, actif: true });
+    await valider(id, 1);
+    const a = await R.COMMANDES_ROTATIONS_PREPAREES.annulerRotationPreparee(sup({ id, motif: "Client arrêté" }));
+    expect(a.prevenus).toBe(1);
+    expect(notes("c2").at(-1).corps).toMatch(/annulée : Client arrêté/);
+  });
+});

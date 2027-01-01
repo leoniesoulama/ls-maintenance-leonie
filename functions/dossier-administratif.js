@@ -59,14 +59,16 @@ async function monDossierAdministratif(request) {
   const nom = profil.nom || u.nom;
   const sal = await salarieDuCompte(u);
   const depuis = Date.now() - 20 * 86400000;
-  const [transports, remplacements, jours, planning, personnel] = await Promise.all([
+  const [transports, remplacements, jours, planning, personnel, rotations] = await Promise.all([
     db().collection("demandes").where("type", "==", "transport").where("createdAt", ">=", depuis).get().then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []),
     db().collection("remplacements").where("remplacantCle", "==", cleSansOrdre(nom)).get().then((s) => s.docs.map((d) => d.data())).catch(() => []),
     db().collection("pointage_jours").where("uid", "==", u.uid).orderBy("date", "desc").limit(10).get().then((s) => s.docs.map((d) => d.data())).catch(() => []),
     casesPlanning(nom, aujourdhui),
     db().doc("caisse_config/personnel").get().then((s) => s.data()?.personnel || []).catch(() => []),
+    db().collection("rotations_preparees").where("dateDepart", ">=", aujourdhui).get().then((s) => s.docs.map((d) => d.data())).catch(() => []),
   ]);
-  const montee = prochaineMontee({ nom, aujourdhui, demandes: transports, remplacements, cases: planning.cases, pointages: jours.map((j) => ({ ...j, site: siteActuel(j.site || "") })) });
+  const montee = prochaineMontee({ nom, aujourdhui, demandes: transports, remplacements, cases: planning.cases, pointages: jours.map((j) => ({ ...j, site: siteActuel(j.site || "") })),
+    rotations: rotations.map((r) => ({ ...r, site: siteActuel(r.site || "") })) });
   const ligne = personnel.find((p) => cleSansOrdre(p?.nom) === cleSansOrdre(nom)) || {};
   const pieces = sal ? (await db().collection("rh_documents").where("matricule", "==", sal.matricule).get()).docs.map((d) => d.data()) : [];
   const visibles = pieces.filter((p) => !p.confidentiel && !STATUTS_CACHES.includes(p.statut));

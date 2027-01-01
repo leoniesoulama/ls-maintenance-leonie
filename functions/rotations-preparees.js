@@ -10,7 +10,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import {
   nettoyerRotation, controlerRotation, validerLigne, validerGlobal, doitEntrerEnCaisse, estExpiree, demandeDepuisRotation,
-  dateEntreeCaisse, total, JOURS_AVANCE_MAX, decaler,
+  dateEntreeCaisse, total, JOURS_AVANCE_MAX, decaler, aPrevenir, messagePrevu, messageRetire, messageAnnule, cleNomRotation,
 } from "./shared/caisse/rotations-preparees.js";
 import { formatDate } from "./shared/caisse/outils.js";
 import { executantParDefaut } from "./shared/terrain.js";
@@ -28,18 +28,59 @@ const COLL = "rotations_preparees";
 const URL_ROTATIONS = "/?module=caisse&vue=rotations";
 
 /** Notification (journal « Mes notifications » + téléphone) ; jamais bloquante */
-async function envoyer(uids, message) {
+async function envoyer(uids, message, url = URL_ROTATIONS) {
   const liste = [...new Set((uids || []).filter(Boolean))];
   if (!liste.length) return 0;
-  await journaliser(liste, { ...message, url: URL_ROTATIONS }, "caisse");
+  await journaliser(liste, { ...message, url }, "caisse");
   const jetons = (await db().collection("push_tokens").where("uid", "in", liste.slice(0, 30)).get()).docs;
   if (!jetons.length) return 0;
   const res = await getMessaging().sendEachForMulticast({
     tokens: jetons.map((d) => d.data().token),
-    data: { titre: message.titre, corps: message.corps, url: URL_ROTATIONS, tag: message.tag || "rotation" },
+    data: { titre: message.titre, corps: message.corps, url, tag: message.tag || "rotation" },
     webpush: { headers: { Urgency: "high", TTL: "21600" } },
   });
   return res.successCount;
+}
+
+// ---------------------------------------------------------------- Prévenir les personnes de la rotation (v641)
+const URL_DOSSIER = "/?espace=dossier";
+/** Comptes actifs par nom (mots dans n'importe quel ordre) ; un homonyme n'est jamais deviné */
+async function comptesParNom() {
+  const m = new Map();
+  for (const d of (await db().collection("utilisateurs").get()).docs) {
+    const x = d.data() || {};
+    if (x.actif === false || x.sortieRH) continue;
+    const cle = cleNomRotation(x.nom);
+    if (!cle) continue;
+    m.set(cle, m.has(cle) ? null : d.id);
+  }
+  return m;
+}
+/** Une notification par personne (jamais bloquante) */
+async function prevenirUn(uid, message) {
+  if (!uid) return false;
+  try { await envoyer([uid], message, URL_DOSSIER); return true; } catch { return false; }
+}
+/**
+ * À la validation globale : chaque nouvelle personne est prévenue (« ne faites pas de demande »), chaque personne retirée
+ * aussi. Retour : { prevenus, sansCompte: [noms], liste } ; `liste` est gardée sur la rotation.
+ */
+export async function prevenirPersonnes(r) {
+  const { nouveaux, retires, gardes } = aPrevenir(r, r.prevenus || []);
+  if (!nouveaux.length && !retires.length) return { prevenus: 0, sansCompte: [], liste: r.prevenus || [] };
+  const comptes = await comptesParNom();
+  const now = Date.now();
+  const liste = [...gardes];
+  const sansCompte = [];
+  let n = 0;
+  for (const x of nouveaux) {
+    const uid = comptes.get(x.cle) || null;
+    const ok = await prevenirUn(uid, messagePrevu(r, x));
+    if (ok) n++; else sansCompte.push(x.nom);
+    liste.push({ cle: x.cle, nom: x.nom, uid, date: r.dateDepart, sens: r.sens, site: r.site, at: now, ok });
+  }
+  for (const x of retires) await prevenirUn(x.uid, messageRetire(r));
+  return { prevenus: n, sansCompte, liste };
 }
 
 function utilisateur(request) {
@@ -92,10 +133,17 @@ async function enregistrerRotationPreparee(request) {
   } else ref = db().collection(COLL).doc();
   await controlerPersonnes(r, ref.id);
   const now = Date.now();
+  // Personnes déjà prévenues puis retirées de la rotation : prévenues tout de suite
+  let prevenus = avant?.prevenus || [];
+  if (prevenus.length) {
+    const { retires } = aPrevenir({ ...r, id: ref.id, par: avant.par }, prevenus);
+    for (const x of retires) await prevenirUn(x.uid, messageRetire({ ...avant, id: ref.id }));
+    prevenus = prevenus.filter((p) => !retires.some((x) => x.cle === p.cle));
+  }
   // Toute modification remet les deux validations à zéro
   const doc = {
     ...r, lignes: r.lignes.map((l) => ({ ...l, validee: null })), statut: "a_valider", validationGlobale: null, entree: dateEntreeCaisse(r.dateDepart),
-    erreur: null, total: total(r), par: avant?.par || { ...signature(u), roles: [u.c || "SUP"] }, at: avant?.at || now, majLe: now,
+    erreur: null, total: total(r), par: avant?.par || { ...signature(u), roles: [u.c || "SUP"] }, at: avant?.at || now, majLe: now, prevenus,
     histo: [...(avant?.histo || []), { at: now, par: signature(u), action: avant ? "Rotation modifiée (validations à refaire)" : "Rotation préparée" }],
   };
   await ref.set(doc);
@@ -124,12 +172,16 @@ async function validerRotationGlobale(request) {
   catch (e) { refus(e.message); }
   const { id, ...reste } = n;
   await ref.set(reste);
+  // Chaque personne de la rotation est prévenue (« votre transport est prévu, ne faites pas de demande »)
+  const p = await prevenirPersonnes({ ...n, id: r.id }).catch(() => ({ prevenus: 0, sansCompte: [], liste: r.prevenus || [] }));
+  await ref.update({ prevenus: p.liste }).catch(() => {});
+  const info = { prevenus: p.prevenus, sansCompte: p.sansCompte };
   // Déjà la veille du départ : elle entre dans la Caisse tout de suite
   if (doitEntrerEnCaisse(n, aujourdhui())) {
     const res = await entrerEnCaisse(r.id);
-    return { statut: res.statut, num: res.num || "", erreur: res.erreur || "" };
+    return { statut: res.statut, num: res.num || "", erreur: res.erreur || "", ...info };
   }
-  return { statut: "validee", entree: n.entree };
+  return { statut: "validee", entree: n.entree, ...info };
 }
 
 async function annulerRotationPreparee(request) {
@@ -141,7 +193,10 @@ async function annulerRotationPreparee(request) {
   if (motif.length < 4) refus("Indiquez le motif de l'annulation.", "invalid-argument");
   const now = Date.now();
   await ref.update({ statut: "annulee", annulation: { at: now, par: signature(u), motif }, histo: [...(r.histo || []), { at: now, par: signature(u), action: `Annulée : ${motif}` }] });
-  return { ok: true };
+  // Les personnes déjà prévenues apprennent l'annulation
+  let prevenus = 0;
+  for (const x of r.prevenus || []) if (await prevenirUn(x.uid, messageAnnule(r, motif))) prevenus++;
+  return { ok: true, prevenus };
 }
 
 /** La rotation devient une demande de transport de la Caisse (la veille du départ) */

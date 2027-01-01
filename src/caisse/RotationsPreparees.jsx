@@ -5,7 +5,7 @@
 // circuit habituel ; aucun paiement n'est possible avant. Logique : functions/shared/caisse/rotations-preparees.js.
 // =============================================================
 import React, { useEffect, useMemo, useState } from "react";
-import { Bus, Plus, Check, X, RefreshCw, Loader2, CalendarDays, MapPin, CheckCircle2, Circle, ListChecks, Send, Ban, AlertTriangle, Pencil, Trash2, Clock } from "lucide-react";
+import { Bus, Plus, Check, X, RefreshCw, Loader2, CalendarDays, MapPin, CheckCircle2, Circle, ListChecks, Send, Ban, AlertTriangle, Pencil, Trash2, Clock, BellRing, BellOff } from "lucide-react";
 import { EnTetePage, BoutonRetour } from "../habillage";
 import { Carte, Champ, classeChamp, classeSaisie, Fenetre, TuileEtat } from "./ui";
 import Select from "../Select";
@@ -15,7 +15,8 @@ import { messageErreur } from "../session";
 import { confirmer, demanderTexte } from "../Dialogues";
 import { formatF, derniersWaves, wavesAvecTelephones, cleWave, personnesTransport, waveValide } from "../../functions/shared/caisse/index.js";
 import { SENS_TRAJET, sensDe } from "../../functions/shared/caisse/groupe.js";
-import { STATUTS_ROTATION, controlerRotation, nettoyerRotation, lignesValidees, toutesValidees, total, dateEntreeCaisse, JOURS_AVANCE_MAX } from "../../functions/shared/caisse/rotations-preparees.js";
+import { STATUTS_ROTATION, controlerRotation, nettoyerRotation, lignesValidees, toutesValidees, total, dateEntreeCaisse, JOURS_AVANCE_MAX, lignesListeRotation } from "../../functions/shared/caisse/rotations-preparees.js";
+import BoutonsExport from "../ExportRapport";
 
 const fr = (iso) => (iso ? String(iso).split("-").reverse().join("/") : "");
 const ligneVide = (trajet = "") => ({ nom: "", trajet, wave: "", montant: "" });
@@ -113,11 +114,12 @@ function Fiche({ r, utilisateur, onRetour, onToast, onRecharger, onModifier, onO
   };
   const globale = async () => {
     if (!(await confirmer(`Valider l'ensemble de la rotation du ${fr(r.dateDepart)} : ${r.lignes.length} personne(s), ${formatF(total(r))} ? Elle entrera dans la Caisse le ${fr(dateEntreeCaisse(r.dateDepart))} (24 heures avant le départ).`, { titre: "Validation globale", ok: "Valider l'ensemble" }))) return;
-    agir("globale", "validerRotationGlobale", {}, (x) => (x.statut === "en_caisse" ? `✅ Rotation validée et entrée dans la Caisse : ${x.num}` : x.statut === "erreur" ? `❌ ${x.erreur}` : `✅ Rotation validée : elle entrera dans la Caisse le ${fr(x.entree)}`));
+    const prev = (x) => (x.prevenus || x.sansCompte?.length ? ` ${x.prevenus || 0} personne(s) prévenue(s) dans l'application${x.sansCompte?.length ? ` ; sans compte, à prévenir vous-même : ${x.sansCompte.join(", ")}` : ""}.` : "");
+    agir("globale", "validerRotationGlobale", {}, (x) => (x.statut === "en_caisse" ? `✅ Rotation validée et entrée dans la Caisse : ${x.num}.${prev(x)}` : x.statut === "erreur" ? `❌ ${x.erreur}` : `✅ Rotation validée : elle entrera dans la Caisse le ${fr(x.entree)}.${prev(x)}`));
   };
   const annuler = async () => {
     const motif = await demanderTexte("Pourquoi annuler cette rotation ?", { titre: "Annuler la rotation", ok: "Annuler la rotation", min: 4 });
-    if (motif) agir("annuler", "annulerRotationPreparee", { motif }, "Rotation annulée");
+    if (motif) agir("annuler", "annulerRotationPreparee", { motif }, (x) => `Rotation annulée${x.prevenus ? ` : ${x.prevenus} personne(s) prévenue(s)` : ""}`);
   };
   return (
     <div className="space-y-4">
@@ -174,6 +176,11 @@ function Fiche({ r, utilisateur, onRetour, onToast, onRecharger, onModifier, onO
         </div>
       </Carte>
       {r.obs && <Carte titre="Observations"><p className="text-sm text-slate-700">{r.obs}</p></Carte>}
+      <Prevenus r={r} />
+      <Carte titre="Envoyer la liste" Icone={Send}>
+        <p className="text-xs text-slate-600 mb-2">Envoyez la liste tirée de l'application dans le groupe WhatsApp, au lieu de la taper. Elle ne montre ni numéro Wave ni montant.</p>
+        <BoutonsExport compact nom={`Rotation_${r.dateDepart}_${r.site}`} lignes={() => lignesListeRotation(r)} rubrique="ROTATION DU PERSONNEL" auteur={r.par?.nom || ""} onToast={onToast} />
+      </Carte>
 
       {moi && aValider && (
         <button disabled={!toutesValidees(r) || !!enCours} onClick={globale}
@@ -194,6 +201,28 @@ function Fiche({ r, utilisateur, onRetour, onToast, onRecharger, onModifier, onO
         </Carte>
       )}
     </div>
+  );
+}
+
+/** Personnes prévenues dans l'application à la validation globale (v641) */
+function Prevenus({ r }) {
+  const liste = r.prevenus || [];
+  if (!liste.length) {
+    return r.statut === "a_valider" ? <div className="rounded-2xl border-2 border-dashed border-slate-200 p-3 text-xs text-slate-500 flex items-center gap-2"><BellRing className="w-4 h-4 text-slate-400 shrink-0" /><span>À la validation globale, chaque personne recevra une notification : <b>« Votre transport est prévu, ne faites pas de demande »</b>.</span></div> : null;
+  }
+  const sans = liste.filter((p) => !p.ok);
+  return (
+    <Carte titre={`Personnes prévenues (${liste.length - sans.length} sur ${liste.length})`} Icone={BellRing}>
+      <div className="space-y-1">
+        {liste.map((p) => (
+          <div key={p.cle} className="flex items-center gap-2 text-xs">
+            {p.ok ? <BellRing className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <BellOff className="w-3.5 h-3.5 text-red-500 shrink-0" />}
+            <span className="font-bold text-[#0B1E45] mot-entier">{p.nom}</span>
+            <span className={p.ok ? "text-emerald-700" : "text-red-700"}>{p.ok ? `prévenu(e) le ${new Date(p.at).toLocaleDateString("fr-FR", { timeZone: "Africa/Abidjan" })}` : "pas de compte : à prévenir vous-même"}</span>
+          </div>
+        ))}
+      </div>
+    </Carte>
   );
 }
 

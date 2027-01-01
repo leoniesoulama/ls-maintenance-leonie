@@ -63,3 +63,51 @@ describe("rotations préparées à l'avance (25/12/2026)", () => {
     expect(commeDemande({ ...base(), statut: "validee", par }).preparee).toBe(true);
   });
 });
+
+import { aPrevenir, messagePrevu, messageAnnule, lignesListeRotation, cleNomRotation } from "./rotations-preparees.js";
+import { prochaineMontee } from "../espaces.js";
+
+describe("rotation : prévenir les personnes et liste pour WhatsApp (v641)", () => {
+  const rot = { id: "R1", sens: "remontee", site: "Tongon", dateDepart: "2027-01-03", statut: "validee", par: { nom: "ONDZIE STONE" },
+    lignes: [{ nom: "KONE Ali", trajet: "Abidjan → Tongon", wave: "0102030405", montant: 15000 }, { nom: "Traore Moussa", trajet: "Korhogo → Tongon", wave: "0506070809", montant: 5000 }] };
+  it("nom reconnu quel que soit l'ordre des mots et les accents", () => {
+    expect(cleNomRotation("Koné Ali")).toBe(cleNomRotation("ALI KONE"));
+  });
+  it("première validation : tout le monde est nouveau", () => {
+    const x = aPrevenir(rot, []);
+    expect(x.nouveaux.map((n) => n.nom)).toEqual(["KONE Ali", "Traore Moussa"]);
+    expect(x.retires).toEqual([]);
+  });
+  it("revalidation : personne retirée, personne gardée, date changée = prévenue à nouveau", () => {
+    const prevenus = [
+      { cle: cleNomRotation("ALI KONE"), nom: "ALI KONE", uid: "u1", date: "2027-01-03", sens: "remontee", site: "Tongon", ok: true },
+      { cle: cleNomRotation("YAO PAUL"), nom: "YAO PAUL", uid: "u3", date: "2027-01-03", sens: "remontee", site: "Tongon", ok: true },
+    ];
+    const x = aPrevenir(rot, prevenus);
+    expect(x.gardes.map((p) => p.uid)).toEqual(["u1"]);
+    expect(x.nouveaux.map((n) => n.nom)).toEqual(["Traore Moussa"]);
+    expect(x.retires.map((p) => p.uid)).toEqual(["u3"]);
+    expect(aPrevenir({ ...rot, dateDepart: "2027-01-04" }, prevenus).nouveaux).toHaveLength(2);
+  });
+  it("une personne sans compte est retentée à la validation suivante", () => {
+    const prevenus = [{ cle: cleNomRotation("KONE Ali"), nom: "KONE Ali", uid: null, date: "2027-01-03", sens: "remontee", site: "Tongon", ok: false }];
+    expect(aPrevenir(rot, prevenus).nouveaux.map((n) => n.nom)).toContain("KONE Ali");
+  });
+  it("messages : ne pas faire de demande, annulation avec motif", () => {
+    expect(messagePrevu(rot, rot.lignes[0]).corps).toMatch(/Ne faites pas de demande de transport/);
+    expect(messagePrevu(rot).titre).toMatch(/03\/01\/2027/);
+    expect(messageAnnule(rot, "client arrêté").corps).toMatch(/annulée : client arrêté/);
+  });
+  it("liste à envoyer : ni numéro Wave ni montant", () => {
+    const l = lignesListeRotation(rot);
+    const texte = JSON.stringify(l);
+    expect(texte).not.toMatch(/0102030405|15000/);
+    expect(l[0][0]).toMatch(/Rotation du 03\/01\/2027 — Départ sur site — Tongon/);
+    expect(l.at(-1)).toEqual([2, "Traore Moussa", "Korhogo → Tongon"]);
+  });
+  it("prochaine montée : la rotation validée donne la date, pas une rotation à valider", () => {
+    const m = prochaineMontee({ nom: "ALI KONE", aujourdhui: "2027-01-01", rotations: [rot] });
+    expect(m).toMatchObject({ statut: "confirmee", date: "2027-01-03", site: "Tongon", source: "rotation" });
+    expect(prochaineMontee({ nom: "ALI KONE", aujourdhui: "2027-01-01", rotations: [{ ...rot, statut: "a_valider" }] }).source).not.toBe("rotation");
+  });
+});

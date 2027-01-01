@@ -107,3 +107,72 @@ export const commeDemande = (r) => ({
   type: "transport", date: r.dateDepart, preparee: true, entree: dateEntreeCaisse(r.dateDepart), aValider: r.statut === "a_valider", statut: r.statut,
   num: `rotation préparée par ${r.par?.nom || "un superviseur"}`, groupe: (r.lignes || []).map((l) => ({ nom: l.nom, sens: r.sens })), id: r.id,
 });
+
+// ---------------------------------------------------------------- Prévenir les chauffeurs, liste pour WhatsApp (v641)
+// Mme SOULAMA (01/01/2027, après les listes de transport de Tongon postées à la main sur WhatsApp) : chaque personne de la
+// rotation est prévenue dès la validation globale (« votre transport est prévu, ne faites pas de demande ») ; le
+// superviseur envoie la liste tirée de l'application sur WhatsApp au lieu de la taper. La liste ne porte ni numéro Wave ni
+// montant (elle part dans un groupe).
+const frDate = (iso) => (iso ? String(iso).split("-").reverse().join("/") : "");
+/** Clé d'un nom : majuscules, sans accents, mots dans n'importe quel ordre */
+export const cleNomRotation = (s) => String(s || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/[^A-Z0-9]+/g, " ").trim().split(" ").filter(Boolean).sort().join(" ");
+
+/**
+ * Qui prévenir à la validation globale, d'après ceux déjà prévenus (`prevenus` [{ cle, nom, date, sens, site }]) :
+ *   nouveaux = sur la rotation et pas encore prévenus pour ce jour, ce sens et ce site ;
+ *   retires  = prévenus mais plus sur la rotation ;
+ *   gardes   = prévenus pour la même chose.
+ */
+export function aPrevenir(r, prevenus = []) {
+  const deja = new Map((prevenus || []).map((p) => [p.cle, p]));
+  const vus = new Set();
+  const nouveaux = []; const gardes = [];
+  for (const l of r.lignes || []) {
+    const cle = cleNomRotation(l.nom);
+    if (!cle || vus.has(cle)) continue;
+    vus.add(cle);
+    const p = deja.get(cle);
+    if (p && p.ok !== false && p.date === r.dateDepart && p.sens === r.sens && p.site === r.site) gardes.push(p);
+    else nouveaux.push({ cle, nom: l.nom, trajet: l.trajet });
+  }
+  const retires = (prevenus || []).filter((p) => !vus.has(p.cle));
+  return { nouveaux, retires, gardes };
+}
+
+const sensTexte = (r) => sensDe(r.sens)?.libelle || "Transport";
+/** Message à une personne de la rotation (validation globale) */
+export function messagePrevu(r, ligne = {}) {
+  return {
+    titre: `🚌 Votre transport du ${frDate(r.dateDepart)} est prévu`,
+    corps: `${sensTexte(r)} — ${r.site}${ligne.trajet ? ` (${ligne.trajet})` : ""}. Prévu par ${r.par?.nom || "votre superviseur"}. `
+      + "Ne faites pas de demande de transport : elle serait refusée. L'argent sera envoyé sur votre numéro Wave après validation, à partir de la veille du départ.",
+    tag: `rotation-prevu-${r.id || ""}`,
+  };
+}
+/** Message à une personne retirée de la rotation */
+export const messageRetire = (r) => ({
+  titre: `Rotation du ${frDate(r.dateDepart)} : vous n'y êtes plus`,
+  corps: `Vous avez été retiré(e) de la rotation (${sensTexte(r)} — ${r.site}). Voyez avec ${r.par?.nom || "votre superviseur"} avant de faire une demande de transport.`,
+  tag: `rotation-retire-${r.id || ""}`,
+});
+/** Message aux personnes prévenues quand la rotation est annulée */
+export const messageAnnule = (r, motif = "") => ({
+  titre: `Rotation du ${frDate(r.dateDepart)} annulée`,
+  corps: `La rotation (${sensTexte(r)} — ${r.site}) est annulée${motif ? ` : ${motif}` : ""}. Voyez avec ${r.par?.nom || "votre superviseur"} avant de faire une demande de transport.`,
+  tag: `rotation-annule-${r.id || ""}`,
+});
+
+/** Lignes de la liste à envoyer (WhatsApp, PDF, Excel) : sans numéro Wave ni montant */
+export function lignesListeRotation(r) {
+  const s = STATUTS_ROTATION[r.statut]?.libelle || "";
+  const n = (r.lignes || []).length;
+  return [
+    [`Rotation du ${frDate(r.dateDepart)} — ${sensTexte(r)} — ${r.site}`],
+    [`Préparée dans l'application LS par ${r.par?.nom || "le superviseur"} · ${n} personne(s)${s ? ` · ${s}` : ""}${r.compagnie ? ` · ${r.compagnie}` : ""}`],
+    ["Transport déjà prévu : ne faites pas de demande de transport vous-même."],
+    [],
+    ["N°", "Nom et prénoms", "Trajet"],
+    ...(r.lignes || []).map((l, i) => [i + 1, l.nom, l.trajet]),
+  ];
+}
