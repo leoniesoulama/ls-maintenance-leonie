@@ -8,7 +8,7 @@
 import { correspondRecherche } from "../../functions/shared/caisse/outils.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, Plus, Search, X, Camera, Trash2, Loader2, Download, Check, BookOpen, Cpu, Layers, SlidersHorizontal, Link2, GitCompare, Package, Inbox, AlertTriangle, Pencil } from "lucide-react";
+import { ChevronLeft, Plus, Search, X, Camera, Trash2, Loader2, Download, Check, BookOpen, Cpu, Layers, SlidersHorizontal, Link2, GitCompare, Package, Inbox, AlertTriangle, Pencil, CheckSquare, Square } from "lucide-react";
 import { EnTetePage, Bandeau, ChiffreBandeau, BoutonRetour, ChargementZone } from "../habillage";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
@@ -522,8 +522,11 @@ export function EditeurArticle({ initial, articles = [], gabarits, session, cfgO
 }
 
 // ---------------------------------------------------------------- Choix d'une fiche (ligne de demande, remplacement)
-export function ChoixArticle({ articles = [], titre = "Choisir une pièce du référentiel", stock = [], materiel = null, onChoisir, onClose, onIntrouvable, rechercheInitiale = "" }) {
+export function ChoixArticle({ articles = [], titre = "Choisir une pièce du référentiel", stock = [], materiel = null, onChoisir, onClose, onIntrouvable, rechercheInitiale = "", multiple = false, onChoisirPlusieurs }) {
   const [q, setQ] = useState(rechercheInitiale);
+  // Plusieurs pièces d'un coup (01/01/2027) : cases à cocher, « Ajouter les N pièces »
+  const [coches, setCoches] = useState([]);
+  const basculer = (a) => setCoches((c) => (c.some((x) => x.id === a.id) ? c.filter((x) => x.id !== a.id) : [...c, a]));
   // §3 : depuis un matériel, seules les pièces compatibles confirmées d'abord ; recherche élargie avec avertissement
   const compatibles = materiel ? articlesCompatibles(articles, materiel) : null;
   const [elargi, setElargi] = useState(!materiel || !compatibles.length);
@@ -548,7 +551,8 @@ export function ChoixArticle({ articles = [], titre = "Choisir une pièce du ré
           const c = materiel ? compatibiliteEtendue(a, materiel, articles) : null;
           const bloque = ["remplacee", "suspendue", "obsolete"].includes(a.statut) || c?.niveau === "incompatible";
           return (
-            <button key={a.id} onClick={() => !bloque && onChoisir(a)} className={`w-full text-left py-2 px-1 rounded-xl flex gap-2 items-center ${bloque ? "opacity-60" : "hover:bg-ls-blue-50"}`}>
+            <button key={a.id} onClick={() => !bloque && (multiple ? basculer(a) : onChoisir(a))} className={`w-full text-left py-2 px-1 rounded-xl flex gap-2 items-center ${bloque ? "opacity-60" : multiple && coches.some((x) => x.id === a.id) ? "bg-emerald-50" : "hover:bg-ls-blue-50"}`}>
+              {multiple && !bloque && (coches.some((x) => x.id === a.id) ? <CheckSquare className="w-5 h-5 text-emerald-600 shrink-0" /> : <Square className="w-5 h-5 text-slate-400 shrink-0" />)}
               {a.photos?.[0] ? <img src={a.photos[0].url} alt="" className="w-11 h-11 object-cover rounded-xl shadow-sm" /> : <div className="w-11 h-11 rounded-xl bg-ls-blue-50 text-ls-blue-400 flex items-center justify-center"><Package className="w-5 h-5" /></div>}
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-bold truncate">{a.designation}</div>
@@ -561,6 +565,12 @@ export function ChoixArticle({ articles = [], titre = "Choisir une pièce du ré
         })}
         {!res.length && <p className="rounded-2xl border-2 border-dashed border-slate-200 p-4 my-2 text-center text-sm text-slate-500"><Inbox className="w-7 h-7 mx-auto text-slate-300 mb-1" />Aucune fiche ne correspond.</p>}
       </div>
+      {multiple && (
+        <button onClick={() => onChoisirPlusieurs(coches)} disabled={!coches.length}
+          className="sticky bottom-0 w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md">
+          <Check className="w-4 h-4" /> {coches.length ? `Ajouter les ${coches.length} pièce${coches.length > 1 ? "s" : ""}` : "Cochez les pièces à ajouter"}
+        </button>
+      )}
       {onIntrouvable && <button onClick={() => onIntrouvable(q)} className="w-full py-2.5 rounded-xl border-2 border-dashed border-slate-300 text-slate-700 font-bold text-sm">Pièce introuvable : créer une fiche provisoire</button>}
     </Panneau>
   );

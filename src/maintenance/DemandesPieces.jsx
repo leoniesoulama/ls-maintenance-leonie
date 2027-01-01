@@ -16,6 +16,8 @@ import { Send, Save, ClipboardList, Users, Siren, Lock, ArrowRight, Calendar, Ta
 import { BookOpen, Info, Hammer, BatteryCharging, CircleDot, Droplets, Hourglass, ChevronDown, Circle } from "lucide-react";
 import { Settings, Factory, Zap, CheckCircle2, CloudUpload, Handshake, Minus, ChevronRight, Pencil, CalendarDays, CreditCard, ScanBarcode, ShieldCheck, BadgeCheck, Link2, Barcode, Coins, Clock, SquarePen, Paperclip } from "lucide-react";
 import { Ticket, Hash, Store, Package, ListChecks, History, Wallet, Smartphone, AlertTriangle } from "lucide-react";
+import { BoutonArticlesCourants, FenetreArticlesCourants } from "../ArticlesCourants";
+import { ajouterArticles, articleCourant } from "../../functions/shared/maintenance/articles-courants.js";
 import { TEINTES_ETAPES as TEINTE } from "../EtapesSaisie";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
@@ -492,6 +494,14 @@ function FormulairePieces({ initial, session, cfgOps, sites, entries, stock, dem
   const [scan, setScan] = useState(null);
   // Lot P1 : fiche article de chaque ligne (choix dans le référentiel, ou fiche provisoire « pièce introuvable »)
   const [choix, setChoix] = useState(null);
+  // Vidange ou panne : plusieurs pièces d'un coup (01/01/2027), du référentiel ou de la liste des articles courants
+  const [choixPlusieurs, setChoixPlusieurs] = useState(false);
+  const [articlesOuvert, setArticlesOuvert] = useState(false);
+  const ajouterLignes = (items, fabrique) => {
+    const r = ajouterArticles(d.lignes, items, fabrique, { libelle: (l) => l?.designation, vide: (l) => !l?.designation && !l?.pu && !l?.articleId });
+    maj({ lignes: r.lignes.length ? r.lignes : [ligneVide(presta)] });
+    return r.ajoutees;
+  };
   const [introuvable, setIntrouvable] = useState(null);
   const [ficheVue, setFicheVue] = useState(null);
   const [confirmer, setConfirmer] = useState(null);
@@ -868,6 +878,35 @@ function FormulairePieces({ initial, session, cfgOps, sites, entries, stock, dem
         );
       })}
       <datalist id="fournisseurs-pdr">{fournisseurs.map((f) => <option key={f} value={f} />)}</datalist>
+      {!presta && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <BoutonArticlesCourants libelle="Plusieurs pièces d'un coup (vidange, panne…)" onClick={() => setArticlesOuvert(true)} />
+          <button type="button" onClick={() => setChoixPlusieurs(true)}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border-2 border-ls-blue-200 bg-ls-blue-50 hover:bg-ls-blue-100 text-ls-blue-700 font-bold text-sm">
+            <BookOpen className="w-4 h-4" /> Plusieurs pièces du référentiel
+          </button>
+        </div>
+      )}
+      {articlesOuvert && (
+        <FenetreArticlesCourants sansMo titre="Plusieurs pièces d'un coup" onClose={() => setArticlesOuvert(false)}
+          onValider={(noms) => {
+            const n = ajouterLignes(noms.map((nom) => ({ nom })), (a) => {
+              const c = articleCourant(a.nom);
+              return { ...ligneVide(false), designation: a.nom, ...(c && FAMILLES_PIECES[c.famille] ? { famille: c.famille } : {}) };
+            });
+            setArticlesOuvert(false);
+            onToast(n ? `✅ ${n} pièce${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""} : complétez la référence, le prix et le fournisseur` : "Ces pièces sont déjà dans la demande");
+          }} />
+      )}
+      {choixPlusieurs && (
+        <ChoixArticle multiple titre="Choisir plusieurs pièces du référentiel" articles={articles} stock={stock} materiel={materiel} onClose={() => setChoixPlusieurs(false)}
+          onChoisirPlusieurs={(liste) => {
+            const n = ajouterLignes(liste.map((a) => ({ nom: a.designation, a })), (x) => ({ ...ligneVide(false), articleId: x.a.id, articleCode: x.a.code, articleStatut: x.a.statut,
+              designation: x.a.designation, ref: refPrincipale(x.a) || "", famille: x.a.famille, sousSysteme: x.a.sousSysteme || "", unite: x.a.unite || "pièce" }));
+            setChoixPlusieurs(false);
+            onToast(n ? `✅ ${n} pièce${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}` : "Ces pièces sont déjà dans la demande");
+          }} />
+      )}
       <button type="button" onClick={() => maj({ lignes: [...d.lignes, ligneVide(presta)] })} className="w-full py-3 px-3 rounded-2xl bg-white border-2 border-dashed border-ls-orange-300 hover:bg-ls-orange-50 flex flex-col items-center gap-1">
         <span className="flex items-center gap-2.5"><span className="w-7 h-7 rounded-full bg-ls-orange-500 text-white flex items-center justify-center shadow shrink-0"><Plus className="w-4 h-4" /></span><span className="text-sm font-black text-ls-orange-600">{presta ? "Ajouter une prestation" : "Ajouter une pièce"}</span></span>
         <span className="text-xs text-slate-600">{presta ? "Ajoutez d'autres prestations à cette demande" : "Ajoutez d'autres pièces à cette demande"}</span>

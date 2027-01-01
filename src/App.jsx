@@ -570,7 +570,11 @@ const PRESTATIONS_JOUR = [
 // Types de dépannage d'une panne ou d'une réparation (point 13 : soudure et électricité ajoutées)
 const TYPES_DEPANNAGE = ["Mécanique", "Électricité", "Soudure", "Pneumatique", "Hydraulique", "Carrosserie", "Autre"];
 // Saisie groupée (point 13) : plusieurs engins en une saisie, une fiche par engin
-const TYPES_GROUPABLES = ["maintenance_journaliere", "lavage", "reparation"];
+// Vidange et panne ajoutées le 01/01/2027 (Mme SOULAMA : « pour vidange ou panne possibilité de sélectionner plusieurs objets ») :
+// compteur de chaque engin pour la vidange, chauffeur de chaque engin pour la panne
+const TYPES_GROUPABLES = ["maintenance_journaliere", "lavage", "reparation", "vidange", "panne"];
+/** Unité du compteur d'un engin pour la saisie groupée : "km", "heures" ou null (attelage) */
+const uniteCompteurEngin = (c) => { const e = getEngin(c); if (e && !e.compteur) return null; return e?.compteur === "h" ? "heures" : "km"; };
 // Saisie en étapes (demandes de David du 10/11/2026) : panne, réparation, journalière (v279), puis tous les types (v280)
 // Étape 1 : types rangés par famille (v281) ; un type visible absent d'ici tombe dans le dernier groupe
 const GROUPES_TYPES = [
@@ -1484,7 +1488,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 643 — 01/01/2027`;
+  const VERSION = `VERSION 644 — 01/01/2027`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1974,7 +1978,13 @@ export default function App() {
               const liste = entry.camions_groupe;
               if (liste?.length) {
                 const faits = []; const groupe = newId();
-                for (const c of liste) await handleSave({ ...entry, camion: c, camions_groupe: undefined, groupe_saisie: groupe, groupe_engins: liste }, photoFile, faits);
+                const { compteurs_groupe: cg = {}, chauffeurs_groupe: chg = null, ...commun } = entry;
+                for (const c of liste) {
+                  const u = uniteCompteurEngin(c); const v = cg[c] ? Number(cg[c]) : null;
+                  await handleSave({ ...commun, camion: c, camions_groupe: undefined, groupe_saisie: groupe, groupe_engins: liste,
+                    km: u === "km" ? v : null, heures: u === "heures" ? v : null,
+                    ...(chg ? { chauffeur_nom: String(chg[c] || "").trim() } : {}) }, photoFile, faits);
+                }
                 showToast(`✅ ${liste.length} fiches enregistrées (saisie groupée)`);
               } else await handleSave(entry, photoFile);
               setView("home");
@@ -3240,6 +3250,8 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   const [typesDepannage, setTypesDepannage] = useState([]);
   const [groupe, setGroupe] = useState(false);
   const [camionsGroupe, setCamionsGroupe] = useState([]);
+  const [compteursGroupe, setCompteursGroupe] = useState({});
+  const [chauffeursGroupe, setChauffeursGroupe] = useState({});
   const [dateEffet, setDateEffet] = useState("");
   const [dateExpiration, setDateExpiration] = useState("");
   // Étapes (panne, réparation, journalière) : « Suivant » ne bloque jamais, une étape quittée affiche ses points manquants
@@ -3340,6 +3352,10 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   const showHeures = !engin || engin.compteur === "h";
   const isReleve = type === "releve_compteur";
   const counterRequired = isVidange || isReleve;
+  const compteursGroupeManquants = enGroupe ? camionsGroupe.filter((c) => uniteCompteurEngin(c) && !compteursGroupe[c]) : [];
+  const chauffeursGroupeManquants = enGroupe && type === "panne" ? camionsGroupe.filter((c) => !String(chauffeursGroupe[c] || "").trim()) : [];
+  const chauffeurPanneManque = type === "panne" && (enGroupe ? chauffeursGroupeManquants.length > 0 : !chauffeurPneu.trim());
+  const compteurManque = counterRequired && (enGroupe ? compteursGroupeManquants.length > 0 : !km && !heures);
   const lastKm = lastCounter(entries, camion, "km");
   const lastHeures = lastCounter(entries, camion, "heures");
   const stockDispo = Number(stockItem?.quantity) || 0;
@@ -3361,13 +3377,13 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
     && (isRecue ? site : true)
     && (isDaily ? (description.trim().length > 0 && checklist.length > 0 && aEngin) : true)
     && (isDaily ? appoints.every((a) => a.liquide) : true)
-    && (isVidange ? (description.trim().length > 0 && checklist.length > 0 && camion && (km || heures)) : true)
+    && (isVidange ? (description.trim().length > 0 && checklist.length > 0 && aEngin && !compteurManque) : true)
     && (isReleve ? (camion && (km || heures)) : true)
     && (isDocAdmin ? (camion && (dateExpiration || docSansEcheance)) : true)
     && (isIncidentPneu ? (camion && incidentType && positionPneu.trim() && description.trim().length > 0 && chauffeurPneu.trim() && intervenantPneu) : true)
     && (isAccident ? (camion && accidentType && accidentGravite && description.trim().length > 0) : true)
     // SAF, 29/10/2026 : chauffeur présent sur le camion obligatoire pour déclarer une panne
-    && (type === "panne" ? chauffeurPneu.trim().length > 0 : true)
+    && (type === "panne" ? !chauffeurPanneManque : true)
     && (type === "panne" ? !manquesPanne.length : true)
     && (isLavage ? aEngin : true)
     && (enGroupe ? camionsGroupe.length >= 2 : true)
@@ -3386,7 +3402,6 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   const enginExige = type === "panne" || isDaily || isLavage || isVidange || isReleve || isDocAdmin || isIncidentPneu || isAccident || isAttente;
   const enginManque = (enginExige && !aEngin) || (type === "achat" && !camion && !achatGeneral);
   const siteManque = (isRecue || type === "achat") && !site;
-  const compteurManque = counterRequired && !km && !heures;
   const descManque = (hasChecklist || isRebut || isIncidentPneu || isAccident) && !description.trim();
   const koEtapes = { 1: [], 2: [], 3: [], 4: [] };
   if (manqueMecanicien) koEtapes[3].push("Choisir le mécanicien qui a fait le travail (un superviseur ne peut pas être déclaré maintenancier)");
@@ -3394,7 +3409,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
   if (enginManque) koEtapes[2].push(enGroupe ? "Ajouter au moins deux engins" : type === "achat" ? "Choisir l’engin ou cocher « achat général »" : "Choisir l’engin");
   if (siteManque) koEtapes[2].push(isRecue ? "Choisir le magasin (site) qui reçoit la pièce" : "Choisir le site");
   if (compteurManque) koEtapes[2].push("Saisir le kilométrage ou les heures moteur");
-  if (type === "panne" && !chauffeurPneu.trim()) koEtapes[2].push("Choisir le chauffeur présent sur le camion");
+  if (chauffeurPanneManque) koEtapes[2].push(enGroupe ? `Choisir le chauffeur présent sur chaque engin (${chauffeursGroupeManquants.join(", ")})` : "Choisir le chauffeur présent sur le camion");
   for (const m of manquesPanne) koEtapes[3].push(`Indiquer ${m}`);
   if (isAccident && !accidentType) koEtapes[3].push("Choisir la nature de l’accident");
   if (isAccident && !accidentGravite) koEtapes[3].push("Choisir la gravité");
@@ -3430,7 +3445,8 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
     { e: 2, Icone: TruckIcon, teinte: "bleu", lib: enGroupe ? "Engins" : "Engin", val: enGroupe ? camionsGroupe.join(", ") : camion || (type === "achat" && achatGeneral ? "Achat général (atelier)" : ""), manque: enginManque },
     { e: 2, Icone: isRecue ? Store : MapPin, teinte: "rose", lib: isRecue ? "Magasin" : "Site", val: site === "Hors site" && lieuHorsSite.trim() ? `Hors site · ${lieuHorsSite.trim()}` : site, manque: siteManque },
     ...(showCounters ? [{ e: 2, Icone: Gauge, teinte: "ambre", lib: "Compteur", val: [km && `${km} km`, heures && `${heures} h`].filter(Boolean).join(" · "), manque: compteurManque }] : []),
-    ...(type === "panne" ? [{ e: 2, Icone: UserCheck, teinte: "sarcelle", lib: "Chauffeur présent", val: chauffeurPneu.trim(), manque: !chauffeurPneu.trim() }] : []),
+    ...(enGroupe && COUNTER_TYPES.includes(type) ? [{ e: 2, Icone: Gauge, teinte: "ambre", lib: "Compteurs", val: camionsGroupe.filter((c) => compteursGroupe[c]).map((c) => `${c} : ${compteursGroupe[c]} ${uniteCompteurEngin(c) === "heures" ? "h" : "km"}`).join(" · "), manque: compteurManque }] : []),
+    ...(type === "panne" ? [{ e: 2, Icone: UserCheck, teinte: "sarcelle", lib: enGroupe ? "Chauffeurs présents" : "Chauffeur présent", val: enGroupe ? camionsGroupe.filter((c) => chauffeursGroupe[c]).map((c) => `${c} : ${chauffeursGroupe[c]}`).join(" · ") : chauffeurPneu.trim(), manque: chauffeurPanneManque }] : []),
     ...(isAccident ? [
       { e: 3, Icone: ShieldAlert, teinte: "rose", lib: "Nature", val: TYPES_ACCIDENT[accidentType], manque: !accidentType },
       { e: 3, Icone: Flag, teinte: "rose", lib: "Gravité", val: GRAVITES[accidentGravite], manque: !accidentGravite },
@@ -3502,6 +3518,8 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
       maintenancier: me,
       camion: (enGroupe ? camionsGroupe[0] : camion) || null,
       camions_groupe: enGroupe ? camionsGroupe : undefined,
+      compteurs_groupe: enGroupe && COUNTER_TYPES.includes(type) ? compteursGroupe : undefined,
+      chauffeurs_groupe: enGroupe && type === "panne" ? chauffeursGroupe : undefined,
       site: site || null,
       ...(site === "Hors site" && lieuHorsSite.trim() ? { lieu: lieuHorsSite.trim() } : {}),
       description: description.trim() || null,
@@ -3671,7 +3689,7 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
                   {!camionsGroupe.length && <span className="text-xs text-slate-500">Ajoutez au moins deux engins.</span>}
                 </div>
                 <EnginSelect value="" emptyLabel="+ Ajouter un engin" onChange={(v) => { if (v && !camionsGroupe.includes(v)) setCamionsGroupe((l) => [...l, v]); }} />
-                <p className="text-[11px] text-slate-500">{camionsGroupe.length} engin(s) : la même saisie (check-list, description, photo) est enregistrée pour chacun. Les compteurs se saisissent fiche par fiche.</p>
+                <p className="text-[11px] text-slate-500">{camionsGroupe.length} engin(s) : la même saisie (check-list, description, photo) est enregistrée pour chacun. {COUNTER_TYPES.includes(type) ? "Le compteur se saisit pour chaque engin." : ""}{type === "panne" ? " Le chauffeur aussi : une panne et un bon d'intervention par engin." : ""}</p>
               </div>
             ) : (
             <EnginSelect value={camion} onChange={(v) => { setCamion(v); if (v) setAchatGeneral(false); }} />
@@ -3711,6 +3729,25 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
           )}
 
           {/* Compteurs : kilométrage + heures moteur */}
+          {enGroupe && COUNTER_TYPES.includes(type) && vis(2) && camionsGroupe.length > 0 && (
+            <section>
+              <SectionLabel icone={Gauge} teinte="ambre" sous="Kilométrage ou heures moteur de chaque engin">
+                Compteurs {counterRequired ? <span className="text-red-600">*</span> : <span className="text-slate-400 normal-case font-normal">(optionnel)</span>}
+              </SectionLabel>
+              <div className="space-y-2">
+                {camionsGroupe.map((c) => { const u = uniteCompteurEngin(c); return (
+                  <div key={c} className="grid grid-cols-[7rem_1fr] gap-2 items-end">
+                    <span className="font-mono text-xs font-bold text-[#0B1E45] pb-3">{c}</span>
+                    {u ? (
+                      <CounterInput value={compteursGroupe[c] || ""} onChange={(v) => setCompteursGroupe((m) => ({ ...m, [c]: v }))}
+                        unit={u === "heures" ? "h" : "km"} label={u === "heures" ? "Heures moteur" : "Kilométrage"} last={lastCounter(entries, c, u)}
+                        required={counterRequired && !compteursGroupe[c]} />
+                    ) : <span className="text-xs text-slate-500 pb-3">Attelage : pas de compteur</span>}
+                  </div>
+                ); })}
+              </div>
+            </section>
+          )}
           {showCounters && vis(2) && (
             <section>
               <SectionLabel icone={Gauge} teinte="ambre" sous="Kilométrage et / ou heures moteur relevés">
@@ -3989,10 +4026,23 @@ function NewEntry({ me, entries, stock, preset, onSave, onCancel, onDemandeAchat
 
           {type === "panne" && vis(2) && (
             <section>
-              <SectionLabel icone={UserCheck} teinte="sarcelle">Chauffeur présent sur le camion <span className="text-red-600">*</span></SectionLabel>
+              <SectionLabel icone={UserCheck} teinte="sarcelle">{enGroupe ? "Chauffeur présent sur chaque engin" : "Chauffeur présent sur le camion"} <span className="text-red-600">*</span></SectionLabel>
+              {enGroupe ? (
+                <div className="space-y-2">
+                  {camionsGroupe.map((c) => (
+                    <div key={c}>
+                      <div className="font-mono text-xs font-bold text-[#0B1E45] mb-1">{c}</div>
+                      <ChoixChauffeur value={chauffeursGroupe[c] || ""} onChange={(v) => setChauffeursGroupe((m) => ({ ...m, [c]: v }))} chauffeurs={chauffeurs} engin={c} encadrement={encadrement}
+                        className={`w-full px-3 py-2.5 rounded-xl border bg-white ${!String(chauffeursGroupe[c] || "").trim() ? "border-red-300" : "border-slate-200"} text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none`} />
+                    </div>
+                  ))}
+                  {chauffeursGroupeManquants.length > 0 && <p className="text-xs text-red-700">Obligatoire : la panne ne peut pas être déclarée sans le chauffeur de chaque engin.</p>}
+                </div>
+              ) : (<>
               <ChoixChauffeur value={chauffeurPneu} onChange={setChauffeurPneu} chauffeurs={chauffeurs} engin={camion} encadrement={encadrement}
                 className={`w-full px-3 py-2.5 rounded-xl border bg-white ${!chauffeurPneu.trim() ? "border-red-300" : "border-slate-200"} text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none`} />
               {!chauffeurPneu.trim() && <p className="text-xs text-red-700 mt-1">Obligatoire : la panne ne peut pas être déclarée sans le chauffeur.</p>}
+              </>)}
             </section>
           )}
           {type === "panne" && vis(3) && (

@@ -575,6 +575,15 @@ export const QUESTIONS = [
       { t: "Le bouton existe aussi dans la fiche de la demande. Dans le circuit, les étapes validées à la place d'un autre le disent.",
         img: { e: "CAISSE", t: "Circuit", b: [["frise", ["N1 ✓", "RH ✓", "RAF ✓", "Direction ✓"], 3]] } },
     ] },
+  { id: "plusieurs-articles", module: "maintenance", q: "Comment enregistrer une vidange ou une panne avec plusieurs articles ou plusieurs camions ?", mots: ["plusieurs", "articles", "vidange", "panne", "filtres", "pieces", "camions", "engins", "groupe", "objets"],
+    etapes: [
+      { t: "Demande de paiement (Caisse), étape « Lignes » : touchez « Choisir plusieurs articles (vidange, panne…) », cochez huile moteur, filtre à huile, filtre à gasoil… puis « Ajouter ». Une ligne est créée pour chaque article : il reste les montants.",
+        img: { e: "CAISSE", t: "Lignes", b: [["bouton", "Choisir plusieurs articles (vidange, panne…)"], ["choix", ["Huile moteur", "Filtre à huile", "Filtre à gasoil"], 1], ["bouton", "Ajouter 3 lignes"]], f: 0 } },
+      { t: "Demande d'achat (Maintenance) : « Plusieurs pièces d'un coup » pour la liste des articles courants, ou « Plusieurs pièces du référentiel » pour cocher plusieurs fiches. Complétez ensuite la référence, le prix et le fournisseur de chaque pièce.",
+        img: { e: "MAINTENANCE", t: "Demande d'achat", b: [["bouton", "Plusieurs pièces d'un coup (vidange, panne…)"], ["bouton", "Plusieurs pièces du référentiel"]], f: 0 } },
+      { t: "Saisie de la Maintenance, vidange ou panne : cochez « Saisie groupée : plusieurs engins » et ajoutez les camions. Pour une vidange, le compteur se saisit pour chaque engin ; pour une panne, le chauffeur de chaque engin. Une fiche est enregistrée par engin.",
+        img: { e: "MAINTENANCE", t: "Nouvelle saisie", b: [["case", "Saisie groupée : plusieurs engins", true], ["champ", "AA-721-FZ01 · Kilométrage"], ["champ", "AB-118-KT01 · Kilométrage"]], f: 0 } },
+    ] },
   { id: "justificatif", module: "caisse", q: "Comment joindre la pièce justificative après le paiement ?", mots: ["justificatif", "facture", "recu", "piece justificative", "a completer", "joindre"],
     etapes: [
       { t: "La tuile « À compléter » montre les demandes payées sans pièce justificative. Ouvrez la demande.",
@@ -1861,6 +1870,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-01", version: 644, titre: "Vidange ou panne : plusieurs articles ou plusieurs camions d'un coup", texte: "Dans une demande de paiement de la Caisse et dans une demande d'achat de la Maintenance, on coche plusieurs articles d'une vidange ou d'une panne (huile, filtres, plaquettes…) : une ligne est ajoutée pour chacun. La demande d'achat permet aussi de cocher plusieurs pièces du référentiel. Dans la saisie de la Maintenance, une vidange ou une panne peut être enregistrée pour plusieurs engins à la fois, avec le compteur ou le chauffeur de chacun.", question: "plusieurs-articles" },
   { date: "2027-01-01", version: 643, titre: "Frais de route sans justificatif, anciennes demandes réglées d'un coup", texte: "Les frais de route ne demandent plus de justificatif, comme les rations : la caisse coche « J'ai envoyé l'argent ». Dans l'onglet « Justificatif » de la Caisse, une carte verte compte les rations et transports saisis sous une autre nature (« Administratif », « Autre ») : « Les régler toutes d'un coup » les passe en « Payée – justifiée », après avoir décoché celles qui n'en sont pas.", question: "justificatif" },
   { date: "2027-01-01", version: 642, titre: "Rations et transport : plus aucun reçu demandé", texte: "Pour les rations et le transport du personnel, l'application ne demande plus de reçu : le bouton « Joindre le reçu de paiement » disparaît de la fiche, un bloc fait seulement de rations et de transport se paie avec « Payer le bloc » sans fichier, et ces demandes ne comptent plus parmi les « payées sans justificatif ». Une ration ou un transport saisi avec la nature « Administratif » ou « Autre » se règle d'un bouton dans la fiche : « C'est une ration / un transport : pas de justificatif ».", question: "justificatif" },
   { date: "2027-01-01", version: 641, titre: "Rotations : chauffeurs prévenus, liste envoyée depuis l'application", texte: "Quand le superviseur valide une rotation préparée, chaque personne reçoit une notification « Votre transport est prévu, ne faites pas de demande », et voit la date dans son dossier. Une personne retirée ou une rotation annulée est aussi prévenue. La liste s'envoie dans le groupe WhatsApp depuis la rotation, sans numéro Wave ni montant.", question: "rotations-a-l-avance" },

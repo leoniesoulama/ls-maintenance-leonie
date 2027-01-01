@@ -8,6 +8,8 @@ import { droitDuJour } from "../../functions/shared/planning/grille.js";
 import MenuFlottant, { LISTE_FLOTTANTE } from "../MenuFlottant";
 import Select, { EnTeteMenu, ChampRechercheMenu, TitreGroupe, PastilleChoix, TexteChoix, CaseCoche, CocheRonde, CLASSE_PANNEAU, classeLigne, genreListe } from "../Select";
 import ListeCoches from "../ListeCoches";
+import { BoutonArticlesCourants, FenetreArticlesCourants } from "../ArticlesCourants";
+import { ajouterArticles } from "../../functions/shared/maintenance/articles-courants.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Camera, ImagePlus, Wrench, Check, X, AlertTriangle, Loader2, Search, Users, FileText, Wallet, ShieldCheck, Send,
   Layers, ListChecks, Building2, HardHat, MapPin, CalendarDays, Truck, UserCheck, Store, Car, ClipboardList, CreditCard, Smartphone, Banknote, Receipt, Landmark,
@@ -501,6 +503,16 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
     };
   });
   const majLigne = (i, l) => setF((x) => ({ ...x, lignes: x.lignes.map((y, j) => (j === i ? l : y)) }));
+  // Vidange ou panne : plusieurs articles d'un coup (01/01/2027), une ligne par article ; camion commun facultatif
+  const [articlesOuvert, setArticlesOuvert] = useState(false);
+  const [enginArticles, setEnginArticles] = useState("");
+  const ajouterArticlesCourants = (noms) => {
+    setF((x) => {
+      const r = ajouterArticles(x.lignes, noms, (a) => ({ ...ligneVide(x.type, config, x.date), lib: a.nom, ...(sorte === "maintenance" && enginArticles ? { engin: enginArticles } : {}) }));
+      return { ...x, lignes: r.lignes.length ? r.lignes : [ligneVide(x.type, config)] };
+    });
+    setArticlesOuvert(false);
+  };
   const majPiece = (i, champs) => setF((x) => {
     const e = champs.engin ? getEngin(champs.engin) : null;
     return { ...x, modele: e && !x.modele ? e.marque : x.modele, lignes: x.lignes.map((y, j) => (j === i ? { ...y, piece: { ...y.piece, ...champs } } : y)) };
@@ -839,6 +851,16 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
               </div>
             )))}
         </div>
+        {(sorte === "maintenance" || (sorte === "simple" && !carburant)) && <BoutonArticlesCourants onClick={() => setArticlesOuvert(true)} />}
+        {articlesOuvert && (
+          <FenetreArticlesCourants onClose={() => setArticlesOuvert(false)} onValider={ajouterArticlesCourants}
+            extra={sorte === "maintenance" ? (
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-[#0B1E45]">Camion ou engin pour toutes ces lignes (facultatif)</div>
+                <SelectEngin valeur={enginArticles} cas={OPTIONS_MAINTENANCE} onChange={setEnginArticles} />
+              </div>
+            ) : null} />
+        )}
         <button type="button" onClick={() => set("lignes", [...f.lignes, ligneVide(f.type, config, f.lignes[f.lignes.length - 1]?.date || (f.type === "ration" || f.type === "route" ? "" : f.date))])}
           className="w-full flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl border-2 border-dashed border-ls-blue-200 bg-ls-blue-50/50 hover:bg-ls-blue-50 text-ls-blue-700 font-bold text-sm"><Plus className="w-4 h-4" /> {sorte === "ration" ? "Ajouter une personne" : sorte === "route" ? "Ajouter un trajet" : "Ajouter une ligne"}</button>
         </>)}
