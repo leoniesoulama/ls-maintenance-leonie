@@ -146,6 +146,8 @@ export const CARTES_GENERAL = [
   { k: "comptabilite", titre: "Comptabilité et trésorerie", sous: "Trésorerie, caisse, factures, recouvrement, banques", direct: true, rubriques: [
     { k: "tresorerie", titre: "Comptabilité et trésorerie", sous: "Tableau de bord et tous les onglets du service financier", module: "tresorerie", acces: a("tresorerie") },
     { k: "caisse", titre: "Caisse", sous: "Demandes de dépenses, validations, paiements", module: "caisse", vue: "liste", acces: a("caisse") },
+    { k: "bloc_paiement", titre: "Paiements Wave groupés (bloc)", sous: "Fichier Wave à importer et paiement de toutes les demandes validées d'un coup", module: "caisse", vue: "bloc",
+      acces: (ctx) => a("caisse")(ctx) && !!ctx.u && (ctx.u.support === true || ["DG", "RAF", "CAISSE"].includes(ctx.u.roleCaisse)) },
     { k: "rotations", titre: "Rotations à l'avance", sous: "Transport préparé jusqu'à 2 semaines avant ; entre dans la Caisse la veille", module: "caisse", vue: "rotations", acces: a("caisse") },
     { k: "financier", titre: "Financier", sous: "Banques, chèques, CNPS, impôts", module: "financier", acces: a("financier") },
     { k: "caisseaa", titre: "Caisse AA", sous: "Caisse de L'Abidjanaise d'Assurances", module: "caisseaa", acces: a("caisseaa") },
@@ -162,6 +164,8 @@ export const CARTES_GENERAL = [
   ] },
   { k: "taches", titre: "Tâches et validations", sous: "Ce qui attend votre accord", rubriques: [
     { k: "caisse", titre: "Demandes à valider ou payer", sous: "Caisse : à faire par moi", module: "caisse", vue: "liste", acces: a("caisse") },
+    { k: "bloc_paiement", titre: "Paiements Wave groupés (bloc)", sous: "Fichier Wave à importer et paiement de toutes les demandes validées d'un coup", module: "caisse", vue: "bloc",
+      acces: (ctx) => a("caisse")(ctx) && !!ctx.u && (ctx.u.support === true || ["DG", "RAF", "CAISSE"].includes(ctx.u.roleCaisse)) },
     { k: "pieces", titre: "Demandes d'achat à viser", sous: "Maintenance : à approuver par moi", module: "maintenance", vue: "pieces", acces: a("maintenance") },
     { k: "suivi_pieces", titre: "Pièces à confirmer", sous: "Arrivée sur le site, pose", module: "suivi_pieces", acces: a("suivi_pieces") },
     { k: "controle", titre: "Saisies à valider", sous: "Sorties de stock, achats", module: "maintenance", vue: "controle", acces: (ctx) => a("maintenance")(ctx) && direction(ctx) },

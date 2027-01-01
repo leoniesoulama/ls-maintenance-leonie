@@ -96,3 +96,18 @@ describe("paiement déjà envoyé sur le numéro de la demande", () => {
     expect(base.get("demandes/r").paiement).toBeUndefined();
   });
 });
+
+// v637 (Mme SOULAMA, 01/01/2027) : la Direction paie elle-même quand la caisse n'est pas disponible
+describe("paiement par la Direction", () => {
+  const dg = (data, t = {}) => ({ auth: { uid: "dg", nom: "SOULAMA LEONIE", token: { actif: true, c: "DG", ...t } }, data });
+  it("un bloc et une demande, avec son code, sans habilitation à cocher ; jamais le compte support", async () => {
+    const r = await COMMANDES_CAISSE.payerBlocDemandes(dg({ ids: ["a"], type: "wave", code: "1234" }));
+    expect(r.payees.map((p) => p.num)).toEqual(["LS-2612-001"]);
+    expect(base.get("demandes/a").paiement).toMatchObject({ bloc: r.num });
+    await COMMANDES_CAISSE.payerDemande(dg({ id: "c", mode: "Espèces", code: "1234" }));
+    expect(base.get("demandes/c").paiement).toBeTruthy();
+    await expect(COMMANDES_CAISSE.payerBlocDemandes(dg({ ids: ["b"], type: "wave", code: "0000" }))).rejects.toThrow(/Code/);
+    await expect(COMMANDES_CAISSE.payerBlocDemandes(dg({ ids: ["b"], type: "wave", code: "1234" }, { t: true }))).rejects.toMatchObject({ code: "permission-denied" });
+    expect(base.get("demandes/b").paiement).toBeUndefined();
+  });
+});

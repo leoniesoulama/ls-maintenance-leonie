@@ -39,7 +39,7 @@ import {
   ROLES, fusionnerConfig, validerConfig, cleCompteur, formaterNumero, moisDe, ErreurMetier,
   creerDemande as transitionCreer, valider, refuser, refuserPaiement, payerAcompte, resteAPayer, acomptesDe, montantSaisi, demanderInfos, repondreInfos, deciderSansRecu, justificatifsEnRetard, texteRetardJustificatif, payer, joindreRecuPaiement, joindreJustificatif, modifier, annuler,
   validerPersonnel, ajouterPersonne, droitAjoutPersonne, modifierPersonneListe, avecEtat, etatDe, ajouterValidationFinale, ajusterCircuitN1Rh, decalerJours, JOURS_REPETITION,
-  peutRecompterSolde, codeCaisseValide, montantMouvement, ROLES_PAYEURS,
+  peutRecompterSolde, codeCaisseValide, montantMouvement, ROLES_PAYEURS, payeurDirection,
   COMPTES, compteDuMode, soldeWaveInsuffisant,
   normaliserSerie, cleSerie, controlerReception, pneusDeReception, transfererVersSite, retourAuDepot,
   ligneJournalCaisse, MAX_PNEUS_OPERATION, aujourdhui, MAX_PROFORMAS,
@@ -325,6 +325,8 @@ async function utilisateurAvecPayeur(request) {
 /** Compte Caisse habilité à payer (le jeton donne le rôle, le profil donne l'habilitation) */
 async function profilPayeur(request) {
   const u = utilisateurCaisse(request);
+  // Direction (01/01/2027) : paie elle-même quand la caisse est indisponible, avec son code personnel
+  if (payeurDirection(u)) return { ...u, payeur: true, direction: true };
   const p = u.roles.some((r) => ROLES_PAYEURS.includes(r)) ? await db().doc(`utilisateurs/${u.uid}`).get() : null;
   if (!p?.exists || p.data().payeur !== true) {
     throw new ErreurCaisse("permission-denied", "Vous n'êtes pas habilité(e) à faire les opérations de caisse : voyez avec la Direction.");

@@ -43,6 +43,12 @@ export const peutVoirOperations = (u) => u?.support === true || ["RAF", "DG", "C
 
 /** Habilité(e) à payer : rôle Caisse ou RAF, et habilitation donnée par la Direction (code de caisse, point 11) */
 export const estPayeur = (u) => ROLES_PAYEURS.some((r) => a(u, r)) && u?.payeur === true;
+/**
+ * Direction (01/01/2027, demande de Mme SOULAMA) : M. ou Mme SOULAMA peuvent payer eux-mêmes quand la caisse n'est pas
+ * disponible (une demande, un acompte ou un bloc de paiement), avec leur code personnel. Jamais le compte support.
+ * N'en fait pas une « caisse » : ni avis urgent « À payer », ni demandes à payer dans « À faire par moi ».
+ */
+export const payeurDirection = (u) => a(u, "DG") && u?.support !== true;
 
 /** Étape en cours (seulement pour une demande en attente) */
 export const etapeCourante = (d) => (d.statut === "attente" ? d.circuit?.[d.etape] || null : null);
@@ -131,7 +137,7 @@ export function peutRepondreInfos(d, u) {
 /** Payer : seulement la caisse habilitée, avec son code individuel (vérifié par le serveur) */
 export function peutPayer(d, u) {
   if (d.statut !== "valide" || d.paiement || estDemandeEntrainement(d)) return false;
-  return estPayeur(u);
+  return estPayeur(u) || payeurDirection(u);
 }
 /**
  * « Refuser le paiement » (formation du 19/10/2026, point 19 ; règle de David du 21/10/2026) : à côté de « Marquer
@@ -169,7 +175,7 @@ export function peutJoindreRecuPaiement(d, u) {
   // Demande du SAF du 23/10/2026 : la comptabilité (CAISSE, RAF, payeurs habilités) joint les reçus d'une demande payée
   // ou en paiement partiel ; plusieurs reçus possibles (un par acompte), même si un reçu est déjà joint
   if (d.statut !== "valide" || !(d.paiement || avecAcomptes(d))) return false;
-  return a(u, "CAISSE") || a(u, "RAF") || estPayeur(u);
+  return a(u, "CAISSE") || a(u, "RAF") || estPayeur(u) || payeurDirection(u);
 }
 
 /** Pièce justificative : le demandeur (ou le coursier) pour ses propres demandes */

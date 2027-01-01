@@ -25,7 +25,7 @@ import {
   groupeAffichage, actionAttendue, classerParPriorite, titresGroupes, peutValider, peutValiderPdrEnCaisse, fournisseurManquant, infosEnAttente, peutRepondreInfos, sansRecuEnAttente,
   estDemandeMaintenance, estRepriseMaintenance, alerteAchatMaintenance, TEXTE_ALERTE_MAINTENANCE, COULEUR_ALERTE_MAINTENANCE,
   voitToutesLesDemandes, TYPES_N1, estValideurRations, TYPES_VALIDEUR_RATIONS, FILTRE_DATE_VIDE, plageDuFiltre, filtreActif, filtrerParDateEtMontant, resumeFiltre, montantPaye, resteAPayer, acomptesDe,
-  droitAjoutPersonne, chauffeursDemande, libelleConcernes,
+  droitAjoutPersonne, chauffeursDemande, libelleConcernes, payeurDirection,
 } from "../../functions/shared/caisse/index.js";
 import MonCodeCaisse from "./CodeCaisse";
 import {
@@ -383,7 +383,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
           </div>
           <CadreCaisseAA src={adresseAbidjanaise(session)} className="h-[calc(100dvh-230px)] min-h-[420px] rounded-2xl border border-slate-200 shadow-sm overflow-hidden" />
         </>)}
-        {vue === "param" && utilisateur.payeur && <MonCodeCaisse utilisateur={utilisateur} onToast={onToast} />}
+        {vue === "param" && (utilisateur.payeur || payeurDirection(utilisateur)) && <MonCodeCaisse utilisateur={utilisateur} onToast={onToast} />}
         {vue === "param" && <Parametres {...contexte} personnel={personnel} sitesAjoutes={sitesAjoutes} lectureSeule={!estDG && !session.support} ajoutPersonne={droitAjoutPersonne({ ...utilisateur, support: session.support }, cfgOps)} />}
       </main>
 

@@ -121,12 +121,14 @@ describe("Permissions", () => {
     expect(peutRefuser(m, TECH, config)).toBe(true);
     expect(peutRefuser(m, SUP, config)).toBe(false);
   });
-  it("payer : validée non payée, seulement la caisse habilitée (point 9)", () => {
+  it("payer : validée non payée, la caisse habilitée (point 9) et la Direction, jamais le support (01/01/2027)", () => {
     const v = { ...d(), statut: "valide" };
     expect(peutPayer(v, CAISSE)).toBe(true);
     expect(peutPayer(v, { ...CAISSE, payeur: false })).toBe(false);
     expect(peutPayer(v, RAF)).toBe(false);
-    expect(peutPayer(v, DG)).toBe(false);
+    expect(peutPayer(v, DG)).toBe(true);
+    expect(peutPayer(v, { ...DG, support: true })).toBe(false);
+    expect(peutPayer({ ...v, paiement: { at: 1 } }, DG)).toBe(false);
     expect(peutPayer(v, SUP)).toBe(false);
     expect(peutPayer({ ...v, paiement: { at: 1 } }, CAISSE)).toBe(false);
     expect(peutPayer(d(), CAISSE)).toBe(false);

@@ -13,6 +13,7 @@ import { EnTetePage, BoutonRetour, Bandeau, ChiffreBandeau } from "../habillage"
 import { useDetail } from "../DetailChiffre";
 import { Carte, telechargerCsv, BoutonPdf, EtiquetteEtatDouce, Fenetre, Champ, classeChamp } from "./ui";
 import { ChampCode } from "./CodeCaisse";
+import { payeurDirection } from "../../functions/shared/caisse/permissions.js";
 import { commandeCaisse, compresserImage, envoyerPhotoCaisse } from "./caisse-service";
 import { formatF, formatDate } from "../../functions/shared/caisse/index.js";
 import { blocPaiement, lignesPaiement, regrouperParNumero, totauxBloc, texteBloc, COLONNES_BLOC, ligneBloc, blocsParType, typePaiement, libelleType, MAX_BLOC, sortieDemande, fichierWave } from "../../functions/shared/caisse/bloc-paiement.js";
@@ -217,7 +218,7 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
             className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 text-white text-sm font-black disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"><Download className="w-4 h-4" /> Télécharger (Excel)</button>
           <BoutonPdf disabled={!lignes.length} onToast={onToast} onExporter={() => exporterBlocPaiement(lignes, { totaux, regroupe, filtres, auteur: utilisateur?.nom })} />
         </div>
-        {utilisateur?.payeur ? (
+        {(utilisateur?.payeur || payeurDirection(utilisateur)) ? (
           <>
             <button disabled={!choisies.length || choisies.length > MAX_BLOC} onClick={() => setPayer(true)}
               className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 hover:from-ls-orange-600 text-white font-black shadow disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
@@ -228,6 +229,10 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
               Le fichier Wave reprend le modèle de paiement groupé de Wave (nom, numéro +225, montant, XOF, motif, référence = n° de demande) : importez-le dans Wave Business pour faire tous les envois d'un coup.</p>}
             <p className="text-xs text-slate-600 flex items-start gap-1.5"><Info className="w-4 h-4 shrink-0 text-ls-blue-600" />
               Faites d'abord les envois, puis payez le bloc : toutes les demandes cochées passent « Payées » en une fois, avec votre code personnel, et portent le n° du bloc.</p>
+            {payeurDirection(utilisateur) && !utilisateur?.payeur && (
+              <p className="text-xs text-slate-600 flex items-start gap-1.5"><Info className="w-4 h-4 shrink-0 text-amber-600" />
+                <span>Direction : vous payez à la place de la caisse quand elle n'est pas disponible.{!utilisateur?.codeCaisse && <b> Choisissez d'abord votre code dans Paramètres &gt; Mon code de caisse.</b>}</span></p>
+            )}
           </>
         ) : (
           <p className="text-xs text-slate-600 flex items-start gap-1.5"><Info className="w-4 h-4 shrink-0 text-ls-blue-600" />

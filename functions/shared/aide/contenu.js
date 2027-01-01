@@ -535,6 +535,10 @@ export const QUESTIONS = [
         img: { e: "CAISSE", t: "Bloc Wave", b: [["case", "LS-2612-045 · 45 000 F", true], ["bouton", "Fichier Wave (paiement groupé)", "bleu"]], f: 1 } },
       { t: "Après l'envoi, touchez « Payer ce bloc » avec votre code : toutes les demandes passent payées.",
         img: { e: "CAISSE", t: "Bloc Wave", b: [["bouton", "Payer ce bloc", "vert"], ["etat", "BP-2612-003 payé", "vert"]], f: 0 } },
+      { t: "Depuis l'accueil, le bloc s'ouvre aussi par « Tâches et validations » ou « Comptabilité et trésorerie » > « Paiements Wave groupés (bloc) ».",
+        img: { e: "ACCUEIL", t: "Tâches et validations", b: [["liste", ["Demandes à valider ou payer", "Paiements Wave groupés (bloc)"], ""]], f: 0 } },
+      { t: "La Direction peut payer elle-même quand la caisse n'est pas disponible : une demande, un acompte ou tout un bloc, avec son code personnel. Le code se choisit une fois dans Caisse > Paramètres > Mon code de caisse.",
+        img: { e: "CAISSE", t: "Paramètres", b: [["carte", "Mon code de caisse", "4 à 6 chiffres"], ["bouton", "Payer ce bloc", "orange"]], f: 1 } },
     ] },
   { id: "justificatif", module: "caisse", q: "Comment joindre la pièce justificative après le paiement ?", mots: ["justificatif", "facture", "recu", "piece justificative", "a completer", "joindre"],
     etapes: [
@@ -1812,6 +1816,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-01", version: 637, titre: "La Direction peut payer quand la caisse est indisponible", texte: "M. ou Mme SOULAMA peuvent marquer payée une demande, enregistrer un acompte ou payer tout un bloc de paiement Wave, avec leur code personnel, quand la caisse n'est pas disponible. Le bloc de paiement s'ouvre aussi depuis l'accueil : « Paiements Wave groupés (bloc) ».", question: "bloc-paiement" },
   { date: "2027-01-01", version: 636, titre: "Rations : un « Non » reste un « Non »", texte: "Une personne répondue « Non » à l'envoi des rations reste à « Non » au calcul suivant et n'est plus jamais ajoutée d'office à une demande.", question: "ration-non-garde" },
   { date: "2026-12-31", version: 635, titre: "Mme TANO garde tous ses droits, même en arrêt maladie", texte: "La responsable administrative et financière valide, paie, vise et fait ses demandes de paiement comme au bureau, même un jour déclarée malade et même sans avoir pointé. Les autres restent soumis à la règle de l'arrêt maladie.", question: "validations-arret-maladie" },
   { date: "2026-12-31", version: 634, titre: "Stock : articles reliés à un camion, un logement ou une personne", texte: "Chaque article du stock peut être affilié à un ou plusieurs camions ou engins, à un logement d'un site ou à une personne, toujours en le choisissant dans une liste. Après un inventaire, on affilie plusieurs articles d'un coup. Les articles réservés à un camion arrivent en tête quand on enregistre une pièce changée sur ce camion.", question: "affilier-article-stock" },
