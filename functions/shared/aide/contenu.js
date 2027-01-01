@@ -531,10 +531,12 @@ export const QUESTIONS = [
     etapes: [
       { t: "Dans la liste des demandes, touchez « Bloc de paiement ». Choisissez le type : Wave, espèces, chèque, virement.",
         img: { e: "CAISSE", t: "Bloc de paiement", b: [["tuiles", ["Wave 12", "Espèces 3", "Chèque 1", "Virement 0"], 0]], f: 0 } },
-      { t: "Cochez les demandes. « Fichier Wave » télécharge le fichier pour le paiement groupé Wave.",
-        img: { e: "CAISSE", t: "Bloc Wave", b: [["case", "LS-2612-045 · 45 000 F", true], ["bouton", "Fichier Wave (paiement groupé)", "bleu"]], f: 1 } },
-      { t: "Après l'envoi, touchez « Payer ce bloc » avec votre code : toutes les demandes passent payées.",
-        img: { e: "CAISSE", t: "Bloc Wave", b: [["bouton", "Payer ce bloc", "vert"], ["etat", "BP-2612-003 payé", "vert"]], f: 0 } },
+      { t: "Cochez les demandes. Bouton 1, « Fichier Wave » : il télécharge le fichier à importer dans Wave Business pour le paiement groupé.",
+        img: { e: "CAISSE", t: "Bloc Wave", b: [["case", "LS-2612-045 · 45 000 F", true], ["bouton", "1 Fichier Wave", "bleu"]], f: 1 } },
+      { t: "Après l'envoi dans Wave, bouton 2 sur la même page, « Payer et joindre le justificatif » : ajoutez le rapport ou le reçu du paiement groupé (PDF ou capture, 5 fichiers au plus), puis votre code. Toutes les demandes passent payées et reçoivent le justificatif.",
+        img: { e: "CAISSE", t: "Bloc Wave", b: [["bouton", "2 Payer et joindre le justificatif", "orange"], ["photo", "Justificatif du paiement de masse"], ["etat", "BP-2701-003 payé", "vert"]], f: 0 } },
+      { t: "Justificatif oublié ? Dans « Blocs déjà payés », ouvrez le bloc et touchez « Joindre le justificatif » : il est ajouté à chaque demande payée du bloc.",
+        img: { e: "CAISSE", t: "Blocs déjà payés", b: [["carte", "BP-2701-003", "Pas encore de justificatif"], ["bouton", "Joindre le justificatif", "bleu"]], f: 1 } },
       { t: "Depuis l'accueil, le bloc s'ouvre aussi par « Tâches et validations » ou « Comptabilité et trésorerie » > « Paiements Wave groupés (bloc) ».",
         img: { e: "ACCUEIL", t: "Tâches et validations", b: [["liste", ["Demandes à valider ou payer", "Paiements Wave groupés (bloc)"], ""]], f: 0 } },
       { t: "La Direction peut payer elle-même quand la caisse n'est pas disponible : une demande, un acompte ou tout un bloc, avec son code personnel. Le code se choisit une fois dans Caisse > Paramètres > Mon code de caisse.",
@@ -1847,6 +1849,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-01", version: 639, titre: "Bloc Wave : fichier, paiement et justificatif sur la même page", texte: "Dans le bloc de paiement Wave, le bouton « Fichier Wave » et le bouton « Payer et joindre le justificatif » sont côte à côte. Le rapport ou le reçu du paiement groupé (PDF ou capture) est joint à chaque demande du bloc, au paiement ou plus tard depuis « Blocs déjà payés ».", question: "bloc-paiement" },
   { date: "2027-01-01", version: 638, titre: "Nouvelle Caisse : onglets, recherche, frais Wave justes", texte: "La Caisse est rangée en onglets (À faire, À valider, À payer…), les outils passent dans l'onglet « Outils », la barre « Rechercher une demande » cherche dans toutes les demandes. Les frais Wave sont plafonnés à 5 000 F par envoi et se corrigent avant le paiement. La Direction valide une demande qui attend encore d'autres valideurs, au choix tout de suite au paiement ou en donnant son accord d'avance.", question: "nouvelle-caisse" },
   { date: "2027-01-01", version: 637, titre: "La Direction peut payer quand la caisse est indisponible", texte: "M. ou Mme SOULAMA peuvent marquer payée une demande, enregistrer un acompte ou payer tout un bloc de paiement Wave, avec leur code personnel, quand la caisse n'est pas disponible. Le bloc de paiement s'ouvre aussi depuis l'accueil : « Paiements Wave groupés (bloc) ».", question: "bloc-paiement" },
   { date: "2027-01-01", version: 636, titre: "Rations : un « Non » reste un « Non »", texte: "Une personne répondue « Non » à l'envoi des rations reste à « Non » au calcul suivant et n'est plus jamais ajoutée d'office à une demande.", question: "ration-non-garde" },

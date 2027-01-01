@@ -6,7 +6,7 @@
 // functions/shared/caisse/bloc-paiement.js ; serveur : payerBlocDemandes, listerBlocsPaiement (caisse.js).
 // =============================================================
 import React, { useEffect, useMemo, useState } from "react";
-import { Layers, Copy, Download, CheckSquare, Square, AlertTriangle, Users, Wallet, Receipt, Info, Banknote, FileText, ArrowLeftRight, CircleDollarSign, CheckCircle2, History, ChevronDown, ChevronUp, Camera } from "lucide-react";
+import { Layers, Copy, Download, CheckSquare, Square, AlertTriangle, Users, Wallet, Receipt, Info, Banknote, FileText, ArrowLeftRight, CircleDollarSign, CheckCircle2, History, ChevronDown, ChevronUp, Camera, Paperclip, Upload, X } from "lucide-react";
 import Select from "../Select";
 import Tableau from "../Tableau";
 import { EnTetePage, BoutonRetour, Bandeau, ChiffreBandeau } from "../habillage";
@@ -14,7 +14,7 @@ import { useDetail } from "../DetailChiffre";
 import { Carte, telechargerCsv, BoutonPdf, EtiquetteEtatDouce, Fenetre, Champ, classeChamp } from "./ui";
 import { ChampCode } from "./CodeCaisse";
 import { payeurDirection } from "../../functions/shared/caisse/permissions.js";
-import { commandeCaisse, compresserImage, envoyerPhotoCaisse } from "./caisse-service";
+import { commandeCaisse, envoyerJustificatifPaiement } from "./caisse-service";
 import { formatF, formatDate } from "../../functions/shared/caisse/index.js";
 import { blocPaiement, lignesPaiement, regrouperParNumero, totauxBloc, texteBloc, COLONNES_BLOC, ligneBloc, blocsParType, typePaiement, libelleType, MAX_BLOC, sortieDemande, fichierWave } from "../../functions/shared/caisse/bloc-paiement.js";
 import { sansJustificatif } from "../../functions/shared/caisse/permissions.js";
@@ -57,10 +57,13 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
   const toutCocher = (oui) => setExclus(oui ? new Set() : new Set(visibles.map((d) => d.id)));
   const filtres = [libelleType(typeActif), site || "Tous les sites"].join(" · ");
 
+  const [fichierFait, setFichierFait] = useState(false);
+  const peutPayerBloc = !!(utilisateur?.payeur || payeurDirection(utilisateur));
   const fichierWaveDuBloc = () => {
     const f = fichierWave(lignes);
     if (!f.envois) { onToast?.("Aucun envoi avec un numéro Wave valable dans ce bloc.", "err"); return; }
     const jour = new Date().toISOString().slice(0, 10);
+    setFichierFait(true);
     telechargerXlsx(`Wave_paiement_groupe_${jour}${site ? `_${site.replace(/[^A-Za-z0-9]+/g, "_")}` : ""}.xlsx`, f.lignes, { feuille: "Paiements Wave" });
     onToast?.(f.ignores.length
       ? `Fichier Wave : ${f.envois} envoi(s). ${f.ignores.length} sans numéro Wave valable, non mis dans le fichier.`
@@ -206,11 +209,25 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
           </div>
         )}
         {typeActif === "wave" && (
-          <button disabled={!lignes.length} onClick={fichierWaveDuBloc}
-            style={lignes.length ? { background: "linear-gradient(90deg, #0369a1, #0ea5e9)" } : undefined}
-            className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-slate-300 text-white font-black shadow hover:brightness-110 disabled:shadow-none">
-            <IconeWave className="w-5 h-5 shrink-0" /> Fichier Wave (paiement groupé)
-          </button>
+          <div className="rounded-2xl border-2 border-sky-200 bg-sky-50/60 p-3 space-y-2">
+            {/* v639 (Mme SOULAMA, 01/01/2027) : fichier Wave, paiement et justificatif du paiement de masse sur la même page */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button disabled={!lignes.length} onClick={fichierWaveDuBloc}
+                style={lignes.length ? { background: "linear-gradient(90deg, #0369a1, #0ea5e9)" } : undefined}
+                className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-slate-300 text-white font-black shadow hover:brightness-110 disabled:shadow-none">
+                <span className="w-6 h-6 rounded-full bg-white/25 grid place-items-center text-xs shrink-0">1</span><IconeWave className="w-5 h-5 shrink-0" /> Fichier Wave
+              </button>
+              {peutPayerBloc && (
+                <button disabled={!choisies.length || choisies.length > MAX_BLOC} onClick={() => setPayer(true)}
+                  className={`flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-black shadow disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none ${fichierFait ? "ring-4 ring-ls-orange-200 animate-pulse" : ""}`}>
+                  <span className="w-6 h-6 rounded-full bg-white/25 grid place-items-center text-xs shrink-0">2</span><CheckCircle2 className="w-5 h-5 shrink-0" /> Payer et joindre le justificatif
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-600">{fichierFait
+              ? "Fichier téléchargé : faites l'envoi groupé dans Wave Business, puis touchez « Payer et joindre le justificatif » avec le rapport ou le reçu Wave (PDF ou capture)."
+              : peutPayerBloc ? "1. Téléchargez le fichier et importez-le dans Wave Business. 2. Après l'envoi, payez le bloc ici en joignant le justificatif du paiement de masse." : "Téléchargez le fichier et importez-le dans Wave Business."}</p>
+          </div>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <button disabled={!lignes.length} onClick={copier} className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 hover:from-ls-blue-800 text-white text-sm font-black disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none"><Copy className="w-4 h-4" /> Copier le bloc</button>
@@ -220,10 +237,10 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
         </div>
         {(utilisateur?.payeur || payeurDirection(utilisateur)) ? (
           <>
-            <button disabled={!choisies.length || choisies.length > MAX_BLOC} onClick={() => setPayer(true)}
+            {typeActif !== "wave" && <button disabled={!choisies.length || choisies.length > MAX_BLOC} onClick={() => setPayer(true)}
               className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 hover:from-ls-orange-600 text-white font-black shadow disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
-              <CheckCircle2 className="w-5 h-5" /> Payer ce bloc {libelleType(typeActif)} ({choisies.length} demande{choisies.length > 1 ? "s" : ""} · {formatF(choisies.reduce((t, d) => t + sortieDemande(d), 0))})
-            </button>
+              <CheckCircle2 className="w-5 h-5" /> Payer et joindre le justificatif : {libelleType(typeActif)} ({choisies.length} demande{choisies.length > 1 ? "s" : ""} · {formatF(choisies.reduce((t, d) => t + sortieDemande(d), 0))})
+            </button>}
             {choisies.length > MAX_BLOC && <p className="text-xs font-bold text-red-700 text-center">{MAX_BLOC} demandes au plus par bloc : décochez-en {choisies.length - MAX_BLOC}.</p>}
             {typeActif === "wave" && <p className="text-xs text-slate-600 flex items-start gap-1.5"><Info className="w-4 h-4 shrink-0 text-sky-600" />
               Le fichier Wave reprend le modèle de paiement groupé de Wave (nom, numéro +225, montant, XOF, motif, référence = n° de demande) : importez-le dans Wave Business pour faire tous les envois d'un coup.</p>}
@@ -241,7 +258,8 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
       </Carte>
 
       {resultat && <ResultatBloc r={resultat} onOuvrir={onOuvrir} onFermer={() => setResultat(null)} />}
-      <BlocsPayes blocs={blocs} onOuvrir={onOuvrir} />
+      <BlocsPayes blocs={blocs} onOuvrir={onOuvrir} onToast={onToast} onRecharger={chargerBlocs}
+        peutJustifier={!!(utilisateur?.payeur || utilisateur?.support || (utilisateur?.roles || []).some((r) => ["RAF", "DG"].includes(r)))} />
 
       {payer && (
         <FenetrePayerBloc type={typeActif} demandes={choisies} totaux={totaux} utilisateur={utilisateur} onToast={onToast}
@@ -255,7 +273,7 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
 /** Fenêtre de paiement du bloc : référence et reçu facultatifs, code personnel */
 function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait, onToast }) {
   const [ref, setRef] = useState("");
-  const [photo, setPhoto] = useState(null);
+  const [fichiers, setFichiers] = useState([]);
   const [code, setCode] = useState("");
   const [enCours, setEnCours] = useState("");
   // Rations (16/12/2026) : « J'ai envoyé l'argent » suffit, sans justificatif ni reçu
@@ -266,17 +284,17 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
     if (code.length < 4) { onToast?.("Saisissez votre code personnel", "err"); return; }
     if (avecRations && !envoye) { onToast?.("Cochez « J'ai envoyé l'argent » pour confirmer l'envoi", "err"); return; }
     try {
-      let refPhoto = null;
-      if (photo) { setEnCours("Envoi du reçu…"); refPhoto = await envoyerPhotoCaisse(await compresserImage(photo), "Reçu du bloc de paiement"); }
+      const photos = [];
+      for (const [i, f] of fichiers.entries()) { setEnCours(`Envoi du justificatif ${i + 1}/${fichiers.length}…`); photos.push(await envoyerJustificatifPaiement(f, "Justificatif du paiement de masse")); }
       setEnCours("Paiement du bloc…");
-      const r = await commandeCaisse("payerBlocDemandes", { ids: demandes.map((d) => d.id), type, ref, photo: refPhoto, code });
+      const r = await commandeCaisse("payerBlocDemandes", { ids: demandes.map((d) => d.id), type, ref, photos, code });
       onFait(r);
     } catch (e) {
       onToast?.(e.message || "Paiement du bloc impossible", "err");
     } finally { setEnCours(""); }
   };
   return (
-    <Fenetre titre={`Payer le bloc ${libelleType(type)}`} Icone={CheckCircle2} sous={`${demandes.length} demande(s)`} onClose={onClose}>
+    <Fenetre titre={`Payer le bloc ${libelleType(type)} et joindre le justificatif`} Icone={CheckCircle2} sous={`${demandes.length} demande(s)`} onClose={onClose}>
       <div className="space-y-3">
         <div className="rounded-2xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white p-4 text-center">
           <p className="text-xs font-bold opacity-90">Sortie de la caisse ({libelleType(type)})</p>
@@ -293,9 +311,7 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
           ))}
         </ul>
         <Champ label="Référence du paiement (facultatif)"><input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={120} className={classeChamp} placeholder={type === "wave" ? "Ex. : envoi Wave groupé du 14/12" : type === "cheque" ? "Ex. : chèque n° 1234567" : "Ex. : référence du paiement"} /></Champ>
-        <Champ label="Reçu du paiement (facultatif)" Icone={Camera}>
-          <input type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files?.[0] || null)} className="text-sm" />
-        </Champ>
+        <ChoixJustificatifs fichiers={fichiers} setFichiers={setFichiers} type={type} />
         {avecRations && (
           <label className={`flex items-start gap-2.5 rounded-xl border-2 p-3 text-sm cursor-pointer ${envoye ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
             <input type="checkbox" checked={envoye} onChange={(e) => setEnvoye(e.target.checked)} className="mt-0.5 w-5 h-5" />
@@ -319,6 +335,59 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
   );
 }
 
+/** Justificatif du paiement de masse (v639) : export ou reçu Wave, capture, relevé — photo ou PDF, 5 fichiers au plus */
+function ChoixJustificatifs({ fichiers, setFichiers, type }) {
+  return (
+    <div className="rounded-2xl border-2 border-dashed border-sky-300 bg-sky-50/60 p-3 space-y-2">
+      <div className="flex items-center gap-2 text-sm font-black text-[#0B1E45]"><Paperclip className="w-4 h-4 text-sky-700" /> Justificatif du paiement de masse</div>
+      <p className="text-[11px] text-slate-600">{type === "wave" ? "Rapport ou reçu du paiement groupé Wave (PDF ou capture d'écran)." : "Reçu, relevé ou copie du paiement."} Il est joint à chaque demande du bloc comme reçu de paiement. 5 fichiers au plus, photo ou PDF.</p>
+      <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-white border border-sky-300 text-sm font-bold text-sky-800 cursor-pointer">
+        <Upload className="w-4 h-4" /> Ajouter un fichier
+        <input type="file" multiple accept="image/*,application/pdf" data-galerie className="hidden"
+          onChange={(e) => { const l = [...(e.target.files || [])]; setFichiers((f) => [...f, ...l].slice(0, 5)); e.target.value = ""; }} />
+      </label>
+      {fichiers.length > 0 && (
+        <ul className="space-y-1">
+          {fichiers.map((f, i) => (
+            <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs">
+              <FileText className="w-4 h-4 text-sky-700 shrink-0" /><span className="flex-1 min-w-0 truncate">{f.name || `Fichier ${i + 1}`}</span>
+              <button type="button" onClick={() => setFichiers((l) => l.filter((_, k) => k !== i))} aria-label="Retirer" className="text-slate-500"><X className="w-4 h-4" /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Justificatif ajouté après coup à un bloc déjà payé */
+function FenetreJustifierBloc({ bloc, onClose, onFait, onToast }) {
+  const [fichiers, setFichiers] = useState([]);
+  const [enCours, setEnCours] = useState("");
+  const envoyer = async () => {
+    try {
+      const photos = [];
+      for (const [i, f] of fichiers.entries()) { setEnCours(`Envoi ${i + 1}/${fichiers.length}…`); photos.push(await envoyerJustificatifPaiement(f, "Justificatif du paiement de masse")); }
+      setEnCours("Enregistrement…");
+      const r = await commandeCaisse("joindreJustificatifBloc", { num: bloc.num, photos });
+      onToast?.(`Justificatif joint au bloc ${r.num}${r.erreurs.length ? ` (${r.erreurs.length} demande(s) non mise(s) à jour)` : ""}`, r.erreurs.length ? "err" : "ok");
+      onFait();
+    } catch (e) { onToast?.(e.message || "Envoi impossible", "err"); setEnCours(""); }
+  };
+  return (
+    <Fenetre titre={`Justificatif du bloc ${bloc.num}`} Icone={Paperclip} sous={`${(bloc.payees || []).length} demande(s) payée(s) · ${formatF(bloc.total || 0)}`} onClose={onClose}>
+      <div className="space-y-3">
+        <ChoixJustificatifs fichiers={fichiers} setFichiers={setFichiers} type={bloc.type} />
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={onClose} disabled={!!enCours} className="px-4 py-3 rounded-2xl border border-slate-300 bg-white font-bold text-slate-700">Annuler</button>
+          <button onClick={envoyer} disabled={!!enCours || !fichiers.length || !navigator.onLine}
+            className="px-4 py-3 rounded-2xl bg-gradient-to-r from-sky-600 to-sky-500 text-white font-black disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">{enCours || "Joindre"}</button>
+        </div>
+      </div>
+    </Fenetre>
+  );
+}
+
 /** Compte rendu du bloc qui vient d'être payé */
 function ResultatBloc({ r, onOuvrir, onFermer }) {
   return (
@@ -335,8 +404,9 @@ function ResultatBloc({ r, onOuvrir, onFermer }) {
 }
 
 /** Blocs déjà payés (les 40 derniers) */
-function BlocsPayes({ blocs, onOuvrir }) {
+function BlocsPayes({ blocs, onOuvrir, onToast, peutJustifier, onRecharger }) {
   const [ouvert, setOuvert] = useState(null);
+  const [justifier, setJustifier] = useState(null);
   if (!blocs?.length) return null;
   return (
     <Carte titre={`Blocs déjà payés (${blocs.length})`} Icone={History}>
@@ -361,7 +431,13 @@ function BlocsPayes({ blocs, onOuvrir }) {
               {vu && (
                 <div className="px-3 pb-3 space-y-1.5 text-sm">
                   {b.ref && <p className="text-xs text-slate-600">Référence : <b>{b.ref}</b></p>}
-                  {b.photo?.url && <a href={b.photo.url} target="_blank" rel="noreferrer" className="text-xs font-bold text-ls-blue-700 underline">Voir le reçu du bloc</a>}
+                  {(b.photos?.length ? b.photos : b.photo ? [b.photo] : []).length > 0 ? (
+                    <div className="flex flex-wrap gap-2">{(b.photos?.length ? b.photos : [b.photo]).map((p, k) => (
+                      <a key={p.path || k} href={p.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-ls-blue-700 underline"><FileText className="w-3.5 h-3.5" />{p.nom || `Justificatif ${k + 1}`}</a>))}</div>
+                  ) : <p className="text-xs font-bold text-amber-700">Pas encore de justificatif du paiement de masse.</p>}
+                  {peutJustifier && (b.payees || []).length > 0 && (
+                    <button onClick={() => setJustifier(b)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-50 border border-sky-300 text-xs font-bold text-sky-800"><Paperclip className="w-3.5 h-3.5" /> Joindre le justificatif</button>
+                  )}
                   <div className="flex flex-wrap gap-1.5">
                     {(b.payees || []).map((p) => <button key={p.id} onClick={() => onOuvrir(p.id)} className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 font-mono text-xs font-bold">{p.num} · {formatF(p.total)}</button>)}
                   </div>
@@ -372,6 +448,7 @@ function BlocsPayes({ blocs, onOuvrir }) {
           );
         })}
       </ul>
+      {justifier && <FenetreJustifierBloc bloc={justifier} onToast={onToast} onClose={() => setJustifier(null)} onFait={() => { setJustifier(null); onRecharger?.(); }} />}
     </Carte>
   );
 }

@@ -207,6 +207,12 @@ export async function envoyerProforma(file) {
   return { id, label: "Proforma", at: Date.now(), path, url: await getDownloadURL(r), nom: String(file.name || "").slice(0, 120), pdf };
 }
 
+/** v639 : justificatif d'un paiement (photo réduite ou PDF tel quel, 10 Mo au plus) */
+export async function envoyerJustificatifPaiement(file, label = "Justificatif du paiement") {
+  const r = await envoyerProforma(file);
+  return { ...r, label };
+}
+
 /** Action serveur sur la caisse (voir COMMANDES_CAISSE dans functions/caisse.js) */
 export const commandeCaisse = (type, data) => appeler(type, data);
 

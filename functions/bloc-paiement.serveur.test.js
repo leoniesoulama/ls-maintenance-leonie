@@ -141,3 +141,22 @@ describe("v638 : frais Wave réels et validation de la Direction", () => {
     await expect(COMMANDES_CAISSE.validerDirectionDemande(req({ id: "v", mode: "paiement" }))).rejects.toThrow();
   });
 });
+
+// v639 (Mme SOULAMA, 01/01/2027) : payer le bloc et joindre le justificatif du paiement de masse sur la même page
+describe("v639 : justificatif du paiement de masse", () => {
+  const f = (n, pdf) => ({ id: n, path: `photos/caisse/${n}.${pdf ? "pdf" : "jpg"}`, url: `https://firebasestorage.googleapis.com/${n}`, ...(pdf ? { pdf: true, nom: "rapport-wave.pdf" } : {}) });
+  it("au paiement : le premier fichier = reçu de chaque demande, les autres ajoutés ; gardés sur le bloc", async () => {
+    const r = await COMMANDES_CAISSE.payerBlocDemandes(req({ ids: ["a", "b"], type: "wave", code: "1234", photos: [f("rapport", true), f("capture")] }));
+    expect(base.get("demandes/a").paiement.photo).toMatchObject({ path: "photos/caisse/rapport.pdf", pdf: true });
+    expect(base.get("demandes/a").recusPaiement).toEqual([expect.objectContaining({ note: `Justificatif du bloc ${r.num}` })]);
+    expect(base.get(`blocs_paiement/${r.num}`).photos).toHaveLength(2);
+  });
+  it("après coup : joint à chaque demande payée du bloc", async () => {
+    const r = await COMMANDES_CAISSE.payerBlocDemandes(req({ ids: ["a", "b"], type: "wave", code: "1234" }));
+    await expect(COMMANDES_CAISSE.joindreJustificatifBloc(req({ num: r.num, photos: [] }))).rejects.toThrow(/au moins un fichier/);
+    const j = await COMMANDES_CAISSE.joindreJustificatifBloc(req({ num: r.num, photos: [f("tard", true)] }));
+    expect([j.fichiers, j.erreurs.length]).toEqual([1, 0]);
+    expect(base.get("demandes/b").recusPaiement.at(-1)).toMatchObject({ note: `Justificatif du bloc ${r.num}` });
+    expect(base.get(`blocs_paiement/${r.num}`).photo).toMatchObject({ path: "photos/caisse/tard.pdf" });
+  });
+});

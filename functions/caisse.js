@@ -375,7 +375,7 @@ const payerDemande = async (request) => {
 };
 // Le total sort du compte du mode de paiement (Wave, espèces, banque). Un paiement Wave est refusé si le
 // solde Wave connu ne le permet pas (point 6) ; la validation, elle, n'est jamais bloquée par le solde.
-async function payerApresCode(request, u, { bloc = "" } = {}) {
+async function payerApresCode(request, u, { bloc = "", recusBloc = [] } = {}) {
   const id = String(request.data?.id || "");
   if (!id) throw new ErreurCaisse("invalid-argument", "Demande manquante.");
   await controlerAvanceAuPaiement(id);
@@ -422,6 +422,11 @@ async function payerApresCode(request, u, { bloc = "" } = {}) {
     }
     if (bloc) {
       d.paiement = { ...d.paiement, bloc };
+      // v639 : autres pages du justificatif du paiement de masse (export Wave, reçus) jointes à chaque demande du bloc
+      if (recusBloc.length) {
+        const deja = (d.recusPaiement || []).length;
+        d.recusPaiement = [...(d.recusPaiement || []), ...recusBloc.map((p, i) => ({ id: `r${deja + i + 1}`, at: now, by: signature(u), photo: p, note: `Justificatif du bloc ${bloc}` }))];
+      }
       d.histo[d.histo.length - 1] = { ...d.histo.at(-1), note: [d.histo.at(-1).note, `Bloc de paiement ${bloc}`].filter(Boolean).join(" · ") };
     }
     tx.set(ref, d);
@@ -490,10 +495,13 @@ async function payerBlocDemandes(request) {
     tx.set(db().doc(`blocs_paiement/${numero}`), { num: numero, type, libelle: libelleType(type), statut: "en_cours", at: now, par: signature(payeur), ids: aPayerIci.map((d) => d.id) });
     return numero;
   });
+  // Justificatif du paiement de masse (v639) : plusieurs fichiers (photo ou PDF) ; le premier = reçu du paiement de chaque demande
+  const justifs = [...(request.data?.photo ? [request.data.photo] : []), ...(Array.isArray(request.data?.photos) ? request.data.photos : [])]
+    .slice(0, MAX_JUSTIFS_BLOC).map((x) => photoPropre(x, now)).filter(Boolean);
   const payees = [];
   for (const d of aPayerIci) {
     try {
-      const r = await payerApresCode({ ...request, data: { id: d.id, mode: d.mode, ref: request.data?.ref, photo: request.data?.photo } }, payeur, { bloc: num });
+      const r = await payerApresCode({ ...request, data: { id: d.id, mode: d.mode, ref: request.data?.ref, photo: justifs[0] || null } }, payeur, { bloc: num, recusBloc: justifs.slice(1) });
       payees.push({ id: d.id, num: r.num, total: r.total });
     } catch (e) {
       erreurs.push({ id: d.id, num: d.num || "", message: e.message || "Erreur" });
@@ -502,9 +510,35 @@ async function payerBlocDemandes(request) {
   const total = payees.reduce((t, p) => t + (Number(p.total) || 0), 0);
   await db().doc(`blocs_paiement/${num}`).set({
     statut: payees.length ? (erreurs.length ? "partiel" : "paye") : "echec", payees, erreurs, total, ref: texte(request.data?.ref, 120),
-    photo: photoPropre(request.data?.photo, now), finLe: Date.now(),
+    photo: justifs[0] || null, photos: justifs, finLe: Date.now(),
   }, { merge: true });
   return { num, payees, erreurs, total };
+}
+const MAX_JUSTIFS_BLOC = 5;
+
+/** v639 : justificatif du paiement de masse joint après coup à un bloc déjà payé (chaque demande payée le reçoit) */
+async function joindreJustificatifBloc(request) {
+  const u = await utilisateurAvecPayeur(request);
+  if (!u.payeur && !u.support && !u.roles.some((r) => ["RAF", "DG"].includes(r))) {
+    throw new ErreurCaisse("permission-denied", "Réservé à la caisse habilitée à payer, à la RAF et à la Direction.");
+  }
+  const num = String(request.data?.num || "");
+  const refBloc = db().doc(`blocs_paiement/${num}`);
+  const snap = await refBloc.get();
+  if (!num || !snap.exists) throw new ErreurCaisse("not-found", "Bloc de paiement introuvable.");
+  const now = Date.now();
+  const photos = (Array.isArray(request.data?.photos) ? request.data.photos : []).slice(0, MAX_JUSTIFS_BLOC).map((x) => photoPropre(x, now)).filter(Boolean);
+  if (!photos.length) throw new ErreurCaisse("invalid-argument", "Joignez au moins un fichier (photo ou PDF).");
+  const bloc = snap.data();
+  const erreurs = [];
+  for (const p of bloc.payees || []) {
+    try {
+      await agir({ ...request, data: { id: p.id } }, (d, x, config, t) => joindreRecuPaiement(d, x, config, { now: t, photos, note: `Justificatif du bloc ${num}` }), null, u);
+    } catch (e) { erreurs.push({ id: p.id, num: p.num || "", message: e.message || "Erreur" }); }
+  }
+  const tous = [...(bloc.photos || (bloc.photo ? [bloc.photo] : [])), ...photos];
+  await refBloc.set({ photos: tous, photo: tous[0], justifieLe: now, justifiePar: signature(u) }, { merge: true });
+  return { num, fichiers: tous.length, erreurs };
 }
 
 /** Derniers blocs de paiement (caisse habilitée, RAF, Direction, support) — lus par commande, aucune règle à publier */
@@ -1063,7 +1097,7 @@ const retournerPneusAuDepot = (request) => deplacerPneus(request, (pneu, config)
   retourAuDepot(pneu, { depot: config.depot, motif: texte(request.data?.motif) }));
 
 export const COMMANDES_CAISSE = {
-  creerDemande, relevesCarburant, ajusterFraisDemande, validerDirectionDemande, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
+  creerDemande, relevesCarburant, ajusterFraisDemande, validerDirectionDemande, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreJustificatifBloc, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
   recalculerEtatsDemandes, completerMouvements, migrerValidationFinale, ajusterCircuitsN1Rh, definirCodeCaisse: definirCodePersonnel, reinitialiserCodeCaisse, habiliterPayeur,
   modifierDemande, annulerDemande, enregistrerConfigCaisse, enregistrerPersonnel, ajouterPersonne: ajouterPersonneCaisse, modifierPersonne: modifierPersonneCaisse,
   approvisionnerCaisse, definirSoldeCaisse, modifierSites, presencesNourriture,
