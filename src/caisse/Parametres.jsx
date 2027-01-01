@@ -67,6 +67,9 @@ export default function Parametres({ config, utilisateurs, personnel, sitesAjout
           <Champ label="Frais de transfert mobile money (%)">
             <input type="number" min="0" max="10" step="0.1" value={c.fraisPct} onChange={(e) => maj((y) => { y.fraisPct = e.target.value === "" ? "" : Number(e.target.value); })} className={classeChamp} />
           </Champ>
+          <Champ label="Plafond des frais Wave par envoi (F, 0 = pas de plafond)">
+            <input type="number" min="0" step="500" value={c.fraisPlafond ?? 5000} onChange={(e) => maj((y) => { y.fraisPlafond = e.target.value === "" ? "" : Number(e.target.value); })} className={classeChamp} />
+          </Champ>
           <Champ label="Seuil d’alerte du solde de caisse (F)">
             <input type="number" min="0" step="1000" value={c.seuilSolde ?? ""} onChange={(e) => maj((y) => { y.seuilSolde = e.target.value === "" ? "" : Number(e.target.value); })} className={classeChamp} />
           </Champ>

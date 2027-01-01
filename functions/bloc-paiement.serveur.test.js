@@ -111,3 +111,33 @@ describe("paiement par la Direction", () => {
     expect(base.get("demandes/b").paiement).toBeUndefined();
   });
 });
+
+// v638 (Mme SOULAMA, 01/01/2027) : frais Wave corrigés, acomptes avec leurs frais, validation de la Direction avant les autres
+describe("v638 : frais Wave réels et validation de la Direction", () => {
+  beforeEach(() => {
+    base.set("caisse_solde/actuel", { montant: 2000000 });
+    base.set("demandes/p", demande("1031", { type: "autre", typeNom: "Autre", montant: 750000, frais: 7500, total: 757500 }));
+  });
+  it("paiement avec les frais du reçu Wave : 755 000 F sortent, pas 757 500 F", async () => {
+    await COMMANDES_CAISSE.payerDemande(req({ id: "p", code: "1234", fraisReels: 5000 }));
+    expect(base.get("demandes/p")).toMatchObject({ frais: 5000, total: 755000 });
+    expect(base.get("caisse_solde/actuel").montant).toBe(2000000 - 755000);
+  });
+  it("correction des frais avant le paiement, puis acompte avec ses frais", async () => {
+    await COMMANDES_CAISSE.ajusterFraisDemande(req({ id: "p", frais: 5000 }));
+    expect(base.get("demandes/p")).toMatchObject({ frais: 5000, total: 755000 });
+    base.set("demandes/q", demande("1500", { type: "autre", montant: 1500000, frais: 15000, total: 1515000 }));
+    await COMMANDES_CAISSE.payerAcompteDemande(req({ id: "q", code: "1234", montant: 750000, frais: 5000 }));
+    expect(base.get("caisse_solde/actuel").montant).toBe(2000000 - 755000);
+    expect(base.get("demandes/q").acomptes[0]).toMatchObject({ montant: 750000, frais: 5000 });
+  });
+  it("la Direction envoie au paiement une demande qui attend d'autres valideurs", async () => {
+    base.set("demandes/v", demande("020", { statut: "attente", etape: 0, fournisseur: "Wave",
+      circuit: [{ label: "RAF", roles: ["RAF"], strict: true, fait: null }, { label: "Validation finale", roles: ["DG"], finale: true, strict: true, fait: null }] }));
+    const dg = { auth: { uid: "dg", nom: "SOULAMA LEONIE", token: { actif: true, c: "DG" } }, data: { id: "v", mode: "paiement" } };
+    await COMMANDES_CAISSE.validerDirectionDemande(dg);
+    expect(base.get("demandes/v").statut).toBe("valide");
+    expect(base.get("demandes/v").circuit[0].fait).toMatchObject({ parDirection: true, aLaPlaceDe: "RAF" });
+    await expect(COMMANDES_CAISSE.validerDirectionDemande(req({ id: "v", mode: "paiement" }))).rejects.toThrow();
+  });
+});

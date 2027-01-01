@@ -57,16 +57,16 @@ export function BoutonAccueilTexte({ clair = false, avant = null, className = ""
  * En-tête moderne d'un module (style du Pointage, v314) : logo nu, séparateur, « LS LOGISTIC » et nom du module
  * espacé, pastilles à droite (`children`), compte en pastille, trait orange en bas à droite.
  */
-export function EnTeteModule({ module, session, onMenu, children = null, largeur = "max-w-3xl", dessous = null, titreCompte = "Mon compte", nomMasqueMobile = false, cle = "", recherche = true }) {
+export function EnTeteModule({ module, session, onMenu, children = null, largeur = "max-w-3xl", dessous = null, titreCompte = "Mon compte", nomMasqueMobile = false, cle = "", recherche = true, surRecherche = null, texteRecherche = "" }) {
   const espacement = "tracking-[0.16em]"; // même espacement pour tous les modules (v351)
   // Barre de recherche du module (16/12/2026) : cherche dans ce module (écrans, mode d'emploi, engins, personnes)
   const cleModule = cle || cleModuleDepuisLibelle(module);
   const barre = recherche && onMenu ? (
     <div className="flex items-center gap-2">
-      <button type="button" onClick={() => ouvrirRecherche(cleModule)}
+      <button type="button" onClick={() => (surRecherche ? surRecherche() : ouvrirRecherche(cleModule))}
         className="flex-1 min-w-0 flex items-center gap-2 pl-3 pr-2 py-2 rounded-full bg-white/95 hover:bg-white text-slate-500 text-[13px] shadow-inner text-left">
         <Search className="w-4 h-4 text-ls-blue-600 shrink-0" />
-        <span className="truncate">Rechercher dans {moduleAide(cleModule)?.titre || String(module || "").toLowerCase()}…</span>
+        <span className="truncate">{texteRecherche || `Rechercher dans ${moduleAide(cleModule)?.titre || String(module || "").toLowerCase()}…`}</span>
       </button>
       <BoutonAccueilTexte />
       <button type="button" onClick={() => ouvrirAide({ chapitre: moduleAide(cleModule) ? cleModule : "" })} title="Mode d'emploi"

@@ -44,6 +44,7 @@ import {
   normaliserSerie, cleSerie, controlerReception, pneusDeReception, transfererVersSite, retourAuDepot,
   ligneJournalCaisse, MAX_PNEUS_OPERATION, aujourdhui, MAX_PROFORMAS,
   achatMaintenanceHorsCouloir, MESSAGE_ACHAT_PAR_LA_MAINTENANCE, demandeHorsModuleHse, MESSAGE_HSE_PAR_LE_MODULE,
+  sortieDuPaiement, ajusterFrais, peutAjusterFrais, validerDirection,
 } from "./shared/caisse/index.js";
 import { planningSiBlocage, casesDesMois } from "./planning.js";
 import { bloquerSiSanction } from "./sanctions-blocage.js";
@@ -254,6 +255,16 @@ async function agir(request, appliquer, ensuite = null, utilisateur = null) {
 
 const texte = (s, max = 300) => String(s || "").trim().slice(0, max);
 
+/** v638 : la Direction valide une demande qui attend d'autres valideurs : « paiement » (tout de suite) ou « accord » (d'avance) */
+const validerDirectionDemande = (request) => agir(request, (d, u, config, now) =>
+  validerDirection(d, u, config, { now, mode: String(request.data?.mode || ""), note: texte(request.data?.note) }));
+
+/** v638 : frais Wave corrigés avant le paiement (payeur de la demande, RAF, Direction) */
+const ajusterFraisDemande = async (request) => {
+  const u = await utilisateurAvecPayeur(request);
+  return agir(request, (d, x, config, now) => ajusterFrais(d, x, { now, frais: Number(request.data?.frais), motif: texte(request.data?.motif, 200) }), null, u);
+};
+
 const validerDemande = (request) => agir(request, (d, u, config, now) =>
   valider(d, u, config, { now, note: texte(request.data?.note) }));
 
@@ -397,7 +408,14 @@ async function payerApresCode(request, u, { bloc = "" } = {}) {
     }
     const d = avecEtat(metier(() => payer(snap.data(), u, config, {
       now, mode, ref: texte(request.data?.ref, 120), photo: photoPropre(request.data?.photo, now), envoye: bloc ? true : request.data?.envoye === true,
+      // v638 : frais réellement pris par Wave (jamais dans un bloc : ils se corrigent dans la fiche avant)
+      ...(bloc ? {} : { fraisReels: request.data?.fraisReels, motifFrais: texte(request.data?.motifFrais, 200) }),
     })));
+    // Argent réellement sorti : après correction des frais, ou le reste et les frais du dernier envoi
+    const sortie = sortieDuPaiement(snap.data(), d);
+    if (sortie > total && compte === "wave" && solde.exists && soldeWaveInsuffisant(Number(solde.data().montant), sortie)) {
+      throw new ErreurCaisse("failed-precondition", `Solde Wave insuffisant (${new Intl.NumberFormat("fr-FR").format(solde.data().montant)} F) : approvisionnez le compte Wave avant de payer.`);
+    }
     if (horsConfirme) {
       d.paiement = { ...d.paiement, horsConfirme };
       d.histo.push({ at: now, by: signature(u), action: `Argent déjà envoyé sur le numéro de la demande (autre que le numéro confirmé) : ${horsConfirme.lignes.map((l) => l.nom).join(", ")}`, note: horsConfirme.motif });
@@ -407,10 +425,11 @@ async function payerApresCode(request, u, { bloc = "" } = {}) {
       d.histo[d.histo.length - 1] = { ...d.histo.at(-1), note: [d.histo.at(-1).note, `Bloc de paiement ${bloc}`].filter(Boolean).join(" · ") };
     }
     tx.set(ref, d);
-    tx.set(refSolde(compte), { montant: FieldValue.increment(-total), majLe: FieldValue.serverTimestamp() }, { merge: true });
-    const notes = [acomptesDe(snap.data()).length ? "Paiement du reste (après acomptes)" : "", bloc ? `Bloc ${bloc}` : ""].filter(Boolean).join(" · ");
-    ecrireMouvement(tx, { type: "paiement", compte, montant: -total, at: now, par: signature(u), demande: resumeDemande(id, d), ...(bloc ? { bloc } : {}), ...(notes ? { note: notes } : {}) });
-    return { id, num: d.num, statut: d.statut, total, horsConfirme };
+    tx.set(refSolde(compte), { montant: FieldValue.increment(-sortie), majLe: FieldValue.serverTimestamp() }, { merge: true });
+    const notes = [acomptesDe(snap.data()).length ? "Paiement du reste (après acomptes)" : "", bloc ? `Bloc ${bloc}` : "",
+      d.frais !== snap.data().frais && !acomptesDe(snap.data()).length ? `Frais Wave corrigés : ${new Intl.NumberFormat("fr-FR").format(d.frais)} F` : ""].filter(Boolean).join(" · ");
+    ecrireMouvement(tx, { type: "paiement", compte, montant: -sortie, at: now, par: signature(u), demande: resumeDemande(id, d), ...(bloc ? { bloc } : {}), ...(notes ? { note: notes } : {}) });
+    return { id, num: d.num, statut: d.statut, total: sortie, horsConfirme };
   }).then(async (r) => {
     if (r.horsConfirme) {
       try {
@@ -527,10 +546,17 @@ const payerAcompteDemande = async (request) => {
     }
     const d = avecEtat(metier(() => payerAcompte(snap.data(), payeur, config, {
       now, montant, mode, date: texte(request.data?.date, 10), ref: texte(request.data?.ref, 120), photo: photoPropre(request.data?.photo, now),
+      frais: request.data?.frais,
     })));
+    // v638 : l'acompte et les frais Wave de cet envoi sortent du compte
+    const sortie = sortieDuPaiement(snap.data(), d);
+    if (sortie > montant && compte === "wave" && solde.exists && soldeWaveInsuffisant(Number(solde.data().montant), sortie)) {
+      throw new ErreurCaisse("failed-precondition", `Solde Wave insuffisant (${new Intl.NumberFormat("fr-FR").format(solde.data().montant)} F) : approvisionnez le compte Wave avant de payer.`);
+    }
     tx.set(ref, d);
-    tx.set(refSolde(compte), { montant: FieldValue.increment(-montant), majLe: FieldValue.serverTimestamp() }, { merge: true });
-    ecrireMouvement(tx, { type: "paiement", compte, montant: -montant, at: now, par: signature(payeur), demande: resumeDemande(id, d), note: `Acompte n° ${d.acomptes.length}` });
+    tx.set(refSolde(compte), { montant: FieldValue.increment(-sortie), majLe: FieldValue.serverTimestamp() }, { merge: true });
+    const fa = d.acomptes.at(-1)?.frais;
+    ecrireMouvement(tx, { type: "paiement", compte, montant: -sortie, at: now, par: signature(payeur), demande: resumeDemande(id, d), note: `Acompte n° ${d.acomptes.length}${fa ? ` (dont ${new Intl.NumberFormat("fr-FR").format(fa)} F de frais Wave)` : ""}` });
     return { id, num: d.num, statut: d.statut, reste: resteAPayer(d) };
   });
 };
@@ -1037,7 +1063,7 @@ const retournerPneusAuDepot = (request) => deplacerPneus(request, (pneu, config)
   retourAuDepot(pneu, { depot: config.depot, motif: texte(request.data?.motif) }));
 
 export const COMMANDES_CAISSE = {
-  creerDemande, relevesCarburant, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
+  creerDemande, relevesCarburant, ajusterFraisDemande, validerDirectionDemande, validerDemande, validerDemandesGroupe, refuserDemande, refuserPaiementDemande, payerAcompteDemande, demanderInfosDemande, repondreInfosDemande, deciderSansRecuDemande, payerDemande, payerBlocDemandes, listerBlocsPaiement, joindreRecuPaiementDemande, joindreJustificatifDemande, joindreJustificatifPdr,
   recalculerEtatsDemandes, completerMouvements, migrerValidationFinale, ajusterCircuitsN1Rh, definirCodeCaisse: definirCodePersonnel, reinitialiserCodeCaisse, habiliterPayeur,
   modifierDemande, annulerDemande, enregistrerConfigCaisse, enregistrerPersonnel, ajouterPersonne: ajouterPersonneCaisse, modifierPersonne: modifierPersonneCaisse,
   approvisionnerCaisse, definirSoldeCaisse, modifierSites, presencesNourriture,

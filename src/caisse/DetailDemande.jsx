@@ -4,7 +4,7 @@ import Tableau from "../Tableau";
 import React, { useEffect, useState } from "react";
 import { ChevronLeft, Check, X, Banknote, Receipt, Pencil, Trash2, Clock, Loader2, FileText, HelpCircle, MessageSquare, Wallet, MapPin, CalendarDays, Truck, AlertTriangle, Repeat, ExternalLink, Inbox, Paperclip,
   User, UserCheck, Smartphone, Layers, Store, Flag, ShieldAlert, ListChecks, ClipboardList, Camera, History, Users,
-  Image as ImageIcone, Utensils, Wrench, XCircle, Ban, Undo2, Send, Gauge, ShieldCheck } from "lucide-react";
+  Image as ImageIcone, Utensils, Wrench, XCircle, Ban, Undo2, Send, Gauge, ShieldCheck, ThumbsUp, ListChecks as IcoCircuit, LayoutList, Coins, Camera as IcoPieces, History as IcoHisto, ClipboardList as IcoResume, SlidersHorizontal } from "lucide-react";
 import { TEINTES_ETAPES } from "../EtapesSaisie";
 import { EnTeteFiche, EtapeFrise, Frise, GrilleInfos, HistoriqueFiche, ListePastilles, ListeNomsTriee, pastillePersonne, enPhrase } from "../vuesFiche";
 import {
@@ -36,6 +36,9 @@ import { demanderTexte } from "../Dialogues";
 import { imputationLigne, libelleCharge, montantsTva, nomMoisCategorie } from "../../functions/shared/caisse/categories-finance.js";
 import IconeWave from "../IconeWave";
 import { estPayee, chiffresWave } from "../../functions/shared/caisse/waves.js";
+import { peutValiderDirection } from "../../functions/shared/caisse/transitions.js";
+import { peutAjusterFrais, fraisEnvoi, controlerFrais, MOTIF_FRAIS_DEFAUT } from "../../functions/shared/caisse/frais.js";
+import FenetreValidationDirection from "./ValidationDirection";
 
 /** Correction du numéro Wave d'une personne, tant que la demande n'est pas payée (v580) */
 function FenetreCorrWave({ d, c, onToast, onClose }) {
@@ -76,6 +79,11 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
   const [action, setAction] = useState(null);
   const [zoom, setZoom] = useState(null);
   const [corrWave, setCorrWave] = useState(null);
+  // v638 : fiche en onglets (maquette validée le 01/01/2027) ; choix gardé pendant la session
+  const [onglet, setOngletBrut] = useState(() => { try { return sessionStorage.getItem("ls-caisse-fiche-onglet") || "resume"; } catch { return "resume"; } });
+  const setOnglet = (o) => { setOngletBrut(o); try { sessionStorage.setItem("ls-caisse-fiche-onglet", o); } catch { /* rien */ } };
+  const [fraisOuvert, setFraisOuvert] = useState(false);
+  const [directionOuvert, setDirectionOuvert] = useState(false);
   // Demande hors des listes chargées (autre mois) : lecture directe
   useEffect(() => (chargee ? undefined : suivreDemande(id, setSeule)), [id, !!chargee]);
   const d = chargee || seule;
@@ -102,6 +110,8 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
     peutValider(d, utilisateur, config) && !fournisseurManquant(d) && { k: "valider", label: `Valider${e ? ` — ${e.label}` : ""}`, icone: Check, cls: "bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-md" },
     // Demande d'achat de la Maintenance : la RAF et la Direction valident aussi ici (décision transmise à la Maintenance)
     peutValiderPdrEnCaisse(d, utilisateur) && { k: "validerPdr", label: `Valider${e ? ` — ${e.label}` : ""}`, icone: Check, cls: "bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-md" },
+    // v638 : la Direction valide avant les autres valideurs (paiement tout de suite ou accord d'avance)
+    peutValiderDirection(d, utilisateur, config) && { k: "direction", label: "Valider à la place des autres", icone: ThumbsUp, cls: "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white shadow-md" },
     peutRefuser(d, utilisateur, config) && { k: "refuser", label: "Refuser", icone: X, cls: "bg-gradient-to-r from-red-600 to-red-500 text-white shadow-md" },
     // Troisième choix (demande de la Direction du 18/10/2026) : la demande reste en suspens jusqu'à la réponse du demandeur
     peutDemanderInfos(d, utilisateur, config) && { k: "infos", label: "Demander des informations", icone: HelpCircle, cls: "bg-gradient-to-r from-purple-700 to-purple-500 text-white shadow-md" },
@@ -294,7 +304,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
       {boutons.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {boutons.filter((b) => !(boutons.some((x) => ["valider", "validerPdr"].includes(x.k)) && ["valider", "validerPdr", "refuser", "infos"].includes(b.k))).map((b) => (
-            <button key={b.k} disabled={!online} onClick={() => (b.k === "modifier" ? onModifier(d) : setAction(b.k))}
+            <button key={b.k} disabled={!online} onClick={() => (b.k === "modifier" ? onModifier(d) : b.k === "direction" ? setDirectionOuvert(true) : setAction(b.k))}
               className={`flex items-center justify-center gap-2 py-3 px-3 rounded-xl font-bold text-sm disabled:opacity-40 ${b.cls}`}>
               <b.icone className="w-4 h-4 shrink-0" /> <span className="truncate">{b.label}</span>
             </button>
@@ -303,6 +313,19 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
         </div>
       )}
 
+      {/* v638 : onglets de la fiche */}
+      <div className="-mx-4 px-4 py-0.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {ONGLETS_FICHE.map(([k, l, I]) => (
+          <button key={k} onClick={() => setOnglet(k)}
+            className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[13px] font-bold border-2 ${onglet === k ? "bg-[#0B1E45] border-[#0B1E45] text-white shadow-sm" : "bg-white border-slate-200 text-[#0B1E45]"}`}>
+            <I className="w-3.5 h-3.5" />{l}{k === "lignes" ? ` (${(d.groupe?.length || (d.lignes || []).length)})` : k === "pieces" && toutesPhotos.length + (d.proformas?.length || 0) ? ` (${toutesPhotos.length + (d.proformas?.length || 0)})` : ""}
+          </button>
+        ))}
+      </div>
+      {onglet === "paiement" && (
+        <PaiementFiche d={d} utilisateur={utilisateur} config={config} online={online} onCorriger={() => setFraisOuvert(true)} />
+      )}
+      {onglet === "circuit" && (<>
       <Carte titre="Circuit" Icone={ListChecks} classe={TEINTES_ETAPES.bleu}>
         <Frise>
           {(d.circuit || []).map((s, i) => {
@@ -328,6 +351,8 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
         </Frise>
       </Carte>
 
+      </>)}
+      {onglet === "pieces" && (<>
       {d.proformas?.length > 0 && (
         <Carte titre={`Proformas (${d.proformas.length})`} Icone={FileText} classe={TEINTES_ETAPES.violet}>
           <ul className="space-y-2">
@@ -351,12 +376,14 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
         </Carte>
       )}
 
+      </>)}
       {estConfidentielle(d) && (
         <div className="rounded-2xl border-2 border-violet-200 bg-violet-50 p-3 text-sm text-violet-900 flex gap-2">
           <ShieldCheck className="w-5 h-5 shrink-0 text-violet-700" />
           <span><b>Paiement du service financier</b> : validé par M. ou Mme SOULAMA seulement ; visible seulement du service financier et de la Direction.{d.origine?.engagement ? " Créé depuis l'échéancier des dépenses (Financier > À payer)." : ""}</span>
         </div>
       )}
+      {onglet === "lignes" && (<>
       <Carte titre={`Détail (${(d.lignes || []).length} ligne${(d.lignes || []).length > 1 ? "s" : ""})`} Icone={Receipt} classe={TEINTES_ETAPES.orange}>
         {/* Tableau commun (v276) : en-tête, lignes alternées, défilement sur téléphone */}
         <Tableau lignes={d.lignes || []} cle={(l, i) => i} vide="Aucune ligne." largeurMin={avecEngins ? 300 : 260}
@@ -430,6 +457,8 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
         </Carte>
       )}
 
+      </>)}
+      {onglet === "resume" && (<>
       <Carte titre="Informations" Icone={ClipboardList} classe={TEINTES_ETAPES.bleu}>
         <GrilleInfos items={info} />
         {/* v385 : plusieurs personnes = liste triée par lettre (maquette de David du 11/12/2026) */}
@@ -445,6 +474,8 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
         </dl>
       </Carte>
 
+      </>)}
+      {onglet === "pieces" && (<>
       <Carte titre={`Photos (${toutesPhotos.length})`} Icone={Camera} classe={TEINTES_ETAPES.ciel}>
         {toutesPhotos.length ? (
           <div className="grid grid-cols-3 gap-2">
@@ -458,17 +489,132 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
         ) : <p className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-xs text-slate-500"><Inbox className="w-6 h-6 mx-auto text-slate-300 mb-1" />Aucune photo.</p>}
       </Carte>
 
+      </>)}
+      {onglet === "historique" && (<>
       <Carte titre="Historique" Icone={History} classe={TEINTES_ETAPES.ardoise}>
         <HistoriqueFiche lignes={[...(d.histo || [])].reverse().map((h) => ({ quand: formatDateHeure(h.at), titre: h.action, par: h.by?.nom || "—", note: h.note }))} />
       </Carte>
 
+      </>)}
       <BoutonPdf label="Télécharger la fiche (PDF)" onToast={onToast}
         onExporter={() => exporterFicheDemande(d, { config, auteur: utilisateur.nom, autres: toutes })} />
 
       {action && <FenetreAction action={action} d={d} config={config} utilisateur={utilisateur} onToast={onToast} onClose={() => setAction(null)} />}
+      {fraisOuvert && <FenetreFrais d={d} config={config} onToast={onToast} onClose={() => setFraisOuvert(false)} />}
+      {directionOuvert && <FenetreValidationDirection d={d} utilisateurs={utilisateurs} onToast={onToast} onClose={() => setDirectionOuvert(false)} onFini={() => setDirectionOuvert(false)} />}
       {corrWave && <FenetreCorrWave d={d} c={corrWave} onToast={onToast} onClose={() => setCorrWave(null)} />}
       {zoom && <Visionneuse url={zoom} onClose={() => setZoom(null)} />}
     </div>
+  );
+}
+
+// v638 : onglets de la fiche d'une demande
+const ONGLETS_FICHE = [
+  ["resume", "Résumé", IcoResume], ["lignes", "Lignes", LayoutList], ["circuit", "Circuit", IcoCircuit],
+  ["paiement", "Paiement", Coins], ["pieces", "Pièces", IcoPieces], ["historique", "Historique", IcoHisto],
+];
+
+/** Onglet « Paiement » : montant, frais Wave (corrigeables avant le paiement), total, paiement, corrections */
+function PaiementFiche({ d, utilisateur, config, online, onCorriger }) {
+  const montant = Math.round(Number(d.montant ?? ((Number(d.total) || 0) - (Number(d.frais) || 0))));
+  const propose = /mobile|wave|orange|mtn|moov/i.test(String(d.mode || "")) ? fraisEnvoi(montant, config) : 0;
+  const peut = peutAjusterFrais(d, utilisateur);
+  const Ligne = ({ l, v, fort, couleur }) => (
+    <div className={`flex items-center justify-between gap-2 py-2 ${fort ? "" : "border-b border-slate-100"}`}>
+      <span className={`text-sm ${fort ? "font-black text-[#0B1E45]" : "text-slate-600"}`}>{l}</span>
+      <span className={`font-chiffres whitespace-nowrap ${fort ? "text-lg font-black" : "font-bold"} ${couleur || "text-slate-900"}`}>{v}</span>
+    </div>
+  );
+  return (
+    <Carte titre="Paiement" Icone={Coins} classe={TEINTES_ETAPES.vert}>
+      <div className="rounded-2xl border border-slate-200 bg-white px-3">
+        <Ligne l="Montant des lignes" v={formatF(montant)} />
+        <Ligne l={`Frais de transfert${d.mode ? ` (${d.mode})` : ""}`} v={formatF(d.frais || 0)} couleur="text-sky-700" />
+        <Ligne l="Total à décaisser" v={formatF(d.total)} fort />
+      </div>
+      {peut && (
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 p-3 space-y-2">
+          <p className="text-xs text-sky-900">Wave prend 1 % sans dépasser {formatF(config.fraisPlafond ?? 5000)} par envoi{propose !== (d.frais || 0) ? <> : ici, <b>{formatF(propose)}</b> au lieu de {formatF(d.frais || 0)}</> : ""}. Corrigez les frais pour qu'ils soient ceux du reçu Wave.</p>
+          <button onClick={onCorriger} disabled={!online}
+            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-sky-500 text-white font-bold text-sm flex items-center justify-center gap-1.5 shadow-sm disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none">
+            <SlidersHorizontal className="w-4 h-4" /> Corriger les frais Wave
+          </button>
+        </div>
+      )}
+      {(d.fraisAjustes || []).length > 0 && (
+        <div className="space-y-1">
+          <div className="text-xs font-black text-slate-600">Frais corrigés</div>
+          {d.fraisAjustes.map((f, i) => (
+            <div key={i} className="text-xs rounded-xl bg-white border border-slate-200 border-l-4 border-l-sky-400 px-2.5 py-1.5">
+              <b>{formatF(f.avant)} → {formatF(f.apres)}</b> · {f.motif} · {f.by?.nom} · {formatDateHeure(f.at)}
+            </div>
+          ))}
+        </div>
+      )}
+      {acomptesDe(d).some((a) => a.frais) && (
+        <p className="text-xs text-slate-600">Frais Wave payés avec les acomptes : <b>{formatF(acomptesDe(d).reduce((x, a) => x + (a.frais || 0), 0))}</b> (jamais envoyés au bénéficiaire).</p>
+      )}
+      <GrilleInfos items={[
+        ["Mode", d.paiement?.mode || d.mode || "—", { Icone: Wallet, classe: TEINTES_ETAPES.violet }],
+        ["Bénéficiaire global", d.benef || "—", { Icone: ThumbsUp, classe: TEINTES_ETAPES.sarcelle }],
+        ["Exécutant", d.executantNom || "—", { Icone: Check, classe: TEINTES_ETAPES.vert }],
+        ["Payé le", d.paiement ? `${formatDateHeure(d.paiement.at)} · ${d.paiement.by?.nom || ""}` : "Pas encore payé", { Icone: Clock, classe: TEINTES_ETAPES.bleu }],
+        d.paiement?.ref && ["Référence", d.paiement.ref, { Icone: FileText, classe: TEINTES_ETAPES.ardoise }],
+      ].filter(Boolean)} />
+    </Carte>
+  );
+}
+
+/** Fenêtre « Corriger les frais Wave » (avant le paiement) */
+function FenetreFrais({ d, config, onToast, onClose }) {
+  const montant = Math.round(Number(d.montant ?? ((Number(d.total) || 0) - (Number(d.frais) || 0))));
+  const propose = fraisEnvoi(montant, config);
+  const [frais, setFrais] = useState(String(propose));
+  const [choix, setChoix] = useState(propose !== (d.frais || 0) ? "propose" : "autre");
+  const [motif, setMotif] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  const valeur = choix === "propose" ? propose : Number(String(frais).replace(/\D/g, ""));
+  const erreur = controlerFrais(d, valeur);
+  const enregistrer = async () => {
+    setEnvoi(true);
+    try {
+      await commandeCaisse("ajusterFraisDemande", { id: d.id, frais: valeur, motif });
+      onToast(`Frais corrigés : ${formatF(valeur)} · total ${formatF(montant + valeur)}`);
+      onClose();
+    } catch (e) { onToast("❌ " + messageErreur(e), "err"); setEnvoi(false); }
+  };
+  return (
+    <Fenetre titre="Frais réellement pris par Wave" sous={`${d.num} · envoi de ${formatF(montant)}`} onClose={onClose} Icone={SlidersHorizontal}>
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={() => setChoix("propose")} className={`rounded-2xl border-2 p-3 text-left ${choix === "propose" ? "border-sky-500 bg-sky-50" : "border-slate-200 bg-white"}`}>
+            <div className="text-[11px] font-bold text-slate-500">1 % plafonné</div><div className="font-black font-chiffres">{formatF(propose)}</div>
+          </button>
+          <button onClick={() => setChoix("autre")} className={`rounded-2xl border-2 p-3 text-left ${choix === "autre" ? "border-sky-500 bg-sky-50" : "border-slate-200 bg-white"}`}>
+            <div className="text-[11px] font-bold text-slate-500">Autre montant</div><div className="font-black font-chiffres">{choix === "autre" ? formatF(valeur || 0) : "…"}</div>
+          </button>
+        </div>
+        {choix === "autre" && (
+          <Champ label="Frais lus sur le reçu Wave (F)">
+            <input type="text" inputMode="numeric" value={frais} onChange={(e) => setFrais(e.target.value.replace(/\D/g, ""))} className={classeChamp} />
+          </Champ>
+        )}
+        <Champ label="Motif (facultatif)">
+          <input value={motif} onChange={(e) => setMotif(e.target.value)} maxLength={200} placeholder={MOTIF_FRAIS_DEFAUT} className={classeChamp} />
+        </Champ>
+        <div className="rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm flex items-center justify-between">
+          <span>Nouveau total à décaisser</span><b className="font-chiffres">{formatF(montant + (valeur || 0))}</b>
+        </div>
+        {erreur && <p className="text-xs font-bold text-red-700">{erreur}</p>}
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={onClose} className="py-3 rounded-xl border-2 border-slate-200 bg-white font-bold text-sm text-slate-700">Annuler</button>
+          <button onClick={enregistrer} disabled={!!erreur || envoi || !navigator.onLine}
+            className="py-3 rounded-xl bg-gradient-to-r from-sky-600 to-sky-500 text-white font-black text-sm flex items-center justify-center gap-1.5 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none shadow-md">
+            {envoi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Enregistrer
+          </button>
+        </div>
+      </div>
+    </Fenetre>
   );
 }
 
@@ -533,6 +679,16 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
   const [envoye, setEnvoye] = useState(false);
   // v603 : argent déjà parti sur le numéro écrit dans la demande (pas le numéro confirmé ensuite par la personne)
   const [dejaEnvoye, setDejaEnvoye] = useState(false);
+  // v638 : frais réellement pris par Wave (paiement, acompte)
+  const mobile = /mobile|wave|orange|mtn|moov/i.test(String(mode || d.mode || ""));
+  const fraisModifiables = mobile && (!acomptesDe(d).length || d.fraisParEnvoi);
+  const fraisDefaut = acomptesDe(d).length ? fraisEnvoi(resteAPayer(d), config) : Math.round(Number(d.frais) || 0);
+  const [fraisSaisis, setFraisSaisis] = useState(null);
+  const fraisPaiement = fraisSaisis === null ? fraisDefaut : Math.round(Number(fraisSaisis) || 0);
+  const fraisAcompteDefaut = fraisEnvoi(montantSaisi(montantAcompte), config);
+  const fraisAcompteValeur = fraisSaisis === null ? fraisAcompteDefaut : Math.round(Number(fraisSaisis) || 0);
+  const acompteAvecFrais = mobile && (!acomptesDe(d).length || d.fraisParEnvoi);
+  const optionsFrais = [...new Set([fraisDefaut, fraisEnvoi(acomptesDe(d).length ? resteAPayer(d) : Math.round(Number(d.montant ?? ((Number(d.total) || 0) - (Number(d.frais) || 0)))), config)])];
   const [motifDeja, setMotifDeja] = useState("");
   const articles = action === "justificatif" && exigePhotoArticles(d);
   const estDocument = action === "recuPaiement" || action === "justificatif";
@@ -585,10 +741,10 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
       if (action === "validerPdr") await commandeCaisse("deciderDemandePieces", { id: d.origine.pdr, decision: "valider", note });
       if (action === "refuser") await commandeCaisse("refuserDemande", { id: d.id, motif: note });
       if (action === "refusPaiement") await commandeCaisse("refuserPaiementDemande", { id: d.id, motif: note });
-      if (action === "payer") await commandeCaisse("payerDemande", { id: d.id, mode, ref, photo: refPhoto, code, envoye: ration ? envoye : undefined, ...(dejaEnvoye ? { dejaEnvoye: true, motifDejaEnvoye: motifDeja } : {}) });
+      if (action === "payer") await commandeCaisse("payerDemande", { id: d.id, mode, ref, photo: refPhoto, code, envoye: ration ? envoye : undefined, ...(dejaEnvoye ? { dejaEnvoye: true, motifDejaEnvoye: motifDeja } : {}), ...(fraisModifiables ? { fraisReels: fraisPaiement } : {}) });
       if (action === "acompte") {
         const recu = fichiersRecus[0] ? await envoyerProforma(fichiersRecus[0]) : null;
-        await commandeCaisse("payerAcompteDemande", { id: d.id, montant: montantSaisi(montantAcompte), date: dateAcompte, mode, ref, photo: recu ? { ...recu, label: "Reçu de paiement" } : null, code });
+        await commandeCaisse("payerAcompteDemande", { id: d.id, montant: montantSaisi(montantAcompte), date: dateAcompte, mode, ref, photo: recu ? { ...recu, label: "Reçu de paiement" } : null, code, ...(acompteAvecFrais ? { frais: fraisAcompteValeur } : {}) });
       }
       if (action === "recuPaiement") {
         const recus = [];
@@ -652,6 +808,21 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
           <Champ label="Référence / n° de transaction"><input value={ref} onChange={(ev) => setRef(ev.target.value)} placeholder="ex. Wave TXN… ou n° chèque" className={classeChamp} /></Champ>
           {fichierPhoto("Reçu de paiement ou preuve de transfert (Wave, banque) — sinon à joindre plus tard", false)}
           </>}
+          {fraisModifiables && (
+            <div className="rounded-xl border-2 border-sky-200 bg-sky-50 p-3 space-y-2">
+              <div className="text-sm font-black text-[#0B1E45]">Frais réellement pris par Wave</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {optionsFrais.map((v) => (
+                  <button key={v} type="button" onClick={() => setFraisSaisis(String(v))}
+                    className={`py-2 rounded-xl border-2 text-sm font-black font-chiffres ${fraisPaiement === v ? "border-sky-500 bg-white text-sky-800" : "border-slate-200 bg-white/60 text-slate-700"}`}>{formatF(v)}</button>
+                ))}
+                <input inputMode="numeric" aria-label="Autre montant de frais" placeholder="Autre" value={fraisSaisis !== null && !optionsFrais.includes(fraisPaiement) ? fraisSaisis : ""}
+                  onChange={(ev) => setFraisSaisis(ev.target.value.replace(/\D/g, ""))} className={`${classeChamp} text-center`} />
+              </div>
+              <div className="flex items-center justify-between text-sm"><span>Sort du compte Wave</span><b className="font-chiffres">{formatF((acomptesDe(d).length ? resteAPayer(d) : Math.round(Number(d.montant ?? (d.total - (d.frais || 0))))) + fraisPaiement)}</b></div>
+              <p className="text-[11px] text-slate-600">Wave prend 1 % sans dépasser {formatF(config.fraisPlafond ?? 5000)} par envoi : mettez le montant du reçu.</p>
+            </div>
+          )}
           {(dejaEnvoye || /numéro confirmé/i.test(erreurAction)) && (
             <div className={`rounded-xl border-2 p-3 text-sm space-y-2 ${dejaEnvoye ? "border-amber-500 bg-amber-50" : "border-slate-200 bg-white"}`}>
               <label className="flex items-start gap-2.5 cursor-pointer">
@@ -673,7 +844,7 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
       )}
       {action === "acompte" && (
         <>
-          <p className="text-sm text-slate-700">Total {formatF(d.total)} · déjà payé <b>{formatF(montantPaye(d))}</b> · reste à payer <b style={{ color: "#8E2BC4" }}>{formatF(resteAPayer(d))}</b></p>
+          <p className="text-sm text-slate-700">{acompteAvecFrais ? `Montant des lignes ${formatF(Math.round(Number(d.montant ?? (d.total - (d.frais || 0)))))}` : `Total ${formatF(d.total)}`} · déjà payé <b>{formatF(montantPaye(d))}</b> · reste à payer <b style={{ color: "#8E2BC4" }}>{formatF(resteAPayer(d))}</b></p>
           <div className="grid grid-cols-2 gap-2">
             <Champ label="Date du paiement" requis><input type="date" value={dateAcompte} max={new Date().toISOString().slice(0, 10)} onChange={(ev) => setDateAcompte(ev.target.value)} className={classeChamp} /></Champ>
             <Champ label="Montant payé (F)" requis><input inputMode="numeric" value={montantAcompte ? new Intl.NumberFormat("fr-FR").format(montantSaisi(montantAcompte)) : ""} onChange={(ev) => setMontantAcompte(ev.target.value)} className={classeChamp} /></Champ>
@@ -681,6 +852,15 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
           {montantAcompte && controlerAcompte(d, montantSaisi(montantAcompte)) && <p className="text-xs font-bold text-red-700">{controlerAcompte(d, montantSaisi(montantAcompte))}</p>}
           <Champ label="Mode"><Select value={mode} onChange={(ev) => setMode(ev.target.value)} className={classeChamp}>{modesPermis(d.type, config.modes).map((m) => <option key={m}>{m}</option>)}</Select></Champ>
           <Champ label="Référence / n° de transaction"><input value={ref} onChange={(ev) => setRef(ev.target.value)} placeholder="ex. Wave TXN…" className={classeChamp} /></Champ>
+          {acompteAvecFrais && (
+            <div className="rounded-xl border-2 border-sky-200 bg-sky-50 p-3 space-y-1.5">
+              <Champ label="Frais Wave de cet envoi (F)">
+                <input inputMode="numeric" value={fraisSaisis === null ? String(fraisAcompteDefaut) : fraisSaisis} onChange={(ev) => setFraisSaisis(ev.target.value.replace(/\D/g, ""))} className={classeChamp} />
+              </Champ>
+              <div className="flex items-center justify-between text-sm"><span>Sort du compte Wave</span><b className="font-chiffres">{formatF(montantSaisi(montantAcompte) + fraisAcompteValeur)}</b></div>
+              <p className="text-[11px] text-slate-600">Le bénéficiaire reçoit le montant payé ; les frais sont comptés à part, envoi par envoi.</p>
+            </div>
+          )}
           <Champ label="Reçu de cet acompte (photo ou PDF, facultatif)"><input type="file" accept="image/*,application/pdf" onChange={(ev) => setFichiersRecus(ev.target.files?.[0] ? [ev.target.files[0]] : [])} className="block w-full text-sm" /></Champ>
           {utilisateur?.codeCaisse
             ? <ChampCode label="Mon code de caisse" valeur={code} onChange={setCode} />

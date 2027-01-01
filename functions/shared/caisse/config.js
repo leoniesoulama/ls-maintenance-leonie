@@ -3,6 +3,7 @@
 import { CONFIG_DEFAUT, ROLES } from "./config-defaut.js";
 import { SITES } from "../sites.js";
 import { SEUIL_SOLDE_DEFAUT } from "./solde.js";
+import { PLAFOND_FRAIS_DEFAUT } from "./montants.js";
 import { TYPES_FINANCE, SERVICE_FINANCE, estTypeFinance } from "./finance.js";
 
 // Prestation de service : rapport d'évolution du 15/10/2026 (ajoutée aux configurations déjà enregistrées)
@@ -41,6 +42,8 @@ export function fusionnerConfig(enregistree) {
   // Sites : liste commune à la Maintenance et à la Caisse (functions/shared/sites.js)
   c.sites = [...SITES];
   if (!(Number(c.seuilSolde) >= 0)) c.seuilSolde = SEUIL_SOLDE_DEFAUT;
+  // v638 : plafond des frais Wave par envoi (reçu Wave du 01/01/2027 : 5 000 F)
+  if (!(Number(c.fraisPlafond) >= 0)) c.fraisPlafond = PLAFOND_FRAIS_DEFAUT;
   // Types demandés par la Direction (octobre 2026) : ajoutés avant « Autre » s'ils manquent ;
   // le salaire suit toujours le circuit RAF → DG, dans cet ordre.
   for (const t of CONFIG_DEFAUT.types.filter((x) => TYPES_IMPOSES.includes(x.k))) {
@@ -76,6 +79,8 @@ export function validerConfig(saisie) {
   if (!(seuilSolde >= 0)) erreurs.push("Seuil d'alerte du solde : montant positif.");
   const fraisPct = Number(c.fraisPct);
   if (!(fraisPct >= 0 && fraisPct <= 10)) erreurs.push("Frais de transfert : entre 0 et 10 %.");
+  const fraisPlafond = c.fraisPlafond === undefined || c.fraisPlafond === "" ? PLAFOND_FRAIS_DEFAUT : Math.round(Number(c.fraisPlafond));
+  if (!(fraisPlafond >= 0)) erreurs.push("Plafond des frais Wave : montant positif (0 = pas de plafond).");
 
   const seuils = (Array.isArray(c.seuils) ? c.seuils : []).map((s, i) => ({
     nom: texte(s.nom) || `Palier ${i + 1}`,
@@ -116,7 +121,7 @@ export function validerConfig(saisie) {
     .filter((f) => f.fam);
 
   const config = {
-    fraisPct, dgPartout: !!c.dgPartout, seuilSolde, seuils, services, types,
+    fraisPct, fraisPlafond, dgPartout: !!c.dgPartout, seuilSolde, seuils, services, types,
     sites: [...SITES], modes: listeTextes(c.modes), modeles: listeTextes(c.modeles),
     catalogue, depot: texte(c.depot), pneuDims: listeTextes(c.pneuDims), pneuMarques: listeTextes(c.pneuMarques),
     destinatairesRepetition: listeTextes(c.destinatairesRepetition).map((x) => x.toUpperCase()),

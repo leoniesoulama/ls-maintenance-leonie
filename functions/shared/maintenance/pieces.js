@@ -4,7 +4,7 @@
 // réponse de David du 17/10/2026), demande miroir unique dans la Caisse, réception (partielle, non conforme), montage,
 // clôture. Aucune dépendance Firebase.
 // =============================================================
-import { calculerTotaux } from "../caisse/montants.js";
+import { calculerTotaux, optionsFrais } from "../caisse/montants.js";
 import { moisDe } from "../caisse/outils.js";
 import { nettoyerMotifSansTicket, controlerTicketSoumission, controlerTicketFinal } from "./tickets.js";
 import { CONFIG_DEFAUT as CONFIG_CAISSE } from "../caisse/config-defaut.js";
@@ -349,7 +349,7 @@ export function demandeMiroir(d, { config, now, demandeur }) {
   }));
   const modeWave = (config.modes || []).find((x) => estModeWave(x));
   const mode = (d.modePaiement && (config.modes || []).includes(d.modePaiement) ? d.modePaiement : null) || (d.wave && modeWave) || (config.modes || [])[0] || "";
-  const { frais, total } = calculerTotaux(lignes, mode, config.fraisPct);
+  const { frais, total } = calculerTotaux(lignes, mode, config.fraisPct, optionsFrais(config));
   const fournisseurs = [...new Set(d.lignes.map((l) => l.fournisseur).filter(Boolean))];
   const date = new Date(now).toISOString().slice(0, 10);
   const circuit = ETAPES.filter((e) => etapesDe(d).includes(e.niveau)).map((e) => ({ label: e.label, roles: e.qui === "superviseur" ? ["SUP"] : [e.qui], niveau: e.cle === "superviseur" ? "Superviseur" : e.qui === "TECH" ? "Resp. maintenance" : e.qui === "RAF" ? "RAF" : "SOULAMA",

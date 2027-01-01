@@ -8,7 +8,7 @@
 // Maintenance (Contrôle) ; ensuite les étapes habituelles du palier (RAF, Direction), puis le paiement.
 // La demande suit la saisie tant que cet accord n'est pas donné ; ensuite elle vit dans la Caisse.
 import { palierPour, etapesDuPalier, avecValidationFinale } from "./circuit.js";
-import { calculerTotaux } from "./montants.js";
+import { calculerTotaux, optionsFrais } from "./montants.js";
 import { typeDe, POUR_STOCK, nettoyerSites, achatsRepetes, JOURS_REPETITION } from "./controles.js";
 import { moisDe } from "./outils.js";
 import { etatDe, libelleEtat } from "./etat.js";
@@ -98,7 +98,7 @@ function champsDepuisSaisie(e, idSaisie, config) {
     piece: { fam: "", nom, pos: "", spec: "", ref: "", qual: "", qte, pu: Math.round(montant / qte), engin },
   }];
   const mode = modeCaisse(e.mode_paiement, config.modes || []);
-  const { frais, total } = calculerTotaux(lignes, mode, config.fraisPct);
+  const { frais, total } = calculerTotaux(lignes, mode, config.fraisPct, optionsFrais(config));
   const palier = palierPour(total, config.seuils);
   const sites = nettoyerSites([e.site || e.stock_site]);
   const date = jourDe(msDe(e.ts));

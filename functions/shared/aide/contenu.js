@@ -540,6 +540,37 @@ export const QUESTIONS = [
       { t: "La Direction peut payer elle-même quand la caisse n'est pas disponible : une demande, un acompte ou tout un bloc, avec son code personnel. Le code se choisit une fois dans Caisse > Paramètres > Mon code de caisse.",
         img: { e: "CAISSE", t: "Paramètres", b: [["carte", "Mon code de caisse", "4 à 6 chiffres"], ["bouton", "Payer ce bloc", "orange"]], f: 1 } },
     ] },
+  { id: "nouvelle-caisse", module: "caisse", q: "Où trouver les demandes et les outils dans la Caisse ?", mots: ["onglets", "a faire", "outils", "filtres", "recherche", "caisse", "trouver une demande", "chercher"], cible: { module: "caisse", vue: "liste" },
+    etapes: [
+      { t: "La liste des demandes s'ouvre sur l'onglet « À faire » : ce qui attend votre validation ou votre paiement. Les autres onglets : À valider, À payer, Justificatif, Payées, Rejetées, Toutes.",
+        img: { e: "CAISSE", t: "Demandes", b: [["choix", ["À faire 3", "À valider", "À payer", "Payées"], 0], ["carte", "LS-2701-015 · Porte char", "757 500 F"]], f: 0 } },
+      { t: "Les filtres (site, service, dates, montant) sont repliés : touchez « Filtres » pour les ouvrir.",
+        img: { e: "CAISSE", t: "Demandes", b: [["bouton", "Filtres", "bleu"], ["liste", ["Tous les sites", "Tous les services"], ""]], f: 0 } },
+      { t: "Pour retrouver une demande, touchez la barre « Rechercher une demande » en haut : nom, n° de demande, n° Wave, camion, montant ou date. Elle cherche dans toutes les demandes, tous les mois.",
+        img: { e: "CAISSE", t: "Recherche", b: [["recherche", "koffi porte char"], ["etat", "2 demandes trouvées · 1 515 000 F", "bleu"]], f: 0 } },
+      { t: "Bloc de paiement, numéros Wave, délais, historique, rotations, pneus et paramètres sont dans l'onglet « Outils » de la barre du bas.",
+        img: { e: "CAISSE", t: "Outils", b: [["tuiles", ["Bloc de paiement", "Numéros Wave", "Délais", "Paramètres"], 0]], f: 0 } },
+    ] },
+  { id: "frais-wave", module: "caisse", q: "Les frais Wave de la demande ne sont pas ceux du reçu : comment corriger ?", mots: ["frais", "frais wave", "frais de transfert", "7500", "5000", "plafond", "1 %", "acompte"], cible: { module: "caisse", vue: "liste" },
+    etapes: [
+      { t: "Wave prend 1 % sans dépasser 5 000 F par envoi. L'application compte maintenant ce plafond ; pour une ration, chaque personne est un envoi.",
+        img: { e: "CAISSE", t: "Nouvelle demande", b: [["carte", "Frais de transfert (1 %, au plus 5 000 F)", "5 000 F"]] } },
+      { t: "Avant de payer, ouvrez la demande, onglet « Paiement », puis « Corriger les frais Wave » et mettez le montant lu sur le reçu Wave.",
+        img: { e: "CAISSE", t: "LS-2701-015", b: [["choix", ["Résumé", "Lignes", "Paiement"], 2], ["bouton", "Corriger les frais Wave", "bleu"]], f: 1 } },
+      { t: "Au moment de « Marquer payé », la fenêtre montre aussi « Frais réellement pris par Wave » : choisissez le bon montant. Le compte Wave baisse de ce qui est vraiment parti.",
+        img: { e: "CAISSE", t: "Marquer payé", b: [["choix", ["7 500 F", "5 000 F", "Autre"], 1], ["etat", "Sort du compte Wave : 755 000 F", "vert"]], f: 0 } },
+      { t: "En acomptes, chaque envoi garde ses propres frais : le bénéficiaire reçoit le montant, les frais sont comptés à part.",
+        img: { e: "CAISSE", t: "Enregistrer un acompte", b: [["champ", "Montant payé", "750 000"], ["champ", "Frais Wave de cet envoi", "5 000"]], f: 1 } },
+    ] },
+  { id: "valider-avant-autres", module: "caisse", q: "Direction : comment valider une demande qui attend encore d'autres valideurs ?", mots: ["chez les autres", "valider avant", "a la place", "accord d'avance", "direction", "urgence", "ration"], cible: { module: "caisse", vue: "liste" },
+    etapes: [
+      { t: "Onglet « Chez les autres » : les demandes qui attendent encore un autre valideur (responsable des opérations, RH, RAF…).",
+        img: { e: "CAISSE", t: "Demandes", b: [["choix", ["À faire", "Chez les autres 4", "À valider"], 1], ["bouton", "Valider à la place des autres", "bleu"]], f: 1 } },
+      { t: "Choisissez : « Envoyer au paiement maintenant » (la demande part tout de suite à la caisse) ou « Donner mon accord d'avance » (les autres valident quand même, puis la demande part au paiement sans revenir chez vous).",
+        img: { e: "CAISSE", t: "Valider à la place des autres", b: [["choix", ["Envoyer au paiement maintenant", "Donner mon accord d'avance"], 0], ["bouton", "Valider", "vert"]], f: 0 } },
+      { t: "Le bouton existe aussi dans la fiche de la demande. Dans le circuit, les étapes validées à la place d'un autre le disent.",
+        img: { e: "CAISSE", t: "Circuit", b: [["frise", ["N1 ✓", "RH ✓", "RAF ✓", "Direction ✓"], 3]] } },
+    ] },
   { id: "justificatif", module: "caisse", q: "Comment joindre la pièce justificative après le paiement ?", mots: ["justificatif", "facture", "recu", "piece justificative", "a completer", "joindre"],
     etapes: [
       { t: "La tuile « À compléter » montre les demandes payées sans pièce justificative. Ouvrez la demande.",
@@ -1816,6 +1847,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-01", version: 638, titre: "Nouvelle Caisse : onglets, recherche, frais Wave justes", texte: "La Caisse est rangée en onglets (À faire, À valider, À payer…), les outils passent dans l'onglet « Outils », la barre « Rechercher une demande » cherche dans toutes les demandes. Les frais Wave sont plafonnés à 5 000 F par envoi et se corrigent avant le paiement. La Direction valide une demande qui attend encore d'autres valideurs, au choix tout de suite au paiement ou en donnant son accord d'avance.", question: "nouvelle-caisse" },
   { date: "2027-01-01", version: 637, titre: "La Direction peut payer quand la caisse est indisponible", texte: "M. ou Mme SOULAMA peuvent marquer payée une demande, enregistrer un acompte ou payer tout un bloc de paiement Wave, avec leur code personnel, quand la caisse n'est pas disponible. Le bloc de paiement s'ouvre aussi depuis l'accueil : « Paiements Wave groupés (bloc) ».", question: "bloc-paiement" },
   { date: "2027-01-01", version: 636, titre: "Rations : un « Non » reste un « Non »", texte: "Une personne répondue « Non » à l'envoi des rations reste à « Non » au calcul suivant et n'est plus jamais ajoutée d'office à une demande.", question: "ration-non-garde" },
   { date: "2026-12-31", version: 635, titre: "Mme TANO garde tous ses droits, même en arrêt maladie", texte: "La responsable administrative et financière valide, paie, vise et fait ses demandes de paiement comme au bureau, même un jour déclarée malade et même sans avoir pointé. Les autres restent soumis à la règle de l'arrêt maladie.", question: "validations-arret-maladie" },

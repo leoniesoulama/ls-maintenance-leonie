@@ -4,7 +4,7 @@
 //
 // utilisateur = { uid, nom, roles: [...] } ; horodatage `now` en millisecondes.
 import { circuitPour, sansAutoValidationHse } from "./circuit.js";
-import { calculerTotaux, modePermis, MESSAGE_RATION_WAVE } from "./montants.js";
+import { calculerTotaux, optionsFrais, modePermis, estMobileMoney, MESSAGE_RATION_WAVE } from "./montants.js";
 import { controlerDemande, typeDe, listeCamions, nettoyerCamions, listeSites, nettoyerSites, achatsRepetes, JOURS_REPETITION, chauffeurPropose, estServiceHse, nettoyerChauffeurs } from "./controles.js";
 import { moisDe } from "./outils.js";
 import { peutEtreGroupe, nettoyerGroupe, lignesDuGroupe, libelleGroupe } from "./groupe.js";
@@ -16,7 +16,8 @@ import {
 import { etatDe } from "./etat.js";
 import { estDemandeMaintenance, nettoyerProformas } from "./proformas.js";
 import { sorteLignes, nettoyerLigne, enginsParLigne, camionsDesLignes, chauffeursDesLignes } from "./lignes.js";
-import { acomptesDe, resteAPayer, controlerAcompte } from "./acomptes.js";
+import { acomptesDe, resteAPayer, controlerAcompte, baseReste, fraisDesAcomptes } from "./acomptes.js";
+import { ajusterFrais, fraisAcompte } from "./frais.js";
 import { controlerEntrainement, estDemandeEntrainement, MESSAGE_PAIEMENT_ENTRAINEMENT } from "./entrainement.js";
 import { estCarburant, nettoyerReleves, vehiculesCarburant } from "./carburant.js";
 import { transportTropTot, dateEntreeCaisse } from "./rotations-preparees.js";
@@ -57,7 +58,7 @@ function champsSaisis(v0, config, relevesConnus = {}) {
   const beneficiaires = v.type === "ration" && parLigne ? chauffeursDesLignes(lignes) : nettoyerBeneficiaires(v.beneficiaires, v.type);
   // Plusieurs sites possibles ; `site` garde le texte « A, B »
   const sites = nettoyerSites(listeSites(v));
-  const { montant, frais, total } = calculerTotaux(lignes, v.mode, config.fraisPct);
+  const { montant, frais, total } = calculerTotaux(lignes, v.mode, config.fraisPct, optionsFrais(config, { lignes, groupe }));
   const circ = circuitPour(v.service, total, config, v.type, sites);
   // Proformas : demandes du service Maintenance seulement, facultatives (v108) : « sans proforma » dès qu'il n'y en a aucune
   const proformas = estDemandeMaintenance(v) ? nettoyerProformas(v.proformas) : [];
@@ -125,12 +126,66 @@ export function valider(d, u, config, { now, note = "" }) {
   const etape = c.circuit[c.etape];
   etape.fait = { at: now, by: signature(u), note };
   c.histo.push(histo(u, now, `Validé : ${etape.label}`, note));
-  if (c.etape >= c.circuit.length - 1) {
+  // v638 : les étapes déjà validées d'avance par la Direction (accord donné avant son tour) sont passées
+  let suivante = c.etape + 1;
+  while (suivante < c.circuit.length && c.circuit[suivante]?.fait) suivante += 1;
+  if (suivante >= c.circuit.length) {
+    c.etape = c.circuit.length - 1;
     c.statut = "valide";
     c.histo.push(histo(u, now, "Demande validée — à payer"));
   } else {
-    c.etape += 1;
+    c.etape = suivante;
   }
+  c.updatedAt = now;
+  return c;
+}
+
+// ------------------------------------------------------------ Validation par la Direction avant les autres (v638)
+// Mme SOULAMA (01/01/2027) : elle valide elle-même une demande qui attend encore d'autres valideurs, et choisit
+// à chaque fois : « paiement » = la demande part tout de suite au paiement (étapes restantes validées à sa place,
+// tracées `parDirection`) ; « accord » = son accord (validation finale) est donné d'avance, les autres valident quand même.
+export const MODES_VALIDATION_DIRECTION = {
+  paiement: "Envoyer au paiement maintenant",
+  accord: "Donner mon accord d'avance",
+};
+
+/** La Direction (jamais le compte support) peut valider à la place des autres : demande en attente, étape
+ *  qui n'est pas la sienne, sans demande d'informations en suspens, hors accord de la Maintenance */
+export function peutValiderDirection(d, u, config) {
+  if (!u || u.support === true || !(u.roles || []).includes("DG")) return false;
+  if (d?.statut !== "attente" || infosEnAttente(d) || fournisseurManquant(d)) return false;
+  if (d?.origine?.pdr) return false; // demande d'achat de la Maintenance : visas donnés dans la Maintenance
+  const e = (d.circuit || [])[d.etape];
+  if (!e || e.maintenance) return false;
+  return !peutValider(d, u, config); // son tour : bouton « Valider » habituel
+}
+
+/** Accord d'avance encore possible : validation finale pas encore donnée */
+export const accordDirectionPossible = (d) => (d?.circuit || []).some((s, i) => s.finale && !s.fait && i > d.etape);
+
+export function validerDirection(d, u, config, { now, mode, note = "" }) {
+  if (!MODES_VALIDATION_DIRECTION[mode]) refus("Choisissez : envoyer au paiement maintenant, ou donner votre accord d'avance.");
+  if (!peutValiderDirection(d, u, config)) refus("Vous ne pouvez pas valider cette demande à la place des autres valideurs.");
+  const c = copie(d);
+  const n = String(note || "").trim().slice(0, 300);
+  if (mode === "accord") {
+    const i = c.circuit.findIndex((s, k) => s.finale && !s.fait && k > c.etape);
+    if (i < 0) refus("Votre accord est déjà donné : les autres valideurs doivent encore valider.");
+    c.circuit[i].fait = { at: now, by: signature(u), note: n, avance: true };
+    c.histo.push(histo(u, now, `Accord de la Direction donné d'avance (${c.circuit[i].label})`, n || "Les autres valideurs valident quand même"));
+    c.updatedAt = now;
+    return c;
+  }
+  const sautees = [];
+  for (let i = c.etape; i < c.circuit.length; i += 1) {
+    if (c.circuit[i].fait) continue;
+    c.circuit[i].fait = { at: now, by: signature(u), note: n, parDirection: true, ...(c.circuit[i].finale ? {} : { aLaPlaceDe: c.circuit[i].label }) };
+    if (!c.circuit[i].finale) sautees.push(c.circuit[i].label);
+  }
+  c.etape = c.circuit.length - 1;
+  c.statut = "valide";
+  c.histo.push(histo(u, now, `Validée par la Direction et envoyée au paiement${sautees.length ? ` (à la place de : ${sautees.join(", ")})` : ""}`, n));
+  c.histo.push(histo(u, now, "Demande validée — à payer"));
   c.updatedAt = now;
   return c;
 }
@@ -160,7 +215,10 @@ export function refuserPaiement(d, u, config, { now, motif }) {
   return c;
 }
 
-export function payer(d, u, config, { now, mode, ref = "", photo = null, envoye = false }) {
+export function payer(d0, u, config, { now, mode, ref = "", photo = null, envoye = false, fraisReels, motifFrais = "" }) {
+  // v638 : frais réellement pris par Wave, corrigés au moment du paiement (paiement en une fois)
+  const d = fraisReels !== undefined && fraisReels !== null && fraisReels !== "" && !acomptesDe(d0).length && estMobileMoney(mode || d0.mode)
+    ? ajusterFrais(d0, u, { now, frais: fraisReels, motif: motifFrais }) : d0;
   if (estDemandeEntrainement(d)) refus(MESSAGE_PAIEMENT_ENTRAINEMENT);
   if (!peutPayer(d, u)) refus("Vous ne pouvez pas enregistrer le paiement de cette demande.");
   if (transportTropTot(d, new Date(now).toISOString().slice(0, 10))) refus(`Transport du ${frDate(d.date)} : paiement possible à partir du ${frDate(dateEntreeCaisse(d.date))} (24 heures avant le départ).`);
@@ -170,7 +228,9 @@ export function payer(d, u, config, { now, mode, ref = "", photo = null, envoye 
   // Demande déjà payée en partie : le paiement solde le reste, enregistré comme dernier acompte
   if (acomptesDe(d).length) {
     const reste = resteAPayer(d);
-    c.acomptes = [...acomptesDe(d), { id: `a${acomptesDe(d).length + 1}`, at: now, date: new Date(now).toISOString().slice(0, 10), montant: reste, mode: mode || c.mode, ref: String(ref).trim(), by: signature(u), recus: photo ? [photo] : [], solde: true }];
+    const fraisDernier = d.fraisParEnvoi ? fraisAcompte(d, reste, fraisReels, config) : 0;
+    c.acomptes = [...acomptesDe(d), { id: `a${acomptesDe(d).length + 1}`, at: now, date: new Date(now).toISOString().slice(0, 10), montant: reste, ...(d.fraisParEnvoi ? { frais: fraisDernier } : {}), mode: mode || c.mode, ref: String(ref).trim(), by: signature(u), recus: photo ? [photo] : [], solde: true }];
+    if (d.fraisParEnvoi) { c.frais = fraisDesAcomptes(c); c.total = baseReste(c) + c.frais; }
     if (photo) c.recusPaiement = [...(d.recusPaiement || []), { id: `r${(d.recusPaiement || []).length + 1}`, at: now, by: signature(u), photo, note: "Paiement du reste", acompteId: c.acomptes.at(-1).id }];
   }
   c.paiement = { at: now, by: signature(u), mode: mode || c.mode, ref: String(ref).trim(), photo, ...(acomptesDe(d).length ? { acomptes: true } : {}), ...(sansJustificatif(d) ? { envoye: true } : {}) };
@@ -184,7 +244,10 @@ export function payer(d, u, config, { now, mode, ref = "", photo = null, envoye 
  * Acompte (paiement partiel, demande du SAF du 23/10/2026) : date, montant (jamais plus que le reste), mode, référence,
  * reçu facultatif. Le dernier acompte qui solde la demande la passe « Payée » (paiement posé).
  */
-export function payerAcompte(d, u, config, { now, montant, mode, date = "", ref = "", photo = null }) {
+export function payerAcompte(d0, u, config, { now, montant, mode, date = "", ref = "", photo = null, frais }) {
+  // v638 : premier acompte en mobile money = frais Wave comptés envoi par envoi (pas envoyés au bénéficiaire)
+  const d = !acomptesDe(d0).length && estMobileMoney(mode || d0.mode) && !d0.fraisParEnvoi
+    ? { ...d0, fraisParEnvoi: true, montant: Math.round(Number(d0.montant ?? ((Number(d0.total) || 0) - (Number(d0.frais) || 0)))) } : d0;
   if (estDemandeEntrainement(d)) refus(MESSAGE_PAIEMENT_ENTRAINEMENT);
   if (!peutPayer(d, u)) refus("Vous ne pouvez pas enregistrer de paiement sur cette demande.");
   if (transportTropTot(d, new Date(now).toISOString().slice(0, 10))) refus(`Transport du ${frDate(d.date)} : paiement possible à partir du ${frDate(dateEntreeCaisse(d.date))} (24 heures avant le départ).`);
@@ -195,11 +258,13 @@ export function payerAcompte(d, u, config, { now, montant, mode, date = "", ref 
   const jour = /^\d{4}-\d{2}-\d{2}$/.test(String(date)) ? String(date) : new Date(now).toISOString().slice(0, 10);
   const c = copie(d);
   const id = `a${acomptesDe(d).length + 1}`;
-  c.acomptes = [...acomptesDe(d), { id, at: now, date: jour, montant: m, mode: mode || c.mode, ref: String(ref).trim(), by: signature(u), recus: photo ? [photo] : [] }];
+  const f = d.fraisParEnvoi ? fraisAcompte(d, m, frais, config) : 0;
+  c.acomptes = [...acomptesDe(d), { id, at: now, date: jour, montant: m, ...(d.fraisParEnvoi ? { frais: f } : {}), mode: mode || c.mode, ref: String(ref).trim(), by: signature(u), recus: photo ? [photo] : [] }];
   if (photo) c.recusPaiement = [...(d.recusPaiement || []), { id: `r${(d.recusPaiement || []).length + 1}`, at: now, by: signature(u), photo, note: `Acompte du ${jour.split("-").reverse().join("/")}`, acompteId: id }];
   const reste = resteAPayer(c);
   c.histo.push(histo(u, now, `Acompte de ${new Intl.NumberFormat("fr-FR").format(m)} F (${mode || c.mode})`, reste ? `Reste à payer : ${new Intl.NumberFormat("fr-FR").format(reste)} F` : "Demande soldée"));
   if (!reste) {
+    if (c.fraisParEnvoi) { c.frais = fraisDesAcomptes(c); c.total = baseReste(c) + c.frais; }
     c.paiement = { at: now, by: signature(u), mode: mode || c.mode, ref: String(ref).trim(), photo, acomptes: true };
     c.mode = mode || c.mode;
   }

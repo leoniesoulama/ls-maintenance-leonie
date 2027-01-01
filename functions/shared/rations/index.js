@@ -4,7 +4,7 @@
 // et validation de la Direction, alors 2 500 F. Une présence seule ne vaut pas droit (RAT-01) : seule une journée confirmée
 // par le responsable compte ; le reste apparaît à part, jamais caché dans un zéro (RAT-03).
 import { circuitPour } from "../caisse/circuit.js";
-import { calculerTotaux } from "../caisse/montants.js";
+import { calculerTotaux, optionsFrais } from "../caisse/montants.js";
 import { nettoyerLigne, derniersWaves } from "../caisse/lignes.js";
 import { waveValide } from "../caisse/groupe.js";
 import { cleSansOrdre } from "../planning/index.js";
@@ -171,7 +171,7 @@ export function demandeDuLot(lot, { config, now, demandeur, mode, wave = "" }) {
   const lignes = lot.lignes.map((l) => nettoyerLigne({ date: l.date, benef: l.nom, poste: l.poste, engin: l.engin, mt: l.montant, wave: l.wave }, "ration"));
   // Payée sur le numéro Wave de chaque personne quand toutes les lignes en ont un (13/12/2026)
   const parPersonne = lignes.length > 0 && lignes.every((l) => l.wave);
-  const { montant, frais, total } = calculerTotaux(lignes, mode, config.fraisPct);
+  const { montant, frais, total } = calculerTotaux(lignes, mode, config.fraisPct, optionsFrais(config, { lignes }));
   const { etapes, palier } = circuitPour("Opération", total, config, "ration", [lot.site]);
   const camions = [...new Set(lignes.map((l) => l.engin).filter((x) => !/^(PAS DE CAMION|MALADE)$/.test(x)))];
   const type = (config.types || []).find((t) => t.k === "ration");

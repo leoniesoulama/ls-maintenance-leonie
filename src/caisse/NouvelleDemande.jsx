@@ -16,7 +16,7 @@ import { vehiculesCarburant, cleVehicule, incoherence, MESSAGE_PHOTO_NON_CONFORM
 import { estPhotoDirecte } from "../cameraDirecte.js";
 import {
   CONSTANTES, ROLE_COURT, executantsPossibles, PHOTO_ANCIENNE_PIECE,
-  aujourdhui, formatF, norm, typeDe, estTypePieces, exigencesFamille, lignePiece, calculerTotaux,
+  aujourdhui, formatF, norm, typeDe, estTypePieces, exigencesFamille, lignePiece, calculerTotaux, optionsFrais,
   controlerDemande, achatMaintenanceHorsCouloir, MESSAGE_ACHAT_PAR_LA_MAINTENANCE, plafondPrecedent, peutModifier, CAS_SANS_CAMION, POUR_STOCK, estPourStock, SANS_IMMAT,
   peutEtreGroupe, groupeParTrajet, waveValide, nettoyerGroupe, lignesDuGroupe, libelleGroupe, lireSaisieRapide, estMobileMoney, modesPermis, modeImpose,
   listeCamions, nettoyerCamions, listeSites, nettoyerSites,
@@ -213,7 +213,7 @@ function Recapitulatif({ v, t, sorte, nbPhotos, config, onAller }) {
       <div className="rounded-2xl border border-ls-blue-100 overflow-hidden text-sm">
         <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 px-4 py-3 bg-slate-50">
           <span className="text-slate-600">Montant</span><span className="text-right font-bold">{formatF(v.montant)}</span>
-          {estMobileMoney(v.mode) && <><span className="text-slate-600">Frais de transfert ({config.fraisPct} %)</span><span className="text-right font-bold">{formatF(v.frais)}</span></>}
+          {estMobileMoney(v.mode) && <><span className="text-slate-600">Frais de transfert ({config.fraisPct} %, au plus {formatF(config.fraisPlafond ?? 5000)} par envoi)</span><span className="text-right font-bold">{formatF(v.frais)}</span></>}
         </div>
         <div className="flex items-center justify-between gap-3 px-4 py-3 bg-gradient-to-r from-violet-700 to-violet-500 text-white">
           <span className="font-black flex items-center gap-2"><Coins className="w-5 h-5" /> Total à décaisser</span><span className="font-black text-xl whitespace-nowrap font-chiffres tabular-nums">{formatF(v.total)}</span>
@@ -309,7 +309,7 @@ function valeurs(f, config, executants) {
   const parLigne = enginsParLigne({ type: f.type, service: f.service }) && !groupe;
   const camions = parLigne ? camionsDesLignes(lignes) : nettoyerCamions(f.camions);
   const mode = modeImpose(f.type, f.mode, config.modes);
-  const { montant, frais, total } = calculerTotaux(lignes, mode, config.fraisPct);
+  const { montant, frais, total } = calculerTotaux(lignes, mode, config.fraisPct, optionsFrais(config, { lignes, groupe: groupe || [] }));
   let executant = f.executant;
   let executantNom = "";
   if (executant === "__autre") { executant = f.executantAutre.trim(); executantNom = executant; } else executantNom = executants.find((u) => u.uid === executant)?.nom || "";
@@ -878,7 +878,7 @@ export default function NouvelleDemande({ config, utilisateur, utilisateurs, per
         <div className="rounded-2xl border border-ls-blue-100 overflow-hidden text-sm">
           <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 px-4 py-3 bg-slate-50">
             <span className="text-slate-600">Montant</span><span className="text-right font-bold">{formatF(v.montant)}</span>
-            {estMobileMoney(f.mode) && <><span className="text-slate-600">Frais de transfert ({config.fraisPct} %)</span><span className="text-right font-bold">{formatF(v.frais)}</span></>}
+            {estMobileMoney(f.mode) && <><span className="text-slate-600">Frais de transfert ({config.fraisPct} %, au plus {formatF(config.fraisPlafond ?? 5000)} par envoi)</span><span className="text-right font-bold">{formatF(v.frais)}</span></>}
           </div>
           <div className="flex items-center justify-between gap-3 px-4 py-3 bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white">
             <span className="font-black flex items-center gap-2"><Coins className="w-5 h-5" /> Total à décaisser</span><span className="font-black text-xl whitespace-nowrap font-chiffres tabular-nums">{formatF(v.total)}</span>

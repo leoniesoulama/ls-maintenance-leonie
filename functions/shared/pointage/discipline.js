@@ -121,7 +121,7 @@ export function maladesSansCertificat(journees = [], { aujourdhui, certificatsDe
 // --- Validations bloquées (maladie, fin de contrat)
 /** Commandes qui valident, visent, confirment ou paient : refusées un jour déclaré malade et à la veille de la fin du contrat */
 export const COMMANDES_VALIDATION = [
-  "validerDemande", "validerDemandesGroupe", "refuserDemande", "demanderInfosDemande", "deciderSansRecuDemande",
+  "validerDemande", "validerDirectionDemande", "ajusterFraisDemande", "validerDemandesGroupe", "refuserDemande", "demanderInfosDemande", "deciderSansRecuDemande",
   "payerDemande", "payerAcompteDemande", "payerBlocDemandes", "refuserPaiementDemande",
   "deciderDemandePieces", "lierTicketDemande", "decisionPointage", "deciderEntreeSite", "faireEntreeSite",
   "deciderCongeRH", "deciderSanctionRH", "verifierPieceRH", "deciderInspectionHse", "viserRapportHse",

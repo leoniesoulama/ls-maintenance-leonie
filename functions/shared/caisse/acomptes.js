@@ -18,7 +18,15 @@ export function montantPaye(d) {
   if (a.length) return a.reduce((s, x) => s + arrondi(x.montant), 0);
   return d?.paiement ? totalDemande(d) : 0;
 }
-export const resteAPayer = (d) => Math.max(0, totalDemande(d) - montantPaye(d));
+/**
+ * v638 : frais Wave payés envoi par envoi. Une demande payée par acomptes à partir du 01/01/2027 en mobile money
+ * (`fraisParEnvoi`) : le reste se calcule sur le montant des lignes ; chaque acompte garde ses propres frais
+ * (ce que Wave a pris pour cet envoi), jamais envoyés au bénéficiaire. Les anciennes demandes gardent l'ancien calcul.
+ */
+export const baseReste = (d) => (d?.fraisParEnvoi ? arrondi(d.montant ?? (arrondi(d.total) - arrondi(d.frais))) : totalDemande(d));
+export const resteAPayer = (d) => Math.max(0, baseReste(d) - montantPaye(d));
+/** Frais Wave déjà payés avec les acomptes */
+export const fraisDesAcomptes = (d) => acomptesDe(d).reduce((s, x) => s + arrondi(x.frais), 0);
 /** Demande validée, au moins un acompte payé, pas encore soldée */
 export const enPaiementPartiel = (d) => d?.statut === "valide" && !d?.paiement && acomptesDe(d).length > 0;
 

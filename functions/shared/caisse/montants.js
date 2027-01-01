@@ -44,9 +44,22 @@ export function lignePiece(piece) {
  * Totaux d'une demande.
  * montant = somme des lignes ; frais = arrondi(montant × fraisPct %) en mobile money, sinon 0.
  */
-export function calculerTotaux(lignes, mode, fraisPct) {
+export function calculerTotaux(lignes, mode, fraisPct, { plafond, parLigne = false } = {}) {
   const montant = (lignes || []).reduce((s, l) => s + (Math.round(Number(l.mt)) || 0), 0);
   const pct = Number(fraisPct) || 0;
-  const frais = estMobileMoney(mode) ? Math.round((montant * pct) / 100) : 0;
+  // v638 (Mme SOULAMA, 01/01/2027) : Wave prend 1 % sans dépasser un plafond (5 000 F sur le reçu) par envoi ;
+  // une demande dont chaque ligne part sur son propre numéro (rations, frais de route, paiements groupés) = un envoi par ligne
+  const cap = Number(plafond) > 0 ? Number(plafond) : Infinity;
+  const fraisDe = (m) => Math.min(Math.round((m * pct) / 100), cap);
+  const frais = !estMobileMoney(mode) ? 0
+    : parLigne ? (lignes || []).reduce((s, l) => s + fraisDe(Math.round(Number(l.mt)) || 0), 0)
+    : fraisDe(montant);
   return { montant, frais, total: montant + frais };
 }
+/** Plafond des frais Wave par envoi, par défaut (reçu Wave du 01/01/2027 : 5 000 F pour 750 000 F) */
+export const PLAFOND_FRAIS_DEFAUT = 5000;
+/** Options du calcul des frais : plafond de la configuration, un envoi par ligne quand chaque ligne a son numéro Wave */
+export const optionsFrais = (config, { lignes = [], groupe = [] } = {}) => ({
+  plafond: config?.fraisPlafond ?? PLAFOND_FRAIS_DEFAUT,
+  parLigne: (groupe || []).length > 0 || (lignes || []).some((l) => l && l.wave),
+});

@@ -153,8 +153,10 @@ export function ligneSaisie(m, d) {
     partiel && `Total de la demande ${formatF(d.total)} ; acomptes déjà versés : ${avant.length ? avant.map((a) => `${formatF(a.montant)} le ${jourFr(a.at)}`).join(", ") : "aucun"}`,
     propre(d.obs), d.num, c.verifier && "Poste à vérifier",
   ].filter(Boolean).join(" · ");
-  const montant = partiel ? montantJour : entier(d.montant ?? montantJour - entier(d.frais));
-  const frais = partiel ? 0 : entier(d.frais);
+  // v638 : un acompte garde ses propres frais Wave (le mouvement = montant envoyé + frais de cet envoi)
+  const fraisAcompte = partiel ? entier(acompte?.frais) : 0;
+  const montant = partiel ? montantJour - fraisAcompte : entier(d.montant ?? montantJour - entier(d.frais));
+  const frais = partiel ? fraisAcompte : entier(d.frais);
   const payeur = acompte?.by?.nom || d.paiement?.by?.nom || m.par?.nom || "";
   return [
     jourFr(m.at), c.nature, serviceTdb(d.service), siteTdb(String(d.site || "").split(",")[0].trim()), c.poste, c.categorie, c.type,

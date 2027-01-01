@@ -10,7 +10,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ChevronLeft, ChevronRight, Clock, Download, Plus, ListChecks, Settings, CircleDot, Banknote, CalendarDays,
   Check, Receipt, Camera, Loader2, WifiOff, Wallet, Bell, CheckSquare, Square, History,
-  CheckCircle2, FileWarning, CreditCard, X, MapPin, Layers, Timer, Bus, RotateCcw, Truck, User, Hourglass, ChevronDown, FileText, Coins, Car, Image as ImageIcon, XCircle, Circle,
+  CheckCircle2, FileWarning, CreditCard, X, MapPin, Layers, Timer, Bus, RotateCcw, Truck, User, Hourglass, ChevronDown, FileText, Coins, Car, Image as ImageIcon, XCircle, Circle, LayoutGrid, ThumbsUp, SlidersHorizontal,
 } from "lucide-react";
 import { CadreCaisseAA, accesAbidjanaise, adresseAbidjanaise, libelleAbidjanaise } from "../caisseaa/CaisseAA";
 import { EnTeteModule, EnTetePageModerne, BarreBas, ValeurAjustee, Chargement, ChargementZone } from "../habillage";
@@ -22,7 +22,7 @@ import { sitesEntrainement, estDemandeEntrainement } from "../../functions/share
 import {
   formatF, formatDate, aujourdhui, moisDe, decalerMois, libelleMois, norm, typeDe, peutVoirSolde, soldeBas, peutVoirOperations,
   etapeCourante, estDemandeur, aJustificatif, ETATS, etatDe, libelleEtat, justificatifsManquants,
-  groupeAffichage, actionAttendue, classerParPriorite, titresGroupes, peutValider, peutValiderPdrEnCaisse, fournisseurManquant, infosEnAttente, peutRepondreInfos, sansRecuEnAttente,
+  groupeAffichage, actionAttendue, classerParPriorite, peutValiderDirection, titresGroupes, peutValider, peutValiderPdrEnCaisse, fournisseurManquant, infosEnAttente, peutRepondreInfos, sansRecuEnAttente,
   estDemandeMaintenance, estRepriseMaintenance, alerteAchatMaintenance, TEXTE_ALERTE_MAINTENANCE, COULEUR_ALERTE_MAINTENANCE,
   voitToutesLesDemandes, TYPES_N1, estValideurRations, TYPES_VALIDEUR_RATIONS, FILTRE_DATE_VIDE, plageDuFiltre, filtreActif, filtrerParDateEtMontant, resumeFiltre, montantPaye, resteAPayer, acomptesDe,
   droitAjoutPersonne, chauffeursDemande, libelleConcernes, payeurDirection,
@@ -48,6 +48,9 @@ import DelaisValidation from "./DelaisValidation";
 import NumerosWave from "./NumerosWave";
 import RationsHorsApp from "./RationsHorsApp";
 import RotationsPreparees from "./RotationsPreparees";
+import RechercheCaisse from "./RechercheCaisse";
+import OutilsCaisse from "./OutilsCaisse";
+import FenetreValidationDirection from "./ValidationDirection";
 import IconeWave from "../IconeWave";
 import { aPayer } from "../../functions/shared/caisse/bloc-paiement.js";
 import { voitOngletSuperviseur, compteSuperviseur } from "../../functions/shared/caisse/superviseur.js";
@@ -88,7 +91,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
   // Onglet « En attente » du superviseur (14/12/2026) : fiches lues par commande, gardées ici pour la fiche ouverte
   const [extra, setExtra] = useState([]);
   const [retourVue, setRetourVue] = useState("liste");
-  const [filtre, setFiltre] = useState({ statut: "tous", site: "", service: "", q: "", dm: FILTRE_DATE_VIDE });
+  const [filtre, setFiltre] = useState({ statut: "afaire", site: "", service: "", q: "", dm: FILTRE_DATE_VIDE });
   const [online, setOnline] = useState(navigator.onLine);
 
   // Habilitation à payer et code de caisse : lus dans le profil (liste des comptes)
@@ -226,11 +229,12 @@ export default function CaisseApp({ session, onMenu, onToast }) {
   }
 
   const estDG = utilisateur.roles.includes("DG");
+  const nbAPayer = voitBloc ? toutes.filter(aPayer).length : 0;
   const contexte = { config, utilisateur, utilisateurs, personnes, toutes, onToast };
 
   return (
     <div className="min-h-screen bg-slate-50 pb-24">
-      <EnTeteModule module="CAISSE" session={session} onMenu={onMenu}>
+      <EnTeteModule module="CAISSE" session={session} onMenu={onMenu} surRecherche={() => aller("recherche")} texteRecherche="Rechercher une demande (nom, n°, Wave, camion…)">
         {voitSolde && solde !== undefined && (
           <button onClick={() => aller("solde")} title="Solde Wave de la caisse"
             className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-black border shrink-0 ${
@@ -253,78 +257,9 @@ export default function CaisseApp({ session, onMenu, onToast }) {
           </div>
         )}
         {vue === "liste" && <EnTetePageModerne Icone={ListChecks} titre="Demandes de dépenses" sousTitre={sousTitreCaisse(utilisateur)} decor={<IllustrationPortefeuille />} />}
-        {vue === "liste" && ["OPS", "RAF", "DG"].includes(session.roleCaisse) && (
-          <ProposerNotifications session={session} onToast={onToast} />
-        )}
-        {vue === "liste" && voitToutesLesDemandes(utilisateur) && (
-          <button onClick={() => aller("historique")}
-            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm bg-white text-ls-blue-700 hover:border-ls-blue-300">
-            <span className="w-10 h-10 shrink-0 rounded-xl bg-ls-blue-50 grid place-items-center"><History className="w-5 h-5" /></span>
-            <span className="min-w-0 text-left leading-tight">
-              <span className="block font-bold text-sm mot-entier">Historique des achats</span>
-              <span className="block text-xs text-slate-500 mot-entier">Pièces · Fournisseurs</span>
-            </span>
-          </button>
-        )}
-        {vue === "liste" && voitBloc && (() => {
-          const n = toutes.filter(aPayer).length;
-          return (
-            <button onClick={() => aller("bloc")}
-              className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm bg-white text-ls-blue-700 hover:border-ls-blue-300">
-              <span className="w-10 h-10 shrink-0 rounded-xl bg-emerald-50 text-emerald-700 grid place-items-center"><Layers className="w-5 h-5" /></span>
-              <span className="min-w-0 text-left leading-tight">
-                <span className="block font-bold text-sm mot-entier">Bloc de paiement</span>
-                <span className="block text-xs text-slate-500 mot-entier">{n ? `${n} demande(s) validée(s) à payer · intitulés et n° Wave` : "Aucune demande validée à payer"}</span>
-              </span>
-            </button>
-          );
-        })()}
-        {/* Délais de validation (21/12/2026) : Direction, RAF, support */}
-        {vue === "liste" && voitDelais && (
-          <button onClick={() => aller("delais")}
-            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm bg-white text-ls-blue-700 hover:border-ls-blue-300">
-            <span className="w-10 h-10 shrink-0 rounded-xl bg-amber-50 text-amber-700 grid place-items-center"><Timer className="w-5 h-5" /></span>
-            <span className="min-w-0 text-left leading-tight">
-              <span className="block font-bold text-sm mot-entier">Délais de validation</span>
-              <span className="block text-xs text-slate-500 mot-entier">Qui garde les demandes, et depuis combien de temps</span>
-            </span>
-          </button>
-        )}
-        {/* Rotations préparées à l'avance (25/12/2026) : tout compte de la Caisse */}
-        {vue === "liste" && (utilisateur.support || utilisateur.roles.length > 0) && (
-          <button onClick={() => aller("rotations")}
-            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm bg-white text-ls-blue-700 hover:border-ls-blue-300">
-            <span className="w-10 h-10 shrink-0 rounded-xl bg-indigo-50 text-indigo-700 grid place-items-center"><Bus className="w-5 h-5" /></span>
-            <span className="min-w-0 text-left leading-tight">
-              <span className="block font-bold text-sm mot-entier">Rotations à l'avance</span>
-              <span className="block text-xs text-slate-500 mot-entier">Transport préparé jusqu'à 2 semaines avant · entre dans la Caisse la veille</span>
-            </span>
-          </button>
-        )}
         {vue === "rotations" && (
           <RotationsPreparees config={config} personnes={personnes} toutes={toutes} utilisateur={utilisateur} onToast={onToast} onRetour={() => aller("liste")}
             onOuvrirDemande={(id) => { setRetourVue("rotations"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} />
-        )}
-        {vue === "liste" && voitWaves && (
-          <button onClick={() => aller("waves")}
-            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm bg-white text-ls-blue-700 hover:border-ls-blue-300">
-            <span className="w-10 h-10 shrink-0 rounded-xl bg-sky-50 text-sky-700 grid place-items-center"><IconeWave className="w-5 h-5" /></span>
-            <span className="min-w-0 text-left leading-tight">
-              <span className="block font-bold text-sm mot-entier">Numéros Wave à vérifier</span>
-              <span className="block text-xs text-slate-500 mot-entier">Personnes payées sur un autre numéro que d'habitude</span>
-            </span>
-          </button>
-        )}
-        {/* v605 : rations payées en dehors de l'application (Wave direct) : justificatif obligatoire, plus jamais renvoyées */}
-        {vue === "liste" && voitWaves && (
-          <button onClick={() => aller("hors_app")}
-            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm bg-white text-ls-blue-700 hover:border-ls-blue-300">
-            <span className="w-10 h-10 shrink-0 rounded-xl bg-emerald-50 text-emerald-700 grid place-items-center"><CircleCheck className="w-5 h-5" /></span>
-            <span className="min-w-0 text-left leading-tight">
-              <span className="block font-bold text-sm mot-entier">Rations payées hors application</span>
-              <span className="block text-xs text-slate-500 mot-entier">Avec justificatif · elles ne repartent plus en Caisse</span>
-            </span>
-          </button>
         )}
         {vue === "hors_app" && voitWaves && config && (
           <RationsHorsApp sites={config.sites} onToast={onToast} onRetour={() => aller("liste")} />
@@ -340,6 +275,32 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         )}
         {vue === "historique" && voitToutesLesDemandes(utilisateur) && (
           <Historique utilisateur={utilisateur} onOuvrir={ouvrir} onRetour={() => aller("liste")} onToast={onToast} />
+        )}
+        {vue === "recherche" && (
+          <RechercheCaisse tout={tout} toutes={toutes} onOuvrir={(id) => { setRetourVue("recherche"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }}
+            Carte={({ d, onOuvrir }) => <CarteDemande d={d} config={config} utilisateurs={utilisateurs} onOuvrir={onOuvrir} />} />
+        )}
+        {vue === "outils" && (
+          <OutilsCaisse haut={["OPS", "RAF", "DG"].includes(session.roleCaisse) ? <ProposerNotifications session={session} onToast={onToast} /> : null}
+            rubriques={[
+              { titre: "PAYER", outils: [
+                voitBloc && { id: "bloc", titre: "Bloc de paiement", sous: nbAPayer ? `${nbAPayer} à payer` : "Rien à payer", Icone: Layers, teinte: "bg-emerald-50 text-emerald-700", badge: nbAPayer, onClick: () => aller("bloc") },
+                voitWaves && { id: "waves", titre: "Numéros Wave", sous: "À vérifier", Icone: IconeWave, teinte: "bg-sky-50 text-sky-700", onClick: () => aller("waves") },
+                voitWaves && { id: "hors_app", titre: "Rations hors appli", sous: "Payées par Wave direct", Icone: CircleCheck, teinte: "bg-emerald-50 text-emerald-700", onClick: () => aller("hors_app") },
+                accesAbidjanaise(session) && { id: "aa", titre: libelleAbidjanaise(session), sous: "L'Abidjanaise", Icone: Wallet, teinte: "bg-violet-50 text-violet-700", onClick: () => aller("aa") },
+              ] },
+              { titre: "SUIVRE", outils: [
+                voitDelais && { id: "delais", titre: "Délais de validation", sous: "Qui garde les demandes", Icone: Timer, teinte: "bg-amber-50 text-amber-700", onClick: () => aller("delais") },
+                voitToutesLesDemandes(utilisateur) && { id: "historique", titre: "Historique des achats", sous: "Pièces · Fournisseurs", Icone: History, onClick: () => aller("historique") },
+                (utilisateur.support || utilisateur.roles.length > 0) && { id: "rotations", titre: "Rotations à l'avance", sous: "Transport préparé", Icone: Bus, teinte: "bg-indigo-50 text-indigo-700", onClick: () => aller("rotations") },
+                voitOperations && { id: "operations", titre: "Opérations journalières", sous: "Entrées · sorties", Icone: CalendarDays, onClick: () => aller("operations") },
+                voitSolde && { id: "solde", titre: "Soldes", sous: solde ? formatF(solde.montant) : "Wave · espèces", Icone: Wallet, teinte: "bg-ls-orange-50 text-ls-orange-600", onClick: () => aller("solde") },
+              ] },
+              { titre: "RÉGLAGES", outils: [
+                { id: "pneus", titre: "Pneus", sous: "Stock et lots", Icone: CircleDot, onClick: () => aller("pneus") },
+                { id: "param", titre: "Paramètres", sous: estDG || session.support ? "Natures, circuits, personnel" : "Consultation · mon code", Icone: Settings, teinte: "bg-slate-100 text-slate-700", onClick: () => aller("param") },
+              ] },
+            ]} />
         )}
         {vue === "liste" && (
           <ListeDemandes {...contexte} mois={mois} setMois={setMois} duMois={duMoisVu} filtre={filtre} setFiltre={setFiltre}
@@ -360,7 +321,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         {vue === "detail" && detailId && (
           <GardeErreur key={detailId} onRetour={() => aller(retourVue)} libelleRetour="Retour aux demandes">
           <DetailDemande {...contexte} id={detailId} online={online} soldeWave={solde?.montant}
-            onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : retourVue === "bloc" ? "Bloc de paiement" : retourVue === "delais" ? "Délais de validation" : retourVue === "waves" ? "Numéros Wave à vérifier" : retourVue === "rotations" ? "Rotations à l'avance" : "Demandes"}
+            onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : retourVue === "bloc" ? "Bloc de paiement" : retourVue === "delais" ? "Délais de validation" : retourVue === "waves" ? "Numéros Wave à vérifier" : retourVue === "rotations" ? "Rotations à l'avance" : retourVue === "recherche" ? "Recherche" : "Demandes"}
             onModifier={(d) => { setModif(d); setVue("nouvelle"); window.scrollTo(0, 0); }} />
           </GardeErreur>
         )}
@@ -388,13 +349,12 @@ export default function CaisseApp({ session, onMenu, onToast }) {
       </main>
 
       <BarreBas items={[
-        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: vue === "liste" || (vue === "detail" && retourVue !== "superviseur") || vue === "historique" || vue === "bloc" || vue === "delais" || vue === "waves" || vue === "hors_app" || vue === "rotations", onClick: () => aller("liste") },
+        { id: "liste", Icone: ListChecks, libelle: "Demandes", actif: (vue === "liste" && !(voitBloc && filtre.statut === "a_payer")) || vue === "recherche" || (vue === "detail" && !["superviseur", "bloc", "delais", "waves", "rotations"].includes(retourVue)), onClick: () => { setFiltre((f) => (f.statut === "a_payer" ? { ...f, statut: "afaire" } : f)); aller("liste"); } },
+        ...(voitBloc ? [{ id: "apayer", Icone: CreditCard, libelle: "À payer", badge: nbAPayer || undefined, actif: vue === "liste" && filtre.statut === "a_payer", onClick: () => { setFiltre((f) => ({ ...f, statut: "a_payer" })); aller("liste"); } }] : []),
         { id: "nouvelle", Icone: Plus, libelle: "Nouvelle", actif: vue === "nouvelle", central: true, onClick: () => { setModif(null); aller("nouvelle"); } },
         ...(ongletSuperviseur ? [{ id: "superviseur", Icone: Hourglass, libelle: "En attente", actif: vue === "superviseur" || (vue === "detail" && retourVue === "superviseur"), onClick: () => aller("superviseur") }] : []),
-        ...(voitOperations ? [{ id: "operations", Icone: CalendarDays, libelle: "Opérations", actif: vue === "operations" || vue === "solde", onClick: () => aller("operations") }] : []),
-        ...(accesAbidjanaise(session) ? [{ id: "aa", Icone: Wallet, libelle: libelleAbidjanaise(session), actif: vue === "aa", onClick: () => aller("aa") }] : []),
-        { id: "pneus", Icone: CircleDot, libelle: "Pneus", actif: vue === "pneus", onClick: () => aller("pneus") },
-        { id: "param", Icone: Settings, libelle: "Paramètres", actif: vue === "param", onClick: () => aller("param") },
+        ...(voitSolde ? [{ id: "solde", Icone: Wallet, libelle: "Soldes", actif: vue === "solde" || vue === "operations", onClick: () => aller("solde") }] : []),
+        { id: "outils", Icone: LayoutGrid, libelle: "Outils", actif: ["outils", "bloc", "delais", "waves", "hors_app", "rotations", "historique", "pneus", "param", "aa"].includes(vue) || (vue === "detail" && ["bloc", "delais", "waves", "rotations"].includes(retourVue)), onClick: () => aller("outils") },
       ]} />
     </div>
   );
@@ -660,6 +620,11 @@ const FILTRES = [
   ["paye", "Payées"], ["refuse", "Rejetées"], ["annule", "Annulées"],
 ];
 const TOUS_LES_MOIS = ["attente", "a_payer", "paiement_partiel", "paye_attente"];
+// v638 : onglets de la liste (maquette validée par Mme SOULAMA le 01/01/2027)
+const ONGLETS = [
+  ["afaire", "À faire"], ["autres", "Chez les autres"], ["attente", "À valider"], ["a_payer", "À payer"], ["paye_attente", "Justificatif"],
+  ["paye", "Payées"], ["refuse", "Rejetées"], ["annule", "Annulées"], ["tous", "Toutes"],
+];
 // Demande de David du 13/11/2026 : cinq boutons disjoints ; « Payées » = payées et justifiées, les payées sans pièce
 // justificative sont dans « À compléter »
 const PAYEES = ["justifiee"];
@@ -725,18 +690,25 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
 
   // Avec un filtre de dates, le mois affiché ne compte plus : seule la plage choisie s'applique
   const parDates = !!plageDuFiltre(filtre.dm);
-  let items = filtre.statut === "tous"
-    ? toutes.filter((d) => parDates || d.mois === mois || d.statut === "attente" || groupeAffichage(d, utilisateur) < 4)
-    : toutes.filter((d) => correspond(d, filtre.statut) && (parDates || TOUS_LES_MOIS.includes(filtre.statut) || d.mois === mois)
-      && (filtre.statut !== "paye_attente" || visible(d)));
-  const surPayees = filtre.statut === "paye" || filtre.statut === "paye_attente";
-  items = filtrerParDateEtMontant(items, surPayees ? filtre.dm : { ...filtre.dm, champ: "creation" });
-  if (filtre.site) items = items.filter((d) => (d.sites || [d.site]).includes(filtre.site));
-  if (filtre.service) items = items.filter((d) => d.service === filtre.service);
-  if (filtre.q) {
-    const q = norm(filtre.q);
-    items = items.filter((d) => norm([d.num, d.objet, d.benef, d.site, d.camion, d.typeNom, d.service, d.demandeur?.nom, d.fournisseur, d.executantNom, ...(d.beneficiaires || []), ...chauffeursDemande(d)].join(" ")).includes(q));
-  }
+  const estDG = (utilisateur.roles || []).includes("DG") && !utilisateur.support;
+  // v638 : onglets. « À faire » = ce qui attend la personne ; « Chez les autres » (Direction) = ce qu'elle peut
+  // valider avant les autres valideurs ; les autres onglets = un état
+  const itemsPour = (statut) => {
+    let l;
+    if (statut === "afaire") l = toutes.filter((d) => groupeAffichage(d, utilisateur) === 1);
+    else if (statut === "autres") l = toutes.filter((d) => peutValiderDirection(d, utilisateur, config));
+    else if (statut === "tous") l = toutes.filter((d) => parDates || d.mois === mois || d.statut === "attente" || groupeAffichage(d, utilisateur) < 4);
+    else l = toutes.filter((d) => correspond(d, statut) && (parDates || TOUS_LES_MOIS.includes(statut) || d.mois === mois)
+      && (statut !== "paye_attente" || visible(d)));
+    l = filtrerParDateEtMontant(l, statut === "paye" || statut === "paye_attente" ? filtre.dm : { ...filtre.dm, champ: "creation" });
+    if (filtre.site) l = l.filter((d) => (d.sites || [d.site]).includes(filtre.site));
+    if (filtre.service) l = l.filter((d) => d.service === filtre.service);
+    return l;
+  };
+  const items = itemsPour(filtre.statut);
+  const filtresActifs = filtreActif(filtre.dm) || !!filtre.site || !!filtre.service;
+  const [filtresOuverts, setFiltresOuverts] = useState(filtresActifs);
+  const [aValiderDirection, setAValiderDirection] = useState(null);
   // Classement selon la personne connectée : à faire par moi, mes demandes en cours, à venir, autres en attente, le reste
   const classees = classerParPriorite(items, utilisateur);
   const titres = titresGroupes(utilisateur);
@@ -756,7 +728,7 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
   const sansRecu = (utilisateur.roles || []).includes("DG") ? toutes.filter(sansRecuEnAttente) : [];
   const nbAFaire = (groupes.find((x) => x.g === 1)?.l.length || 0) + aCompleter.length;
   // Un bouton choisi : en tête, seulement les demandes concernées (pas d'encadré au-dessus)
-  const sansFiltre = filtre.statut === "tous";
+  const sansFiltre = filtre.statut === "tous" || filtre.statut === "afaire";
   const basculer = (id) => setChoix((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const filtrer = (statut) => setFiltre((f) => ({ ...f, statut: f.statut === statut && statut !== "tous" ? "tous" : statut }));
 
@@ -778,10 +750,6 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
     telechargerCsv(`caisse_LS_${mois}.csv`, lignes);
   };
 
-  const Tuile = ({ f, label, l, couleur, sous, Icone, large }) => (
-    <TuileEtat Icone={Icone} label={label} nombre={l.length} montant={formatF(somme(l))} sous={sous} couleur={couleur}
-      choisie={filtre.statut === f} onClick={() => filtrer(f)} large={large} />
-  );
   const [replies, setReplies] = useState([]);
 
   return (
@@ -795,64 +763,55 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
         </div>
         <button onClick={() => setMois(decalerMois(mois, 1))} aria-label="Mois suivant" className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center shrink-0"><ChevronRight className="w-5 h-5 text-[#0B1E45]" /></button>
         {nbAFaire > 0 && (
-          <button onClick={() => document.getElementById("a-faire")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          <button onClick={() => setFiltre((f) => ({ ...f, statut: "afaire" }))}
             className="shrink-0 px-3 py-2 rounded-full bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white text-xs font-black shadow-sm">{nbAFaire} à faire</button>
         )}
       </div>
 
-      {/* Cinq tuiles disjointes (demande de David du 13/11/2026) : À valider (en attente de validation), À compléter
-          (payées, pièce justificative manquante), À payer, Payé (justifiées), Rejetées */}
-      <div className="grid grid-cols-2 gap-2">
-        <Tuile f="attente" Icone={Check} label="À valider" l={duMoisEn("attente")} couleur={ETATS.attente.couleur} />
-        <Tuile f="paye_attente" Icone={FileWarning} label="À compléter" l={duMoisEn("paye_attente").filter(visible)} couleur={ETATS.paye_attente.couleur} sous="Justificatif manquant" />
-        <Tuile f="a_payer" Icone={CreditCard} label="À payer" l={duMoisEn("a_payer")} couleur={ETATS.a_payer.couleur} />
-        <Tuile f="paye" Icone={CheckCircle2} label="Payé" l={duMoisEn("paye")} couleur={ETATS.justifiee.couleur} sous="Justifiées" />
-        <Tuile f="refuse" Icone={X} label="Rejetées" l={duMoisEn("refuse")} couleur={ETATS.refuse.couleur} large />
+      {/* v638 : onglets (maquette validée le 01/01/2027) au lieu des tuiles ; les filtres restent repliés */}
+      <div className="-mx-4 px-4 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {ONGLETS.filter(([k]) => k !== "autres" || estDG).map(([k, l]) => {
+          const n = itemsPour(k).length + (k === "afaire" ? aCompleter.length : 0);
+          const c = k === "paye" ? ETATS.justifiee.couleur : ETATS[k]?.couleur;
+          const actif = filtre.statut === k;
+          return (
+            <button key={k} onClick={() => setFiltre((f) => ({ ...f, statut: k }))}
+              className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[13px] font-bold border-2 ${actif ? "bg-[#0B1E45] border-[#0B1E45] text-white shadow-sm" : "bg-white border-slate-200 text-[#0B1E45]"}`}>
+              {k === "afaire" ? <Clock className="w-3.5 h-3.5" /> : k === "autres" ? <ThumbsUp className="w-3.5 h-3.5" /> : c ? <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: c }} /> : null}
+              {l}
+              {n > 0 && k !== "tous" && <span className={`min-w-5 px-1.5 py-0.5 rounded-full text-[11px] font-black ${actif ? "bg-white text-[#0B1E45]" : k === "afaire" ? "bg-ls-orange-500 text-white" : "bg-slate-100 text-slate-700"}`}>{n}</span>}
+            </button>
+          );
+        })}
       </div>
-
-      <section className="rounded-3xl bg-white border border-slate-200 shadow-sm p-3 space-y-3">
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input type="search" value={filtre.q} onChange={(e) => setFiltre((f) => ({ ...f, q: e.target.value }))}
-            placeholder="Rechercher (n°, objet, bénéficiaire, caissier…)" className="w-full pl-9 rounded-xl border border-slate-200 bg-white text-sm shadow-sm placeholder:text-slate-400 focus:border-ls-blue-500 focus:ring-2 focus:ring-ls-blue-100 focus:outline-none py-2.5 pr-3" />
-        </div>
-        <div className="-mx-3 px-3 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {FILTRES.map(([s, l]) => {
-            const c = s === "paye" ? ETATS.justifiee.couleur : ETATS[s]?.couleur;
-            return (
-              <button key={s} onClick={() => setFiltre((f) => ({ ...f, statut: s }))}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-bold border-2 ${filtre.statut === s ? "bg-[#0B1E45] border-[#0B1E45] text-white shadow-sm" : "bg-white border-slate-200 text-[#0B1E45] hover:border-ls-blue-300"}`}>
-                {c && <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: c }} />} {l}
-                {s === "paye_attente" && nbJustificatifs > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-black text-white" style={{ backgroundColor: ETATS.paye_attente.couleur }}>{nbJustificatifs}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          {/* v368 : icône dans la liste (alignée avec le texte) */}
-          <Select icone={MapPin} value={filtre.site} onChange={(e) => setFiltre((f) => ({ ...f, site: e.target.value }))} className={`${classeChamp} px-3 rounded-2xl text-sm`} aria-label="Site">
-            <option value="">Tous les sites</option>
-            {config.sites.map((s) => <option key={s}>{s}</option>)}
-          </Select>
-          {/* Service : « Maintenance » regroupe aussi les achats repris automatiquement du module Maintenance */}
-          <Select icone={Layers} value={filtre.service || ""} onChange={(e) => setFiltre((f) => ({ ...f, service: e.target.value }))} className={`${classeChamp} px-3 rounded-2xl text-sm`} aria-label="Service">
-            <option value="">Tous les services</option>
-            {(config.services || []).map((x) => <option key={x.nom}>{x.nom}</option>)}
-          </Select>
-        </div>
-        <FiltresDateMontant dm={filtre.dm} paye={filtre.statut === "paye" || filtre.statut === "paye_attente"}
-          onChange={(dm) => setFiltre((f) => ({ ...f, dm }))}
-          onReinitialiser={() => setFiltre({ statut: "tous", site: "", service: "", q: "", dm: FILTRE_DATE_VIDE })} />
-      </section>
-
-      {(filtreActif(filtre.dm) || filtre.statut !== "tous" || filtre.site || filtre.service || filtre.q) && duMois !== null && (
-        <div className="rounded-2xl bg-ls-blue-50 border border-ls-blue-200 px-3 py-2 text-sm text-ls-blue-900 flex items-center justify-between gap-2">
-          <span><b>{items.length}</b> demande{items.length > 1 ? "s" : ""} trouvée{items.length > 1 ? "s" : ""}</span>
-          <b className="whitespace-nowrap">{formatF(items.reduce((a, d) => a + (d.total || 0), 0))}</b>
-        </div>
+      <div className="flex items-center gap-2">
+        <button onClick={() => setFiltresOuverts((o) => !o)}
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-bold border-2 ${filtresActifs ? "border-ls-orange-300 bg-ls-orange-50 text-ls-orange-800" : "border-slate-200 bg-white text-[#0B1E45]"}`}>
+          <SlidersHorizontal className="w-4 h-4" /> Filtres{filtresActifs ? " (actifs)" : ""} {filtresOuverts ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+        </button>
+        {filtresActifs && <button onClick={() => setFiltre((f) => ({ ...f, site: "", service: "", q: "", dm: FILTRE_DATE_VIDE }))} className="flex items-center gap-1 px-3 py-2 rounded-full text-xs font-bold bg-white border-2 border-slate-200 text-slate-600"><RotateCcw className="w-3.5 h-3.5" /> Effacer</button>}
+        <span className="ml-auto text-xs text-slate-500 whitespace-nowrap">{items.length} · <b className="font-chiffres text-slate-700">{formatF(somme(items.filter((d) => !["refuse", "annule"].includes(etatDe(d)))))}</b></span>
+      </div>
+      {filtresOuverts && (
+        <section className="rounded-3xl bg-white border border-slate-200 shadow-sm p-3 space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            {/* v368 : icône dans la liste (alignée avec le texte) */}
+            <Select icone={MapPin} value={filtre.site} onChange={(e) => setFiltre((f) => ({ ...f, site: e.target.value }))} className={`${classeChamp} px-3 rounded-2xl text-sm`} aria-label="Site">
+              <option value="">Tous les sites</option>
+              {config.sites.map((x) => <option key={x}>{x}</option>)}
+            </Select>
+            {/* Service : « Maintenance » regroupe aussi les achats repris automatiquement du module Maintenance */}
+            <Select icone={Layers} value={filtre.service || ""} onChange={(e) => setFiltre((f) => ({ ...f, service: e.target.value }))} className={`${classeChamp} px-3 rounded-2xl text-sm`} aria-label="Service">
+              <option value="">Tous les services</option>
+              {(config.services || []).map((x) => <option key={x.nom}>{x.nom}</option>)}
+            </Select>
+          </div>
+          <FiltresDateMontant dm={filtre.dm} paye={filtre.statut === "paye" || filtre.statut === "paye_attente"}
+            onChange={(dm) => setFiltre((f) => ({ ...f, dm }))}
+            onReinitialiser={() => setFiltre((f) => ({ ...f, site: "", service: "", q: "", dm: FILTRE_DATE_VIDE }))} />
+        </section>
       )}
+
       <div id="a-faire" className="scroll-mt-20" />
       {sansFiltre && aCompleter.length > 0 && (
         <section className="rounded-2xl border-2 border-purple-300 bg-purple-50 p-3 space-y-2">
@@ -864,7 +823,15 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
         <ChargementZone texte="Chargement des demandes…" />
       ) : !items.length ? (
         <div className="text-center py-10 text-slate-500 space-y-2">
-          <p><b>Aucune demande</b> {parDates || TOUS_LES_MOIS.includes(filtre.statut) ? "" : `pour ${libelleMois(mois)}`}{filtre.statut !== "tous" || filtre.site || filtre.service || filtre.q || filtreActif(filtre.dm) ? " avec ces filtres" : ""}.</p>
+          {filtre.statut === "afaire" ? (<>
+            <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-500" />
+            <p><b>Rien à faire pour vous</b>{aCompleter.length ? " dans la liste : répondez aux informations demandées ci-dessus." : " pour le moment."}</p>
+            <button onClick={() => setFiltre((f) => ({ ...f, statut: "tous" }))} className="px-4 py-2 rounded-xl bg-white border-2 border-slate-200 text-[#0B1E45] font-bold text-sm">Voir toutes les demandes</button>
+          </>) : filtre.statut === "autres" ? (
+            <p><b>Aucune demande</b> en attente chez un autre valideur.</p>
+          ) : (
+          <p><b>Aucune demande</b> {parDates || TOUS_LES_MOIS.includes(filtre.statut) ? "" : `pour ${libelleMois(mois)}`}{filtre.statut !== "tous" || filtre.site || filtre.service || filtreActif(filtre.dm) ? " avec ces filtres" : ""}.</p>
+          )}
           <button onClick={onNouvelle} className="px-4 py-2 rounded-xl bg-gradient-to-r from-ls-orange-500 to-ls-orange-600 text-white font-bold text-sm">+ Nouvelle demande</button>
         </div>
       ) : (
@@ -913,6 +880,11 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
                         <div className="flex-1 min-w-0">{carte}</div>
                       </div>
                     ) : carte}
+                    {/* v638 : la Direction valide avant les autres valideurs, en choisissant paiement ou accord d'avance */}
+                    {filtre.statut === "autres" && (
+                      <button onClick={() => setAValiderDirection(d)} disabled={!navigator.onLine}
+                        className="w-full py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-bold text-sm flex items-center justify-center gap-1.5 shadow-sm"><ThumbsUp className="w-4 h-4" /> Valider à la place des autres</button>
+                    )}
                     {/* Demande du 21/10/2026 : bouton de validation visible directement sur la demande */}
                     {v && <button onClick={() => { setChoix([d.id]); setConfirmer(true); }} disabled={!navigator.onLine}
                       className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none text-white font-bold text-sm flex items-center justify-center gap-1.5 shadow-sm"><Check className="w-4 h-4" /> Valider {d.num}</button>}
@@ -935,6 +907,10 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
           <button onClick={() => setConfirmer(true)} disabled={!navigator.onLine}
             className="px-4 py-2 rounded-xl bg-white text-emerald-800 font-black text-sm disabled:opacity-50">Valider la sélection</button>
         </div>
+      )}
+      {aValiderDirection && (
+        <FenetreValidationDirection d={aValiderDirection} utilisateurs={utilisateurs} onToast={onToast}
+          onClose={() => setAValiderDirection(null)} onFini={() => setAValiderDirection(null)} />
       )}
       {confirmer && (
         <ValidationGroupee demandes={choisies} onToast={onToast}
