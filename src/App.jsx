@@ -1489,7 +1489,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 648 — 02/01/2027`;
+  const VERSION = `VERSION 649 — 02/01/2027`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);
@@ -1789,6 +1789,7 @@ export default function App() {
         onFicheVehicule={modules.includes("flotte") ? (e) => { try { sessionStorage.setItem("ls-vue-flotte-engin", JSON.stringify(getEngin(e.camion)?.id || e.camion)); } catch { /* rien */ } choisirModule("flotte"); } : null}
         onOuvrirMaintenance={modules.includes("maintenance") ? () => { setView("home"); choisirModule("maintenance"); } : null}
         onPieces={modules.includes("suivi_pieces") ? () => choisirModule("suivi_pieces") : null}
+        onTravail={(e, photo) => handleSave(e, photo)} sites={SITES.filter((x) => x !== "Hors site")}
         Pointage={configPointage ? <Suspense fallback={<Chargement />}><MaJourneeAtelier session={{ ...session, poste: monCompte?.poste, categorie: monCompte?.categorie }} config={configPointage} sites={SITES} onToast={showToast} /></Suspense> : <Chargement />}
         Dossier={<DossierAdministratif session={session} onToast={showToast} />}
         autres={modules.filter((m) => !["maintenance", "pointage", "dossier", "suivi_pieces"].includes(m)).map((k) => ({ k, titre: TITRES_MODULES[k] || k }))}

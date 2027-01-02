@@ -1557,6 +1557,17 @@ export const QUESTIONS = [
       { t: "Il vous faut une pièce ? Touchez « Demander une pièce » dans la fiche : la demande est préparée avec la panne et le camion.",
         img: { e: "MON ESPACE ATELIER", t: "Intervention", b: [["bouton", "Fiche du véhicule"], ["bouton", "Demander une pièce"]], f: 1 } },
     ] },
+  { id: "mon-travail-du-jour", module: "terrain", q: "Je suis maintenancier : comment enregistrer mon travail du jour pour avoir ma ration ?", mots: ["maintenancier", "mecanicien", "soudeur", "electricien", "pneumaticien", "graisseur", "travail", "jour", "enregistrer", "saisie", "ration", "photo", "reparation", "vidange", "graissage"],
+    etapes: [
+      { t: "Dans « Mon espace atelier », touchez le bouton vert « Mon travail du jour ». Faites-le après chaque travail fini : sans travail enregistré par vous-même dans la journée, pas de ration.",
+        img: { e: "MON ESPACE ATELIER", t: "Mon espace atelier", b: [["bouton", "Pointage"], ["bouton", "Mon travail du jour"], ["bouton", "Mes interventions"]], f: 1 } },
+      { t: "Choisissez le camion ou l'engin, puis touchez ce que vous avez fait : réparation mécanique, électricité, soudure, pneu, vidange, graissage… Pour une vidange, écrivez le compteur.",
+        img: { e: "MON TRAVAIL DU JOUR", t: "Ce que j'ai fait", b: [["champ", "Camion ou engin", "AA-123-BC01"], ["choix", ["Soudure", "Vidange", "Graissage"], 0]], f: 1 } },
+      { t: "Prenez la photo du travail maintenant (pas de galerie), écrivez quelques mots si vous voulez, puis « Enregistrer mon travail ». Le bandeau vert montre les travaux enregistrés aujourd'hui.",
+        img: { e: "MON TRAVAIL DU JOUR", t: "Photo", b: [["photo", "Photo du travail"], ["bouton", "Enregistrer mon travail"], ["etat", "Aujourd'hui : 1 travail enregistré"]], f: 1 } },
+      { t: "Chacun enregistre son propre travail : si vous avez travaillé à deux, chacun appuie de son côté. Un travail saisi par votre chef ne compte pas pour vous. Un travail sur une panne en cours ne la ferme pas : votre chef la ferme avec « Fermer la panne ».",
+        img: { e: "MON TRAVAIL DU JOUR", t: "Panne en cours ?", b: [["champ", "Panne en cours", "PAN-2027-01-0004"], ["alerte", "La panne reste ouverte : le chef la ferme"]], f: 0 } },
+    ] },
   { id: "pointer-avant-demande", module: "caisse", q: "« Vous n'avez pas pointé aujourd'hui » : pourquoi je ne peux pas faire ma demande de paiement ?", mots: ["pointe", "pointage", "demande", "paiement", "refuse", "bloque", "pas pointe", "aujourd'hui", "ration", "transport", "avance", "pret", "carburant"],
     etapes: [
       { t: "Depuis le 26/12/2026, personne ne fait de demande de paiement sans avoir pointé le jour même. Pointez d'abord votre arrivée dans « Pointage », puis refaites votre demande.",
@@ -1906,6 +1917,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-02", version: 649, titre: "Maintenanciers : « Mon travail du jour »", texte: "Dans « Mon espace atelier », le bouton vert « Mon travail du jour » enregistre un travail en 30 secondes : le camion ou l'engin, ce qui a été fait (réparation, soudure, pneu, vidange, graissage…), une photo prise maintenant. Le travail est enregistré dans la Maintenance au nom du maintenancier et compte pour sa ration du jour.", question: "mon-travail-du-jour" },
   { date: "2027-01-02", version: 648, titre: "Numéro Wave confirmé à la place de la personne", texte: "Pour une personne qui ne peut pas confirmer elle-même son numéro Wave, la personne désignée par la Direction à la caisse le confirme à sa place, après l'avoir vérifié avec elle : bouton « Confirmer à sa place » dans la fenêtre de paiement, le bloc Wave et Numéros Wave à vérifier. La personne est prévenue ; le numéro est ensuite verrouillé.", question: "confirmer-wave-a-la-place" },
   { date: "2027-01-02", version: 647, titre: "Caisse : Wave et chèques séparés, numéro Wave confirmé obligatoire", texte: "L'onglet « À payer » sépare les paiements Wave et les paiements par chèque (deux cartes, filtre par type, type en couleur sur chaque demande). Un bloc de chèques note le n° de chaque chèque, repris dans le Financier. Aucun paiement Wave n'est possible si une personne du personnel payée n'a pas confirmé son numéro : la case « argent déjà parti sur le numéro de la demande » est supprimée.", question: "paiement-wave-cheque" },
   { date: "2027-01-02", version: 646, titre: "Rations : « Autre » bloque, bloc Wave dans « À payer »", texte: "Une journée pointée « Autre » ne donne pas de ration : le calcul l'indique clairement, le superviseur corrige le pointage puis relance le calcul. Dans la Caisse, l'onglet « À payer » a un raccourci « Paiement groupé Wave (bloc) », en plus de Outils.", question: "ration-situation-autre" },

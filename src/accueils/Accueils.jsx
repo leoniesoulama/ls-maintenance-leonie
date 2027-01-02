@@ -11,7 +11,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot, query, where, orderBy, limit } from "firebase/firestore";
 import {
   Bell, Search, CreditCard, ChevronRight, HardHat, Truck, Wrench, ShieldCheck, Boxes, Users, Files, Coins, Handshake, ReceiptText,
-  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet, BookOpen, HelpCircle, Package, Gauge, Hourglass } from "lucide-react";
+  ClipboardCheck, BarChart3, Clock, Cog, FolderOpen, MapPin, User, Inbox, CheckCircle2, Bike, Wallet, BookOpen, HelpCircle, Package, Gauge, Hourglass, Hammer } from "lucide-react";
+import MonTravail from "../maintenance/MonTravail";
+import { mesTravauxDuJour } from "../../functions/shared/maintenance/mon-travail.js";
 import { ouvrirAide } from "../aide/store";
 import { db } from "../firebase";
 import BoutonVoix from "../BoutonVoix";
@@ -339,7 +341,7 @@ function LigneIntervention({ e, libelleType, onClick }) {
 }
 
 export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu, onCloche, onToast,
-  rendreFiche, onDemanderPiece, onFicheVehicule, onOuvrirMaintenance, onPieces, Pointage, Dossier, autres = [], onModule }) {
+  rendreFiche, onDemanderPiece, onFicheVehicule, onOuvrirMaintenance, onPieces, Pointage, Dossier, autres = [], onModule, onTravail, sites = [] }) {
   // Lien d'une notification : « /?espace=dossier » (dossier), « /?espace=intervention&id=… » (l'intervention attribuée)
   const [depart] = useState(() => { const l = consommerLien("espace"); return { l, id: l === "intervention" ? consommerLien("id") : null }; });
   const [vue, setVue] = useState(depart.l === "dossier" ? "dossier" : depart.l === "intervention" ? "interventions" : "accueil");
@@ -347,6 +349,7 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
   const { ouvertes, terminees } = useMemo(() => mesInterventions(entries || [], session.nom), [entries, session.nom]);
   const fiche = ouverte && (entries || []).find((e) => e.id === ouverte);
   const aRecevoir = ouvertes.filter((e) => e.bon_intervention?.statut === "attribue");
+  const travauxJour = useMemo(() => mesTravauxDuJour(entries || [], session.nom).length, [entries, session.nom]);
   const retour = <BoutonRetour onClick={() => setVue("accueil")}>Mon espace atelier</BoutonRetour>;
   if (vue !== "accueil") {
     return (
@@ -356,6 +359,8 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
           {retour}
           {vue === "pointage" && Pointage}
           {vue === "dossier" && Dossier}
+          {/* v649 : le maintenancier enregistre lui-même son travail (compte pour sa ration) */}
+          {vue === "travail" && <MonTravail session={session} entries={entries} sites={sites} onEnregistrer={onTravail} onToast={onToast} />}
           {vue === "interventions" && (
             <>
               <h1 className="flex items-center gap-3 text-2xl font-black text-[#0B1E45]"><span className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-500 text-white flex items-center justify-center"><Wrench className="w-7 h-7" /></span>Mes interventions</h1>
@@ -401,6 +406,8 @@ export function EspaceAtelier({ session, entries, libelleType = (t) => t, onMenu
           </button>
         )}
         <GrandBouton couleur="bleu" Icone={Clock} titre="Pointage" onClick={() => setVue("pointage")} />
+        {onTravail && <GrandBouton couleur="vert" Icone={Hammer} titre="Mon travail du jour" badge={travauxJour} grand
+          sous={travauxJour ? `${travauxJour} travail${travauxJour > 1 ? "x" : ""} enregistré${travauxJour > 1 ? "s" : ""} aujourd'hui` : "À faire chaque jour : sinon pas de ration"} onClick={() => setVue("travail")} />}
         <GrandBouton couleur="vert" Icone={Wrench} titre="Mes interventions" badge={ouvertes.length} onClick={() => setVue("interventions")} />
         <GrandBouton couleur="orange" Icone={Cog} titre="Demander une pièce" onClick={() => onDemanderPiece?.(null)} />
         {onPieces && <GrandBouton couleur="bleu" Icone={Package} titre="Suivi des pièces" sous="Pièces reçues, à poser" onClick={onPieces} />}
