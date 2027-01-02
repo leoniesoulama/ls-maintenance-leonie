@@ -529,7 +529,7 @@ export const QUESTIONS = [
     ] },
   { id: "bloc-paiement", module: "caisse", q: "Comment payer plusieurs demandes Wave en une fois (bloc de paiement) ?", mots: ["bloc", "bloc de paiement", "wave", "fichier wave", "groupe", "bulk", "type de paiement", "filtrer", "nature"], cible: { module: "caisse", vue: "bloc" },
     etapes: [
-      { t: "Dans la liste des demandes, touchez « Bloc de paiement ». Choisissez le type : Wave, espèces, chèque, virement.",
+      { t: "Dans la Caisse, touchez l'onglet « À payer » puis « Paiement groupé Wave (bloc) », ou Outils (en bas à droite) puis « Bloc de paiement ». Choisissez le type : Wave, espèces, chèque, virement.",
         img: { e: "CAISSE", t: "Bloc de paiement", b: [["tuiles", ["Wave 12", "Espèces 3", "Chèque 1", "Virement 0"], 0]], f: 0 } },
       { t: "Pour ne pas tout voir, ouvrez la liste « Tous les types de paiement » et cochez seulement les types voulus (ration, transport, carburant…). Le bloc, le fichier Wave et le paiement ne prennent alors que ces demandes. « Tout afficher » enlève le filtre.",
         img: { e: "CAISSE", t: "Bloc de paiement", b: [["liste", ["Ration (40)", "Transport du personnel (6)", "Carburant (3)"], "Types de paiement"], ["case", "Ration", true]], f: 0 } },
@@ -1568,6 +1568,15 @@ export const QUESTIONS = [
       { t: "Sans fin de journée pointée, ou sans aucune saisie ce jour-là, la ration n'est pas donnée. Elle ne se rattrape pas le lendemain.",
         img: { e: "POINTAGE", t: "Rations", b: [["alerte", "Maintenance : aucune donnée saisie dans l'application"], ["etat", "Pas de ration"]], f: 0 } },
     ] },
+  { id: "ration-situation-autre", module: "pointage", q: "Une journée pointée « Autre » donne-t-elle une ration ?", mots: ["autre", "situation", "a preciser", "situation a preciser", "ration", "bloquee", "a confirmer", "calcul", "rations"], cible: { module: "pointage", vue: "rations" },
+    etapes: [
+      { t: "Oui. Depuis le 02/01/2027, une journée confirmée « Autre » sur un site compte comme « sur site sans camion » : ration pleine, ou ration réduite pour un chauffeur. Elle ne reste plus « Situation à préciser ».",
+        img: { e: "POINTAGE", t: "Rations", b: [["carte", "YAO PAUL", "Autre (réparation du groupe) · 5 000 F"], ["bouton", "Envoyer en Caisse"]], f: 0 } },
+      { t: "Pour un maintenancier, la règle du service Maintenance s'applique aussi : fin de journée pointée et au moins un travail entré ce jour-là.",
+        img: { e: "POINTAGE", t: "Rations", b: [["alerte", "Maintenance : aucune donnée saisie dans l'application"], ["etat", "Pas de ration"]], f: 0 } },
+      { t: "Le superviseur ne fait jamais la ration à la main à la place du calcul : si un pointage est faux, il le corrige d'abord dans l'Équipe du jour, puis il relance le calcul.",
+        img: { e: "POINTAGE", t: "Équipe du jour", b: [["carte", "YAO PAUL", "Autre · Confirmé"], ["bouton", "Modifier le pointage"]], f: 1 } },
+    ] },
   { id: "maintenancier-hors-site", module: "pointage", q: "Maintenancier : puis-je pointer quand je suis en dépannage hors du site ?", mots: ["maintenancier", "mecanicien", "depannage", "hors zone", "hors site", "100 km", "zone", "localisation", "pointer", "alentours", "route"], cible: { module: "pointage", vue: "jour" },
     etapes: [
       { t: "Oui. Le service Maintenance peut pointer jusqu'à 100 km autour de la zone de son site : par exemple quand vous êtes parti dépanner un camion sur la route.",
@@ -1877,6 +1886,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-02", version: 646, titre: "Rations : la situation « Autre » ne bloque plus, bloc Wave dans « À payer »", texte: "Une journée confirmée « Autre » sur un site donne maintenant une ration, comme « sur site sans camion » (pleine, réduite pour un chauffeur) ; la règle du service Maintenance s'applique aussi. Dans la Caisse, l'onglet « À payer » a un raccourci « Paiement groupé Wave (bloc) », en plus de Outils.", question: "ration-situation-autre" },
   { date: "2027-01-01", version: 645, titre: "Saisie Maintenance : kilométrage proposé d'après les chauffeurs", texte: "Dans une saisie de la Maintenance (vidange, panne, réparation…), le dernier kilométrage relevé par le chauffeur au pointage est proposé s'il est le plus récent. L'application vérifie la cohérence : un compteur plus bas que le dernier relevé ou un saut impossible s'affiche en rouge et reste noté sur la fiche.", question: "compteur-propose" },
   { date: "2027-01-01", version: 644, titre: "Vidange ou panne : plusieurs articles ou plusieurs camions d'un coup", texte: "Dans une demande de paiement de la Caisse et dans une demande d'achat de la Maintenance, on coche plusieurs articles d'une vidange ou d'une panne (huile, filtres, plaquettes…) : une ligne est ajoutée pour chacun. La demande d'achat permet aussi de cocher plusieurs pièces du référentiel. Dans la saisie de la Maintenance, une vidange ou une panne peut être enregistrée pour plusieurs engins à la fois, avec le compteur ou le chauffeur de chacun.", question: "plusieurs-articles" },
   { date: "2027-01-01", version: 643, titre: "Frais de route sans justificatif, anciennes demandes réglées d'un coup", texte: "Les frais de route ne demandent plus de justificatif, comme les rations : la caisse coche « J'ai envoyé l'argent ». Dans l'onglet « Justificatif » de la Caisse, une carte verte compte les rations et transports saisis sous une autre nature (« Administratif », « Autre ») : « Les régler toutes d'un coup » les passe en « Payée – justifiée », après avoir décoché celles qui n'en sont pas.", question: "justificatif" },

@@ -86,6 +86,15 @@ export function droitJour(j, { chauffeur = false, baremes = BAREMES } = {}) {
     case "mission": case "mixte": return droit(b.reduit, "Journée mixte");
     case "demi_journee": return droit(b.reduit, "Demi-journée");
     case "conge": return sansDroit("Congé ou permission");
+    // « Autre » sur un site (Mme SOULAMA, 02/01/2027) : toute personne sur site a une ration, seul le montant change ;
+    // même montant que « sur site sans camion » : ration pleine, réduite pour un chauffeur (pleine avec l'exception validée)
+    case "autre": {
+      if (!j.site) return aConfirmer("Situation à préciser");
+      const precision = String(j.details?.commentaire || j.commentaire || "").trim().slice(0, 60);
+      const raison = `Autre${precision ? ` (${precision})` : ""}`;
+      if (!chauffeur || j.exception?.etat === "validee") return droit(b.plein, raison);
+      return droit(b.reduit, `${raison} : chauffeur sans camion`);
+    }
     default: return aConfirmer("Situation à préciser");
   }
 }

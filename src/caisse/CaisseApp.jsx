@@ -304,7 +304,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         )}
         {vue === "liste" && (
           <ListeDemandes {...contexte} mois={mois} setMois={setMois} duMois={duMoisVu} filtre={filtre} setFiltre={setFiltre}
-            onOuvrir={ouvrir} onNouvelle={() => aller("nouvelle")} />
+            onOuvrir={ouvrir} onNouvelle={() => aller("nouvelle")} onBloc={voitBloc ? () => aller("bloc") : null} />
         )}
         {/* Module HSE (SAF, 04/11/2026) : le profil HSE crée ses demandes dans le module HSE, nulle part ailleurs */}
         {vue === "nouvelle" && session.roleCaisse === "HSE" && !modif && (
@@ -728,7 +728,7 @@ function FiltresDateMontant({ dm, paye, onChange, onReinitialiser }) {
   );
 }
 
-function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMois, duMois, filtre, setFiltre, onOuvrir, onNouvelle, onToast }) {
+function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMois, duMois, filtre, setFiltre, onOuvrir, onNouvelle, onToast, onBloc }) {
   const liste = duMois || [];
   const duMoisEn = (f) => liste.filter((d) => correspond(d, f));
   const somme = (l) => l.reduce((a, d) => a + (d.total || 0), 0);
@@ -864,6 +864,19 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
         </section>
       )}
 
+      {/* Bloc de paiement Wave (Mme SOULAMA, 02/01/2027 : « le bloc de paiement de masse par Wave a disparu ») :
+          toujours à portée de main dans « À payer », en plus de l'entrée dans Outils */}
+      {onBloc && filtre.statut === "a_payer" && (
+        <button onClick={onBloc}
+          className="w-full rounded-3xl border-2 border-sky-300 bg-sky-50 p-3 flex items-center gap-3 text-left">
+          <span className="w-10 h-10 rounded-2xl bg-sky-600 text-white flex items-center justify-center shrink-0"><Layers className="w-5 h-5" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-black text-sky-900">Paiement groupé Wave (bloc)</span>
+            <span className="block text-xs text-sky-800">Fichier Wave, payer le bloc et joindre le justificatif, sur la même page.</span>
+          </span>
+          <ChevronRight className="w-5 h-5 text-sky-700 shrink-0" />
+        </button>
+      )}
       {dispensables.length > 0 && (
         <section className="rounded-3xl border-2 border-emerald-300 bg-emerald-50 p-3 space-y-2">
           <div className="flex items-start gap-3">

@@ -21,7 +21,14 @@ describe("droit journalier", () => {
   it("pas de montant inventé : journée non confirmée, fin de journée manquante, situation à préciser", () => {
     expect(droitJour(j("repos", { etat: "declaree" })).sorte).toBe("a_confirmer");
     expect(droitJour(j("en_fonction_camion", { soir: null })).sorte).toBe("a_confirmer");
-    expect(droitJour(j("autre")).montant).toBeNull();
+  });
+  it("« Autre » sur un site : ration comme « sans camion » (02/01/2027)", () => {
+    expect(droitJour(j("autre", { details: { commentaire: "Réparation du groupe" } }))).toMatchObject({ sorte: "droit", montant: 5000 });
+    expect(droitJour(j("autre", { details: { commentaire: "Réparation du groupe" } })).raison).toContain("Réparation du groupe");
+    expect(droitJour(j("autre"), { chauffeur: true }).montant).toBe(2500);
+    expect(droitJour(j("autre", { exception: { etat: "validee" } }), { chauffeur: true }).montant).toBe(5000);
+    expect(droitJour(j("autre", { site: "" })).sorte).toBe("a_confirmer");
+    expect(droitJour(j("autre", { site: "Siège LS" })).montant).toBe(0);
   });
   it("siège : 0 quelle que soit la situation ; malade hors site : 0", () => {
     expect(droitJour(j("en_fonction_camion", { site: "Siège LS" })).montant).toBe(0);

@@ -6,7 +6,7 @@ import { cleSansOrdre } from "../planning/index.js";
 /** Première journée concernée : la règle s'applique à partir du lendemain de la décision */
 export const DEBUT_RATION_MAINTENANCE = "2026-12-27";
 /** Journées de travail : c'est là qu'une saisie est attendue (repos, malade, congé, mission ne sont pas concernés) */
-export const SITUATIONS_TRAVAIL_MAINTENANCE = ["en_fonction_camion", "sans_camion", "demi_journee"];
+export const SITUATIONS_TRAVAIL_MAINTENANCE = ["en_fonction_camion", "sans_camion", "demi_journee", "autre"];
 /** L'encadrement (responsable, assistant, superviseur…) et le coursier ne relèvent pas de cette règle */
 const ENCADREMENT = /RESPONSABLE|ASSISTANT|SUPERVISEUR|COORDINAT|DIRECT|COURSIER|\bCHEF\b/;
 const METIERS = /MAINTEN|MECANIC|SOUDEUR|SOUDURE|PNEUMATIC|GRAISSEUR|ELECTRO|TOLIER|HYDRAUL|VULCANIS|MOTORIST/;
