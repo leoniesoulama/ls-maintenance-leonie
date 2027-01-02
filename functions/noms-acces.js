@@ -15,3 +15,7 @@ export const NOMS_RAPPORT_SOIR = ["SOULAMA LEONIE"];
 export const NOMS_TOUJOURS_AUTORISES = ["TANO AXELLE MARIE-ANDREE"];
 const motsNom = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).sort().join(" ");
 export const toujoursAutorise = (nom) => !!motsNom(nom) && NOMS_TOUJOURS_AUTORISES.some((n) => motsNom(n) === motsNom(nom));
+
+/** Numéros Wave (02/01/2027 : « Miss Kone peut confirmer à la place ») : confirme le numéro d'une personne à sa place */
+export const NOMS_CONFIRMATION_WAVE = ["KONE TILOKENI"];
+export const peutConfirmerWaveALaPlace = (nom) => !!motsNom(nom) && NOMS_CONFIRMATION_WAVE.some((n) => motsNom(n) === motsNom(nom));

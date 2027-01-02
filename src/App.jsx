@@ -1489,7 +1489,7 @@ export default function App() {
     showToast("Article retiré du stock");
   };
 
-  const VERSION = `VERSION 647 — 02/01/2027`;
+  const VERSION = `VERSION 648 — 02/01/2027`;
   const chargement = <Chargement />;
   // Module Pilotage : Direction, Mme Tano ; deux autres comptes de la caisse selon le serveur (hook avant tout retour)
   const accesPilotage = useAccesPilotage(modeComptes ? session : null);

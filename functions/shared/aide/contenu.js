@@ -527,6 +527,15 @@ export const QUESTIONS = [
       { t: "Paiement en plusieurs fois possible : « Payer un acompte ». Le reste à payer s'affiche.",
         img: { e: "CAISSE", t: "Acomptes", b: [["carte", "Payé 20 000 F", "Reste 25 000 F"], ["bouton", "Payer un acompte", "bleu"]], f: 1 } },
     ] },
+  { id: "confirmer-wave-a-la-place", module: "caisse", q: "La caisse peut-elle confirmer le numéro Wave d'une personne à sa place ?", mots: ["confirmer a sa place", "a la place", "numero wave", "non confirme", "confirmer numero", "caisse", "sans telephone"], cible: { module: "caisse", vue: "waves" },
+    etapes: [
+      { t: "Oui, la personne désignée par la Direction peut le faire, pour une personne qui ne peut pas confirmer elle-même. Vérifiez d'abord le numéro avec la personne (appel, ou en face).",
+        img: { e: "CAISSE", t: "Marquer payé", b: [["alerte", "YAO PAUL : n'a pas encore confirmé son numéro", "rouge"], ["bouton", "Confirmer à sa place", "vert"]], f: 0 } },
+      { t: "Touchez « Confirmer à sa place » : dans la fenêtre de paiement, dans le bloc Wave, dans Outils > Numéros Wave à vérifier, ou avec la carte « Confirmer le numéro Wave d'une personne à sa place » (choisir la personne).",
+        img: { e: "CAISSE", t: "Numéros Wave", b: [["carte", "Confirmer le numéro Wave d'une personne à sa place", "Choisir la personne…"], ["bouton", "Confirmer", "vert"]], f: 1 } },
+      { t: "Écrivez le numéro (10 chiffres), cochez « J'ai vérifié ce numéro avec la personne », puis confirmez. Le numéro est verrouillé : il ne change plus sans déblocage par la RAF ou la Direction. La personne est prévenue.",
+        img: { e: "CAISSE", t: "Confirmer à sa place", b: [["champ", "Numéro Wave", "07 07 00 00 00"], ["case", "J'ai vérifié ce numéro avec la personne", true], ["bouton", "Confirmer", "vert"]], f: 2 } },
+    ] },
   { id: "paiement-wave-cheque", module: "caisse", q: "Comment séparer les paiements Wave et les chèques, et pourquoi une demande Wave ne peut pas être payée ?", mots: ["cheque", "chèque", "wave", "numero confirme", "non confirme", "a payer", "bloc cheques", "type de paiement", "paiement impossible"], cible: { module: "caisse", vue: "liste" },
     etapes: [
       { t: "Dans l'onglet « À payer », deux cartes : « Paiements Wave » et « Paiements par chèque », avec le nombre et le total. « Voir la liste » ne montre que ce type ; les pastilles Tous, Wave, Chèque, Espèces, Virement filtrent aussi la liste. Chaque demande porte son type en couleur.",
@@ -1897,6 +1906,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-02", version: 648, titre: "Numéro Wave confirmé à la place de la personne", texte: "Pour une personne qui ne peut pas confirmer elle-même son numéro Wave, la personne désignée par la Direction à la caisse le confirme à sa place, après l'avoir vérifié avec elle : bouton « Confirmer à sa place » dans la fenêtre de paiement, le bloc Wave et Numéros Wave à vérifier. La personne est prévenue ; le numéro est ensuite verrouillé.", question: "confirmer-wave-a-la-place" },
   { date: "2027-01-02", version: 647, titre: "Caisse : Wave et chèques séparés, numéro Wave confirmé obligatoire", texte: "L'onglet « À payer » sépare les paiements Wave et les paiements par chèque (deux cartes, filtre par type, type en couleur sur chaque demande). Un bloc de chèques note le n° de chaque chèque, repris dans le Financier. Aucun paiement Wave n'est possible si une personne du personnel payée n'a pas confirmé son numéro : la case « argent déjà parti sur le numéro de la demande » est supprimée.", question: "paiement-wave-cheque" },
   { date: "2027-01-02", version: 646, titre: "Rations : « Autre » bloque, bloc Wave dans « À payer »", texte: "Une journée pointée « Autre » ne donne pas de ration : le calcul l'indique clairement, le superviseur corrige le pointage puis relance le calcul. Dans la Caisse, l'onglet « À payer » a un raccourci « Paiement groupé Wave (bloc) », en plus de Outils.", question: "ration-situation-autre" },
   { date: "2027-01-01", version: 645, titre: "Saisie Maintenance : kilométrage proposé d'après les chauffeurs", texte: "Dans une saisie de la Maintenance (vidange, panne, réparation…), le dernier kilométrage relevé par le chauffeur au pointage est proposé s'il est le plus récent. L'application vérifie la cohérence : un compteur plus bas que le dernier relevé ou un saut impossible s'affiche en rouge et reste noté sur la fiche.", question: "compteur-propose" },

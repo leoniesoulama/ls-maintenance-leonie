@@ -472,6 +472,23 @@ describe("numéros Wave changés (v580, 25/12/2026)", () => {
   });
 });
 
+describe("confirmation du numéro Wave à la place de la personne (v648)", () => {
+  it("Mme KONE confirme à la place (vérifié) ; personne d'autre ; jamais un numéro d'une autre personne", async () => {
+    const { COMMANDES_WAVES: W } = await import("./waves-caisse.js");
+    base.set("caisse_config/personnel", { personnel: [{ nom: "A", categorie: "CONDUITE POIDS LOURDS" }, { nom: "B", wave: "0505050505", waveConfirme: { at: 1 } }] });
+    base.set("utilisateurs/ua", { nom: "A", actif: true, roleCaisse: "SUP" });
+    expect(await W.droitsWaveCaisse(req("k", "CAISSE", {}, "TILOKENI KONE"))).toEqual({ confirmerALaPlace: true });
+    expect(await W.droitsWaveCaisse(req("c", "CAISSE", {}, "AUTRE CAISSE"))).toEqual({ confirmerALaPlace: false });
+    await expect(W.confirmerWaveALaPlace(req("c", "CAISSE", { nom: "A", wave: "0707070707", verifie: true }, "AUTRE CAISSE"))).rejects.toThrow(/Réservé/);
+    await expect(W.confirmerWaveALaPlace(req("k", "CAISSE", { nom: "A", wave: "0707070707" }, "KONE TILOKENI"))).rejects.toThrow(/vérifié/);
+    await expect(W.confirmerWaveALaPlace(req("k", "CAISSE", { nom: "A", wave: "0505050505", verifie: true }, "KONE TILOKENI"))).rejects.toThrow(/déjà confirmé par B/);
+    await W.confirmerWaveALaPlace(req("k", "CAISSE", { nom: "A", wave: "0707070707", verifie: true }, "KONE TILOKENI"));
+    expect(base.get("caisse_config/personnel").personnel.find((p) => p.nom === "A")).toMatchObject({ wave: "0707070707", waveConfirme: { aLaPlace: true, par: { uid: "k" } } });
+    expect(base.get("utilisateurs/ua").waveConfirme).toMatchObject({ aLaPlace: true });
+    await expect(W.confirmerWaveALaPlace(req("k", "CAISSE", { nom: "A", wave: "0808080808", verifie: true }, "KONE TILOKENI"))).rejects.toThrow(/déjà confirmé/);
+  });
+});
+
 describe("confirmation du numéro Wave par la personne (v582)", () => {
   it("la personne confirme (3 fois) ; le lot prend son numéro ; plus de changement ; rappel à ceux qui ne l'ont pas fait", async () => {
     const { COMMANDES_WAVES: W, tournerRappelsWave } = await import("./waves-caisse.js");

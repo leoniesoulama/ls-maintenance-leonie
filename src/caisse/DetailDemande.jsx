@@ -35,6 +35,7 @@ import { BoutonRetour, ChargementZone } from "../habillage";
 import { demanderTexte } from "../Dialogues";
 import { imputationLigne, libelleCharge, montantsTva, nomMoisCategorie } from "../../functions/shared/caisse/categories-finance.js";
 import IconeWave from "../IconeWave";
+import { BoutonConfirmerALaPlace } from "../wave/ConfirmerALaPlace";
 import { estPayee, chiffresWave, wavesNonConfirmesAuPaiement, texteWavesNonConfirmes } from "../../functions/shared/caisse/waves.js";
 import { peutValiderDirection } from "../../functions/shared/caisse/transitions.js";
 import { peutAjusterFrais, fraisEnvoi, controlerFrais, MOTIF_FRAIS_DEFAUT } from "../../functions/shared/caisse/frais.js";
@@ -957,7 +958,8 @@ function FenetreAction({ action, d, config, utilisateur, personnelWave = null, o
           <p className="flex items-center gap-2 font-black"><IconeWave className="w-5 h-5 shrink-0" /> Paiement Wave impossible : numéro non confirmé</p>
           <ul className="space-y-0.5">
             {wavesManquants.map((x) => (
-              <li key={`${x.nom}-${x.raison}`} className="mot-entier"><b>{x.nom}</b> : {x.raison === "non_confirme" ? "n'a pas encore confirmé son numéro" : x.raison === "sans_numero" ? "pas de numéro dans la demande" : `numéro ${x.wave} ≠ numéro confirmé ${x.confirme}`}</li>
+              <li key={`${x.nom}-${x.raison}`} className="mot-entier flex flex-wrap items-center gap-2"><span><b>{x.nom}</b> : {x.raison === "non_confirme" ? "n'a pas encore confirmé son numéro" : x.raison === "sans_numero" ? "pas de numéro dans la demande" : `numéro ${x.wave} ≠ numéro confirmé ${x.confirme}`}</span>
+                {x.raison === "non_confirme" && <BoutonConfirmerALaPlace nom={x.nom} wave={x.wave} onToast={onToast} petit />}</li>
             ))}
           </ul>
           <p className="text-xs">Aucun paiement Wave sans numéro confirmé par la personne. {wavesManquants.some((x) => x.raison === "non_confirme") ? "La personne confirme son numéro dans l'application (Mon dossier administratif > Mon numéro Wave)." : "Corrigez le numéro (bouton « Corriger » près du numéro)."}</p>

@@ -84,6 +84,7 @@ export const ECRANS_MODULES = {
     ["superviseur", "En attente (superviseur)", "demandes de mes sites en attente"],
     ["operations", "Opérations journalières", "entrées, sorties, solde, export"],
     ["bloc", "Bloc de paiement", "payer plusieurs demandes Wave, fichier Wave"],
+    ["waves", "Numéros Wave à vérifier", "numéro Wave non confirmé, confirmer à sa place, débloquer, numéros changés"],
     ["historique", "Historique des achats", "pièces, fournisseurs"],
     ["delais", "Délais de validation", "qui garde les demandes, depuis combien de temps, retards, temps moyen"],
     ["pneus", "Pneus", "lots reçus, stock de pneus"],

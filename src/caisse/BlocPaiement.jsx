@@ -18,6 +18,7 @@ import { payeurDirection } from "../../functions/shared/caisse/permissions.js";
 import { commandeCaisse, envoyerJustificatifPaiement } from "./caisse-service";
 import { formatF, formatDate } from "../../functions/shared/caisse/index.js";
 import { wavesNonConfirmesAuPaiement } from "../../functions/shared/caisse/waves.js";
+import { BoutonConfirmerALaPlace } from "../wave/ConfirmerALaPlace";
 import { blocPaiement, lignesPaiement, regrouperParNumero, totauxBloc, texteBloc, COLONNES_BLOC, ligneBloc, blocsParType, typePaiement, libelleType, MAX_BLOC, sortieDemande, fichierWave } from "../../functions/shared/caisse/bloc-paiement.js";
 import { sansJustificatif } from "../../functions/shared/caisse/permissions.js";
 import { exporterBlocPaiement } from "./pdf";
@@ -174,7 +175,7 @@ export default function BlocPaiement({ toutes, utilisateur, personnelWave = null
                 const coche = !exclus.has(d.id) && !bloque;
                 const n = lignesPaiement(d).length;
                 return (
-                  <li key={d.id} className={`flex items-center gap-2 rounded-2xl border p-2 ${bloque ? "border-red-300 bg-red-50" : coche ? "border-ls-blue-200 bg-white" : "border-slate-200 bg-slate-50 opacity-70"}`}>
+                  <li key={d.id} className={`flex flex-wrap items-center gap-2 rounded-2xl border p-2 ${bloque ? "border-red-300 bg-red-50" : coche ? "border-ls-blue-200 bg-white" : "border-slate-200 bg-slate-50 opacity-70"}`}>
                     {bloque
                       ? <span className="shrink-0 text-red-600" title="Numéro Wave non confirmé"><Ban className="w-5 h-5" /></span>
                       : <button onClick={() => basculer(d.id)} aria-label={coche ? `Retirer ${d.num} du bloc` : `Ajouter ${d.num} au bloc`} className="shrink-0 text-ls-blue-700">
@@ -185,6 +186,11 @@ export default function BlocPaiement({ toutes, utilisateur, personnelWave = null
                       <span className="block text-xs text-slate-600 mot-entier">{[d.site, formatDate(d.date), `${n} envoi(s)`, d.mode].filter(Boolean).join(" · ")}</span>
                       {bloque && <span className="block text-xs font-bold text-red-700 mot-entier">Numéro Wave non confirmé : {bloque.map((x) => x.nom).join(", ")}</span>}
                     </button>
+                    {bloque && bloque.some((x) => x.raison === "non_confirme") && (
+                      <span className="basis-full flex flex-wrap gap-1.5 pl-7">
+                        {bloque.filter((x) => x.raison === "non_confirme").map((x) => <BoutonConfirmerALaPlace key={x.nom} nom={x.nom} wave={x.wave} onToast={onToast} petit />)}
+                      </span>
+                    )}
                     <span className="shrink-0 text-right">
                       <span className="block font-chiffres text-sm font-extrabold text-[#0B1E45]">{formatF(d.total)}</span>
                       <EtiquetteEtatDouce d={d} complet={false} />

@@ -9,11 +9,12 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getMessaging } from "firebase-admin/messaging";
-import { corrigerWave, retenirWave, numerosAVerifier, chiffresWave, ficheDuPersonnel, wavesConfirmes, confirmerWavePersonnel, debloquerWavePersonnel, CONFIRMATIONS_WAVE } from "./shared/caisse/waves.js";
+import { corrigerWave, retenirWave, numerosAVerifier, chiffresWave, ficheDuPersonnel, wavesConfirmes, confirmerWavePersonnel, debloquerWavePersonnel, confirmerWaveALaPlace, CONFIRMATIONS_WAVE } from "./shared/caisse/waves.js";
 import { waveValide } from "./shared/caisse/groupe.js";
 import { derniersWaves } from "./shared/caisse/lignes.js";
 import { cleSansOrdre } from "./shared/planning/index.js";
 import { journaliser } from "./journal-notifications.js";
+import { peutConfirmerWaveALaPlace } from "./noms-acces.js";
 
 const db = () => getFirestore();
 class ErreurWave extends Error {
@@ -177,6 +178,37 @@ async function confirmerMonNumeroWave(request) {
   return { ok: true, nom: r.nom, wave: r.wave };
 }
 
+/** v648 : qui peut confirmer un numéro à la place de la personne (Mme KONE TILOKENI, le support) */
+const confirmeALaPlace = (u) => !!u.support || peutConfirmerWaveALaPlace(u.nom);
+async function droitsWaveCaisse(request) {
+  const u = utilisateur(request);
+  return { confirmerALaPlace: confirmeALaPlace(u) };
+}
+async function confirmerWaveALaPlaceCmd(request) {
+  const u = utilisateur(request);
+  if (!confirmeALaPlace(u)) refus("Réservé à la personne désignée par la Direction (Mme KONE TILOKENI).", "permission-denied");
+  if (request.data?.verifie !== true) refus("Confirmez que vous avez vérifié le numéro avec la personne.", "invalid-argument");
+  const nom = String(request.data?.nom || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const ref = db().doc("caisse_config/personnel");
+  const now = Date.now();
+  const r = await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    let res;
+    try { res = confirmerWaveALaPlace((s.exists && s.data()?.personnel) || [], nom, request.data?.wave, { par: signature(u), now }); }
+    catch (e) { refus(e.message, "failed-precondition"); }
+    tx.set(ref, { personnel: res.personnel, modifieLe: FieldValue.serverTimestamp(), modifiePar: signature(u) }, { merge: true });
+    return res;
+  });
+  // Son compte (même nom, mots dans n'importe quel ordre) n'a plus à confirmer ; il est prévenu
+  const comptes = await db().collection("utilisateurs").select("nom").get();
+  const siens = comptes.docs.filter((d) => cleSansOrdre(d.data().nom) === cleSansOrdre(r.nom));
+  await Promise.all(siens.map((d) => d.ref.set({ waveConfirme: { at: now, aLaPlace: true } }, { merge: true })));
+  if (siens.length) {
+    await notifier(siens.map((d) => d.id), { titre: "💳 Votre numéro Wave est confirmé", corps: `La caisse (${u.nom}) a confirmé votre numéro Wave ${r.wave}. Vos rations et paiements seront envoyés sur ce numéro. S'il est faux, prévenez tout de suite la caisse ou la RAF.`, tag: "wave-confirme" }).catch(() => 0);
+  }
+  return { ok: true, nom: r.nom, wave: r.wave };
+}
+
 /** RAF, Direction : débloquer le numéro confirmé d'une personne (changement de numéro), avec un motif */
 async function debloquerNumeroWave(request) {
   const u = utilisateur(request);
@@ -248,4 +280,4 @@ export const rappelsNumeroWave = onSchedule({ schedule: "every 60 minutes", time
   await tournerRappelsWave();
 });
 
-export const COMMANDES_WAVES = { corrigerWaveDemande, numerosWaveAVerifier, retenirNumeroWave, monNumeroWave, confirmerMonNumeroWave, debloquerNumeroWave };
+export const COMMANDES_WAVES = { corrigerWaveDemande, numerosWaveAVerifier, retenirNumeroWave, monNumeroWave, confirmerMonNumeroWave, debloquerNumeroWave, droitsWaveCaisse, confirmerWaveALaPlace: confirmerWaveALaPlaceCmd };

@@ -182,6 +182,26 @@ export function confirmerWavePersonnel(personnel = [], nom, wave, { confirmation
 }
 
 /**
+ * v648 (Mme SOULAMA, 02/01/2027 : « Miss Kone peut confirmer à la place ») : la personne désignée par la Direction
+ * confirme le numéro Wave d'une personne à sa place (après l'avoir vérifié avec elle). Mêmes règles : 10 chiffres, une
+ * seule fiche, jamais un numéro déjà confirmé par une autre personne ; ensuite le numéro est verrouillé comme si la
+ * personne l'avait confirmé elle-même. Trace : `waveConfirme.aLaPlace`.
+ * @returns {{ personnel, nom, wave }} Lève une Error lisible.
+ */
+export function confirmerWaveALaPlace(personnel = [], nom, wave, { par, now = Date.now() } = {}) {
+  const w = chiffresWave(wave);
+  if (!waveValide(w)) throw new Error(MESSAGE_WAVE_FAUX);
+  const i = ficheDuPersonnel(personnel, nom);
+  if (i < 0) throw new Error("Cette personne n'est pas dans la liste du personnel (ou plusieurs fiches portent ce nom).");
+  const p = personnel[i];
+  if (p.waveConfirme) throw new Error(`Le numéro de ${p.nom} est déjà confirmé. Pour le changer : déblocage par la RAF ou la Direction.`);
+  const autre = personnel.find((x, k) => k !== i && waveConfirmeDe(x) === w);
+  if (autre) throw new Error(`Ce numéro est déjà confirmé par ${autre.nom}. Une personne = un numéro : vérifiez le numéro avec ${p.nom}.`);
+  const fiche = { ...p, wave: w, waveConfirme: { at: now, par, aLaPlace: true }, waveMaj: { at: now, par, source: `Confirmé par ${par?.nom || "la caisse"} à la place de la personne` } };
+  return { personnel: personnel.map((x, k) => (k === i ? fiche : x)), nom: p.nom, wave: w };
+}
+
+/**
  * Débloque le numéro confirmé d'une personne (RAF, Direction), avec un motif ; un nouveau numéro peut être donné.
  * @returns {{ personnel, nom, avant }} Lève une Error lisible.
  */

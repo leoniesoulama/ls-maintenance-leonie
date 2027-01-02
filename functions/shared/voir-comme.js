@@ -12,7 +12,7 @@ export const LECTURES_VOIR_COMME = new Set([
   "camionsSuiviCamera", "objectifsRH", "historiqueObjectifsRH",
   "programmeSurSite",
   "confirmationsSuiviCamions", "gestionChauffeurs", "chauffeursRepos", "monPosteChauffeur", "suiviChauffeursRH", "arriveesParTransport",
-  "accesPilotage", "numerosWaveAVerifier", "monNumeroWave", "recouvrementFin", "syntheseTresorerie", "depensesFinanceParCategorie", "aidesActivites", "apercuAnnonce", "apercuCloture", "apercuRations", "bonsDuJour",
+  "accesPilotage", "numerosWaveAVerifier", "monNumeroWave", "droitsWaveCaisse", "recouvrementFin", "syntheseTresorerie", "depensesFinanceParCategorie", "aidesActivites", "apercuAnnonce", "apercuCloture", "apercuRations", "bonsDuJour",
   "caPeriodes", "candidatsRemontee", "candidatsRemplacement", "chiffreAffairesSalarie", "comparatifControleSites",
   "comportementSalarieRH", "congesDuJourPointage", "controleSites", "controlesAvantDepart", "demandeSuperviseur",
   "demandesSuperviseur", "dernierCompteurPointage", "derniersCompteursEngins", "dossierEngin", "epiPointage", "etatCamionsJour", "ficheRemise",

@@ -10,12 +10,14 @@ import { commandeCaisse } from "./caisse-service";
 import { formatF, correspondRecherche } from "../../functions/shared/caisse/index.js";
 import { messageErreur } from "../session";
 import IconeWave from "../IconeWave";
+import Select from "../Select";
+import { useDroitConfirmerWave, FenetreConfirmerALaPlace, BoutonConfirmerALaPlace } from "../wave/ConfirmerALaPlace";
 import { confirmer, demanderTexte } from "../Dialogues";
 
 const formatDate = (ms) => (ms ? new Date(Number(ms)).toISOString().slice(0, 10).split("-").reverse().join("/") : "");
 const lisible = (t) => String(t || "").replace(/(\d{2})(?=\d)/g, "$1 ");
 
-export default function NumerosWave({ onOuvrir, onRetour, onToast, peutDebloquer = false }) {
+export default function NumerosWave({ onOuvrir, onRetour, onToast, peutDebloquer = false, personnes: personnel = [] }) {
   const [res, setRes] = useState(null);
   const [q, setQ] = useState("");
   const [enCours, setEnCours] = useState("");
@@ -92,6 +94,7 @@ export default function NumerosWave({ onOuvrir, onRetour, onToast, peutDebloquer
                       <b className="font-mono">{lisible(n.wave)}</b>
                       <span className="text-[11px] text-slate-500">{n.avant ? "utilisé avant le 13/12" : `nouveau depuis le ${formatDate(n.depuis)}`}</span>
                       {n.wave === p.telephone && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">= téléphone</span>}
+                      {p.enListe && !p.confirme && <BoutonConfirmerALaPlace nom={p.nom} wave={n.wave} onToast={onToast} onFait={charger} petit />}
                       {n.wave !== p.retenu && p.enListe && !p.confirme && (
                         <button disabled={enCours === p.cle} onClick={() => retenir(p, n.wave)} className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-xs font-bold disabled:from-slate-300 disabled:to-slate-300">
                           <Check className="w-3.5 h-3.5" />Retenir ce numéro
@@ -115,6 +118,7 @@ export default function NumerosWave({ onOuvrir, onRetour, onToast, peutDebloquer
               </ul>
             </Carte>
           ))}
+          <ConfirmerAutre personnes={personnel} onToast={onToast} onFait={charger} />
           {peutDebloquer && <DebloquerAutre onDebloquer={(nom) => debloquer({ nom, cle: "autre" })} />}
         </>
       )}
@@ -132,6 +136,28 @@ function DebloquerAutre({ onDebloquer }) {
         <input value={nom} onChange={(e) => setNom(e.target.value)} placeholder="Nom de la personne (comme dans la liste du personnel)" className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-ls-blue-300" />
         <button disabled={nom.trim().length < 3} onClick={() => onDebloquer(nom.trim())} className="shrink-0 px-3 py-2.5 rounded-xl bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white text-sm font-bold disabled:from-slate-300 disabled:to-slate-300">Débloquer</button>
       </div>
+    </Carte>
+  );
+}
+
+/** v648 : Mme KONE confirme le numéro Wave d'une personne à sa place (personne sans téléphone, etc.) */
+function ConfirmerAutre({ personnes = [], onToast, onFait }) {
+  const peut = useDroitConfirmerWave();
+  const [nom, setNom] = useState("");
+  const [ouvert, setOuvert] = useState(false);
+  if (!peut) return null;
+  return (
+    <Carte titre="Confirmer le numéro Wave d'une personne à sa place" Icone={IconeWave}>
+      <p className="text-xs text-slate-500 mb-2">Pour une personne qui ne peut pas le faire elle-même dans l'application. Vérifiez d'abord le numéro avec elle.</p>
+      <div className="flex gap-2">
+        <Select value={nom} onChange={(e) => setNom(e.target.value)} className="flex-1" recherche aria-label="Personne">
+          <option value="">Choisir la personne…</option>
+          {personnes.map((p) => <option key={p.nom} value={p.nom}>{p.nom}{p.poste ? ` — ${p.poste}` : ""}</option>)}
+        </Select>
+        <button disabled={!nom} onClick={() => setOuvert(true)} className="px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-sm font-bold disabled:from-slate-300 disabled:to-slate-300">Confirmer</button>
+      </div>
+      {ouvert && <FenetreConfirmerALaPlace nom={nom} wave="" onToast={onToast}
+        onClose={() => setOuvert(false)} onFait={() => { setOuvert(false); setNom(""); onFait?.(); }} />}
     </Carte>
   );
 }
