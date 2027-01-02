@@ -13,6 +13,7 @@
 // Montant à envoyer = montant de la ligne, hors frais de transfert (les frais sont comptés à part, par demande).
 // Logique pure (aucune dépendance Firebase).
 // =============================================================
+import { wavesNonConfirmesAuPaiement, texteWavesNonConfirmes } from "./waves.js";
 import { montantPaye, resteAPayer } from "./acomptes.js";
 import { estMobileMoney } from "./montants.js";
 import { estDemandeEntrainement } from "./entrainement.js";
@@ -148,12 +149,17 @@ export const sortieDemande = (d) => (montantPaye(d) > 0 ? resteAPayer(d) : arron
  * Contrôle d'une demande avant de la payer dans un bloc : à payer, du même type de paiement que le bloc.
  * Renvoie un message, ou "" si la demande peut être payée.
  */
-export function refusDansBloc(d, type) {
+export function refusDansBloc(d, type, { personnel = null } = {}) {
   if (!d) return "Demande introuvable.";
   if (estDemandeEntrainement(d)) return "Demande d'entraînement : jamais payée.";
   if (d.paiement) return "Déjà payée.";
   if (!toutValide(d)) return "Pas encore validée par tout le circuit (validation finale comprise).";
   if (typePaiement(d.mode) !== type) return `Mode « ${texte(d.mode) || "?"} » : elle n'est pas dans ce bloc (${libelleType(type)}).`;
+  // v647 : aucun paiement Wave sans numéro confirmé par la personne
+  if (type === "wave" && personnel) {
+    const manquants = wavesNonConfirmesAuPaiement(d, personnel);
+    if (manquants.length) return texteWavesNonConfirmes(manquants);
+  }
   return "";
 }
 

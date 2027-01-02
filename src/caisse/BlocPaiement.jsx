@@ -6,7 +6,7 @@
 // functions/shared/caisse/bloc-paiement.js ; serveur : payerBlocDemandes, listerBlocsPaiement (caisse.js).
 // =============================================================
 import React, { useEffect, useMemo, useState } from "react";
-import { Layers, Copy, Download, CheckSquare, Square, AlertTriangle, Users, Wallet, Receipt, Info, Banknote, FileText, ArrowLeftRight, CircleDollarSign, CheckCircle2, History, ChevronDown, ChevronUp, Camera, Paperclip, Upload, X } from "lucide-react";
+import { Layers, Copy, Download, CheckSquare, Square, AlertTriangle, Users, Wallet, Receipt, Info, Banknote, FileText, ArrowLeftRight, CircleDollarSign, CheckCircle2, History, ChevronDown, ChevronUp, Camera, Paperclip, Upload, X, Ban } from "lucide-react";
 import Select from "../Select";
 import ListeCoches from "../ListeCoches";
 import Tableau from "../Tableau";
@@ -17,6 +17,7 @@ import { ChampCode } from "./CodeCaisse";
 import { payeurDirection } from "../../functions/shared/caisse/permissions.js";
 import { commandeCaisse, envoyerJustificatifPaiement } from "./caisse-service";
 import { formatF, formatDate } from "../../functions/shared/caisse/index.js";
+import { wavesNonConfirmesAuPaiement } from "../../functions/shared/caisse/waves.js";
 import { blocPaiement, lignesPaiement, regrouperParNumero, totauxBloc, texteBloc, COLONNES_BLOC, ligneBloc, blocsParType, typePaiement, libelleType, MAX_BLOC, sortieDemande, fichierWave } from "../../functions/shared/caisse/bloc-paiement.js";
 import { sansJustificatif } from "../../functions/shared/caisse/permissions.js";
 import { exporterBlocPaiement } from "./pdf";
@@ -33,9 +34,10 @@ const cleNature = (d) => String(d.type || d.typeNom || "autre");
 const libelleNature = (d) => String(d.typeNom || d.type || "Autre");
 const dateHeure = (t) => (t ? new Date(t).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
 
-export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, onToast }) {
+export default function BlocPaiement({ toutes, utilisateur, personnelWave = null, typeDepart = "wave", onOuvrir, onRetour, onToast }) {
   const tout = useMemo(() => blocPaiement(toutes || []), [toutes]);
-  const [type, setType] = useState("wave");
+  const [type, setType] = useState(typeDepart || "wave");
+  useEffect(() => { if (typeDepart) setType(typeDepart); }, [typeDepart]);
   const [site, setSite] = useState(TOUS);
   const [natures, setNatures] = useState([]); // vide = tous les types de paiement
   const [exclus, setExclus] = useState(() => new Set());
@@ -61,7 +63,14 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
   const types = blocsParType(tout.demandes.filter((d) => siteDans(d, site) && natureDans(d)));
   const typeActif = types.some((t) => t.type === type) ? type : (types[0]?.type || type);
   const visibles = tout.demandes.filter((d) => typePaiement(d.mode) === typeActif && siteDans(d, site) && natureDans(d));
-  const choisies = visibles.filter((d) => !exclus.has(d.id));
+  // v647 : une demande Wave dont une personne n'a pas confirmé son numéro ne peut pas entrer dans le bloc
+  const bloquees = useMemo(() => {
+    const m = new Map();
+    if (typeActif !== "wave" || !personnelWave) return m;
+    for (const d of visibles) { const x = wavesNonConfirmesAuPaiement(d, personnelWave); if (x.length) m.set(d.id, x); }
+    return m;
+  }, [visibles.map((d) => d.id).join("|"), typeActif, personnelWave]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choisies = visibles.filter((d) => !exclus.has(d.id) && !bloquees.has(d.id));
   // v642 : bloc fait seulement de rations, transport du personnel… : ni reçu ni justificatif à joindre
   const sansPiece = choisies.length > 0 && choisies.every((d) => sansJustificatif(d));
   const bloc = useMemo(() => blocPaiement(choisies), [choisies.map((d) => d.id).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -72,6 +81,7 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
     sous: [l.intitule, l.wave ? `Wave ${l.wave}` : "Sans numéro Wave"].filter(Boolean).join(" · "), valeur: formatF(l.montant), alerte: !l.wave && typeActif === "wave", onClick: regroupe ? undefined : () => onOuvrir(l.id) })) });
   const basculer = (id) => setExclus((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const toutCocher = (oui) => setExclus(oui ? new Set() : new Set(visibles.map((d) => d.id)));
+  const nomsBloques = [...new Set([...bloquees.values()].flat().map((x) => x.nom))];
   const nomsNatures = naturesActives.map((k) => (optionsNatures.find((o) => o.valeur === k)?.libelle || k).replace(/ \(\d+\)$/, ""));
   const filtres = [libelleType(typeActif), site || "Tous les sites", nomsNatures.length ? nomsNatures.join(", ") : ""].filter(Boolean).join(" · ");
 
@@ -160,16 +170,20 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
             </div>
             <ul className="space-y-1.5 max-h-72 overflow-auto pr-1">
               {visibles.map((d) => {
-                const coche = !exclus.has(d.id);
+                const bloque = bloquees.get(d.id);
+                const coche = !exclus.has(d.id) && !bloque;
                 const n = lignesPaiement(d).length;
                 return (
-                  <li key={d.id} className={`flex items-center gap-2 rounded-2xl border p-2 ${coche ? "border-ls-blue-200 bg-white" : "border-slate-200 bg-slate-50 opacity-70"}`}>
-                    <button onClick={() => basculer(d.id)} aria-label={coche ? `Retirer ${d.num} du bloc` : `Ajouter ${d.num} au bloc`} className="shrink-0 text-ls-blue-700">
-                      {coche ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5" />}
-                    </button>
+                  <li key={d.id} className={`flex items-center gap-2 rounded-2xl border p-2 ${bloque ? "border-red-300 bg-red-50" : coche ? "border-ls-blue-200 bg-white" : "border-slate-200 bg-slate-50 opacity-70"}`}>
+                    {bloque
+                      ? <span className="shrink-0 text-red-600" title="Numéro Wave non confirmé"><Ban className="w-5 h-5" /></span>
+                      : <button onClick={() => basculer(d.id)} aria-label={coche ? `Retirer ${d.num} du bloc` : `Ajouter ${d.num} au bloc`} className="shrink-0 text-ls-blue-700">
+                        {coche ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5" />}
+                      </button>}
                     <button onClick={() => onOuvrir(d.id)} className="min-w-0 flex-1 text-left">
                       <span className="block text-sm font-black text-[#0B1E45] mot-entier">{d.num} · {d.typeNom || d.type}</span>
                       <span className="block text-xs text-slate-600 mot-entier">{[d.site, formatDate(d.date), `${n} envoi(s)`, d.mode].filter(Boolean).join(" · ")}</span>
+                      {bloque && <span className="block text-xs font-bold text-red-700 mot-entier">Numéro Wave non confirmé : {bloque.map((x) => x.nom).join(", ")}</span>}
                     </button>
                     <span className="shrink-0 text-right">
                       <span className="block font-chiffres text-sm font-extrabold text-[#0B1E45]">{formatF(d.total)}</span>
@@ -183,6 +197,13 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
         )}
       </Carte>
 
+      {bloquees.size > 0 && (
+        <div className="rounded-2xl border-2 border-red-400 bg-red-50 p-3 text-sm text-red-900 flex items-start gap-2">
+          <Ban className="w-5 h-5 shrink-0" />
+          <span><b>{bloquees.size} demande(s) hors du bloc : numéro Wave non confirmé</b> ({nomsBloques.length} personne(s) : {nomsBloques.slice(0, 8).join(", ")}{nomsBloques.length > 8 ? "…" : ""}).
+            <span className="block text-xs mt-0.5">Aucun paiement Wave sans numéro confirmé par la personne. Elle confirme son numéro dans l'application (Mon dossier administratif &gt; Mon numéro Wave) ; la demande revient alors dans le bloc.</span></span>
+        </div>
+      )}
       {totaux.sansNumero > 0 && (
         <p className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 flex items-start gap-2">
           <AlertTriangle className="w-5 h-5 shrink-0" /><span><b>{totaux.sansNumero} envoi(s) Wave sans numéro</b> : ouvrez la demande pour le compléter avant de payer.</span>
@@ -306,6 +327,8 @@ export default function BlocPaiement({ toutes, utilisateur, onOuvrir, onRetour, 
 /** Fenêtre de paiement du bloc : référence et reçu facultatifs, code personnel */
 function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait, onToast }) {
   const [ref, setRef] = useState("");
+  // v647 : bloc de chèques, un numéro de chèque par demande (repris dans le Financier)
+  const [refs, setRefs] = useState({});
   const [fichiers, setFichiers] = useState([]);
   const [code, setCode] = useState("");
   const [enCours, setEnCours] = useState("");
@@ -322,7 +345,7 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
       const photos = [];
       for (const [i, f] of fichiers.entries()) { setEnCours(`Envoi du justificatif ${i + 1}/${fichiers.length}…`); photos.push(await envoyerJustificatifPaiement(f, "Justificatif du paiement de masse")); }
       setEnCours("Paiement du bloc…");
-      const r = await commandeCaisse("payerBlocDemandes", { ids: demandes.map((d) => d.id), type, ref, photos, code });
+      const r = await commandeCaisse("payerBlocDemandes", { ids: demandes.map((d) => d.id), type, ref, photos, code, ...(type === "cheque" ? { refs } : {}) });
       onFait(r);
     } catch (e) {
       onToast?.(e.message || "Paiement du bloc impossible", "err");
@@ -336,16 +359,23 @@ function FenetrePayerBloc({ type, demandes, totaux, utilisateur, onClose, onFait
           <p className="font-chiffres text-2xl font-black">{formatF(total)}</p>
           <p className="text-xs opacity-90">{totaux.lignes} envoi(s){totaux.frais ? ` · dont frais ${formatF(totaux.frais)}` : ""}</p>
         </div>
-        <ul className="max-h-40 overflow-auto space-y-1 text-sm">
+        <ul className={`${type === "cheque" ? "max-h-72" : "max-h-40"} overflow-auto space-y-1 text-sm`}>
           {demandes.map((d) => (
-            <li key={d.id} className="flex justify-between gap-2 rounded-xl bg-slate-50 px-3 py-1.5">
-              <span className="font-mono text-xs whitespace-nowrap">{d.num}</span>
-              <span className="mot-entier text-slate-700 flex-1">{d.typeNom || d.type}</span>
-              <span className="font-chiffres font-bold whitespace-nowrap">{formatF(sortieDemande(d))}</span>
+            <li key={d.id} className="rounded-xl bg-slate-50 px-3 py-1.5 space-y-1">
+              <span className="flex justify-between gap-2">
+                <span className="font-mono text-xs whitespace-nowrap">{d.num}</span>
+                <span className="mot-entier text-slate-700 flex-1">{d.typeNom || d.type}{d.benef ? ` · ${d.benef}` : ""}</span>
+                <span className="font-chiffres font-bold whitespace-nowrap">{formatF(sortieDemande(d))}</span>
+              </span>
+              {type === "cheque" && (
+                <input value={refs[d.id] || ""} onChange={(e) => setRefs((r) => ({ ...r, [d.id]: e.target.value }))} maxLength={60} inputMode="numeric"
+                  aria-label={`N° du chèque de ${d.num}`} placeholder="N° du chèque" className={`${classeChamp} !py-1.5 text-sm font-mono`} />
+              )}
             </li>
           ))}
         </ul>
-        <Champ label="Référence du paiement (facultatif)"><input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={120} className={classeChamp} placeholder={type === "wave" ? "Ex. : envoi Wave groupé du 14/12" : type === "cheque" ? "Ex. : chèque n° 1234567" : "Ex. : référence du paiement"} /></Champ>
+        {type === "cheque" && <p className="text-[11px] text-slate-600">N° de chaque chèque : il est repris dans le Financier (chèque émis). Laissé vide, il sera à compléter dans le Financier.</p>}
+        <Champ label={type === "cheque" ? "Référence commune (facultatif)" : "Référence du paiement (facultatif)"}><input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={120} className={classeChamp} placeholder={type === "wave" ? "Ex. : envoi Wave groupé du 14/12" : type === "cheque" ? "Ex. : chèque n° 1234567" : "Ex. : référence du paiement"} /></Champ>
         {!sansPiece && <ChoixJustificatifs fichiers={fichiers} setFichiers={setFichiers} type={type} />}
         {avecRations && (
           <label className={`flex items-start gap-2.5 rounded-xl border-2 p-3 text-sm cursor-pointer ${envoye ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>

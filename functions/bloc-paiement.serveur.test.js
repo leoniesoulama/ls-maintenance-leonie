@@ -67,33 +67,34 @@ describe("paiement d'un bloc", () => {
   });
 });
 
-// v603 (Mme KONE, 28/12/2026) : argent déjà parti sur le numéro de la demande, autre que le numéro confirmé
-describe("paiement déjà envoyé sur le numéro de la demande", () => {
-  const ration = () => demande("009", { type: "ration", typeNom: "Ration", service: "Opération", benef: "Chaque personne", wave: "",
-    lignes: [{ date: "2026-12-26", benef: "KONE AMADOU", wave: "0505050505", montant: 5000 }], montant: 5000, frais: 50, total: 5050 });
+// v647 (Mme SOULAMA, 02/01/2027) : aucun paiement Wave sans numéro confirmé (la case « déjà envoyé » de la v603 est supprimée)
+describe("paiement Wave : numéro confirmé exigé", () => {
+  const ration = (lignes) => demande("009", { type: "ration", typeNom: "Ration", service: "Opération", benef: "Chaque personne", wave: "",
+    lignes, montant: 5000, frais: 50, total: 5050 });
   beforeEach(() => {
     avis.length = 0;
-    base.set("caisse_config/personnel", { personnel: [{ nom: "KONE AMADOU", categorie: "CONDUITE POIDS LOURDS", wave: "0707070707", waveConfirme: { at: 1, par: {} } }] });
-    base.set("demandes/r", ration());
+    base.set("caisse_config/personnel", { personnel: [
+      { nom: "KONE AMADOU", categorie: "CONDUITE POIDS LOURDS", wave: "0707070707", waveConfirme: { at: 1, par: {} } },
+      { nom: "YAO PAUL", categorie: "CONDUITE POIDS LOURDS", wave: "0606060606" },
+    ] });
   });
-  it("sans la case : refusé ; avec la case et un motif : payé une fois, trace gardée, Direction prévenue", async () => {
-    await expect(COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true }))).rejects.toThrow(/déjà parti sur le numéro de la demande/);
-    await expect(COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true, dejaEnvoye: true, motifDejaEnvoye: "x" }))).rejects.toThrow(/4 caractères/);
+  it("numéro différent du confirmé : refusé, même en déclarant l'argent déjà envoyé", async () => {
+    base.set("demandes/r", ration([{ date: "2026-12-26", benef: "KONE AMADOU", wave: "0505050505", montant: 5000 }]));
+    await expect(COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true }))).rejects.toThrow(/numéro différent du numéro confirmé/);
+    await expect(COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true, dejaEnvoye: true, motifDejaEnvoye: "envoyé avant" }))).rejects.toThrow(/Paiement Wave impossible/);
     expect(base.get("demandes/r").paiement).toBeUndefined();
-    const r = await COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true, dejaEnvoye: true, motifDejaEnvoye: "envoyé avant la confirmation" }));
-    expect(r).not.toHaveProperty("horsConfirme");
-    const d = base.get("demandes/r");
-    expect(d.paiement.horsConfirme).toMatchObject({ motif: "envoyé avant la confirmation", lignes: [{ nom: "KONE AMADOU", wave: "0505050505", confirme: "0707070707" }] });
-    expect(d.lignes[0].wave).toBe("0505050505");
-    expect(base.get("caisse_solde/actuel").montant).toBe(100000 - 5050);
-    expect(avis).toEqual([expect.objectContaining({ roles: ["DG"] })]);
-    await expect(COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true, dejaEnvoye: true, motifDejaEnvoye: "deuxième fois" }))).rejects.toThrow();
-    expect(base.get("caisse_solde/actuel").montant).toBe(100000 - 5050);
   });
-  it("jamais dans un bloc", async () => {
-    const r = await COMMANDES_CAISSE.payerBlocDemandes(req({ ids: ["r"], type: "wave", code: "1234", dejaEnvoye: true, motifDejaEnvoye: "envoyé avant" }));
-    expect(r.payees).toEqual([]);
+  it("personne qui n'a pas encore confirmé son numéro : refusé (une à une, acompte, bloc)", async () => {
+    base.set("demandes/r", ration([{ date: "2026-12-26", benef: "YAO PAUL", wave: "0606060606", montant: 5000 }]));
+    await expect(COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true }))).rejects.toThrow(/YAO PAUL \(n'a pas encore confirmé/);
+    await expect(COMMANDES_CAISSE.payerAcompteDemande(req({ id: "r", code: "1234", montant: 1000 }))).rejects.toThrow(/Paiement Wave impossible/);
+    await expect(COMMANDES_CAISSE.payerBlocDemandes(req({ ids: ["r"], type: "wave", code: "1234" }))).rejects.toThrow(/Paiement Wave impossible/);
     expect(base.get("demandes/r").paiement).toBeUndefined();
+  });
+  it("numéro confirmé : payé", async () => {
+    base.set("demandes/r", ration([{ date: "2026-12-26", benef: "KONE AMADOU", wave: "0707070707", montant: 5000 }]));
+    await COMMANDES_CAISSE.payerDemande(req({ id: "r", code: "1234", envoye: true }));
+    expect(base.get("demandes/r").paiement).toBeTruthy();
   });
 });
 

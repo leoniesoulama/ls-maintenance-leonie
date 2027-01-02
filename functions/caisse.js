@@ -17,8 +17,8 @@ import { regleMaintenancePour } from "./rations-maintenance.js";
 import { blocageReparationPour } from "./reparations-blocage.js";
 import { texteBlocageReparation } from "./shared/maintenance/reparation.js";
 import { blocageMaintenance } from "./shared/rations/maintenance.js";
-import { lireConfirmes } from "./waves-caisse.js";
-import { ecartsWavesConfirmes, texteEcartsWave, paiementDejaEnvoye } from "./shared/caisse/waves.js";
+import { lireConfirmes, lirePersonnelCaisse } from "./waves-caisse.js";
+import { ecartsWavesConfirmes, texteEcartsWave, wavesNonConfirmesAuPaiement, texteWavesNonConfirmes } from "./shared/caisse/waves.js";
 import { propagerNom, propagerTelephone, propagerPoste } from "./parametres.js";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import personnelInitial from "./shared/personnel-initial.json" with { type: "json" };
@@ -380,25 +380,18 @@ async function payerApresCode(request, u, { bloc = "", recusBloc = [] } = {}) {
   if (!id) throw new ErreurCaisse("invalid-argument", "Demande manquante.");
   await controlerAvanceAuPaiement(id);
   const config = await lireConfig();
-  const confirmes = await lireConfirmes();
+  const personnel = await lirePersonnelCaisse();
   const ref = db().doc(`demandes/${id}`);
   return db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new ErreurCaisse("not-found", "Demande introuvable.");
-    // v582 : jamais d'argent sur un autre numéro que celui confirmé par la personne ; v603 : sauf argent déjà
-    // parti sur le numéro de la demande, déclaré par la caisse (motif), jamais dans un bloc
-    // v604 : commentaire changé pour forcer le redéploiement des fonctions (v603 restée « Skipped (No changes detected) »)
-    const ecartsWave = ecartsWavesConfirmes(snap.data(), confirmes);
     const now = Date.now();
-    let horsConfirme = null;
-    if (ecartsWave.length) {
-      if (bloc) throw new ErreurCaisse("failed-precondition", texteEcartsWave(ecartsWave, { paiement: true }));
-      try {
-        horsConfirme = paiementDejaEnvoye(ecartsWave, { dejaEnvoye: request.data?.dejaEnvoye === true, motif: request.data?.motifDejaEnvoye, par: signature(u), now });
-      } catch (e) { throw new ErreurCaisse("failed-precondition", e.message); }
-    }
     const mode = config.modes.includes(request.data?.mode) ? request.data.mode : snap.data().mode;
     const compte = compteDuMode(mode);
+    // v582, v647 (Mme SOULAMA, 02/01/2027) : aucun paiement Wave sans numéro confirmé par la personne (personnel de LS ;
+    // fournisseurs non concernés). La case « argent déjà parti sur le numéro de la demande » (v603) est supprimée.
+    const manquants = wavesNonConfirmesAuPaiement(snap.data(), personnel, { estWave: compte === "wave" });
+    if (manquants.length) throw new ErreurCaisse("failed-precondition", texteWavesNonConfirmes(manquants));
     const solde = await tx.get(refSolde(compte));
     // Demande déjà payée en partie (acomptes, SAF 23/10/2026) : seul le reste sort du compte
     const total = acomptesDe(snap.data()).length ? resteAPayer(snap.data()) : Number(snap.data().total) || 0;
@@ -416,10 +409,6 @@ async function payerApresCode(request, u, { bloc = "", recusBloc = [] } = {}) {
     if (sortie > total && compte === "wave" && solde.exists && soldeWaveInsuffisant(Number(solde.data().montant), sortie)) {
       throw new ErreurCaisse("failed-precondition", `Solde Wave insuffisant (${new Intl.NumberFormat("fr-FR").format(solde.data().montant)} F) : approvisionnez le compte Wave avant de payer.`);
     }
-    if (horsConfirme) {
-      d.paiement = { ...d.paiement, horsConfirme };
-      d.histo.push({ at: now, by: signature(u), action: `Argent déjà envoyé sur le numéro de la demande (autre que le numéro confirmé) : ${horsConfirme.lignes.map((l) => l.nom).join(", ")}`, note: horsConfirme.motif });
-    }
     if (bloc) {
       d.paiement = { ...d.paiement, bloc };
       // v639 : autres pages du justificatif du paiement de masse (export Wave, reçus) jointes à chaque demande du bloc
@@ -434,20 +423,7 @@ async function payerApresCode(request, u, { bloc = "", recusBloc = [] } = {}) {
     const notes = [acomptesDe(snap.data()).length ? "Paiement du reste (après acomptes)" : "", bloc ? `Bloc ${bloc}` : "",
       d.frais !== snap.data().frais && !acomptesDe(snap.data()).length ? `Frais Wave corrigés : ${new Intl.NumberFormat("fr-FR").format(d.frais)} F` : ""].filter(Boolean).join(" · ");
     ecrireMouvement(tx, { type: "paiement", compte, montant: -sortie, at: now, par: signature(u), demande: resumeDemande(id, d), ...(bloc ? { bloc } : {}), ...(notes ? { note: notes } : {}) });
-    return { id, num: d.num, statut: d.statut, total: sortie, horsConfirme };
-  }).then(async (r) => {
-    if (r.horsConfirme) {
-      try {
-        const { prevenirRoles } = await import("./financier.js");
-        await prevenirRoles(["DG"], {
-          titre: `Paiement sur un numéro non confirmé — ${r.num}`,
-          corps: `${u.nom} a enregistré le paiement de ${r.num} : argent déjà envoyé sur le numéro de la demande, pas sur le numéro confirmé (${r.horsConfirme.lignes.map((l) => l.nom).join(", ")}). Motif : ${r.horsConfirme.motif}`,
-          url: `/?module=caisse&demande=${r.id}`, tag: `caisse-hors-confirme-${r.id}`,
-        });
-      } catch (e) { console.error("Avis Direction (paiement hors numéro confirmé)", e); }
-    }
-    const { horsConfirme: _h, ...reste } = r;
-    return reste;
+    return { id, num: d.num, statut: d.statut, total: sortie };
   });
 }
 
@@ -466,11 +442,12 @@ async function payerBlocDemandes(request) {
   if (ids.length > MAX_BLOC) throw new ErreurCaisse("invalid-argument", `${MAX_BLOC} demandes au plus par bloc.`);
   const type = typePaiement(request.data?.type || request.data?.mode);
   const lues = await Promise.all(ids.map((id) => db().doc(`demandes/${id}`).get()));
+  const personnel = type === "wave" ? await lirePersonnelCaisse() : null;
   const erreurs = [];
   const aPayerIci = [];
   for (const [i, s] of lues.entries()) {
     const d = s.exists ? { id: s.id, ...s.data() } : null;
-    const refus = refusDansBloc(d, type);
+    const refus = refusDansBloc(d, type, { personnel });
     if (refus) erreurs.push({ id: ids[i], num: d?.num || "", message: refus });
     else aPayerIci.push(d);
   }
@@ -501,7 +478,9 @@ async function payerBlocDemandes(request) {
   const payees = [];
   for (const d of aPayerIci) {
     try {
-      const r = await payerApresCode({ ...request, data: { id: d.id, mode: d.mode, ref: request.data?.ref, photo: justifs[0] || null } }, payeur, { bloc: num, recusBloc: justifs.slice(1) });
+      // v647 : bloc de chèques, un numéro de chèque par demande (repris dans le Financier), sinon la référence du bloc
+      const refDemande = texte(request.data?.refs?.[d.id], 120) || request.data?.ref;
+      const r = await payerApresCode({ ...request, data: { id: d.id, mode: d.mode, ref: refDemande, photo: justifs[0] || null } }, payeur, { bloc: num, recusBloc: justifs.slice(1) });
       payees.push({ id: d.id, num: r.num, total: r.total });
     } catch (e) {
       erreurs.push({ id: d.id, num: d.num || "", message: e.message || "Erreur" });
@@ -564,17 +543,17 @@ const payerAcompteDemande = async (request) => {
   if (!id) throw new ErreurCaisse("invalid-argument", "Demande manquante.");
   await controlerAvanceAuPaiement(id);
   const config = await lireConfig();
-  const confirmes = await lireConfirmes();
+  const personnel = await lirePersonnelCaisse();
   const ref = db().doc(`demandes/${id}`);
   return db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new ErreurCaisse("not-found", "Demande introuvable.");
-    // v582 : jamais d'argent sur un autre numéro que celui confirmé par la personne
-    const ecartsWave = ecartsWavesConfirmes(snap.data(), confirmes);
-    if (ecartsWave.length) throw new ErreurCaisse("failed-precondition", texteEcartsWave(ecartsWave, { paiement: true }));
     const now = Date.now();
     const mode = config.modes.includes(request.data?.mode) ? request.data.mode : snap.data().mode;
     const compte = compteDuMode(mode);
+    // v582, v647 : aucun acompte Wave sans numéro confirmé par la personne
+    const manquants = wavesNonConfirmesAuPaiement(snap.data(), personnel, { estWave: compte === "wave" });
+    if (manquants.length) throw new ErreurCaisse("failed-precondition", texteWavesNonConfirmes(manquants));
     const montant = montantSaisi(request.data?.montant);
     const solde = await tx.get(refSolde(compte));
     if (compte === "wave" && solde.exists && soldeWaveInsuffisant(Number(solde.data().montant), montant)) {

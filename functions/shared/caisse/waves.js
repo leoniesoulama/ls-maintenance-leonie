@@ -214,21 +214,45 @@ export function ecartsWavesConfirmes(d, confirmes) {
 export const texteEcartsWave = (ecarts, { paiement = false } = {}) => {
   const noms = [...new Set(ecarts.map((e) => e.nom))].join(", ");
   return paiement
-    ? `Numéro Wave différent du numéro confirmé par la personne pour : ${noms}. Corrigez la demande (bouton « Corriger » près du numéro) avant de payer. Si l'argent est déjà parti sur le numéro écrit dans la demande, cochez « L'argent est déjà parti sur le numéro de la demande » dans la fenêtre de paiement : le paiement sera enregistré et la Direction prévenue.`
+    ? `Numéro Wave différent du numéro confirmé par la personne pour : ${noms}. Corrigez la demande (bouton « Corriger » près du numéro) avant de payer.`
     : `Numéro Wave différent du numéro confirmé par la personne pour : ${noms}. Ces personnes ont confirmé elles-mêmes leur numéro : il ne peut pas être changé dans une demande.`;
 };
 
 /**
- * v603 (Mme KONE, 28/12/2026) : argent déjà envoyé sur le numéro écrit dans la demande, qui n'est pas le numéro confirmé
- * ensuite par la personne. La caisse habilitée enregistre le paiement en le déclarant, avec un motif ; la demande garde
- * la trace (`paiement.horsConfirme`) et la Direction est prévenue. Jamais dans un bloc de paiement.
- * @returns {null | { lignes, motif, par, at }} null s'il n'y a pas d'écart ; lève une erreur si la déclaration manque
+ * v647 (Mme SOULAMA, 02/01/2027 : « Aucun paiement validé sur Wave sans numéro confirmé ») : au paiement d'une demande
+ * en mobile money, chaque personne de la liste du personnel payée par la demande (lignes, paiement groupé, bénéficiaire
+ * global) doit avoir confirmé elle-même son numéro Wave, et la demande doit porter ce numéro. Les fournisseurs, stations
+ * et autres bénéficiaires absents de la liste du personnel ne sont pas concernés (ils ne peuvent pas confirmer).
+ * Remplace la case « L'argent est déjà parti sur le numéro de la demande » (v603), supprimée.
+ * @returns {Array<{ nom, wave, confirme, raison: "non_confirme" | "different" | "sans_numero" }>}
  */
-export const MESSAGE_MOTIF_DEJA_ENVOYE = "Indiquez ce qui s'est passé (ex. « envoyé sur le numéro de la demande, avant la confirmation ») : 4 caractères au moins.";
-export function paiementDejaEnvoye(ecarts, { dejaEnvoye = false, motif = "", par = null, now = Date.now() } = {}) {
-  if (!ecarts?.length) return null;
-  if (dejaEnvoye !== true) throw new Error(texteEcartsWave(ecarts, { paiement: true }));
-  const m = String(motif || "").replace(/\s+/g, " ").trim().slice(0, 200);
-  if (m.length < 4) throw new Error(MESSAGE_MOTIF_DEJA_ENVOYE);
-  return { lignes: ecarts.map(({ nom, wave, confirme }) => ({ nom, wave, confirme })), motif: m, par, at: now };
+export function wavesNonConfirmesAuPaiement(d, personnel = [], { estWave = true } = {}) {
+  if (!estWave || !Array.isArray(personnel) || !personnel.length) return [];
+  const payes = payesDeLaDemande(d);
+  const lignesSansNumero = (d?.lignes || []).filter((l) => l?.benef && !chiffresWave(l.wave)).map((l) => ({ nom: l.benef, wave: "" }));
+  const groupeSansNumero = (d?.groupe || []).filter((p) => p?.nom && !chiffresWave(p.wave)).map((p) => ({ nom: p.nom, wave: "" }));
+  // Chaque personne sur son numéro (lignes, groupe) ; sinon l'argent part au bénéficiaire global, sur le numéro de la demande
+  const tous = payes.length ? [...payes, ...lignesSansNumero, ...groupeSansNumero] : (d?.benef ? [{ nom: d.benef, wave: chiffresWave(d.wave) }] : []);
+  const vus = new Set();
+  const out = [];
+  for (const p of tous) {
+    const i = ficheDuPersonnel(personnel, p.nom);
+    if (i < 0) continue;
+    const confirme = waveConfirmeDe(personnel[i]);
+    const raison = !confirme ? "non_confirme" : !p.wave ? "sans_numero" : p.wave !== confirme ? "different" : "";
+    if (!raison) continue;
+    const cle = `${cleSansOrdre(p.nom)}|${raison}`;
+    if (vus.has(cle)) continue;
+    vus.add(cle);
+    out.push({ nom: personnel[i].nom, wave: p.wave, confirme, raison });
+  }
+  return out;
 }
+const RAISONS_NON_CONFIRME = { non_confirme: "n'a pas encore confirmé son numéro", sans_numero: "pas de numéro dans la demande", different: "numéro différent du numéro confirmé" };
+export const texteWavesNonConfirmes = (liste = []) => {
+  const noms = liste.map((e) => `${e.nom} (${RAISONS_NON_CONFIRME[e.raison] || "numéro à vérifier"})`).join(", ");
+  const aConfirmer = liste.some((e) => e.raison === "non_confirme");
+  return `Paiement Wave impossible : aucun paiement sans numéro confirmé par la personne. ${noms}.`
+    + (aConfirmer ? " La personne confirme son numéro dans l'application (Mon dossier administratif > Mon numéro Wave), puis la demande est corrigée si besoin (bouton « Corriger » près du numéro)." : " Corrigez la demande (bouton « Corriger » près du numéro) avant de payer.")
+    + " Payez les autres demandes en attendant.";
+};

@@ -118,6 +118,11 @@ async function retenirNumeroWave(request) {
 // Confirmation du numéro Wave par la personne elle-même (v582, Mme SOULAMA, 25/12/2026). Logique : shared/caisse/waves.js.
 // =============================================================
 /** Numéros confirmés de la liste du personnel (Map clé sans ordre → { nom, wave }) */
+/** v647 : liste du personnel (numéros confirmés), pour le contrôle au paiement */
+export async function lirePersonnelCaisse() {
+  const s = await db().doc("caisse_config/personnel").get();
+  return (s.exists && s.data()?.personnel) || [];
+}
 export async function lireConfirmes() {
   const s = await db().doc("caisse_config/personnel").get();
   return wavesConfirmes((s.exists && s.data()?.personnel) || []);

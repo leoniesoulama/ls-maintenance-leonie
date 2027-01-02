@@ -2,7 +2,7 @@
 // Module Caisse : demandes de dépenses, circuit de validation, paiement, reçu.
 // Règles métier : functions/shared/caisse/ (mêmes fonctions que le serveur).
 // =============================================================
-import { Search, CircleCheck } from "lucide-react";
+import { Search, CircleCheck, Banknote as IcEspeces, FileText as IcCheque, ArrowLeftRight as IcVirement } from "lucide-react";
 import { useVuePersistante } from "../vuePersistante";
 import { consommerLien } from "../lienEntrant";
 import Select from "../Select";
@@ -52,7 +52,7 @@ import RechercheCaisse from "./RechercheCaisse";
 import OutilsCaisse from "./OutilsCaisse";
 import FenetreValidationDirection from "./ValidationDirection";
 import IconeWave from "../IconeWave";
-import { aPayer } from "../../functions/shared/caisse/bloc-paiement.js";
+import { aPayer, blocsParType, typePaiement, libelleType } from "../../functions/shared/caisse/bloc-paiement.js";
 import { voitOngletSuperviseur, compteSuperviseur } from "../../functions/shared/caisse/superviseur.js";
 import { suivreConfigOps } from "../operations/operations-service";
 import { activerPushTelephone, pushActifPour } from "../push";
@@ -223,6 +223,9 @@ export default function CaisseApp({ session, onMenu, onToast }) {
     } catch (e) { onToast?.(messageErreur(e), "err"); }
   };
   const aller = (v) => { setVue(v); if (v !== "nouvelle") setModif(null); window.scrollTo(0, 0); };
+  // v647 : bloc ouvert sur un type de paiement (Wave, chèque…)
+  const [typeBloc, setTypeBloc] = useState("wave");
+  const ouvrirBloc = (t = "wave") => { setTypeBloc(t); aller("bloc"); };
 
   if (!config) {
     return <Chargement />;
@@ -271,7 +274,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
           <DelaisValidation onOuvrir={(id) => { setRetourVue("delais"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} />
         )}
         {vue === "bloc" && voitBloc && (
-          <BlocPaiement toutes={toutes} utilisateur={utilisateur} onOuvrir={(id) => { setRetourVue("bloc"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} onToast={onToast} />
+          <BlocPaiement toutes={toutes} utilisateur={utilisateur} personnelWave={personnel?.personnel || null} typeDepart={typeBloc} onOuvrir={(id) => { setRetourVue("bloc"); setDetailId(id); setVue("detail"); window.scrollTo(0, 0); }} onRetour={() => aller("liste")} onToast={onToast} />
         )}
         {vue === "historique" && voitToutesLesDemandes(utilisateur) && (
           <Historique utilisateur={utilisateur} onOuvrir={ouvrir} onRetour={() => aller("liste")} onToast={onToast} />
@@ -304,7 +307,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         )}
         {vue === "liste" && (
           <ListeDemandes {...contexte} mois={mois} setMois={setMois} duMois={duMoisVu} filtre={filtre} setFiltre={setFiltre}
-            onOuvrir={ouvrir} onNouvelle={() => aller("nouvelle")} onBloc={voitBloc ? () => aller("bloc") : null} />
+            onOuvrir={ouvrir} onNouvelle={() => aller("nouvelle")} onBloc={voitBloc ? ouvrirBloc : null} />
         )}
         {/* Module HSE (SAF, 04/11/2026) : le profil HSE crée ses demandes dans le module HSE, nulle part ailleurs */}
         {vue === "nouvelle" && session.roleCaisse === "HSE" && !modif && (
@@ -320,7 +323,7 @@ export default function CaisseApp({ session, onMenu, onToast }) {
         )}
         {vue === "detail" && detailId && (
           <GardeErreur key={detailId} onRetour={() => aller(retourVue)} libelleRetour="Retour aux demandes">
-          <DetailDemande {...contexte} id={detailId} online={online} soldeWave={solde?.montant}
+          <DetailDemande {...contexte} id={detailId} online={online} soldeWave={solde?.montant} personnelWave={personnel?.personnel || null}
             onRetour={() => aller(retourVue)} libelleRetour={retourVue === "superviseur" ? "En attente" : retourVue === "bloc" ? "Bloc de paiement" : retourVue === "delais" ? "Délais de validation" : retourVue === "waves" ? "Numéros Wave à vérifier" : retourVue === "rotations" ? "Rotations à l'avance" : retourVue === "recherche" ? "Recherche" : "Demandes"}
             onModifier={(d) => { setModif(d); setVue("nouvelle"); window.scrollTo(0, 0); }} />
           </GardeErreur>
@@ -612,6 +615,59 @@ function attenteCarte(d) {
 }
 
 /** Carte d'une demande : taille d'origine, icônes de la maquette de David (v380) */
+// v647 : type de paiement bien visible (Wave, chèque, espèces, virement), même couleur que dans le bloc de paiement
+const STYLE_TYPE_PAIE = {
+  wave: { Icone: IconeWave, classe: "bg-sky-100 text-sky-800 border-sky-300", fond: "from-sky-500 to-sky-400" },
+  cheque: { Icone: IcCheque, classe: "bg-purple-100 text-purple-800 border-purple-300", fond: "from-purple-700 to-purple-500" },
+  especes: { Icone: IcEspeces, classe: "bg-emerald-100 text-emerald-800 border-emerald-300", fond: "from-emerald-600 to-emerald-500" },
+  virement: { Icone: IcVirement, classe: "bg-ls-blue-50 text-ls-blue-800 border-ls-blue-200", fond: "from-ls-blue-700 to-ls-blue-500" },
+};
+function BadgeTypePaiement({ mode }) {
+  const t = typePaiement(mode);
+  const st = STYLE_TYPE_PAIE[t] || { Icone: Coins, classe: "bg-slate-100 text-slate-700 border-slate-200" };
+  return <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-black whitespace-nowrap ${st.classe}`}><st.Icone className="w-3.5 h-3.5" />{libelleType(t, mode)}</span>;
+}
+/** Onglet « À payer » : Wave et chèque en deux cartes séparées (bloc de paiement), puis un filtre par type */
+function ParTypePaiement({ toutes, typePaie, onType, onBloc }) {
+  const types = blocsParType(toutes || []);
+  const de = (t) => types.find((x) => x.type === t) || { demandes: [], total: 0 };
+  const principaux = ["wave", "cheque"];
+  return (
+    <section className="space-y-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {principaux.map((t) => {
+          const b = de(t); const st = STYLE_TYPE_PAIE[t];
+          return (
+            <div key={t} className={`rounded-3xl p-3 text-white bg-gradient-to-br ${st.fond} shadow-sm space-y-2`}>
+              <div className="flex items-center gap-2">
+                <span className="w-9 h-9 rounded-2xl bg-white/25 flex items-center justify-center shrink-0"><st.Icone className="w-5 h-5" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-black">{t === "wave" ? "Paiements Wave" : "Paiements par chèque"}</span>
+                  <span className="block text-xs text-white/90">{b.demandes.length} demande(s) entièrement validée(s)</span>
+                </span>
+                <span className="font-chiffres text-base font-black whitespace-nowrap">{formatF(b.total)}</span>
+              </div>
+              <p className="text-[11px] text-white/90">{t === "wave" ? "Aucun paiement Wave sans numéro confirmé par la personne." : "Numéro du chèque noté au paiement ; le chèque est repris dans le Financier."}</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button onClick={() => onType(typePaie === t ? "" : t)} className={`py-2 rounded-xl text-xs font-black ${typePaie === t ? "bg-white text-slate-900" : "bg-white/20"}`}>{typePaie === t ? "Voir tout" : "Voir la liste"}</button>
+                {onBloc && <button onClick={() => onBloc(t)} disabled={!b.demandes.length} className="py-2 rounded-xl bg-white/20 text-xs font-black disabled:opacity-50 inline-flex items-center justify-center gap-1"><Layers className="w-3.5 h-3.5" />{t === "wave" ? "Bloc Wave" : "Bloc chèques"}</button>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {[{ type: "", libelle: "Tous" }, ...types.map((x) => ({ type: x.type, libelle: x.libelle, n: x.demandes.length }))].map((o) => (
+          <button key={o.type || "tous"} onClick={() => onType(o.type)}
+            className={`px-3 py-1.5 rounded-full text-xs font-black border ${typePaie === o.type ? "bg-gradient-to-r from-ls-blue-700 to-ls-blue-500 text-white border-transparent" : "bg-white text-slate-700 border-slate-200"}`}>
+            {o.libelle}{o.n != null ? ` (${o.n})` : ""}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function CarteDemande({ d, config, utilisateurs, onOuvrir }) {
   const t = typeDe(d.type, config);
   const manque = justificatifsManquants(d);
@@ -656,7 +712,10 @@ function CarteDemande({ d, config, utilisateurs, onOuvrir }) {
           {nbPhotos > 0 && <span className="inline-flex items-center gap-1 font-bold text-ls-blue-800"><ImageIcon className="w-3 h-3" />{nbPhotos} pièce{nbPhotos > 1 ? "s" : ""} jointe{nbPhotos > 1 ? "s" : ""}</span>}
         </div>
       </div>
-      <div className="shrink-0 inline-flex items-start gap-1 font-black text-base text-slate-900 whitespace-nowrap font-chiffres"><Coins className="w-4 h-4 mt-0.5 text-ls-blue-700" />{formatF(d.total)}</div>
+      <div className="shrink-0 flex flex-col items-end gap-1">
+        <div className="inline-flex items-start gap-1 font-black text-base text-slate-900 whitespace-nowrap font-chiffres"><Coins className="w-4 h-4 mt-0.5 text-ls-blue-700" />{formatF(d.total)}</div>
+        {d.mode && <BadgeTypePaiement mode={d.paiement?.mode || d.mode} />}
+      </div>
       </div>
       {etapes.length > 0 && <div className="px-3 pb-3 -mt-1"><FriseCompacte etapes={etapes} attente={attenteCarte(d)} /></div>}
     </button>
@@ -752,6 +811,8 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
     l = filtrerParDateEtMontant(l, statut === "paye" || statut === "paye_attente" ? filtre.dm : { ...filtre.dm, champ: "creation" });
     if (filtre.site) l = l.filter((d) => (d.sites || [d.site]).includes(filtre.site));
     if (filtre.service) l = l.filter((d) => d.service === filtre.service);
+    // v647 : « À payer » séparé par type de paiement (Wave, chèque, espèces, virement)
+    if (statut === "a_payer" && filtre.typePaie) l = l.filter((d) => typePaiement(d.mode) === filtre.typePaie);
     return l;
   };
   const items = itemsPour(filtre.statut);
@@ -864,18 +925,9 @@ function ListeDemandes({ config, utilisateur, utilisateurs, toutes, mois, setMoi
         </section>
       )}
 
-      {/* Bloc de paiement Wave (Mme SOULAMA, 02/01/2027 : « le bloc de paiement de masse par Wave a disparu ») :
-          toujours à portée de main dans « À payer », en plus de l'entrée dans Outils */}
-      {onBloc && filtre.statut === "a_payer" && (
-        <button onClick={onBloc}
-          className="w-full rounded-3xl border-2 border-sky-300 bg-sky-50 p-3 flex items-center gap-3 text-left">
-          <span className="w-10 h-10 rounded-2xl bg-sky-600 text-white flex items-center justify-center shrink-0"><Layers className="w-5 h-5" /></span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-black text-sky-900">Paiement groupé Wave (bloc)</span>
-            <span className="block text-xs text-sky-800">Fichier Wave, payer le bloc et joindre le justificatif, sur la même page.</span>
-          </span>
-          <ChevronRight className="w-5 h-5 text-sky-700 shrink-0" />
-        </button>
+      {/* Bloc de paiement (Mme SOULAMA, 02/01/2027) : Wave et chèque bien séparés dans « À payer » */}
+      {filtre.statut === "a_payer" && (
+        <ParTypePaiement toutes={toutes} typePaie={filtre.typePaie || ""} onType={(t) => setFiltre((f) => ({ ...f, typePaie: t }))} onBloc={onBloc} />
       )}
       {dispensables.length > 0 && (
         <section className="rounded-3xl border-2 border-emerald-300 bg-emerald-50 p-3 space-y-2">

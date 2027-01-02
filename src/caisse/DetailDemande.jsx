@@ -35,7 +35,7 @@ import { BoutonRetour, ChargementZone } from "../habillage";
 import { demanderTexte } from "../Dialogues";
 import { imputationLigne, libelleCharge, montantsTva, nomMoisCategorie } from "../../functions/shared/caisse/categories-finance.js";
 import IconeWave from "../IconeWave";
-import { estPayee, chiffresWave } from "../../functions/shared/caisse/waves.js";
+import { estPayee, chiffresWave, wavesNonConfirmesAuPaiement, texteWavesNonConfirmes } from "../../functions/shared/caisse/waves.js";
 import { peutValiderDirection } from "../../functions/shared/caisse/transitions.js";
 import { peutAjusterFrais, fraisEnvoi, controlerFrais, MOTIF_FRAIS_DEFAUT } from "../../functions/shared/caisse/frais.js";
 import FenetreValidationDirection from "./ValidationDirection";
@@ -104,7 +104,7 @@ function FenetreCorrWave({ d, c, onToast, onClose }) {
   );
 }
 
-export default function DetailDemande({ id, config, utilisateur, utilisateurs, personnes = [], toutes, onToast, online, onRetour, onModifier, soldeWave, libelleRetour = "Demandes" }) {
+export default function DetailDemande({ id, config, utilisateur, utilisateurs, personnes = [], personnelWave = null, toutes, onToast, online, onRetour, onModifier, soldeWave, libelleRetour = "Demandes" }) {
   const chargee = toutes.find((d) => d.id === id);
   const [seule, setSeule] = useState(undefined);
   const [action, setAction] = useState(null);
@@ -534,7 +534,7 @@ export default function DetailDemande({ id, config, utilisateur, utilisateurs, p
       <BoutonPdf label="Télécharger la fiche (PDF)" onToast={onToast}
         onExporter={() => exporterFicheDemande(d, { config, auteur: utilisateur.nom, autres: toutes })} />
 
-      {action && <FenetreAction action={action} d={d} config={config} utilisateur={utilisateur} onToast={onToast} onClose={() => setAction(null)} />}
+      {action && <FenetreAction action={action} d={d} config={config} utilisateur={utilisateur} personnelWave={personnelWave} onToast={onToast} onClose={() => setAction(null)} />}
       {fraisOuvert && <FenetreFrais d={d} config={config} onToast={onToast} onClose={() => setFraisOuvert(false)} />}
       {directionOuvert && <FenetreValidationDirection d={d} utilisateurs={utilisateurs} onToast={onToast} onClose={() => setDirectionOuvert(false)} onFini={() => setDirectionOuvert(false)} />}
       {dispense && <FenetreDispense d={d} onToast={onToast} onClose={() => setDispense(false)} />}
@@ -690,7 +690,7 @@ function delaiEtape(e, d) {
 }
 
 /** Fenêtres d'action : valider, refuser, payer, reçu, annuler */
-function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
+function FenetreAction({ action, d, config, utilisateur, personnelWave = null, onToast, onClose }) {
   const e = etapeCourante(d);
   const [note, setNote] = useState("");
   const [code, setCode] = useState("");
@@ -713,10 +713,10 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
   // Rations (16/12/2026) : la caisse coche « J'ai envoyé l'argent », sans justificatif ni reçu
   const ration = sansJustificatif(d);
   const [envoye, setEnvoye] = useState(false);
-  // v603 : argent déjà parti sur le numéro écrit dans la demande (pas le numéro confirmé ensuite par la personne)
-  const [dejaEnvoye, setDejaEnvoye] = useState(false);
   // v638 : frais réellement pris par Wave (paiement, acompte)
   const mobile = /mobile|wave|orange|mtn|moov/i.test(String(mode || d.mode || ""));
+  // v647 (Mme SOULAMA, 02/01/2027) : aucun paiement Wave sans numéro confirmé par la personne
+  const wavesManquants = (action === "payer" || action === "acompte") ? wavesNonConfirmesAuPaiement(d, personnelWave || [], { estWave: mobile }) : [];
   const fraisModifiables = mobile && (!acomptesDe(d).length || d.fraisParEnvoi);
   const fraisDefaut = acomptesDe(d).length ? fraisEnvoi(resteAPayer(d), config) : Math.round(Number(d.frais) || 0);
   const [fraisSaisis, setFraisSaisis] = useState(null);
@@ -725,7 +725,6 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
   const fraisAcompteValeur = fraisSaisis === null ? fraisAcompteDefaut : Math.round(Number(fraisSaisis) || 0);
   const acompteAvecFrais = mobile && (!acomptesDe(d).length || d.fraisParEnvoi);
   const optionsFrais = [...new Set([fraisDefaut, fraisEnvoi(acomptesDe(d).length ? resteAPayer(d) : Math.round(Number(d.montant ?? ((Number(d.total) || 0) - (Number(d.frais) || 0)))), config)])];
-  const [motifDeja, setMotifDeja] = useState("");
   const articles = action === "justificatif" && exigePhotoArticles(d);
   const estDocument = action === "recuPaiement" || action === "justificatif";
   const [erreurAction, setErreurAction] = useState("");
@@ -746,7 +745,7 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
     if (motifAnnulation && note.trim().length < 4) { onToast("Indiquez le motif de l’annulation", "err"); return; }
     if ((action === "payer" || action === "acompte") && !codeCaisseValide(code)) { onToast("Saisissez votre code de caisse", "err"); return; }
     if (action === "payer" && ration && !envoye) { onToast("Cochez « J'ai envoyé l'argent » pour confirmer l'envoi", "err"); return; }
-    if (action === "payer" && dejaEnvoye && motifDeja.trim().length < 4) { onToast("Expliquez en quelques mots sur quel numéro l'argent est parti", "err"); return; }
+    if ((action === "payer" || action === "acompte") && wavesManquants.length) { onToast(texteWavesNonConfirmes(wavesManquants), "err"); return; }
     if (action === "acompte") { const m = controlerAcompte(d, montantSaisi(montantAcompte)); if (m) { onToast(m, "err"); return; } }
     if (action === "recuPaiement" && !fichiersRecus.length) { onToast("Choisissez au moins un reçu (photo ou PDF)", "err"); return; }
     const sansRecuOk = action === "justificatif" && sansRecu;
@@ -777,7 +776,7 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
       if (action === "validerPdr") await commandeCaisse("deciderDemandePieces", { id: d.origine.pdr, decision: "valider", note });
       if (action === "refuser") await commandeCaisse("refuserDemande", { id: d.id, motif: note });
       if (action === "refusPaiement") await commandeCaisse("refuserPaiementDemande", { id: d.id, motif: note });
-      if (action === "payer") await commandeCaisse("payerDemande", { id: d.id, mode, ref, photo: refPhoto, code, envoye: ration ? envoye : undefined, ...(dejaEnvoye ? { dejaEnvoye: true, motifDejaEnvoye: motifDeja } : {}), ...(fraisModifiables ? { fraisReels: fraisPaiement } : {}) });
+      if (action === "payer") await commandeCaisse("payerDemande", { id: d.id, mode, ref, photo: refPhoto, code, envoye: ration ? envoye : undefined, ...(fraisModifiables ? { fraisReels: fraisPaiement } : {}) });
       if (action === "acompte") {
         const recu = fichiersRecus[0] ? await envoyerProforma(fichiersRecus[0]) : null;
         await commandeCaisse("payerAcompteDemande", { id: d.id, montant: montantSaisi(montantAcompte), date: dateAcompte, mode, ref, photo: recu ? { ...recu, label: "Reçu de paiement" } : null, code, ...(acompteAvecFrais ? { frais: fraisAcompteValeur } : {}) });
@@ -841,7 +840,7 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
           ) : null}
           {ration && d.type !== "ration" && <Champ label="Référence / n° de transaction (facultatif)"><input value={ref} onChange={(ev) => setRef(ev.target.value)} placeholder="ex. Wave TXN… ou n° chèque" className={classeChamp} /></Champ>}
           {ration ? null : <>
-          <Champ label="Référence / n° de transaction"><input value={ref} onChange={(ev) => setRef(ev.target.value)} placeholder="ex. Wave TXN… ou n° chèque" className={classeChamp} /></Champ>
+          <Champ label={/ch[eè]que/i.test(String(mode || "")) ? "N° du chèque" : "Référence / n° de transaction"}><input value={ref} onChange={(ev) => setRef(ev.target.value)} placeholder={/ch[eè]que/i.test(String(mode || "")) ? "ex. 1234567 (repris dans le Financier)" : "ex. Wave TXN…"} className={classeChamp} /></Champ>
           {fichierPhoto("Reçu de paiement ou preuve de transfert (Wave, banque) — sinon à joindre plus tard", false)}
           </>}
           {fraisModifiables && (
@@ -857,20 +856,6 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
               </div>
               <div className="flex items-center justify-between text-sm"><span>Sort du compte Wave</span><b className="font-chiffres">{formatF((acomptesDe(d).length ? resteAPayer(d) : Math.round(Number(d.montant ?? (d.total - (d.frais || 0))))) + fraisPaiement)}</b></div>
               <p className="text-[11px] text-slate-600">Wave prend 1 % sans dépasser {formatF(config.fraisPlafond ?? 5000)} par envoi : mettez le montant du reçu.</p>
-            </div>
-          )}
-          {(dejaEnvoye || /numéro confirmé/i.test(erreurAction)) && (
-            <div className={`rounded-xl border-2 p-3 text-sm space-y-2 ${dejaEnvoye ? "border-amber-500 bg-amber-50" : "border-slate-200 bg-white"}`}>
-              <label className="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" checked={dejaEnvoye} onChange={(ev) => setDejaEnvoye(ev.target.checked)} className="mt-0.5 w-5 h-5" />
-                <span><b className="text-[#0B1E45]">L'argent est déjà parti sur le numéro de la demande</b>
-                  <span className="block text-xs text-slate-600 mt-0.5">À cocher seulement si l'envoi est déjà fait. Le paiement est enregistré une seule fois, la demande garde la trace et la Direction est prévenue. Si rien n'est encore envoyé, fermez et corrigez plutôt le numéro (bouton « Corriger »).</span></span>
-              </label>
-              {dejaEnvoye && (
-                <Champ label="Ce qui s'est passé" requis>
-                  <textarea value={motifDeja} onChange={(ev) => setMotifDeja(ev.target.value)} rows={2} placeholder="ex. envoyé le 27/12 sur le numéro de la demande, avant la confirmation du numéro" className={classeChamp} />
-                </Champ>
-              )}
             </div>
           )}
           {utilisateur?.codeCaisse
@@ -967,8 +952,19 @@ function FenetreAction({ action, d, config, utilisateur, onToast, onClose }) {
       {action === "annuler" && (
         <Champ label="Motif" requis={motifAnnulation}><input value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="ex. Saisie en double" className={classeChamp} /></Champ>
       )}
+      {wavesManquants.length > 0 && (
+        <div className="rounded-2xl border-2 border-red-400 bg-red-50 p-3 text-sm text-red-900 space-y-1.5">
+          <p className="flex items-center gap-2 font-black"><IconeWave className="w-5 h-5 shrink-0" /> Paiement Wave impossible : numéro non confirmé</p>
+          <ul className="space-y-0.5">
+            {wavesManquants.map((x) => (
+              <li key={`${x.nom}-${x.raison}`} className="mot-entier"><b>{x.nom}</b> : {x.raison === "non_confirme" ? "n'a pas encore confirmé son numéro" : x.raison === "sans_numero" ? "pas de numéro dans la demande" : `numéro ${x.wave} ≠ numéro confirmé ${x.confirme}`}</li>
+            ))}
+          </ul>
+          <p className="text-xs">Aucun paiement Wave sans numéro confirmé par la personne. {wavesManquants.some((x) => x.raison === "non_confirme") ? "La personne confirme son numéro dans l'application (Mon dossier administratif > Mon numéro Wave)." : "Corrigez le numéro (bouton « Corriger » près du numéro)."}</p>
+        </div>
+      )}
       <div className="flex gap-2 pt-1">
-        <button onClick={confirmer} disabled={!!enCours}
+        <button onClick={confirmer} disabled={!!enCours || wavesManquants.length > 0}
           className={`flex-1 flex items-center justify-center gap-2 py-3.5 rounded-2xl font-black text-white shadow-md disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none bg-gradient-to-r ${action === "refuser" || action === "annuler" || action === "refusPaiement" ? "from-red-600 to-red-500" : action === "infos" || action === "repondre" ? "from-purple-700 to-purple-500" : "from-emerald-600 to-emerald-500"}`}>
           {(() => { const I = enCours ? Loader2 : { refuser: X, refusPaiement: X, annuler: Ban, infos: Send, repondre: Send, payer: Wallet, acompte: Wallet }[action] || Check; return <I className={`w-5 h-5 ${enCours ? "animate-spin" : ""}`} />; })()}
           {{ valider: "Valider", validerPdr: "Valider", refuser: "Refuser", refusPaiement: "Refuser le paiement", payer: "Confirmer le paiement", acompte: "Enregistrer l'acompte", recuPaiement: "Enregistrer le reçu", justificatif: "Enregistrer la pièce", annuler: "Annuler la demande", infos: "Envoyer la demande", repondre: "Envoyer la réponse" }[action] || "Confirmer"}

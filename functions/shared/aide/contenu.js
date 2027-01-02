@@ -527,9 +527,20 @@ export const QUESTIONS = [
       { t: "Paiement en plusieurs fois possible : « Payer un acompte ». Le reste à payer s'affiche.",
         img: { e: "CAISSE", t: "Acomptes", b: [["carte", "Payé 20 000 F", "Reste 25 000 F"], ["bouton", "Payer un acompte", "bleu"]], f: 1 } },
     ] },
+  { id: "paiement-wave-cheque", module: "caisse", q: "Comment séparer les paiements Wave et les chèques, et pourquoi une demande Wave ne peut pas être payée ?", mots: ["cheque", "chèque", "wave", "numero confirme", "non confirme", "a payer", "bloc cheques", "type de paiement", "paiement impossible"], cible: { module: "caisse", vue: "liste" },
+    etapes: [
+      { t: "Dans l'onglet « À payer », deux cartes : « Paiements Wave » et « Paiements par chèque », avec le nombre et le total. « Voir la liste » ne montre que ce type ; les pastilles Tous, Wave, Chèque, Espèces, Virement filtrent aussi la liste. Chaque demande porte son type en couleur.",
+        img: { e: "CAISSE", t: "À payer", b: [["tuiles", ["Paiements Wave 12", "Paiements par chèque 3"], 1], ["choix", ["Tous", "Wave", "Chèque", "Espèces"], 2]], f: 0 } },
+      { t: "« Bloc chèques » : cochez les demandes, touchez « Payer le bloc » et notez le n° de chaque chèque. Le numéro est repris dans le Financier (chèque émis). Laissé vide, il est à compléter dans le Financier.",
+        img: { e: "CAISSE", t: "Bloc chèques", b: [["champ", "LS-2701-020 · N° du chèque", "1234567"], ["bouton", "Payer le bloc", "orange"]], f: 1 } },
+      { t: "Aucun paiement Wave sans numéro confirmé par la personne. Si une personne de la demande (liste du personnel) n'a pas confirmé son numéro, ou si le numéro est différent, le paiement est refusé et la demande sort du bloc, en rouge avec le nom. Les fournisseurs et stations ne sont pas concernés.",
+        img: { e: "CAISSE", t: "Bloc Wave", b: [["alerte", "Numéro Wave non confirmé : YAO PAUL", "rouge"], ["etat", "Hors du bloc", "rouge"]], f: 0 } },
+      { t: "Que faire : la personne confirme son numéro dans l'application (Mon dossier administratif > Mon numéro Wave). Si le numéro de la demande est faux, corrigez-le (bouton « Corriger » près du numéro). La demande revient alors dans le bloc.",
+        img: { e: "ACCUEIL", t: "Mon dossier administratif", b: [["carte", "Mon numéro Wave", "À confirmer"], ["bouton", "Confirmer mon numéro", "vert"]], f: 1 } },
+    ] },
   { id: "bloc-paiement", module: "caisse", q: "Comment payer plusieurs demandes Wave en une fois (bloc de paiement) ?", mots: ["bloc", "bloc de paiement", "wave", "fichier wave", "groupe", "bulk", "type de paiement", "filtrer", "nature"], cible: { module: "caisse", vue: "bloc" },
     etapes: [
-      { t: "Dans la Caisse, touchez l'onglet « À payer » puis « Paiement groupé Wave (bloc) », ou Outils (en bas à droite) puis « Bloc de paiement ». Choisissez le type : Wave, espèces, chèque, virement.",
+      { t: "Dans la Caisse, touchez l'onglet « À payer » : deux cartes séparées, « Paiements Wave » et « Paiements par chèque ». « Bloc Wave » ou « Bloc chèques » ouvre le bloc sur ce type (aussi par Outils > « Bloc de paiement »).",
         img: { e: "CAISSE", t: "Bloc de paiement", b: [["tuiles", ["Wave 12", "Espèces 3", "Chèque 1", "Virement 0"], 0]], f: 0 } },
       { t: "Pour ne pas tout voir, ouvrez la liste « Tous les types de paiement » et cochez seulement les types voulus (ration, transport, carburant…). Le bloc, le fichier Wave et le paiement ne prennent alors que ces demandes. « Tout afficher » enlève le filtre.",
         img: { e: "CAISSE", t: "Bloc de paiement", b: [["liste", ["Ration (40)", "Transport du personnel (6)", "Carburant (3)"], "Types de paiement"], ["case", "Ration", true]], f: 0 } },
@@ -1886,6 +1897,7 @@ export const QUESTIONS = [
  * { date, version, titre, texte, question } — `question` : id d'une question à ouvrir.
  */
 export const NOUVEAUTES = [
+  { date: "2027-01-02", version: 647, titre: "Caisse : Wave et chèques séparés, numéro Wave confirmé obligatoire", texte: "L'onglet « À payer » sépare les paiements Wave et les paiements par chèque (deux cartes, filtre par type, type en couleur sur chaque demande). Un bloc de chèques note le n° de chaque chèque, repris dans le Financier. Aucun paiement Wave n'est possible si une personne du personnel payée n'a pas confirmé son numéro : la case « argent déjà parti sur le numéro de la demande » est supprimée.", question: "paiement-wave-cheque" },
   { date: "2027-01-02", version: 646, titre: "Rations : « Autre » bloque, bloc Wave dans « À payer »", texte: "Une journée pointée « Autre » ne donne pas de ration : le calcul l'indique clairement, le superviseur corrige le pointage puis relance le calcul. Dans la Caisse, l'onglet « À payer » a un raccourci « Paiement groupé Wave (bloc) », en plus de Outils.", question: "ration-situation-autre" },
   { date: "2027-01-01", version: 645, titre: "Saisie Maintenance : kilométrage proposé d'après les chauffeurs", texte: "Dans une saisie de la Maintenance (vidange, panne, réparation…), le dernier kilométrage relevé par le chauffeur au pointage est proposé s'il est le plus récent. L'application vérifie la cohérence : un compteur plus bas que le dernier relevé ou un saut impossible s'affiche en rouge et reste noté sur la fiche.", question: "compteur-propose" },
   { date: "2027-01-01", version: 644, titre: "Vidange ou panne : plusieurs articles ou plusieurs camions d'un coup", texte: "Dans une demande de paiement de la Caisse et dans une demande d'achat de la Maintenance, on coche plusieurs articles d'une vidange ou d'une panne (huile, filtres, plaquettes…) : une ligne est ajoutée pour chacun. La demande d'achat permet aussi de cocher plusieurs pièces du référentiel. Dans la saisie de la Maintenance, une vidange ou une panne peut être enregistrée pour plusieurs engins à la fois, avec le compteur ou le chauffeur de chacun.", question: "plusieurs-articles" },
